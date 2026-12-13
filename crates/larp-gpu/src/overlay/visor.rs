@@ -4,6 +4,7 @@ mod art;
 mod canvas;
 mod glow;
 mod icons;
+mod midnight;
 mod motors;
 mod style;
 #[cfg(test)]
@@ -153,6 +154,10 @@ impl<'a> Menu<'a> {
             );
             x += width;
         }
+        if midnight::draw(self, c, style) {
+            self.footer(c, h, style);
+            return;
+        }
         c.text(first(self.intro), 26, 133, 507, 39, 16, 600, p.fg, LEFT);
         if let Some(count) = self.intro.spans.get(1).filter(|s| s.column < 76) {
             c.text(&count.text, 538, 133, 60, 39, 14, 600, p.fg_muted, RIGHT);
@@ -186,6 +191,11 @@ impl<'a> Menu<'a> {
             );
         }
         self.inspector(c, style);
+        self.footer(c, h, style);
+    }
+
+    fn footer(&self, c: &mut Canvas, h: i32, style: Style) {
+        let p = style.p;
         let footer = h - 54;
         c.rect(20, footer - 38, 912, 1, p.border);
         let mut status = String::new();
@@ -434,7 +444,13 @@ impl<'a> Menu<'a> {
                 0.13,
             );
             art::card(c, style, 620, 146, 314, 391, 12, p.bg_elevated);
-            art::scene(c, style, subject);
+            if self.page() == "Spawn"
+                && (first(self.intro) == "Wildlife / Animal Storm" || label == "Animal Storm")
+            {
+                art::storm(c, style);
+            } else {
+                art::scene(c, style, subject);
+            }
             c.ring(620, 146, 314, 391, 12, style.wordmark(), style.dusk);
             let title_size = (16..=24)
                 .rev()

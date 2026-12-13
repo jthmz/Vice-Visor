@@ -346,6 +346,92 @@ pub(super) fn scene(c: &Canvas, s: Style, subject: Subject) {
     glint(c, 887, 201, blend(s.sun, s.dusk, 0.32));
 }
 
+/// A flamingo and a stowaway cat escaping the checkout in a rainstorm.
+pub(super) fn storm(c: &mut Canvas, s: Style) {
+    let neon = blend(s.dusk, [255, 73, 163], 0.54);
+    let night = blend(INK, s.sky, 0.48);
+    let aqua = blend(s.p.accent, [69, 216, 255], 0.54);
+    let white = [253, 244, 252];
+    c.tile(620, 146, 314, 178, 12, INK);
+    for i in 0..61 {
+        c.rect(620, 156+i*2, 314, 2, blend(INK, s.sky, (i as f32/60.).powi(2)));
+    }
+    for i in 0..57 {
+        let x = 627 + i*131%299;
+        let y = 154 + i*91%116;
+        c.poly([(x,y),(x+1,y),(x-4,y+9),(x-5,y+9)],blend(s.sky,aqua,0.38));
+    }
+    c.poly([(898,153),(863,191),(877,190),(855,227),(899,181),(883,182)],s.sun);
+    // Shuttered shop. A small pool of light catches the striped canopy.
+    c.rect(620,204,110,74,INK);
+    for i in 0..4 {
+        c.rect(624+i*26,208,22,66,night);
+        c.rect(625+i*26,209,2,64,blend(night,neon,0.23));
+    }
+    for i in 0..10 {
+        let x = 621+i*11;
+        let tint = if i%2==0 {neon} else {white};
+        c.tile(x,190,11,17,5,tint);
+        c.poly([(x,201),(x+11,201),(x+11,188),(x,188)],tint);
+    }
+    c.rect(621,185,110,3,blend(INK,neon,0.64));
+    c.tile(638,216,55,24,4,neon);
+    c.tile(640,218,51,20,3,INK);
+    c.text("OPEN",640,218,51,20,13,900,neon,super::CENTER);
+    for (i, tint) in [neon,aqua,night,night,aqua,neon].into_iter().enumerate() {
+        let i = i as i32;
+        c.rect(626+i*41,284+i%3*8,49,2,blend(INK,tint,0.48));
+        c.rect(653+i*39,309-i%3*8,30,1,tint);
+    }
+    // Pink bird with an articulated S-neck and black-tipped bill.
+    for (w,col) in [(16,INK),(10,neon)] {
+        for (a,b) in [
+            ((802,247),(824,223)),((824,223),(815,207)),
+            ((815,207),(793,200)),((793,200),(793,184)),((793,184),(807,174))
+        ] {
+            c.stroke(a,b,w,col);
+            c.oval(a.0,a.1,w/2,w/2,col);
+        }
+    }
+    c.oval(811,175,15,12,neon);
+    c.poly([(821,172),(838,178),(840,191),(830,184),(820,182)],white);
+    c.poly([(835,177),(841,183),(840,194),(833,185)],INK);
+    c.oval(815,173,4,4,white);
+    c.oval(816,173,2,2,INK);
+    c.oval(792,243,31,17,neon);
+    c.poly([(763,234),(808,244),(787,253)],blend(neon,INK,0.27));
+    // The cat peeks over the cart, paws on the rim.
+    c.poly([(720,207),(738,220),(751,220),(768,207),(767,244),(748,254),(726,250),(719,238)],neon);
+    c.poly([(722,211),(738,222),(751,222),(766,211),(765,243),(748,252),(728,249),(721,238)],INK);
+    c.poly([(725,216),(734,222),(726,225)],neon);
+    c.poly([(762,216),(753,222),(762,225)],neon);
+    for j in 0..2 {
+        c.rect(716,236+4*j,12,1,white);
+        c.rect(760,236+4*j,12,1,white);
+    }
+    for x in [734,753] {
+        c.oval(x,233,4,4,s.sun);
+        c.rect(x-1,230,2,6,INK);
+    }
+    c.poly([(740,239),(747,239),(744,243)],neon);
+    for x in [748,834] {
+        c.oval(x,291,10,10,aqua);
+        c.oval(x,291,7,7,INK);
+        c.oval(x,291,2,2,white);
+    }
+    c.poly([(723,248),(852,248),(841,278),(738,278)],night);
+    for i in 0..9 {
+        c.stroke((730+14*i,248),(741+12*i,278),2,aqua);
+    }
+    for (a,b) in [
+        ((696,235),(718,235)),((718,235),(738,279)),((738,279),(844,279)),
+        ((722,247),(856,247)),((856,247),(844,279)),((730,262),(848,262))
+    ] { c.stroke(a,b,4,aqua); }
+    for x in [734,755] { c.oval(x,248,5,6,white); }
+    glint(c,772,186,s.sun);
+    glint(c,867,265,aqua);
+}
+
 fn wildlife(c: &Canvas, s: Style) {
     // An alligator crossing a sliver of moonlit water.
     for i in 0..9 {

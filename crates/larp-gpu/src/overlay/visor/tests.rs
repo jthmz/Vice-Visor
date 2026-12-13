@@ -147,6 +147,8 @@ fn menu_previews_cover_themes_paint_and_focus() {
         ("Garage", "Bicycles & scooters", "Midnight", "f10-cycle"),
         ("Garage", "Pickups", "Coast", "f10-pickup"),
         ("Garage", "Muscle & classics", "Coast", "f10-muscle"),
+        ("Garage", "Sports classics", "Carbon", "f10-carbon"),
+        ("Garage", "Sports & supercars", "Ocean Drive", "f10-ocean-drive"),
     ] {
         let mut panel = example(page, group, theme);
         let menu = Menu::from_panel(&panel).unwrap();
@@ -203,4 +205,61 @@ fn studio_edits_tint_glow_and_rims_in_the_preview() {
     assert_eq!(style.glass, Some([79, 232, 246]));
     assert_eq!(style.spokes, 5);
     super::super::preview(&panel, true, "f10-studio");
+}
+
+#[test]
+fn garage_stage_draws_packed_finish_finite_animation_and_three_bays() {
+    let mut panel = example("Garage", "Sports & supercars", "Coast");
+    let meta = |column, text: &str, tone| Span { column, text: text.to_owned(), tone };
+    panel.rows[1].spans.extend([
+        meta(78, "5", Tone::Dim),
+        meta(80, "5x", Tone::Dim),
+        meta(81, "Race Sport", Tone::Dim),
+        meta(82, "On", Tone::Dim),
+        meta(83, "midnight", Tone::Dim),
+        meta(84, "Banshee", Tone::Dim),
+        meta(85, &0x62307121u32.to_string(), Tone::Dim),
+    ]);
+    let image = |p: &Panel| render(p, Look::menu(1)).unwrap();
+    let studio = image(&panel);
+    assert_eq!((studio.width, studio.height), (952, 637));
+    super::super::preview(&panel, true, "f10-customs");
+    let set = |panel: &mut Panel, col, value: &str| {
+        panel.rows[1].spans.iter_mut().find(|s| s.column == col).unwrap().text = value.into();
+    };
+    set(&mut panel, 78, "244");
+    assert_ne!(studio.pixels, image(&panel).pixels);
+    set(&mut panel, 78, "5");
+    set(&mut panel, 85, "0");
+    assert_ne!(studio.pixels, image(&panel).pixels);
+    set(&mut panel, 83, "dream");
+    panel.rows[10].spans.clear();
+    panel.rows[1].spans.extend([
+        meta(86, "0", Tone::Dim),
+        meta(87, "1", Tone::Dim),
+        meta(90, "Banshee", Tone::Rgb([255,100,143])),
+        meta(91, "Dominator Classic", Tone::Rgb([133,193,255])),
+        meta(92, "Carbon RS", Tone::Rgb([104,247,196])),
+        meta(93, "Sports & supercars", Tone::Rgb([229,245,255])),
+        meta(94, "Muscle & classics", Tone::Dim),
+        meta(95, "Motorcycles", Tone::Dim),
+    ]);
+    let dream = image(&panel);
+    super::super::preview(&panel, true, "f10-dream");
+    set(&mut panel, 87, "0");
+    assert_ne!(dream.pixels, image(&panel).pixels);
+    set(&mut panel, 86, "2");
+    set(&mut panel, 92, "");
+    assert_ne!(dream.pixels, image(&panel).pixels);
+}
+
+#[test]
+fn animal_storm_uses_the_checkout_scene() {
+    let mut panel = example("Spawn", "Wildlife", "Midnight");
+    panel.rows[1].spans[0].text = "Wildlife / Animal Storm".into();
+    let menu = Menu::from_panel(&panel).unwrap();
+    for name in ["Checkout crew", "Bird parade", "Night shift", "Sunny side"] {
+        assert_eq!(menu.row_subject("", name, true), Subject::Animal);
+    }
+    super::super::preview(&panel, true, "f10-storm");
 }

@@ -8,7 +8,9 @@ const LAMP: Color = [255, 68, 124];
 
 struct Profile<'a> {
     c: &'a Canvas,
-    offset: i32,
+    center: i32,
+    floor: i32,
+    scale: f32,
     body: Color,
     light: Color,
     mid: Color,
@@ -19,13 +21,22 @@ struct Profile<'a> {
 }
 
 pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
+    let offset = [-11, -6, -3, -1, 0][s.frame as usize];
+    display(c, s, subject, 777 + offset, 294, 1.);
+}
+
+/// Draw the same vehicle artwork at a lift or a showroom bay, centered
+/// at x. The tires meet the floor independently of the silhouette.
+pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32, scale: f32) {
     let body = s.paint.unwrap_or(s.p.accent);
     let car = Profile {
         c,
         accent: s.accent,
         glass: s.glass.unwrap_or(STEEL),
         spokes: s.spokes,
-        offset: [-11, -6, -3, -1, 0][s.frame as usize],
+        center: x,
+        floor,
+        scale,
         body,
         light: blend(body, GLOW, 0.55),
         mid: blend(body, INK, 0.38),
@@ -34,10 +45,10 @@ pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
     let halo = s.glow.unwrap_or_else(|| blend(body, s.dusk, 0.38));
     for i in 0..6 {
         c.oval(
-            777,
-            290,
-            130 - 13 * i,
-            10 - i,
+            x,
+            floor - car.px(4),
+            car.px(130 - 13 * i),
+            car.px(10 - i),
             blend(
                 INK,
                 halo,
@@ -46,7 +57,14 @@ pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
         );
     }
     if let Some(glow) = s.glow {
-        c.tile(721 + car.offset, 282, 113, 3, 1, blend(glow, GLOW, 0.3));
+        c.tile(
+            x - car.px(56),
+            floor - car.px(12),
+            car.px(113),
+            car.px(3),
+            1,
+            blend(glow, GLOW, 0.3),
+        );
     }
     match subject {
         Subject::Moto => car.motorcycle(false),
@@ -57,22 +75,31 @@ pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
     }
 }
 impl Profile<'_> {
+    fn px(&self, n: i32) -> i32 {
+        (n as f32 * self.scale).round() as i32
+    }
+    fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        (
+            self.center + self.px(x - 777),
+            self.floor + self.px(y - 294),
+        )
+    }
     fn shape<const N: usize>(&self, points: [(i32, i32); N], color: Color) {
-        self.c
-            .poly(points.map(|(u, v)| (u + self.offset, v)), color);
+        self.c.poly(points.map(|(u, v)| self.point(u, v)), color);
     }
     fn line(&self, x: i32, y: i32, u: i32, v: i32, w: i32, color: Color) {
         self.c
-            .stroke((x + self.offset, y), (u + self.offset, v), w, color);
+            .stroke(self.point(x, y), self.point(u, v), self.px(w).max(1), color);
     }
     fn wheel(&self, x: i32, y: i32, r: i32, cycle: bool) {
-        let x = x + self.offset;
+        let (x, y) = self.point(x, y);
         for (radius, color) in [(r + 1, self.dark), (r, INK), (r - 5, STEEL), (r - 7, INK)] {
-            self.c.oval(x, y, radius, radius, color);
+            self.c.oval(x, y, self.px(radius), self.px(radius), color);
         }
         for i in 0..self.spokes {
             let angle = i as f32 * std::f32::consts::TAU / f32::from(self.spokes);
             let pos = |a: f32, r: i32| {
+                let r = self.px(r);
                 (
                     x + (a.sin() * r as f32).round() as i32,
                     y + (a.cos() * r as f32).round() as i32,
@@ -88,8 +115,8 @@ impl Profile<'_> {
                 if cycle { STEEL } else { GLOW },
             );
         }
-        self.c.oval(x, y, 4, 4, STEEL);
-        self.c.oval(x, y, 2, 2, self.body);
+        self.c.oval(x, y, self.px(4), self.px(4), STEEL);
+        self.c.oval(x, y, self.px(2), self.px(2), self.body);
     }
 
     fn coupe(&self, classic: bool) {
