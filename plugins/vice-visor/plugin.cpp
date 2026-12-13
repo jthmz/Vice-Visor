@@ -128,10 +128,13 @@ void story() {
             std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
             logLine(status);
         }
-        scenes.tick(p, r.id == 0);
-        if (scene_report && (r.id || now >= next_scene)) {
+        // Dispatch can yield while streaming. Recheck the player and deadline
+        // before reporting the wave, even on consecutive menu requests.
+        scenes.tick(r.id ? local_player() : p, r.id == 0);
+        const auto scene_now = GetTickCount64();
+        if (scene_report && (r.id || scene_now >= next_scene)) {
             scene_report(scenes.room.bays(), scenes.storm.live(), scenes.storm.remaining());
-            next_scene = now + 250;
+            next_scene = scene_now + 250;
         }
         scriptWait((done || controls.active() || vitals.active()) ? 0 : 60);
     }

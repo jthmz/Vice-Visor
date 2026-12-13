@@ -43,6 +43,8 @@ struct Game {
     Ped me = joe;
     uint64_t now = 0xffffff80ull, unavailable = 0, requested = 0;
     bool foot = true, dying = false, loaded = true, switch_on_spawn = false;
+    unsigned ped_latency = 0;
+    bool reject_ped = false;
     bool occupied = false, refuse_delete = false, restored = true, is_ped = true;
     unsigned spawns = 0, deletes = 0, probes = 0, releases = 0, restores = 0;
     unsigned waits = 0, requests = 0;
@@ -145,6 +147,8 @@ bool spawnVehicle(uint64_t key, Vector3 at, float h, Vehicle* out) {
 }
 bool spawnPed(uint64_t key, Vector3 at, float h, Ped* out) {
     CHECK(game.requested == key);
+    game.now += game.ped_latency;
+    if (game.reject_ped) return false;
     game.spawn(key, at, h, false, out);
     return true;
 }
@@ -314,6 +318,39 @@ void all_waves() {
 }
 
 void interruptions() {
+    {
+        Run busy;
+        CHECK(busy.send(50) == 1);
+        busy.advance(0, false);
+        CHECK(!game.requests && !game.spawns && busy.scenes.storm.remaining() == 2);
+        busy.advance(0);
+        CHECK(busy.scenes.storm.live() == 1);
+        busy.advance(15000, false);
+        CHECK(!busy.scenes.storm.owner.valid() && !busy.scenes.storm.live());
+        CHECK(!busy.scenes.storm.remaining() && game.deletes == 1);
+    }
+    {
+        Run loading;
+        game.loaded = false;
+        CHECK(loading.send(50) == 1);
+        loading.advance(0);
+        CHECK(game.requested && !game.spawns);
+        game.me = replacement;
+        loading.advance(1, false);
+        CHECK(!game.requested && game.releases == 1 && !loading.scenes.storm.remaining());
+    }
+    for (bool rejected : {false, true}) {
+        Run blocked;
+        game.ped_latency = 15000;
+        game.reject_ped = rejected;
+        CHECK(blocked.send(50) == 1);
+        blocked.advance(0);
+        CHECK(!blocked.scenes.storm.owner.valid() && !blocked.scenes.storm.remaining());
+        CHECK(!blocked.scenes.storm.live() && !game.requested && game.releases == 1);
+        CHECK(game.deletes == (rejected ? 0u : 1u) && !game.slots[2].visible);
+        blocked.advance(1000);
+        CHECK(game.requests == 1);
+    }
     for (unsigned reason = 0; reason < 5; ++reason) {
         Run x;
         CHECK(x.send(50) == 1);
@@ -323,7 +360,7 @@ void interruptions() {
         if (reason == 1) game.origin.x += 7.f;
         if (reason == 2) game.foot = false;
         if (reason == 3) game.dying = true;
-        x.advance(200);
+        x.advance(200, false);
         CHECK(!x.scenes.storm.live() && !x.scenes.storm.remaining());
         CHECK(game.deletes == 1 && game.spawns == 1 && game.releases == 1);
     }

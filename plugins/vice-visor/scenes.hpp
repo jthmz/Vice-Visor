@@ -263,10 +263,11 @@ struct Storm {
 
     // Neither model polling nor visibility waits block normal menu requests.
     // Only the SDK spawn itself may yield. No missed ticks are replayed.
-    void tick(Ped p, uint64_t now) {
+    void tick(Ped p, uint64_t now, bool idle) {
         if (!owner.valid()) return;
         if (!valid(p, now)) { stop(); return; }
-        if (now < next) return;
+        // Menu traffic may defer a spawn, but must never defer cleanup.
+        if (!idle || now < next) return;
         if (checking) {
             auto& current = animals[attempted - 1];
             const int result = current.matches(false)
@@ -296,12 +297,14 @@ struct Storm {
         model.release();
         model = {};
         ++attempted;
-        next = GetTickCount64() + (checking ? 50 : 600);
         char line[128]{};
         std::snprintf(line, sizeof(line), "Vice Visor / storm %u of %u / model %016llX / creation %d",
             attempted, count, static_cast<unsigned long long>(key), result);
         logLine(line);
-        if (result == 7) stop();
+        // Even a failed SDK spawn can resume after the wave has expired.
+        const auto resumed = GetTickCount64();
+        if (result == 7 || !valid(p, resumed)) { stop(); return; }
+        next = resumed + (checking ? 50 : 600);
     }
 };
 
@@ -320,7 +323,7 @@ struct Scenes {
             for (auto& animal : storm.animals)
                 if (animal.ref.valid() && !animal.matches(false)) animal = {};
         }
-        if (idle) storm.tick(p, now);
+        storm.tick(p, now, idle);
     }
 };
 
