@@ -188,7 +188,7 @@ pub(super) fn god_mode() -> Option<bool> {
 pub(super) fn toggle_god() -> Result<(), &'static str> {
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
-    let active = link.god_mode(now).ok_or("Waiting for Vice Visor 0.3.1 in story mode.")?;
+    let active = link.god_mode(now).ok_or("Waiting for the Vice Visor plugin in story mode.")?;
     let req = Request { op: 32, value: u64::from(!active), ..Request::default() };
     link.submit(req, None, "God Mode", now)
 }
@@ -347,6 +347,28 @@ mod tests {
         let next = link.exchange(1, 0, 0, now).id;
         link.exchange(1, next, 1, now);
         assert_eq!(link.message, "Spawned Alligator");
+    }
+
+    #[test]
+    fn wildlife_streaming_replies_do_not_repeat_a_request() {
+        for (code, expected) in [
+            (16, "Animal model unavailable on this game build."),
+            (17, "Animal model still loading. No spawn was sent."),
+            (1, "Spawned Polar bear"),
+        ] {
+            let mut link = Link::default();
+            let now = Instant::now();
+            link.exchange(1, 0, 0, now);
+            let request = Request { op: 2, value: 0x2FFE_1F58_C74E_6F91, ..Request::default() };
+            link.submit(request, None, "Polar bear", now).unwrap();
+            let id = link.exchange(1, 0, 0, now).id;
+            assert_ne!(id, 0);
+            let later = now + Duration::from_secs(5);
+            assert_eq!(link.exchange(1, id, code, later).id, 0);
+            assert_eq!(link.message, expected);
+            assert!(link.work.is_none());
+            assert_eq!(link.exchange(1, 0, 0, later).id, 0);
+        }
     }
 
     #[test]
