@@ -1,5 +1,7 @@
 # Your first Vice Visor Garage build
 
+For the development preview, [try Midnight Customs and park a three-car lineup in Dream Garage](midnight.md).
+
 **Try the silver and blue Elegy first.** Stand on foot in a clear, level spot in offline story mode. Open **F10 → Spawn → Movie cars → Skyline / Silver Rush**. Highlight **Spawn this build** and press **Enter / A** twice. The second press confirms the placement. You can also open **F10 → G → Movie cars**.
 
 ![Silver Rush in the Vice Visor Garage](visor-garage.png)

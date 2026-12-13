@@ -4,6 +4,8 @@ Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. 
 
 ## Try a shop floor
 
+![The F10 preview, with a simulated connection, shows Checkout crew on a shop floor](midnight/storm.png)
+
 1. Stand on foot near the middle of a wide, flat, empty area. Leave at least 2.5 meters of clear floor in every direction, plus room for the animals. Avoid shelves, doorways, walls and stairs.
 2. Open **F10 → Spawn → Wildlife**. Press **Up** from the first group to reach **Animal Storm**, then press **Enter / A**.
 3. Start with **Checkout crew**, **2 animals**, **Shop floor** and **15 seconds**. To change a setting, open it with **Enter / A**, use **Left / Right** or the D-pad, then confirm. **Esc / B** cancels the edit.
@@ -30,6 +32,7 @@ Each mix starts at the first entry. **2 animals** requests the first pair. **4 a
 - **Wave timer** starts when the plugin accepts the request and includes loading. Choose **15**, **30** or **60 seconds**. Changing a setting while a wave is running prepares the next wave.
 - **Stop & clear** cancels the queue and asks the game to remove only animals from that wave. A second wave must wait for cleanup. If the game leaves any behind, try **Stop & clear** again.
 - The plugin also ends the wave when the timer runs out, you enter a vehicle, your character changes or you move more than 6 meters from a shop wave or 15 meters from an outdoor wave.
+- Use **Stop & clear** before reloading a plugin. Reloading while a wave is in progress loses the handles the plugin needs for cleanup.
 
 ## Just one animal
 

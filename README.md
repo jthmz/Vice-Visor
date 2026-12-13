@@ -261,6 +261,18 @@ These four performance tools run locally. Download the raw file or open it from 
 
 ## After hours in the Garage
 
+### Midnight Customs and Dream Garage · development preview
+
+Press **F10 → G**. Take the **Violet Hour** Itali RSX into Midnight Customs. Try **Remix this build** until the colors click. Send it to the center bay, then pick a classic and a bike to flank it. The display goes into the lot where you're standing, so bring some space.
+
+![Dream Garage preview with three display bays and an open showroom option](docs/midnight/dream-neon.png)
+
+[Build a lineup](docs/midnight.md) · [Try Animal Storm](docs/animal-storm.md) · [Set up a shoot](docs/midnight.md#shoot-a-scene) · [Play your music](docs/vice-radio.md) · [Replay a performance recording](docs/recorder.md)
+
+*The F10 pictures here use the preview renderer and simulated game replies. The new features need the matching preview runner and story plugin. Live placement and visibility still need a play test.*
+
+### Movie cars
+
 ![A silver tuner coupe and a coral sport bike in a neon waterfront workshop at sunset](docs/art/after-hours-garage.jpg)
 
 *Concept art from the Vice Visor workshop. The menus below show the actual interface with a simulated story plugin.*
@@ -277,9 +289,9 @@ All 12 movie builds, including both motorcycles, start with **Acceleration → Q
 
 The 12 movie-inspired builds use models and parts already in the game. The studio draws a class illustration in the colors you chose. The real body shape, visible paint surfaces and available parts depend on the model. There are no replica decals or licensed car downloads.
 
-### Four looks for F10
+### F10 palettes
 
-Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pick a picture to see the full menu.
+Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Four favorites are shown below. The development preview adds **Carbon** and **Ocean Drive**.
 
 | Coast · Silver Rush | Sunset · Solar Flare |
 | :---: | :---: |
