@@ -72,6 +72,49 @@ fn shuffle_only_uses_distinct_civilian_presets_from_this_group() {
 }
 
 #[test]
+fn polar_bear_pins_resolve_without_rewriting_legacy_favorites() {
+    let root = std::env::temp_dir().join(format!("visor-polar-favorites-{}", std::process::id()));
+    let ini = root.join("settings.ini");
+    let dir = root.join("ram-assist");
+    let file = dir.join("spawn-favorites.txt");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&dir).unwrap();
+
+    let legacy = "crm_bear_polar_m_00\r\nunknown_future_model\r\n";
+    fs::write(&file, legacy).unwrap();
+    let mut browser = Browser::load(&ini);
+    assert_eq!(fs::read_to_string(&file).unwrap(), legacy);
+    assert_eq!(browser.saved.len(), 1);
+    let bear = browser.saved[0];
+    assert_eq!((bear.kind, bear.name), (4, "Polar bear"));
+    assert_eq!((bear.code, bear.key), ("crm_bear_polar_f_00", 0x2FFE_1F58_C74E_6F91));
+    assert_eq!(MODELS.iter().filter(|m| m.kind == 4).count(), 16);
+    assert_eq!(MODELS.iter().filter(|m| m.name == "Polar bear").count(), 1);
+
+    let car = *MODELS.iter().find(|m| m.code == "banshee").unwrap();
+    browser.toggle(&ini, car);
+    let mixed = format!("{legacy}banshee\r\n");
+    assert_eq!(fs::read_to_string(&file).unwrap(), mixed);
+    // A second writer has added the current spelling. A stale toggle must
+    // leave both records untouched until the favorites are reloaded.
+    let both = format!("{mixed}crm_bear_polar_f_00\r\n");
+    fs::write(&file, &both).unwrap();
+    browser.toggle(&ini, bear);
+    assert_eq!(fs::read_to_string(&file).unwrap(), both);
+    let mut browser = Browser::load(&ini);
+    assert_eq!(browser.saved, [bear, car]);
+    browser.toggle(&ini, bear);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unknown_future_model\r\nbanshee\r\n");
+    browser.toggle(&ini, bear);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unknown_future_model\r\nbanshee\r\ncrm_bear_polar_f_00\r\n");
+    assert_eq!(Browser::load(&ini).saved, [car, bear]);
+
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(dir).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
 fn offline_menu_to_plugin_and_back() {
     const CHILD: &str = "LARP_TEST_VICE_VISOR_MENU";
     let parent = std::env::var(CHILD).ok().map(|id| id.parse::<u32>().unwrap());

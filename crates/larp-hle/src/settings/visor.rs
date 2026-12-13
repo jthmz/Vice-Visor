@@ -135,6 +135,8 @@ impl Link {
                     1 if p.request.op == 32 => "God Mode updated for this character.".into(),
                     1 if p.request.op == 36 => "Health kit placed. Walk over the cross when hurt.".into(),
                     10 => "Could not read vehicle parts. Try another ride.".into(),
+                    16 if p.request.op == 2 => "Animal model unavailable on this game build.".into(),
+                    17 if p.request.op == 2 => "Animal model still loading. No spawn was sent.".into(),
                     11 if p.request.op == 2 => "Visibility unconfirmed. Check the area before spawning again.".into(),
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
                     1 => format!("Sent to game / {}", p.label),

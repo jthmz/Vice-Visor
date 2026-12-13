@@ -32,17 +32,22 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 
 **Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
 
-**Check the build in F10, then drive with F9.** In 0.3.1 all 12 movie presets, including the two bikes, use **Quick 5x** acceleration and **Headlights → On**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Try the same car at 1x, 2x and 5x](garage.md#how-to-check-your-acceleration-with-f9).
+**Check the build in F10, then drive with F9.** All 12 movie presets, including the two bikes, use **Quick 5x** acceleration and **Headlights → On**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Try the same car at 1x, 2x and 5x](garage.md#how-to-check-your-acceleration-with-f9).
 
-**Wildlife** uses the story plugin’s ped spawn request. Start on foot with a clear area. Animal behavior, loading and placement depend on the scene. [See the wildlife list](catalog.md).
+**Wildlife** · Stand on foot facing open, level ground. Try **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Choose **Ahead** and confirm once. [See all 16 animals and how older polar bear favorites work](catalog.md#wildlife).
 
 ### What if I hear the animal but can't see it?
 
-Earlier versions could report a successful spawn as soon as the game created an animal or civilian, even if it was hidden. As of 0.3.1, Vice Visor asks the game to show the new character and checks its visibility flag and model readiness on the next frame, then for up to two seconds if needed. The change applies to new spawns after restarting the game.
+Check the F10 status before trying again. In 0.3.2, Vice Visor gives the game about four seconds to load the selected animal before requesting a single spawn. Once the game creates an animal or civilian, the plugin asks the game to show it and checks visibility and readiness to draw for up to two seconds.
 
-If F10 says **Visibility unconfirmed**, check the area before spawning again. The game can finish loading the model later. The plugin never retries by creating a second animal. **Spawned** means both checks passed. A moving animal can still be behind you, underwater or out of sight.
+| F10 status | What to do |
+| --- | --- |
+| **Animal model unavailable on this game build** | Pick another animal. The game didn't recognize this model as a character. |
+| **Animal model still loading** | Give the game a moment, then try again. Vice Visor stopped before requesting a spawn. |
+| **Visibility unconfirmed** | Look around first. The game created the animal and it may appear late. Vice Visor won't create a second one automatically. |
+| **Spawned** | Both visibility checks passed. Look in the direction your character was facing. The animal may have moved behind you or underwater. |
 
-For a repeatable test, stand on level dry ground and face open space. Choose **Ahead**, then spawn one American black bear. For troubleshooting, look for the matching **ped model** line in `mods\ViceHook.log` beside the runner. It records a model key, elapsed milliseconds, the number of checks and the last visibility and readiness readings. A zero check count means it never reached the first check. Share only that line if needed.
+For troubleshooting, find the **wildlife** and **ped model** lines with the same request number in `mods\ViceHook.log` beside the runner. The first records the wait time, whether the model loaded and whether the game recognized it as a character. The second records the visibility checks. A count of zero means the request stopped before that step. Share only those two lines if needed.
 
 On a slope, Vice Visor checks for nearby ground at the chosen spot to keep small animals above the terrain. If the game cannot find the surface or reports a height difference of 4 meters or more, the original position is kept. Flat open ground works best.
 

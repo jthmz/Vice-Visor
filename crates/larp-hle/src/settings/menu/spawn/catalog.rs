@@ -316,7 +316,7 @@ pub(super) const MODELS: &[Model] = &[
 
     model(4, "Wild mammals", "American black bear", "crm_bear_blackamerican_m_00", 0x77DC_3510_037D_CE9B),
     model(4, "Wild mammals", "Coyote", "crm_coyote_m_00", 0xDF44_DF51_98CA_F527),
-    model(4, "Wild mammals", "Polar bear", "crm_bear_polar_m_00", 0xA10C_2CC4_0A89_9475),
+    model(4, "Wild mammals", "Polar bear", "crm_bear_polar_f_00", 0x2FFE_1F58_C74E_6F91),
     model(4, "Wild mammals", "Wild boar", "crm_boar_wild_m_00", 0x63CD_79FA_8E9A_2350),
 
     model(4, "Snakes", "Burmese python", "crr_snake_pythonburmese_m_00", 0xF5D2_68E5_D381_D898),
@@ -393,6 +393,21 @@ mod tests {
                 .count();
             assert_eq!(count, 4, "{group}");
         }
+    }
+
+    #[test]
+    fn every_wildlife_pick_uses_the_plugins_streaming_path() {
+        let source = include_str!("../../../../../../plugins/vice-visor/wildlife.hpp");
+        let (_, table) = source.split_once("animal_keys[] = {").unwrap();
+        let (table, _) = table.split_once("};").unwrap();
+        let native: HashSet<_> = table
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("0x"))
+            .map(|key| u64::from_str_radix(key.split_once("ull").unwrap().0, 16).unwrap())
+            .collect();
+        let menu: HashSet<_> = MODELS.iter().filter(|m| m.kind == 4).map(|m| m.key).collect();
+        assert_eq!(menu.len(), 16);
+        assert_eq!(menu, native);
     }
 
     #[test]

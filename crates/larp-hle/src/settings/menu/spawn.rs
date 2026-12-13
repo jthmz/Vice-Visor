@@ -39,6 +39,17 @@ pub(super) struct Browser {
     garage: garage::Garage,
 }
 
+const FAVORITES_LIMIT: usize = 16 * 1024;
+
+// Resolve older pins in memory. Keep their original spelling on disk until
+// the player explicitly removes the favorite.
+fn favorite_code(line: &str) -> &str {
+    match line.trim() {
+        "crm_bear_polar_m_00" => "crm_bear_polar_f_00",
+        code => code,
+    }
+}
+
 impl Browser {
     pub(super) fn load(ini: &Path) -> Self {
         let file = ini.with_file_name("ram-assist").join("spawn-favorites.txt");
@@ -46,14 +57,15 @@ impl Browser {
             garage: garage::Garage::load(ini),
             ..Browser::default()
         };
-        if file.metadata().is_ok_and(|m| m.len() > 16 * 1024) {
+        if file.metadata().is_ok_and(|m| m.len() > FAVORITES_LIMIT as u64) {
             b.locked = true;
             return b;
         }
         match read_settings(&file) {
             Ok(Some(data)) => {
                 for line in data.lines() {
-                    if let Some(m) = MODELS.iter().find(|m| m.code == line.trim())
+                    let code = favorite_code(line);
+                    if let Some(m) = MODELS.iter().find(|m| m.code == code)
                         && !b.saved.contains(m)
                     {
                         b.saved.push(*m);
@@ -89,10 +101,22 @@ impl Browser {
         } else {
             next.push(m);
         }
-        let data = next
-            .iter()
-            .map(|n| format!("{}\n", n.code))
-            .collect::<String>();
+        // Edit just this pin. Preserve unknown codes and remove both aliases
+        // when an old and a new polar bear entry refer to the same favorite.
+        let previous = self.previous.as_deref().unwrap_or_default();
+        let data = if removed {
+            previous
+                .split_inclusive('\n')
+                .filter(|line| favorite_code(line) != m.code)
+                .collect::<String>()
+        } else {
+            let newline = if previous.contains("\r\n") { "\r\n" } else { "\n" };
+            let separator = if previous.is_empty() || previous.ends_with('\n') { "" } else { newline };
+            format!("{previous}{separator}{}{newline}", m.code)
+        };
+        if data.len() > FAVORITES_LIMIT {
+            return "Spawn favorites full. Remove a favorite first.";
+        }
         let dir = ini.with_file_name("ram-assist");
         if std::fs::create_dir_all(&dir)
             .and_then(|_| {

@@ -75,7 +75,7 @@ This is why I'd keep the RAM setting steady for that first graphics test. If fra
 The easiest setup uses a working Americas Launcher installation, your own game files and **offline story build 1.0.2.1** for the story controls. Launch VODKA normally once. Close the game and back up your saves and any custom runner or plugin you want to keep.
 
 1. **Check ViceHook.** The complete installer requires [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) separately. Follow the [hash and folder instructions](docs/install.md#verify-vicehook-090) for `bin\ViceHook.dll`. You can skip its trainer.
-2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** asset. For version 0.3.1, choose **Vice-Visor-0.3.1-source.zip**.
+2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** asset. For version 0.3.2, choose **Vice-Visor-0.3.2-source.zip**.
 3. **Double-click Install Vice Visor.cmd** as the Windows user who set up Americas Launcher. Setup checks the game path and runtime, verifies the signed release manifest and both file hashes, backs up the previous pair and creates the shortcut.
 4. **Launch Vice Visor from your desktop.** Load story mode. Tap **F9** for readings and **F10** for the menu. Leave the timer alone unless you actually want to time something.
 
@@ -269,7 +269,7 @@ Once you're happy with the drive, give yourself a reason to take the long way ho
 
 ![F10 Movie cars showing the silver and blue Elegy and the collection of 12 builds](docs/visor-movies.png)
 
-**New in 0.3.1** · All 12 movie builds, including both motorcycles, start with **Acceleration → Quick 5x** and **Headlights → On**. Check **Power**, **Rims** and **Lights** in the F10 preview before you spawn. Leave the Elegy parked, hop in when you're ready and tap **F9**. The speed in **mph and km/h** comes from the game. **Power 5x** is the acceleration setting. [Compare the same car at 1x, 2x and 5x](docs/garage.md#how-to-check-your-acceleration-with-f9).
+All 12 movie builds, including both motorcycles, start with **Acceleration → Quick 5x** and **Headlights → On**. Check **Power**, **Rims** and **Lights** in the F10 preview before you spawn. Leave the Elegy parked, hop in when you're ready and tap **F9**. The speed in **mph and km/h** comes from the game. **Power 5x** is the acceleration setting. [Compare the same car at 1x, 2x and 5x](docs/garage.md#how-to-check-your-acceleration-with-f9).
 
 **Missing tires on an old build?** [Spawn a fresh copy](docs/garage.md#why-did-my-tires-disappear). Vice Visor now keeps the vehicle's factory wheel positions and skips the old numbered wheel sets. You can still choose **Rims**.
 
@@ -301,7 +301,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 
 **First spawn** · Stand on foot in a clear, level spot. Face the open space. Select **F10 → Spawn → Vehicles → Sports & supercars → Banshee**. Check the proposed placement and seat. Confirm once more to send the request. The character's direction can differ from the camera. The game can decline a model.
 
-**Hear an alligator but can't see it?** Version 0.3.1 checks that new wildlife and civilians are visible to the game and ready to draw. If you see **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again. A model can finish loading late.
+**Polar bears in 0.3.2** · Open **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Your old favorite automatically selects the new model. For all [16 animals](docs/catalog.md#wildlife), Vice Visor now waits for the model to load before asking the game to create it. If F10 says **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again.
 
 | While F10 is open | What happens |
 | --- | --- |

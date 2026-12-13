@@ -55,6 +55,8 @@ For a first sighting, try an **American alligator** near the water or a **Florid
 | Wild mammals | American black bear, coyote, polar bear, wild boar |
 | Snakes | Burmese python, Eastern coral snake, Eastern diamondback, Florida cottonmouth |
 
+**Already pinned a polar bear?** In 0.3.2, **Wild mammals → Polar bear** uses the female model (`crm_bear_polar_f_00`). Vice Visor recognizes the old code (`crm_bear_polar_m_00`) as the same favorite. You can keep your pin and leave the file alone. [How wildlife loading works](spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
+
 ![Alligator placement confirmation in the Wildlife menu](visor-wildlife.png)
 
 *Offline renderer preview. The status line is simulated. A successful spawn request depends on your running game.*

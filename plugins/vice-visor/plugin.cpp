@@ -18,6 +18,7 @@ Ped local_player() {
 }
 
 #include "spawn.hpp"
+#include "wildlife.hpp"
 
 using Poll = Request (*)(uint32_t state, uint32_t finished, int result);
 Poll poll = nullptr;
@@ -59,12 +60,20 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
     if (r.op >= 1 && r.op <= 3) {
         Entity out{};
         PedVisibility check{};
-        const int result = create(r, p, &out, &check);
+        StreamReport stream{};
+        const int result = create_streamed(r, p, &out, &check, stream);
+        if (stream.wildlife) {
+            char data[160]{};
+            std::snprintf(data, sizeof(data),
+                "Vice Visor / request %u / wildlife %016llX / load %u ms / loaded %d / ped %d",
+                r.id, static_cast<unsigned long long>(stream.key), stream.elapsed_ms, stream.loaded, stream.ped);
+            logLine(data);
+        }
         if (r.op == 2) {
             char info[160]{};
             std::snprintf(info, sizeof(info),
                 "Vice Visor / request %u / ped model %016llX / checks %u / %u ms / visible %d / ready %d / result %d",
-                r.id, static_cast<unsigned long long>(r.value), check.checks, check.elapsed_ms,
+                r.id, static_cast<unsigned long long>(stream.key), check.checks, check.elapsed_ms,
                 check.visible, check.ready, result);
             logLine(info);
         }
