@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RAM Assist Lab · VODKA</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1419;--card:#101f26;--rule:#284048;--ink:#edf7f6;--muted:#a3bac0;--mint:#72e5c4;--amber:#ffab6b;--mono:Consolas,'Courier New',monospace}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(ellipse at 22% -10%,#15323a,transparent 55%),var(--bg);color:var(--ink);font:15px/1.5 'Segoe UI',Arial,sans-serif}
+main{max-width:1200px;margin:auto;padding:26px 38px 50px}
+header,.actions,.line,.filters,.source{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line,.source{justify-content:space-between}
+header{padding-bottom:21px;border-bottom:1px solid var(--rule)}
+.brand,.tag,th,.mono{font:600 12px/1.45 var(--mono);letter-spacing:1.6px;text-transform:uppercase}
+.brand{font-size:14px}
+.brand b{color:var(--mint)}
+.bars{display:inline-block;width:27px;height:17px;vertical-align:-3px;background:repeating-linear-gradient(90deg,var(--amber) 0 5px,transparent 5px 10px);margin-right:10px;transform:skewX(-14deg)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(32px,4vw,48px);line-height:1.15;letter-spacing:-1.7px;margin:26px 0 8px}
+h2{font-size:20px;letter-spacing:-.45px}
+p,.muted,summary{color:var(--muted)}
+.tag{color:var(--muted)}
+button,select,input{font:600 14px 'Segoe UI',Arial;color:var(--ink);background:#152c34;border:1px solid #375561;border-radius:7px;padding:9px 13px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #eec58e;outline-offset:3px}
+button:hover,select:hover{background:#24444e}
+button:disabled{opacity:.48;cursor:default}
+.primary,.primary:hover{background:var(--mint);color:#0d2523;border-color:var(--mint)}
+input[type=number]{width:85px}
+input[type=checkbox]{accent-color:var(--mint);width:17px;height:17px;vertical-align:middle}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:23px 0 14px}
+.source,.card{border:1px solid var(--rule);border-radius:13px;background:var(--card);padding:18px 21px}
+.source{border-left:4px solid currentColor;flex-wrap:nowrap}
+.a{color:var(--mint)}
+.b{color:var(--amber)}
+.source strong{font-size:17px}
+.source p{font-size:13px}
+.source button{flex-shrink:0}
+.filters{gap:14px 19px;margin:17px 0;color:var(--muted);font-size:14px}
+.filters label{display:flex;align-items:center;gap:7px}
+.card{margin-top:14px}
+.plot{margin-top:15px;min-height:160px;position:relative}
+svg{display:block;width:100%;font:13px var(--mono);overflow:visible}
+#cursor{font:13px/1.6 var(--mono);min-height:22px;color:var(--muted);margin:5px 0 0 4px}
+#notice{margin-top:13px;color:#ffcd99;font-size:14px}
+#notice:empty{display:none}
+.tablebox{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{border-bottom:1px solid var(--rule);padding:10px;text-align:right}
+th{color:var(--muted);padding-top:17px}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+td:not(:first-child){font-family:var(--mono)}
+tr:last-child td{border:0}
+td small{color:var(--muted);margin-left:5px}
+details{margin:20px 0}
+summary{cursor:pointer;font-weight:600}
+details p{margin-top:9px;max-width:920px}
+footer{padding-top:15px;border-top:1px solid var(--rule);color:var(--muted);font-size:13px}
+#error{color:#ffb493}
+.source.drag{background:#24474f}
+.pill{border:1px solid currentColor;padding:4px 9px;border-radius:6px;font:12px var(--mono)}
+@media(max-width:780px){main{padding:18px 14px}
+.cols{grid-template-columns:1fr}
+.source,.card{padding:15px 12px}
+header{gap:13px}
+.plot{min-height:0}
+button,select,input{font-size:13px}
+td{padding:9px 6px}
+svg{font-size:15px}
+.filters{align-items:flex-start}
+.line{gap:8px}
+}
+
+svg{font-variant-numeric:tabular-nums}
+#insight:empty{display:none}
+</style></head>
+<body><main>
+<header><div class="brand"><i class="bars"></i>VODKA <b>/ RAM Assist Lab</b></div><div class="actions"><button id="demo">Load demo</button><button id="clear">Clear</button><button class="primary" id="save">Export timing CSV</button></div></header>
+<div class="line"><h1>Run comparison</h1><span class="pill a" id="state">Offline</span></div>
+<p>Drop a VODKA game.log on each run. Your files stay in this browser tab.</p>
+<div class="cols">
+<section class="source a" id="slot0"><div><strong>A &nbsp; Baseline</strong><p id="label0">Choose a log to start</p></div><input hidden type="file" id="file0" accept=".log,.txt"><button id="pick0">Open A</button></section>
+<section class="source b" id="slot1"><div><strong>B &nbsp; Comparison</strong><p id="label1">Add a second run</p></div><input hidden type="file" id="file1" accept=".log,.txt"><button id="pick1">Open B</button></section>
+</div>
+<p id="error" role="alert"></p>
+<div class="filters">
+<label><input id="play" type="checkbox" checked> 500+ draws per frame</label>
+<label>Skip <input type="number" id="skip" value="0" min="0" max="86400" step="5"> sec</label>
+<label>Range <select id="range"><option value="0">All remaining</option><option value="60">60 seconds</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></label>
+<button id="split" disabled>Split A at last change</button><button id="undo" hidden>Undo split</button>
+<label id="chooser" hidden>Compare <select id="pair"></select></label>
+</div>
+<section class="card"><div class="line"><h2>Frame timing <span class="muted">/ ms</span></h2><div class="actions"><b class="a">● A</b> <b class="b">● B</b>
+<select id="metric" aria-label="Chart metric"><option value="p99">99th percentile</option><option value="p95">95th percentile</option><option value="median">Median</option><option value="worst">Longest interval</option></select></div></div>
+<div id="plot" class="plot"></div><div id="cursor" aria-live="polite"></div>
+<p id="insight" style="color:var(--mint);margin-top:10px"></p><p id="notice"></p></section>
+<section class="card"><div class="line"><h2>Timing and memory</h2><span class="tag">B minus A</span></div>
+<div class="tablebox"><table><thead><tr><th>Measure</th><th class="a">Run A</th><th class="b">Run B</th><th>Change</th></tr></thead><tbody id="summary"></tbody></table></div></section>
+<details open><summary>How to read this report</summary>
+<p>Each point is one VODKA timing window, usually about five seconds. Lower frame times are better. The summary uses the median of each window statistic. A median of window P99s cannot recover the P99 of every frame in a session.</p>
+<p>Timing comes from the application’s present intervals. The graph does not measure display latency. The draw filter is a rough way to exclude loading screens. Time starts at the first matching window. Gaps may contain excluded samples.</p>
+<p>File hit rate and reuse need at least two archive counter samples within a stable selection. VRAM values are sampled peaks. A dash means the log does not support the calculation. Suggestions use sampled values. The 75% Guard and 90% occupancy checks are prompts for testing. They never change a setting. Compare the same route and settings across repeated runs. A single comparison cannot establish cause.</p></details>
+<footer>VODKA RAM Assist · Joe Martin &nbsp; / &nbsp; Local analysis only. CSV contains numeric timing data and A/B labels.</footer>
+</main>
+<script id="logic">
+'use strict';
+// Keep only numbers. Exclude source paths, timestamps, user names and raw log lines.
+function parseLog(raw) {
+  const frames = [], memory = [], cache = [], changes = [];
+  let time = 0, start = null, pending = null, width = 0, height = 0, generation = 0;
+  function number(row, field) {
+    const v = new RegExp('(?:^|\\s)' + field + '=(\\d+)(?:\\s|$)').exec(row);
+    return v && Number.isSafeInteger(Number(v[1])) ? Number(v[1]) : null;
+  }
+  for (let line of raw.split(/\r?\n/)) {
+    if (line.length > 32768) continue;
+    line = line.replace(/\x1b\[[\d;]*m/g,'');
+    const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(line);
+    if (!stamp) continue;
+    const at = Date.parse(stamp[1]);
+    if (!Number.isFinite(at)) continue;
+    if (start === null) start = at;
+    time = Math.round((at-start)/10)/100;
+    if (line.includes('swap chain: presenting to a window')) {
+      width=number(line,'width')||0; height=number(line,'height')||0;
+    }
+    if (line.includes('frame generation: on')) generation = 1;
+    if (line.includes('RAM assist selection') || line.includes('RAM assist archive cache')) changes.push(time);
+    if (line.includes('card memory summary')) {
+      const used=number(line,'card_mb'), budget=number(line,'budget_mb'), target=number(line,'target_mb');
+      if (used!==null && budget>0)
+        memory.push({time,used,budget,target,level:number(line,'level'),active:/ram_cache=true/.test(line)?1:/ram_cache=false/.test(line)?0:null,guard:number(line,'extra_copy_reserve_mb')});
+    }
+    if (line.includes('RAM assist archive stats')) {
+      const s = {time,used:number(line,'file_used_mib'),cap:number(line,'file_cap_mib'),hits:number(line,'hits'),reads:number(line,'requests'),reused:number(line,'file_reused_mib')};
+      if(Object.values(s).every(Number.isFinite) && s.hits<=s.reads) cache.push(s);
+    }
+    if(line.includes('times between presents over')) {
+      const r=/over (\d+) frames: shortest [\d.]+ ms, median ([\d.]+), 95th percentile ([\d.]+), 99th ([\d.]+), longest ([\d.]+)/.exec(line);
+      pending=null;
+      if(r) {
+        const [count,median,p95,p99,worst]=r.slice(1).map(Number);
+        if(Number.isSafeInteger(count) && Number.isFinite(worst) && count>0 && median>0 && median<=p95 && p95<=p99 && p99<=worst) {
+          pending={time,count,median,p95,p99,worst,draws:null};
+          frames.push(pending);
+        }
+      }
+    } else if(pending && time>=pending.time && time-pending.time<2) {
+      const d=/([\d.]+) draws\/frame/.exec(line);
+      if(d && Number.isFinite(Number(d[1]))) {pending.draws=Number(d[1]);pending=null;}
+    }
+  }
+  if (!frames.length) throw Error('No VODKA timing windows found. Choose a game.log with frame statistics.');
+  if ([frames,cache,memory].some(rows=>rows.some((row,i)=>i && row.time<rows[i-1].time)) || changes.some((v,i)=>i && v<changes[i-1])) throw Error('The log contains overlapping sessions. Use a single run.');
+  return {frames,memory,cache,changes,width,height,generation};
+}
+function medianOf(values) {
+  const a=values.filter(Number.isFinite).sort((a,b)=>a-b), i=a.length>>1;
+  return a.length ? (a[i]+a[a.length-1-i])/2 : null;
+}
+function maxOf(rows, field) {
+  return rows.reduce((a,p)=>Number.isFinite(p[field])?Math.max(a??-Infinity,p[field]):a,null);
+}
+function summarize(run, play, skip, length) {
+  if(!run) return null;
+  const base=run.frames.filter(f=>!play || f.draws>=500);
+  if(!base.length) return null;
+  const from=base[0].time+skip, end=Math.min(base[base.length-1].time,from+(length||Infinity));
+  const inside=r=>r.time>=from && r.time<=end;
+  const frames=base.filter(inside);
+  if(!frames.length) return null;
+  const mem=run.memory.filter(inside), cache=run.cache.filter(inside);
+  const changes=run.changes.filter(t=>t>=from && t<=end).length + Number(new Set(mem.filter(m=>m.active!==null).map(m=>m.active+'-'+(m.guard>0))).size>1);
+  let hit=null,reused=null;
+  if (cache.length>=2 && !changes && cache.every((p,i)=>!i || (p.reads>=cache[i-1].reads && p.hits>=cache[i-1].hits && p.reused>=cache[i-1].reused))) {
+    const a=cache[0], b=cache[cache.length-1], dr=b.reads-a.reads, dh=b.hits-a.hits;
+    if (dr>0 && dh>=0 && dh<=dr && b.reused>=a.reused) {
+      hit=100*dh/dr; reused=b.reused-a.reused;
+    }
+  }
+  const label = cache.some(r=>r.cap>0) ? 'File cache' : 'Cache';
+  const mode = changes ? 'Changed' : mem.some(r=>r.guard>0) ? label+' + guard' : mem.some(r=>r.active===1) || cache.some(r=>r.cap>0) ? label : mem.length && mem.every(r=>r.active===0) ? 'Inactive' : 'Unknown';
+  return {frames,from,end,mode,changes,median:medianOf(frames.map(f=>f.median)),p95:medianOf(frames.map(f=>f.p95)),
+    p99:medianOf(frames.map(f=>f.p99)),worst:maxOf(frames,'worst'),samples:frames.length,
+    frameCount:frames.reduce((sum,x)=>sum+x.count,0),vram:maxOf(mem,'used'),
+    budgetPct:maxOf(mem.map(x=>({p:x.used/x.budget*100})),'p'),level:maxOf(mem,'level'),guard:maxOf(mem,'guard'),
+    occupancy:maxOf(cache.filter(r=>r.cap>0).map(r=>({p:100*r.used/r.cap})),'p'),
+    retained:maxOf(cache,'used'),cap:maxOf(cache,'cap'),hit,reused,width:run.width,height:run.height,generation:run.generation};
+}
+function cautions(a,b) {
+  const messages=[];
+  const both=[a,b].filter(Boolean);
+  if(!both.length) return ['No timing windows match. Include all scenes or lower the start offset.'];
+  if(both.some(r=>r.samples<12)) messages.push('Short sample. Aim for at least 12 timing windows per run.');
+  if(both.some(r=>r.changes)) messages.push('The cache setting changed during the selection. Use a stable range.');
+  if(both.length===1) messages.push('Select a second matching run for a comparison.');
+  if(both.some(r=>r.generation)) messages.push('Frame generation detected. These are application timings.');
+  if(a && b) {
+    if(a.width && b.width && (a.width!==b.width || a.height!==b.height)) messages.push('Output sizes differ.');
+    if(a.generation!==b.generation) messages.push('Frame generation was detected in only one log.');
+    if(Math.max(a.samples,b.samples)>1.2*Math.min(a.samples,b.samples)) messages.push('Window counts differ by more than 20%.');
+  }
+  return messages;
+}
+function exportRows(runs) {
+  const out=['run,elapsed_s,frames,median_ms,p95_ms,p99_ms,worst_ms,draws_per_frame'];
+  runs.forEach((r,i)=>{if(r) for(const f of r.frames) out.push([i?'B':'A',(f.time-r.from).toFixed(2),f.count,f.median,f.p95,f.p99,f.worst,f.draws].join(','));});
+  return out.join('\r\n')+'\r\n';
+}
+// Events for cache size and GPU placement can describe the same menu action.
+// Exclude the window crossing each boundary, as it can mix two settings.
+function segments(run) {
+  if (!run) return [];
+  const cuts=[];
+  for(const t of run.changes) {
+    if(!cuts.length || t-cuts[cuts.length-1].end>1) cuts.push({start:t,end:t});
+    else cuts[cuts.length-1].end=t;
+  }
+  if(!cuts.length) return [run];
+  const results=[];
+  let fi=0, mi=0, ci=0, lower=-Infinity;
+  for(const upper of [...cuts,{start:Infinity}]) {
+    const f=fi,m=mi,c=ci;
+    while(fi<run.frames.length && run.frames[fi].time<upper.start) fi++;
+    while(mi<run.memory.length && run.memory[mi].time<upper.start) mi++;
+    while(ci<run.cache.length && run.cache[ci].time<upper.start) ci++;
+    const frames=run.frames.slice(f,fi).filter(row=>row.time>lower);
+    if(lower!==-Infinity) frames.shift();
+    if(frames.length) results.push({...run,frames,changes:[],
+      memory:run.memory.slice(m,mi).filter(row=>row.time>lower),
+      cache:run.cache.slice(c,ci).filter(row=>row.time>lower)});
+    lower=upper.end;
+  }
+  return results;
+}
+function demoRun(b) {
+  const frames=[],memory=[],cache=[];
+  for(let i=0;i<48;i++) {
+    const time=i*5, median=16+Math.sin(i/3+b), p95=median+3+Math.cos(i/4);
+    const p99=p95+2+Math.sin(i/2)+((i+3*b)%13===5?12:0);
+    frames.push({time,count:300,median,p95,p99,worst:p99+4,draws:3000});
+    if(i%4===0) memory.push({time,used:12000+i*34,budget:22000,active:b,guard:0,level:0});
+    if(b && i%6===0) cache.push({time,used:i*120,cap:13312,hits:i*30,reads:i*100,reused:i*32});
+  }
+  return {frames,cache,memory,changes:[],width:2560,height:1440,generation:0};
+}
+function guidance(a,b) {
+  const r=b||a;
+  if(!r) return '';
+  const prefix=b?'B · ':'A · ';
+  if(r.changes) return prefix+'Separate the settings before drawing conclusions. Use Split A on one log or shorten the range.';
+  if(r.budgetPct>=100) return prefix+'At least one sample met or exceeded the DXGI budget. Repeat the route while watching residency and frame times. Try Guard separately.';
+  if(r.cap>0 && r.retained!==null) {
+    if(r.hit===null) return prefix+'File cache detected. Capture at least two archive reports with eligible requests to measure reuse.';
+    if(r.hit===0) return prefix+'No hits between the sampled counters. Revisit the same route before increasing capacity.';
+    if(r.occupancy>=90) return prefix+'File cache reached at least 90% of its active ceiling. Check F9 for repeat misses before moving up a size.';
+    return prefix+'The file cache served repeat requests and stayed below 90% in these samples. Keep this size for the next comparison.';
+  }
+  if(r.guard>0 && Number.isFinite(r.budgetPct) && r.budgetPct<75) {
+    return prefix+'Guard was enabled. Sampled VRAM stayed below 75% of budget. Try plain 16 GiB on a repeat route to isolate the file cache.';
+  }
+  return prefix+'No active file-cache sample in this range. Try a 16 GiB preset and record two laps with F9 enabled.';
+}
+</script>
+<script>
+const embedded = null;
+'use strict';
+const el=id=>document.getElementById(id);
+let runs=[null,null], summaries=[], original=null, parts=[], demo=false, snapshot=false;
+const versions=[0,0];
+function fmt(n,d=1,unit='') {
+  return Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+unit:'—';
+}
+function table() {
+  const rows=[];
+  function add(label,get,d=1,unit='') {
+    const values=summaries.map(r=>r?get(r):null);
+    const [a,b]=values;
+    const diff=Number.isFinite(a)&&Number.isFinite(b)?b-a:null;
+    const cells=values.map(v=>typeof v==='string'?v:fmt(v,d,unit));
+    cells.push((diff>0?'+':'')+fmt(diff,d,unit==='%'?' pp':unit));
+    rows.push('<tr><td>'+label+'</td>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>');
+  }
+  add('Detected mode',r=>r.mode);
+  add('Output',r=>r.width && r.height?r.width+' × '+r.height:null);
+  add('Timing windows',r=>r.samples,0);
+  add('Frames covered',r=>r.frameCount,0);
+  add('Window median',r=>r.median,2,' ms');
+  add('Window P95',r=>r.p95,2,' ms');
+  add('Window P99',r=>r.p99,2,' ms');
+  add('Longest interval',r=>r.worst,1,' ms');
+  add('Peak VRAM',r=>r.vram===null?null:r.vram/1024,2,' GiB');
+  add('Peak share of DXGI budget',r=>r.budgetPct,1,'%');
+  add('Peak guard reserve',r=>r.guard,0,' MiB');
+  add('Peak file cache',r=>r.retained,0,' MiB');
+  add('Peak file occupancy',r=>r.occupancy,1,'%');
+  add('Peak file ceiling',r=>r.cap,0,' MiB');
+  add('Eligible requests served from cache',r=>r.hit,1,'%');
+  add('File data reused',r=>r.reused,0,' MiB');
+  el('summary').innerHTML=rows.join('');
+}
+function chart() {
+  const plot=el('plot'), metric=el('metric').value;
+  const traces=summaries.map(r=>r?r.frames.map(f=>[f.time-r.from,f[metric]]):[]);
+  const width=Math.max(285,Math.round(plot.clientWidth)), height=230;
+  const maxTime=traces.reduce((v,t)=>Math.max(v,t.length?t[t.length-1][0]:0),1);
+  const maxValue=traces.reduce((v,t)=>t.reduce((n,p)=>Math.max(n,p[1]),v),0);
+  el('cursor').textContent='';
+  plot.onpointermove=null; plot.onpointerleave=null;
+  if(!maxValue) {
+    plot.innerHTML='<p style="text-align:center;padding:62px 0">Open a log or load the synthetic demo to explore timing windows.</p>';
+    return;
+  }
+  const top=Math.ceil(maxValue/4)*4, left=56, right=width-20;
+  const x=t=>left+(right-left)*t/maxTime, y=v=>height+12-height*v/top;
+  let svg='<svg role="img" aria-label="Timing windows in milliseconds by elapsed seconds" viewBox="0 0 '+width+' 280">';
+  for(let i=0;i<=4;i++) {
+    const v=top*i/4;
+    svg+='<path stroke="#2b424a" d="M'+left+' '+y(v)+'H'+right+'"/><text fill="#abc0c7" x="'+(left-9)+'" y="'+(y(v)+5)+'" text-anchor="end">'+v+'</text>';
+  }
+  const steps=width<530?2:5;
+  for(let i=0;i<=steps;i++) {
+    const t=maxTime*i/steps;
+    svg+='<text x="'+x(t)+'" y="268" fill="#abc0c7" text-anchor="middle">'+fmt(t,maxTime<5?1:0)+'s</text>';
+  }
+  traces.forEach((trace,i)=>{
+    if(!trace.length) return;
+    const color=i?'#ffab6b':'#72e5c4';
+    let path='';
+    for(let j=0;j<trace.length;j++) {
+      const [time,value]=trace[j], gap=!j||time-trace[j-1][0]>9;
+      path+=(gap?'M':'L')+x(time).toFixed(2)+' '+y(value).toFixed(2);
+      if(trace.length<100 || gap) svg+='<circle cx="'+x(time)+'" cy="'+y(value)+'" r="2.8" fill="'+color+'"/>';
+    }
+    svg+='<path fill="none" stroke="'+color+'" stroke-width="2.3" stroke-linejoin="round" d="'+path+'"/>';
+  });
+  plot.innerHTML=svg+'<path id="hair" stroke="#b8d0d6" opacity=".55" stroke-dasharray="4 4"/></svg>';
+  const reset=()=>{el('cursor').textContent='Move over the chart to inspect a window.';el('hair').setAttribute('d','');};
+  plot.onpointerleave=reset;
+  reset();
+  plot.onpointermove=e=>{
+    const rect=plot.getBoundingClientRect();
+    const t=Math.max(0,Math.min(1,((e.clientX-rect.left)*width/rect.width-left)/(right-left)))*maxTime;
+    el('hair').setAttribute('d','M'+x(t)+' 12V242');
+    el('cursor').textContent=traces.map((trace,i)=>{
+      const p=trace.reduce((a,b)=>!a || Math.abs(t-b[0])<Math.abs(t-a[0])?b:a,null);
+      return (i?'B  ':'A  ')+(p && Math.abs(p[0]-t)<=4?fmt(p[1],1,' ms')+' at '+fmt(p[0],1,'s'):'—');
+    }).join('   /   ');
+  };
+}
+function render() {
+  const skip=Math.min(86400,Math.max(0,Number(el('skip').value)||0));
+  const play=el('play').checked;
+  summaries=runs.map(r=>summarize(r,play,skip,Number(el('range').value)));
+  for(let i=0;i<2;i++) {
+    const r=summaries[i];
+    el('label'+i).textContent=r?r.mode+' · '+r.samples+' windows · '+fmt(r.end-r.from,0,'s span'):
+      runs[i]?'No matching windows':i?'Add a second run':'Choose a log to start';
+  }
+  el('state').textContent=demo?'Synthetic demo':snapshot?'Local snapshot':original?'Same session':'Offline';
+  el('save').disabled=!summaries.some(Boolean);
+  el('split').disabled=!!runs[1] || !runs[0] || segments(runs[0]).length<2;
+  el('undo').hidden=!original;
+  el('chooser').hidden=parts.length<3;
+  const tips=runs.some(Boolean)?cautions(...summaries):[];
+  if(original) tips.unshift('Same session. Scene changes and warm caches can affect both readings. The first timing window after each change is excluded.');
+  if(demo) tips.unshift('Synthetic example only. These values are invented for exploring the controls.');
+  if(runs.some((r,i)=>r && !summaries[i]) && summaries.some(Boolean)) tips.push('One run has no matching windows. Adjust the filters.');
+  el('notice').textContent=tips.join(' ');
+  el('insight').textContent=demo?'':guidance(...summaries);
+  table(); chart();
+}
+function pair(i) {
+  runs=parts.slice(i,i+2);
+  el('pair').value=String(i);
+  render();
+}
+function split() {
+  const list=segments(runs[0]);
+  if(list.length<2 || runs[1]) return;
+  original=runs[0]; parts=list;
+  el('pair').innerHTML=list.slice(1).map((_,i)=>'<option value="'+i+'">Periods '+(i+1)+' and '+(i+2)+'</option>').join('');
+  pair(list.length-2);
+}
+function resetData() {
+  original=null; parts=[]; demo=false; snapshot=false; runs=[null,null];
+  el('error').textContent='';
+}
+function restoreDefaults() {
+  versions[0]++; versions[1]++;
+  resetData(); el('skip').value=0; el('range').value='0'; el('play').checked=true; el('metric').value='p99';
+}
+async function read(i,file) {
+  if(!file) return;
+  const version=++versions[i];
+  try {
+    if(file.size>64*1024*1024) throw Error('Choose a single log of 64 MiB or less.');
+    const raw=await file.text();
+    if(versions[i]!==version) return;
+    const run=parseLog(raw);
+    if(demo || snapshot || original) resetData();
+    runs[i]=run; el('error').textContent=''; render();
+  } catch(err) {
+    if(versions[i]===version) el('error').textContent='Run '+(i?'B':'A')+' unchanged. '+(err.name==='Error'?err.message:'Could not open this file.');
+  }
+}
+for(let i=0;i<2;i++) {
+  const slot=el('slot'+i), file=el('file'+i);
+  el('pick'+i).onclick=()=>file.click();
+  file.onchange=()=>{read(i,file.files[0]); file.value='';};
+  slot.ondragover=e=>{e.preventDefault();slot.classList.add('drag');};
+  slot.ondragleave=()=>slot.classList.remove('drag');
+  slot.ondrop=e=>{e.preventDefault();slot.classList.remove('drag');read(i,e.dataTransfer.files[0]);};
+}
+el('play').onchange=el('skip').oninput=el('range').onchange=render;
+el('metric').onchange=chart;
+el('pair').onchange=()=>pair(Number(el('pair').value));
+el('split').onclick=split;
+el('undo').onclick=()=>{runs=[original,null];original=null;parts=[];render();};
+el('demo').onclick=()=>{restoreDefaults();demo=true;runs=[demoRun(0),demoRun(1)];render();};
+el('clear').onclick=()=>{restoreDefaults();render();};
+el('save').onclick=()=>{
+  const file=URL.createObjectURL(new Blob([exportRows(summaries)],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=file;a.download=demo?'synthetic-demo.csv':'vodka-timing.csv';
+  a.click();setTimeout(()=>URL.revokeObjectURL(file),1000);
+};
+window.addEventListener('resize',chart);
+if(embedded) {runs[0]=embedded;snapshot=true;}
+render();
+if(snapshot && !el('split').disabled) split();
+</script>
+</body></html>

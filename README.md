@@ -2,7 +2,7 @@
 
 # VODKA RAM Assist
 
-**A high-memory VODKA fork by [Joe Martin](https://github.com/jthmz)** · [Build](#build-this-fork) · [Choose a preset](#how-much-ram-should-i-give-it) · [Test it](#the-two-lap-test) · [Upstream documentation](UPSTREAM.md)
+**A high-memory VODKA fork by [Joe Martin](https://github.com/jthmz)** · [Build](#build-this-fork) · [Choose a preset](#how-much-ram-should-i-give-it) · [Test it](#the-two-lap-test) · [Lab](#put-two-laps-side-by-side) · [Research](docs/ram-assist-research.md) · [Upstream documentation](UPSTREAM.md)
 
 ## What do you do with 512 GB of RAM after work?
 
@@ -65,6 +65,19 @@ The last line is a suggestion. It never changes your settings. After at least 30
 
 After two minutes of light use with successful hits and no detected repeat misses, the advisor can suggest a smaller preset. It keeps only a bounded sample of recent evictions. Treat the advice as a reason to try a comparison, and let frame times decide.
 
+## Put two laps side by side
+
+**[RAM Assist Lab](tools/ram-assist-lab.html)** is a single offline HTML file. Download the raw file from GitHub and open it in a browser, or open it directly from your clone. Try **Load demo** for a synthetic example. There's no server, account or package installation.
+
+1. Save a copy of `game.log` after each run. AmericasLauncher users can look in `%LOCALAPPDATA%\AmericasLauncher\logs`.
+2. Open the baseline in **A** and the comparison in **B**. Choose the same stretch in both. Compare the median, P95, P99 or longest interval alongside sampled VRAM use, file occupancy and reuse.
+3. Changed settings while driving? Load that log in **A** alone, choose **Split A at last change** and switch between adjacent periods. Use this for exploration. A later stretch can benefit from a warm cache or simply be an easier scene.
+4. **Export timing CSV** for relative times and frame statistics. Raw paths and log lines stay out of the export. Keep the original logs private.
+
+The Lab summarizes the timing windows VODKA prints. Its P99 row is the median of window P99s. For a whole-run percentile or generated-frame analysis, see the [research and repeatable test plan](docs/ram-assist-research.md).
+
+**My favorite question for a 512 GB rig** is whether 16 GiB and 128 GiB give you the same second lap. If the smaller cache already holds the route, the useful answer might be to leave the other 112 GiB free.
+
 ## Build this fork
 
 Use Windows x64, rustup, Visual Studio C++ Build Tools, the Windows SDK and the DirectX Shader Compiler. The repository pins the Rust toolchain.
@@ -93,6 +106,10 @@ Manual `LARP_ARENA_KEEP` and `LARP_INFLATE_CACHE_MB` settings retain priority. A
 
 <details>
 <summary><strong>Run the automated tests</strong></summary>
+
+With Node.js and the Rust build tools installed, run `./scripts/check-ram-assist.ps1`. Add `-LabOnly` for the offline report checks alone. The optional `-Stress` flag requires sufficient physical RAM and commit headroom and verifies that the 4 GiB allocation actually ran.
+
+For Rust-only checks, use the following command.
 
 ```powershell
 cargo test --locked --lib -p larp-game -p larp-gpu -p larp-hle -- ram_assist settings:: cardmem:: pager:: modules::dstorage:: shadow::host_ram_floor ownedslab:: overlay::
