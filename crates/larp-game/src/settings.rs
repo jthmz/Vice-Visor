@@ -558,13 +558,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "ram_assist",
         page: Page::Picture,
         label: "RAM assist",
-        about: "Auto adjusts the file cache limit. Cache alone uses up to 3 GiB. Guard favors RAM for new buffer copies and may lower FPS.",
+        about: "Auto adapts to spare RAM. Smart tests reuse predictions on Auto. Cache uses up to 3 GiB. Guard may lower FPS.",
         target: Target::RamAssist,
         choices: &[
             c("cache", 1.0), c("16 GiB", 16.0), c("32 GiB", 32.0), c("64 GiB", 64.0), c("128 GiB", 128.0),
             c("cache + guard", 2.0), c("16 GiB + guard", 17.0), c("32 GiB + guard", 33.0),
             c("64 GiB + guard", 65.0), c("128 GiB + guard", 129.0),
-            c("auto", 4.0), c("auto + guard", 5.0), c("off", 0.0),
+            c("auto", 4.0), c("auto + guard", 5.0), c("smart", 6.0), c("off", 0.0),
         ],
         when: When::Now,
         env: None,
@@ -957,7 +957,7 @@ mod tests {
         assert_eq!(def.when, When::Now);
         assert!(!def.at_launch() && !def.ini_only() && !def.target.in_block());
         assert!(lines(def.about, 74) <= 2);
-        let codes = [1, 16, 32, 64, 128, 2, 17, 33, 65, 129, 4, 5, 0];
+        let codes = [1, 16, 32, 64, 128, 2, 17, 33, 65, 129, 4, 5, 6, 0];
         assert_eq!(def.choices.len(), codes.len());
         for (choice, code) in def.choices.iter().zip(codes) {
             assert_eq!(choice.value, f64::from(code), "{}", choice.text);

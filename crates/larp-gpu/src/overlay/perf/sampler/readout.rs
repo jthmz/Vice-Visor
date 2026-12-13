@@ -125,6 +125,7 @@ fn preset_name(preset: u8) -> String {
         2 => "Cache + Guard".into(),
         4 => "Auto".into(),
         5 => "Auto + Guard".into(),
+        6 => "Smart".into(),
         16 | 17 | 32 | 33 | 64 | 65 | 128 | 129 => {
             let guard = if preset & 1 != 0 { " + Guard" } else { "" };
             format!("{} GiB{guard}", preset & !1)
@@ -334,6 +335,7 @@ mod tests {
             (2, "Cache + Guard"),
             (4, "Auto"),
             (5, "Auto + Guard"),
+            (6, "Smart"),
             (16, "16 GiB"),
             (17, "16 GiB + Guard"),
             (32, "32 GiB"),

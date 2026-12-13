@@ -35,7 +35,7 @@ use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Tar
 
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PIN, PREV_PAGE, QUICK_KEY, RIGHT, ROUTE_KEY, TOGGLE, UP, input,
-    input_with_keys, SPAWN_KEY, PERFORMANCE_KEY, RAM_KEY,
+    input_with_keys, SPAWN_KEY, PERFORMANCE_KEY, RAM_KEY, GARAGE_KEY, RECALL_KEY, STUDIO_KEY,
 };
 
 /// An option's value: one of its choices, or `None`, the title's own (the
@@ -1227,7 +1227,7 @@ mod tests {
         for label in [
             "cache", "16 GiB", "32 GiB", "64 GiB", "128 GiB", "cache + guard",
             "16 GiB + guard", "32 GiB + guard", "64 GiB + guard", "128 GiB + guard",
-            "auto", "auto + guard", "off", "default",
+            "auto", "auto + guard", "smart", "off", "default",
         ] {
             press(CONFIRM);
             press(RIGHT);

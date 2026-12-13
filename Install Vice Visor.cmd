@@ -1,0 +1,47 @@
+@echo off
+setlocal DisableDelayedExpansion
+title Vice Visor - Offline story setup
+set "result=1"
+set "mode="
+if "%~1"=="" goto build
+if /i "%~1"=="--check" set "mode=--check"
+if /i "%~1"=="--console" goto build
+if /i "%~1"=="--build-check" goto build
+if not defined mode exit /b 2
+
+:build
+echo VICE VISOR   /   Offline story setup
+set "compiler=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if not exist "%compiler%" goto unsupported
+if not defined TEMP goto finish
+set "src=%~dp0launcher\desktop"
+set "key=%~dp0launcher\ReleaseKey.xml"
+set "stage=%TEMP%\ViceVisor-Setup-%RANDOM%-%RANDOM%-%RANDOM%"
+mkdir "%stage%" || goto finish
+set "launcher=%stage%\ViceVisor-Launch.exe"
+set "setup=%stage%\ViceVisor-Setup.exe"
+"%compiler%" /nologo /target:winexe /optimize+ /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /resource:"%key%",ReleaseKey.xml /win32icon:"%src%\ViceVisor-Sunset.ico" /out:"%launcher%" "%src%\ViceVisor.cs" "%src%\Updates.cs"
+if errorlevel 1 goto clean
+"%compiler%" /nologo /target:exe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:Microsoft.CSharp.dll /resource:"%key%",ReleaseKey.xml /resource:"%launcher%",ViceVisor-Launch.exe /resource:"%src%\ViceVisor-Sunset.ico",ViceVisor-Sunset.ico /out:"%setup%" "%~dp0installer\Setup.cs" "%~dp0installer\DesktopShortcut.cs" "%src%\Updates.cs"
+if errorlevel 1 goto clean
+if /i "%~1"=="--build-check" goto verified
+"%setup%" %mode%
+set "result=%errorlevel%"
+goto clean
+
+:verified
+set "result=0"
+
+:clean
+if exist "%setup%" del /q "%setup%"
+if exist "%launcher%" del /q "%launcher%"
+rmdir "%stage%"
+goto finish
+
+:unsupported
+echo Vice Visor requires 64-bit Windows and the .NET Framework 4 compiler.
+
+:finish
+if not "%result%"=="0" echo Setup stopped. Read the message above and docs\install.md for help.
+if "%~1"=="" pause
+exit /b %result%

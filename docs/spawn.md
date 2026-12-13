@@ -1,6 +1,8 @@
-# GTA 6 vehicle, NPC and prop spawner for VODKA
+# GTA 6 vehicles, motorcycles, wildlife and props for VODKA
 
 Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** menu. In Grand Theft Auto VI offline story mode, choose a car, bike, civilian or prop, check the placement, then confirm. The plugin targets **Windows x64, story build 1.0.2.1 and ViceHook 0.9.0**. Bring your own game files.
+
+[Garage and Movie cars](garage.md) · [All spawn categories](catalog.md) · [Windows installer](install.md)
 
 **Joe Martin** · [Project](../README.md) · [Build and install](#install-the-story-plugin) · [Performance and benchmarking](vice-visor.md)
 
@@ -23,9 +25,14 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
-| Vehicles | 48 | Sports cars, classics, pickups, bikes and city cars |
+| Vehicles | 205 | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| Wildlife | 16 | American alligator, Bengal tiger, panthers and snakes |
 | Civilian NPCs | 12 | A cyclist, barista or dock worker |
 | Props | 12 | A bench, suitcase or street sign |
+
+**Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
+
+**Wildlife** uses the story plugin’s ped spawn request. Start on foot with a clear area. Animal behavior, loading and placement depend on the scene. [See the wildlife list](catalog.md).
 
 An NPC is a person controlled by the game. A prop is an object you place in the scene. Picking a person adds a civilian and leaves your character alone. The [full catalog](../crates/larp-hle/src/settings/menu/spawn/catalog.rs) lists model names and keys.
 
@@ -37,19 +44,22 @@ Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A s
 
 | Tab | What you can do |
 | --- | --- |
-| **Vehicle** | Take the driver's seat to repair, wash, choose one of eight paints or six tints, set headlights or change acceleration. Try a newly spawned vehicle first. An owned vehicle can keep cosmetic changes. |
+| **Garage** | Press **G** to open saved builds, Movie cars and themes. **Q** recalls the last vehicle from the current session. |
+| **Vehicle** | Take the driver's seat to repair, wash, choose two paints, tint, neon, rims or wheels, set headlights or change acceleration. Try a newly spawned vehicle first. An owned vehicle can keep cosmetic changes. |
 | **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. Street profile opens Drive for crowd and traffic controls. |
 | **Player** | Pick a movement rate on foot. Freshen up removes dirt, wetness and stains. There is no wardrobe or character swap. |
 | **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. |
 | **Performance** | **P** opens picture settings. **R** jumps straight to [RAM Assist](ram-assist-explained.md). **F9** cycles through [live stats and frame times](vice-visor.md#how-to-show-fps-ram-and-vram-in-game). |
 | **Benchmark** | **End** opens the optional stopwatch, splits and saved checkpoints. |
-| **Drive, Controls, Untested** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
+| **Drive, Controls, Labs** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
 
 Normal restores the default rate. Acceleration applies to your current ride. Leaving the driver's seat ends it. Movement changes end when you enter a vehicle or switch characters. The options shown during selection show the available choices. They may differ from current game values. A message saying **Sent to game** means the game received an action. Story scenes can override it. Spawn success requires the SDK to return a valid entity that exists in the game.
 
 ## Install the story plugin
 
 The Windows x64 game integration targets **offline story build 1.0.2.1** and **ViceHook 0.9.0**. Make a backup of saves you care about before trying mods. Native plugins run with the same user permissions as the game. Use the [official ViceHook release](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). The settings menu, route timer and RAM cache work independently of the plugin.
+
+If you already use Americas Launcher with the supported ViceHook runtime, follow the [one-click setup](install.md). To build the plugin manually, use the following steps.
 
 1. [Build this fork's executable](../README.md#build-this-fork). From the project root in PowerShell, run `.\scripts\build-vice-visor-plugin.ps1`. It uses the installed Visual Studio x64 C++ tools and downloads the SDK headers and import library, then checks their hashes before use. To use the release ZIP's SDK offline, add `-SdkDir C:\path\to\SDK`.
 2. Compare the SHA-256 from `Get-FileHash .\ViceHook-0.9.0-windows-x64.zip` with the release digest. The ZIP used here was `3816da41e86a65f8e4149c56a2b759e54ff674dae5b39995fd063743f2fd771f`.

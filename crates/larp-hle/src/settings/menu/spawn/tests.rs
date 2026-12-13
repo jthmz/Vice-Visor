@@ -18,7 +18,7 @@ fn all_positions_and_option_ranges_fit() {
             }
         }
     }
-    for page in SPAWN..=PLAYER {
+    for page in [SPAWN, RIDE, WORLD, PLAYER] {
         for row in items(&b, page) {
             assert!(row.name.len() <= 31);
             assert!(row.value.len() <= 25);
@@ -26,7 +26,9 @@ fn all_positions_and_option_ranges_fit() {
             if let Action::Option(op, values) = row.action {
                 let n = match op {
                     10 | 11 => 1,
-                    12 => 8,
+                    12 | 17 | 19 => 8,
+                    16 => 4,
+                    18 => 14,
                     13 | 30 | 100 | 101 => 3,
                     14 | 102 => 2,
                     15 => 6,
@@ -118,13 +120,13 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[BACK, BACK, DOWN, CONFIRM, CONFIRM, CONFIRM, CONFIRM]);
     ack(poll(), 3);
     keys(&[
-        BACK, BACK, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, DOWN, CONFIRM, RIGHT, CONFIRM, DOWN,
-        CONFIRM, RIGHT, CONFIRM, UP, UP, UP, CONFIRM, CONFIRM, CONFIRM,
+        BACK, BACK, DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, DOWN, CONFIRM, RIGHT, CONFIRM,
+        DOWN, CONFIRM, RIGHT, CONFIRM, UP, UP, UP, CONFIRM, CONFIRM, CONFIRM,
     ]);
     let r = poll();
     assert_eq!(r.flags, 21);
     ack(r, 1);
-    keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
+    keys(&[RIGHT, RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), RIDE);
     let r = poll();
     assert_eq!(r.value, 1);
@@ -140,7 +142,7 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(poll().id, 0);
     press(TOGGLE);
     load(ini.clone());
-    keys(&[TOGGLE, DOWN, DOWN, DOWN, CONFIRM, PIN]);
+    keys(&[TOGGLE, DOWN, DOWN, DOWN, DOWN, DOWN, CONFIRM, PIN]);
     assert_eq!(fs::read_to_string(&favorite).unwrap(), "");
     assert_eq!(
         fs::read_to_string(&ini).unwrap(),
@@ -148,6 +150,99 @@ fn offline_menu_to_plugin_and_back() {
     );
     press(TOGGLE);
     fs::remove_file(favorite).unwrap();
+    // Read the driver's current car. An out-of-order reply, duplicate
+    // callback or unknown model must not save or replace anything.
+    let garage_path = root.join("ram-assist").join("garage.txt");
+    let capture = |key: u64, style: u32| {
+        press(CONFIRM);
+        let r = poll();
+        assert_eq!(r.op, 40);
+        assert!(!visor::snapshot(r.id + 1, key, style));
+        assert!(visor::snapshot(r.id, key, style));
+        assert!(!visor::snapshot(r.id, key, style));
+        ack(r, 40);
+        input(0, false);
+    };
+    keys(&[TOGGLE, GARAGE_KEY]);
+    assert_eq!(page(), GARAGE);
+    poll();
+    capture(0xABCD, 0);
+    assert!(!garage_path.exists());
+    capture(MODELS[0].key, 0x60007121);
+    let saved = fs::read_to_string(&garage_path).unwrap();
+    assert!(saved.contains("banshee 60007121"));
+    // Open the street cinema collection, edit the Skyline-inspired preset.
+    keys(&[DOWN, DOWN, CONFIRM]);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("movies");
+    press(CONFIRM);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("garage");
+    keys(&[DOWN, DOWN, CONFIRM, RIGHT]);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("paint");
+    keys(&[BACK, UP, UP, CONFIRM, RECALL_KEY]);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    let car = poll();
+    let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
+    assert_eq!(car.value, elegy.key);
+    assert_eq!(car.reserved, 0x60007121);
+    ack(car, 1);
+    press(RECALL_KEY);
+    let repeated = poll();
+    assert_eq!(
+        (repeated.value, repeated.reserved),
+        (car.value, car.reserved)
+    );
+    ack(repeated, 1);
+    keys(&[DOWN, CONFIRM]);
+    let two = fs::read_to_string(&garage_path).unwrap();
+    assert!(two.contains("elegy 60007121") && two.contains("banshee"));
+    keys(&[
+        GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
+    ]);
+    load(ini.clone());
+    keys(&[TOGGLE, GARAGE_KEY]);
+    assert_eq!(
+        state().as_ref().unwrap().menu.spawn.garage.theme(),
+        "Sunset"
+    );
+    press(UP);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("collection");
+    // Deleting requires explicit confirmation and must survive cancellation.
+    keys(&[CONFIRM, UP, CONFIRM, BACK]);
+    assert!(fs::read_to_string(&garage_path).unwrap().contains("elegy"));
+    keys(&[CONFIRM, CONFIRM]);
+    assert!(!fs::read_to_string(&garage_path).unwrap().contains("elegy"));
+    keys(&[SPAWN_KEY, DOWN, DOWN, DOWN, CONFIRM, CONFIRM, CONFIRM]);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("wildlife");
+    press(CONFIRM);
+    let animal = poll();
+    assert_eq!(
+        animal.value,
+        MODELS.iter().find(|m| m.kind == 4).unwrap().key
+    );
+    assert_eq!(animal.flags & 16, 0);
+    ack(animal, 2);
+    keys(&[BACK, BACK, UP, UP, UP, CONFIRM, DOWN, CONFIRM]);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("motorcycles");
+    keys(&[STUDIO_KEY, CONFIRM, CONFIRM]);
+    let bike = poll();
+    assert_eq!(
+        bike.value,
+        MODELS
+            .iter()
+            .find(|m| m.group == "Motorcycles")
+            .unwrap()
+            .key
+    );
+    ack(bike, 1);
+    press(TOGGLE);
+    fs::remove_file(garage_path).unwrap();
     fs::remove_file(ini).unwrap();
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();

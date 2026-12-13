@@ -30,6 +30,12 @@ pub extern "C" fn ViceVisorPollV1(state: u32, finished: u32, result: i32) -> lar
     larp_hle::settings::visor::poll(state, finished, result)
 }
 
+/// Accept a driver-seat snapshot only for the outstanding Garage request.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorRideV1(id: u32, key: u64, style: u32) -> u32 {
+    larp_hle::settings::visor::snapshot(id, key, style) as u32
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

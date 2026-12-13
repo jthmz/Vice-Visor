@@ -22,6 +22,7 @@ struct Pending {
     label: &'static str,
     since: Instant,
     sent: bool,
+    sample: Option<(u64, u32)>,
 }
 
 #[derive(Default)]
@@ -31,6 +32,8 @@ struct Link {
     next: u32,
     work: Option<Pending>,
     message: String,
+    recent: Option<(u64, u32)>,
+    captured: Option<(u64, u32)>,
 }
 
 impl Link {
@@ -82,6 +85,7 @@ impl Link {
             label,
             since: now,
             sent: false,
+            sample: None,
         });
         self.message.clear();
         Ok(())
@@ -93,7 +97,17 @@ impl Link {
         self.last = Some(now);
         if let Some(p) = self.work.as_mut() {
             if p.sent && done == p.request.id {
+                if p.request.op == 1 && matches!(result, 1 | 8 | 9) {
+                    self.recent = Some((p.request.value, p.request.reserved));
+                }
+                if p.request.op == 40 && result == 1 {
+                    self.captured = p.sample;
+                }
                 self.message = match result {
+                    1 if p.request.op == 40 && p.sample.is_some() => "Vehicle scan complete.".into(),
+                    1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
+                    9 => "Spawned. Some options did not apply. Power needs the driver seat.".into(),
+                    10 => "Could not read vehicle parts. Try another ride.".into(),
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
                     1 => format!("Sent to game / {}", p.label),
                     3 => "Get into a vehicle first.".into(),
@@ -126,6 +140,53 @@ pub fn poll(state: u32, done: u32, result: i32) -> Request {
     LINK.lock()
         .unwrap_or_else(|e| e.into_inner())
         .exchange(state, done, result, Instant::now())
+}
+
+/// No game pointers cross the ABI. Reject out-of-order or duplicate data.
+pub fn snapshot(id: u32, key: u64, style: u32) -> bool {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.expire(Instant::now());
+    if let Some(p) = link.work.as_mut()
+        && p.sent
+        && p.request.op == 40
+        && p.request.id == id
+        && key != 0
+        && p.sample.is_none()
+    {
+        p.sample = Some((key, style));
+        return true;
+    }
+    false
+}
+
+pub(super) fn take_capture() -> Option<(u64, u32)> {
+    LINK.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .captured
+        .take()
+}
+
+pub(super) fn recent() -> Option<(u64, u32)> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).recent
+}
+
+pub(super) fn vehicle(
+    value: u64,
+    flags: u32,
+    style: u32,
+    label: &'static str,
+) -> Result<(), &'static str> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).submit(
+        Request {
+            op: 1,
+            value,
+            flags,
+            reserved: style,
+            ..Request::default()
+        },
+        label,
+        Instant::now(),
+    )
 }
 
 pub(super) fn submit(

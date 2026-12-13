@@ -2,6 +2,12 @@
 //! Layout is in logical pixels, independent of the game's back buffer.
 mod art;
 mod canvas;
+mod icons;
+mod motors;
+mod style;
+#[cfg(test)]
+mod tests;
+use style::{Style, Subject};
 mod monitor;
 
 use super::{Band, Look, Panel, Picture, Row, Span, Tone, blend, palette, size, tone};
@@ -85,10 +91,12 @@ impl<'a> Menu<'a> {
     }
 
     fn draw(&self, c: &mut Canvas, h: i32) {
-        let p = palette();
-        art::banner(c);
+        let style = Style::new(self);
+        let p = style.p;
+        c.rect(0, 0, 952, h, p.bg);
+        art::banner(c, style);
         c.text("VICE", 92, 13, 77, 58, 31, 900, [248, 250, 255], LEFT);
-        c.text("VISOR", 168, 13, 108, 58, 31, 900, [78, 237, 196], LEFT);
+        c.text("VISOR", 168, 13, 108, 58, 31, 900, style.wordmark(), LEFT);
         for (x, key, label) in [(698, "F9", "Live stats"), (842, "F10", "Close")] {
             c.tile(x, 29, 42, 28, 6, [46, 50, 84]);
             c.text(key, x, 29, 42, 28, 15, 700, [234, 238, 255], CENTER);
@@ -124,12 +132,12 @@ impl<'a> Menu<'a> {
             x += width;
         }
         c.text(first(self.intro), 26, 133, 507, 39, 16, 600, p.fg, LEFT);
-        if let Some(count) = self.intro.spans.get(1) {
+        if let Some(count) = self.intro.spans.get(1).filter(|s| s.column < 76) {
             c.text(&count.text, 538, 133, 60, 39, 14, 600, p.fg_muted, RIGHT);
         }
         let step = self.height();
         for (i, row) in self.rows.iter().enumerate() {
-            self.item(c, row, LIST_TOP + step * i as i32, step, i);
+            self.item(c, style, row, LIST_TOP + step * i as i32, step, i);
         }
         if self.rows.is_empty() {
             c.text(
@@ -155,7 +163,7 @@ impl<'a> Menu<'a> {
                 CENTER,
             );
         }
-        self.inspector(c);
+        self.inspector(c, style);
         let footer = h - 54;
         c.rect(20, footer - 38, 912, 1, p.border);
         let mut status = String::new();
@@ -172,7 +180,7 @@ impl<'a> Menu<'a> {
             color = tone(r.spans[0].tone);
         }
         if status.is_empty() {
-            status="S   Spawn          P   Performance          Home   Favorites          End   Benchmark".into();
+            status = "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark".into();
         }
         let dot = if status.ends_with("/ connected") {
             p.accent
@@ -185,18 +193,18 @@ impl<'a> Menu<'a> {
         c.tile(25, footer - 23, 8, 8, 4, dot);
         c.text(&status, 46, footer - 37, 888, 36, 15, 600, color, LEFT);
         c.rect(0, footer, 952, 54, p.bg_elevated);
-        keys(c, self.keys, footer + 12);
+        keys(c, style, self.keys, footer + 12);
     }
 
-    fn item(&self, c: &mut Canvas, row: &Row, y: i32, step: i32, index: usize) {
-        let p = palette();
+    fn item(&self, c: &mut Canvas, style: Style, row: &Row, y: i32, step: i32, index: usize) {
+        let p = style.p;
         let active = selected(row);
         let large = step >= 38;
         let ht = step - if large { 6 } else { 1 };
         let label = first(row);
         let favorite = row.spans.iter().any(|s| s.column == 0) || label.starts_with("* ");
         if active {
-            art::selection(c, y, ht);
+            art::selection(c, style, y, ht);
         } else if large || index % 2 == 0 {
             c.tile(18, y, 586, ht, 6, p.bg_elevated);
         }
@@ -207,7 +215,36 @@ impl<'a> Menu<'a> {
             p.fg_muted
         };
         let val = if active { p.bg } else { p.accent };
-        if favorite {
+        let value = row.spans.iter().find(|s| s.column == 34);
+        let icon = self.extra()
+            && matches!(
+                self.page(),
+                "Spawn" | "Vehicle" | "Garage" | "World" | "Player"
+            );
+        if icon {
+            let icon = if favorite {
+                icons::Icon::Star
+            } else {
+                let group = value.map_or("", |s| s.text.as_str());
+                icons::kind(label, self.row_subject(label, group, active))
+            };
+            let color = if active {
+                fg
+            } else if favorite {
+                p.warn
+            } else {
+                p.fg_muted
+            };
+            icons::draw(
+                c,
+                icon,
+                42,
+                y + ht / 2,
+                1,
+                color,
+                if active { p.accent } else { p.bg_elevated },
+            );
+        } else if favorite {
             c.text(
                 "★",
                 20,
@@ -250,10 +287,10 @@ impl<'a> Menu<'a> {
             }
             return;
         }
-        let value = row.spans.iter().find(|s| s.column == 34);
         let action = row.spans.iter().find(|s| s.column == 60);
         let label_size = if large { 18 } else { 16 };
-        let available = (426 - c.measure(label, label_size, 600)).clamp(135, 356);
+        let label_x = if icon { 65 } else { 43 };
+        let available = (476 - label_x - c.measure(label, label_size, 600)).clamp(122, 355);
         let value_size = if value.is_some_and(|s| c.measure(&s.text, 16, 600) > available - 3) {
             14
         } else {
@@ -265,9 +302,9 @@ impl<'a> Menu<'a> {
         let left = 486 - value_w;
         c.text(
             label.trim_start_matches("* "),
-            43,
+            label_x,
             y,
-            left - 48,
+            left - label_x - 5,
             ht,
             label_size,
             600,
@@ -326,8 +363,77 @@ impl<'a> Menu<'a> {
             .is_some_and(|s| s.tone == Tone::Text)
     }
 
-    fn inspector(&self, c: &mut Canvas) {
-        let p = palette();
+    fn inspector(&self, c: &mut Canvas, style: Style) {
+        let p = style.p;
+        if self.extra()
+            && matches!(
+                self.page(),
+                "Spawn" | "Vehicle" | "Garage" | "World" | "Player"
+            )
+            && let Some(active) = self.rows.iter().find(|r| selected(r))
+        {
+            let label = first(active).trim_start_matches("* ");
+            let value = active
+                .spans
+                .iter()
+                .find(|s| s.column == 34)
+                .map_or("", |s| s.text.as_str());
+            let action = active
+                .spans
+                .iter()
+                .find(|s| s.column == 60)
+                .map_or("", |s| s.text.as_str());
+            let subject = self.subject(label, value);
+            let about = self
+                .details
+                .iter()
+                .take(3)
+                .map(first)
+                .collect::<Vec<_>>()
+                .join(" ");
+            c.tile(620, 146, 314, 391, 12, p.bg_elevated);
+            art::scene(c, style, subject);
+            let title_size = (16..=24)
+                .rev()
+                .find(|&size| c.measure(label, size, 700) <= 276)
+                .unwrap_or(16);
+            c.text(label, 638, 331, 278, 35, title_size, 700, p.fg, LEFT);
+            let about = about.trim();
+            // The action and value also appear on the active row. Prefer
+            // the complete instructions to repeating them in the sidebar.
+            let mut font = 16;
+            while font > 14 && c.wrapped_height(about, 278, font) > 107 {
+                font -= 1;
+            }
+            let show_action = c.wrapped_height(about, 278, font) <= 107;
+            let room = if show_action { 107 } else { 156 };
+            c.text(about, 638, 370, 278, room, font, 400, p.fg_muted, WRAP);
+            if !show_action {
+                return;
+            }
+            c.tile(636, 481, 282, 40, 7, p.surface);
+            let col = if action.ends_with('?') {
+                p.warn
+            } else {
+                p.accent
+            };
+            let action = action.to_ascii_uppercase();
+            let action_w = (c.measure(&action, 13, 700) + 4).min(110);
+            let action_x = if action == "CONFIRM" {
+                icons::draw(c, icons::Icon::Check, 651, 501, 1, col, p.surface);
+                665
+            } else {
+                649
+            };
+            let w = 899 - action_x - action_w;
+            let size = (13..=16)
+                .rev()
+                .find(|&size| c.measure(value, size, 600) <= w)
+                .unwrap_or(13);
+            c.text(&action, action_x, 481, action_w, 40, 13, 700, col, LEFT);
+            c.text(value, 905 - w, 481, w, 40, size, 600, p.fg, RIGHT);
+            return;
+        }
         c.tile(624, 150, 308, 387, 10, p.bg_elevated);
         c.tile(643, 170, 32, 4, 2, p.accent);
         c.tile(680, 170, 10, 4, 2, [255, 133, 157]);
@@ -430,9 +536,6 @@ impl<'a> Menu<'a> {
         } else if !assist {
             // The active action and value stay visible while editing.
             if let Some(r) = active {
-                if y < 332 {
-                    art::category(c, label);
-                }
                 let value = r
                     .spans
                     .iter()
@@ -461,17 +564,37 @@ impl<'a> Menu<'a> {
     }
 }
 
-fn keys(c: &mut Canvas, keys: &str, y: i32) {
-    let p = palette();
-    let groups = keys.split("  ").map(str::trim).filter(|s| !s.is_empty());
-    let mut x = 23;
-    for group in groups {
-        let (key, desc) = group.split_once(' ').unwrap_or((group, ""));
-        let w = c.measure(key, 14, 700) + 20;
-        let text = c.measure(desc, 15, 600) + 5;
-        c.tile(x, y, w, 30, 6, p.surface_hover);
-        c.text(key, x, y, w, 30, 14, 700, p.fg, CENTER);
-        c.text(desc, x + w + 8, y, text, 30, 15, 600, p.fg_muted, LEFT);
-        x += w + text + 28;
+fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
+    let p = style.p;
+    let groups: Vec<_> = keys
+        .split("  ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.split_once(' ').unwrap_or((s, "")))
+        .collect();
+    let slots = (groups.len() as i32 - 1).max(1);
+    for font in (13..=15).rev() {
+        let widths: Vec<_> = groups
+            .iter()
+            .map(|(k, label)| {
+                (
+                    c.measure(k, font - 1, 700) + 20,
+                    c.measure(label, font, 600) + 5,
+                )
+            })
+            .collect();
+        let free = 906 - widths.iter().map(|&(w, t)| w + t + 8).sum::<i32>();
+        if free < 7 * slots && font > 13 {
+            continue;
+        }
+        let gap = (free / slots).clamp(4, 20);
+        let mut x = 23;
+        for (&(key, desc), (w, text)) in groups.iter().zip(widths) {
+            c.tile(x, y, w, 30, 6, p.surface_hover);
+            c.text(key, x, y, w, 30, font - 1, 700, p.fg, CENTER);
+            c.text(desc, x + w + 8, y, text, 30, font, 600, p.fg_muted, LEFT);
+            x += w + text + 8 + gap;
+        }
+        break;
     }
 }

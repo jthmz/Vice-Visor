@@ -145,6 +145,40 @@ impl Canvas {
         }
     }
 
+    pub fn oval(&self, x: i32, y: i32, rx: i32, ry: i32, color: Color) {
+        if rx <= 0 || ry <= 0 {
+            return;
+        }
+        // SAFETY: brush and clipping area belong to this bitmap.
+        unsafe {
+            SetDCBrushColor(self.dc, rgb(color));
+            Ellipse(
+                self.dc,
+                self.px(x - rx),
+                self.px(y - ry),
+                self.px(x + rx) + 1,
+                self.px(y + ry) + 1,
+            );
+        }
+    }
+
+    /// Short strokes for the small line icons. The native pen stays null.
+    pub fn stroke(&self, a: (i32, i32), b: (i32, i32), width: i32, color: Color) {
+        let ((ax, ay), (bx, by)) = (a, b);
+        let (vx, vy) = ((bx - ax) as f32, (by - ay) as f32);
+        let ratio = (width as f32 * 0.5) / vx.hypot(vy).max(1.);
+        let (dx, dy) = ((vy * ratio).round() as i32, (vx * ratio).round() as i32);
+        self.poly(
+            [
+                (ax + dx, ay - dy),
+                (bx + dx, by - dy),
+                (bx - dx, by + dy),
+                (ax - dx, ay + dy),
+            ],
+            color,
+        );
+    }
+
     pub fn poly<const N: usize>(&self, points: [(i32, i32); N], color: Color) {
         let pts = points.map(|(x, y)| POINT {
             x: self.px(x),
@@ -206,6 +240,32 @@ impl Canvas {
             GetTextExtentPoint32W(self.dc, text.as_ptr(), text.len() as i32, &mut result);
         }
         (result.cx as f32 / self.look.scale).ceil() as i32
+    }
+
+    /// Ask GDI to lay out exactly the same words, on the same scale, as
+    /// text(..., WRAP). This leaves room for help in long vehicle names.
+    pub fn wrapped_height(&mut self, text: &str, width: i32, size: i32) -> i32 {
+        if text.is_empty() || width <= 0 {
+            return 0;
+        }
+        self.font(size, 400);
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let mut bounds = RECT {
+            right: self.px(width),
+            ..Default::default()
+        };
+        // SAFETY: DT_CALCRECT writes only to bounds, and the input remains
+        // valid for the duration of this synchronous measurement.
+        unsafe {
+            DrawTextW(
+                self.dc,
+                text.as_ptr(),
+                text.len() as i32,
+                &mut bounds,
+                DT_CALCRECT | DT_NOPREFIX | DT_WORDBREAK,
+            );
+        }
+        (bounds.bottom as f32 / self.look.scale).ceil() as i32
     }
 
     #[allow(clippy::too_many_arguments)]

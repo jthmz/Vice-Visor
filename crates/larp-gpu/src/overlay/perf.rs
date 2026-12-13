@@ -370,6 +370,7 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
 }
 
 mod sampler {
+    mod insights;
     mod readout;
     use readout::{History, Readout, section};
 
@@ -834,10 +835,17 @@ mod sampler {
                 Some([one, _, _]) => line("1% low", rate_and_time(one), Tone::Value),
                 None => line("1% low", "-", Tone::Dim),
             });
-            data.rows(&mut rows, history, full);
             if !full {
+                data.rows(&mut rows, history, false);
                 return Panel { columns: COLUMNS, rows };
             }
+            // Reuse the exact readings shown below. The compact overlay never
+            // queries CPU threads, pipeline counts or the live insight.
+            let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+            let cpu = super::cpu_percent();
+            let [made, loaded, making, waiting] = crate::pipeline::host_counts();
+            insights::rows(&mut rows, self, data, busy, cpu, waiting);
+            data.rows(&mut rows, history, true);
             rows.push(section("FRAME TIMES", format!("{} frames", self.times.len())));
             // The frames' times, a bar each, the top of the graph the
             // longest (at least 33.3 ms, a frame at 30 fps); one more than
@@ -874,13 +882,12 @@ mod sampler {
                 }
             }
             // The card's last second, from the frame line.
-            let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !busy.is_nan() {
                 rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
             }
             // The processors: this process's share of all of them, and the
             // whole PC's (near 100% the PC is the limit, not the card).
-            if let Some((own, pc, busiest)) = super::cpu_percent() {
+            if let Some((own, pc, busiest)) = cpu {
                 let tone = if pc >= 90.0 { Tone::Fixed } else { Tone::Value };
                 rows.push(line("CPU", format!("{own:.0}%  PC {pc:.0}%"), tone));
                 if let Some(busiest) = busiest {
@@ -909,7 +916,6 @@ mod sampler {
             // Host pipelines made and loaded so far; and, while any is being
             // made, those being made now and those queued behind them (the
             // queue's count holds both).
-            let [made, loaded, making, waiting] = crate::pipeline::host_counts();
             rows.push(line("pipelines", format!("{}", made + loaded), Tone::Value));
             if waiting > 0 {
                 rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));

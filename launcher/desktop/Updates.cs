@@ -90,10 +90,11 @@ internal sealed class Updates
         }
     }
 
-    private static byte[] ReadLimited(string path, long max)
+    private static byte[] ReadLimited(string path, long max, bool allowEmpty=false)
     {
         using (var s=File.OpenRead(path)) {
-            if (s.Length<1 || s.Length>max) throw new InvalidDataException("Unexpected file size.");
+            if ((!allowEmpty && s.Length==0) || s.Length>max)
+                throw new InvalidDataException("Unexpected file size.");
             using (var r=new BinaryReader(s)) return r.ReadBytes((int)s.Length);
         }
     }
@@ -138,7 +139,7 @@ internal sealed class Updates
             throw new InvalidDataException("Release file check failed.");
     }
 
-    private static void Replace(string path, byte[] data)
+    private static void Replace(string path, byte[] data, bool createOnly=false)
     {
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try {
@@ -146,7 +147,7 @@ internal sealed class Updates
                 stream.Write(data,0,data.Length);
                 stream.Flush(true);
             }
-            if (File.Exists(path)) File.Replace(tmp,path,null);
+            if (!createOnly && File.Exists(path)) File.Replace(tmp,path,null);
             else File.Move(tmp,path);
         } finally {
             if (File.Exists(tmp)) File.Delete(tmp);
@@ -160,12 +161,15 @@ internal sealed class Updates
 
     internal bool Interrupted { get { return File.Exists(journal); } }
 
-    private void SavePrevious(byte[] oldRunner,byte[] oldPlugin,byte[] previous)
+    private void SavePrevious(byte[] oldRunner,byte[] oldPlugin,byte[] previous,byte[] next)
     {
         Directory.CreateDirectory(backup);
         Replace(Path.Combine(backup,"vodka.exe"),oldRunner);
         Replace(Path.Combine(backup,"ViceVisor.asi"),oldPlugin);
         Replace(Path.Combine(backup,"installed.json"),previous ?? new byte[0]);
+        // Recognize the signed destination even if power fails before installed.json
+        // changes. This lets recovery distinguish our plugin from an unrelated file.
+        Replace(Path.Combine(backup,"next.json"),next);
         string hashes=Digest(oldRunner)+"\n"+Digest(oldPlugin)+"\n"+Digest(previous ?? new byte[0]);
         Replace(Path.Combine(backup,"hashes.txt"),Encoding.ASCII.GetBytes(hashes));
         // No live files change until a complete recovery set exists.
@@ -178,18 +182,42 @@ internal sealed class Updates
             Replace(destination,bytes);
     }
 
+    private static void CheckRestorable(string path, byte[] before, long limit, long size, string hash)
+    {
+        if (!File.Exists(path)) return;
+        byte[] data=ReadLimited(path,limit);
+        if (Digest(data)!=Digest(before) && (data.LongLength!=size ||
+            !String.Equals(Digest(data),hash,StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Rollback stopped. A local copy of "+Path.GetFileName(path)+" has changed.");
+    }
+
     private void Restore()
     {
         RequireIdle();
         var a=ReadLimited(Path.Combine(backup,"vodka.exe"),134217728);
-        var b=ReadLimited(Path.Combine(backup,"ViceVisor.asi"),33554432);
-        var prior=File.ReadAllBytes(Path.Combine(backup,"installed.json"));
+        var b=ReadLimited(Path.Combine(backup,"ViceVisor.asi"),33554432,true);
+        var prior=ReadLimited(Path.Combine(backup,"installed.json"),MaxDescriptor,true);
         var hashes=File.ReadAllLines(Path.Combine(backup,"hashes.txt"));
         if (hashes.Length!=3 || hashes[0]!=Digest(a) || hashes[1]!=Digest(b) || hashes[2]!=Digest(prior))
             throw new InvalidDataException("The rollback files have changed.");
-        if (prior.Length>0) Authenticate(prior);
+        if (prior.Length>0) {
+            Release old=Authenticate(prior);
+            Verify(a,old.runnerBytes,old.runnerSha256);
+            Verify(b,old.pluginBytes,old.pluginSha256);
+        }
+        string target=Path.Combine(backup,"next.json");
+        // Old installations had no next.json and always backed up a real plugin.
+        if (!File.Exists(target) && b.Length==0)
+            throw new InvalidDataException("Missing first-install recovery descriptor.");
+        if (!File.Exists(target) && !Interrupted) target=current;
+        if (File.Exists(target)) {
+            var next=Authenticate(ReadLimited(target,MaxDescriptor));
+            CheckRestorable(runner,a,134217728,next.runnerBytes,next.runnerSha256);
+            CheckRestorable(plugin,b,33554432,next.pluginBytes,next.pluginSha256);
+        }
         Replace(journal,Encoding.ASCII.GetBytes("recover"));
-        RestoreFile(plugin,b);
+        if (b.Length==0) File.Delete(plugin);
+        else RestoreFile(plugin,b);
         RestoreFile(runner,a);
         if (prior.Length>0) Replace(current,prior);
         else File.Delete(current);
@@ -210,17 +238,38 @@ internal sealed class Updates
 
     internal string Refresh(bool network)
     {
+        return Apply(network,false);
+    }
+
+    // Only the explicit installer can add a first plugin. A missing plugin in
+    // a previously signed installation is a local change, never a blank slate.
+    internal string Install()
+    {
+        return Apply(true,true);
+    }
+
+    private string Apply(bool network,bool install)
+    {
         Recover();
-        if (File.Exists(Path.Combine(home,"updates-off"))) return "Updates paused.";
+        if (File.Exists(Path.Combine(home,"updates-off"))) {
+            if (install) throw new InvalidOperationException("Updates are paused.");
+            return "Updates paused.";
+        }
         RequireIdle();
         byte[] old=File.Exists(current) ? ReadLimited(current,MaxDescriptor) : null;
         Release prior=old==null ? null : Authenticate(old);
+        if (install && prior!=null) {
+            // Re-running setup must also notice local edits on the latest version.
+            Verify(ReadLimited(runner,134217728),prior.runnerBytes,prior.runnerSha256);
+            Verify(ReadLimited(plugin,33554432),prior.pluginBytes,prior.pluginSha256);
+        }
         var version=prior==null ? new Version(0,0,0) : new Version(prior.version);
         var pending=Path.Combine(home,"pending");
         var local=Path.Combine(pending,Descriptor);
         byte[] envelope=null;
         Release next=null;
-        if (File.Exists(local)) {
+        // The installer always asks for the published stable release.
+        if (!install && File.Exists(local)) {
             envelope=ReadLimited(local,MaxDescriptor);
             next=Authenticate(envelope);
             if (new Version(next.version)<=version) next=null;
@@ -229,12 +278,18 @@ internal sealed class Updates
         if (!staged) {
             if (!network) return "No staged update.";
             envelope=fetch(Releases+"latest/download/"+Descriptor,MaxDescriptor);
-            if (envelope==null) return "No stable release published.";
+            if (envelope==null) {
+                if (install) throw new InvalidOperationException("No stable release published.");
+                return "No stable release published.";
+            }
             next=Authenticate(envelope);
             if (new Version(next.version)<=version) return "Current version "+version+".";
         }
         var a=ReadLimited(runner,134217728);
-        var b=ReadLimited(plugin,33554432);
+        bool adding=install && prior==null && !File.Exists(plugin);
+        // Empty bytes are an absence marker in previous/ only. Never put a
+        // placeholder ASI in the game's mods folder, even on a failed download.
+        var b=adding ? new byte[0] : ReadLimited(plugin,33554432);
         // Respect a local rebuild or a different version installed by the
         // upstream launcher after the last successful signed installation.
         if (prior!=null) {
@@ -250,12 +305,15 @@ internal sealed class Updates
         Verify(asi,next.pluginBytes,next.pluginSha256);
         RequireIdle();
         Verify(File.ReadAllBytes(runner),a.Length,Digest(a));
-        Verify(File.ReadAllBytes(plugin),b.Length,Digest(b));
-        SavePrevious(a,b,old);
+        if (adding) {
+            if (File.Exists(plugin)) throw new IOException("A plugin appeared during installation.");
+        } else Verify(File.ReadAllBytes(plugin),b.Length,Digest(b));
+        SavePrevious(a,b,old,envelope);
         try {
             RequireIdle();
+            if (adding) Replace(plugin,asi,true);
             Replace(runner,binary);
-            Replace(plugin,asi);
+            if (!adding) Replace(plugin,asi);
             Verify(File.ReadAllBytes(runner),next.runnerBytes,next.runnerSha256);
             Verify(File.ReadAllBytes(plugin),next.pluginBytes,next.pluginSha256);
             if (!probe()) throw new InvalidDataException("The new runner failed its configuration check.");

@@ -34,6 +34,7 @@ struct Scene {
     bool fixed = false, washed = false;
     float body = 0, engine = 0, tank = 0;
     unsigned cleaned = 0;
+    int count = 0;
     uint32_t part = 0;
     Hash weather = 0;
     std::vector<Rate> rates;
@@ -87,6 +88,11 @@ void SET_VEHICLE_CHEAT_POWER_INCREASE(Vehicle v, float rate) {
 bool addVehiclePart(Vehicle v, uint32_t id) {
     scene.check_car(v); scene.part = id; return scene.allow_parts;
 }
+int getVehicleParts(Vehicle v, uint32_t* out, int cap) {
+    scene.check_car(v); CHECK(cap > 0);
+    out[0] = scene.part;
+    return scene.count;
+}
 namespace CLOCK {
 void SET_CLOCK_TIME(int hour, int minute, int second, bool flag) {
     ++scene.calls; CHECK(minute == 0 && second == 0 && !flag); scene.hour = hour;
@@ -111,7 +117,7 @@ void reject_bad_commands() {
     CHECK(!c.active() && c.apply(20, 7, Ped{}) == 2);
     CHECK(c.apply(999, 0, joe) == 2);
     constexpr struct { uint32_t op, count; } cases[] = {
-        {10, 1}, {11, 1}, {12, 8}, {13, 3}, {14, 2}, {15, 6},
+        {10, 1}, {11, 1}, {12, 8}, {13, 3}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 8},
         {20, 24}, {21, 7}, {30, 3}, {31, 4}
     };
     for (auto entry : cases) {
@@ -120,7 +126,7 @@ void reject_bad_commands() {
     }
     c.tick(joe);
     CHECK(scene.calls == 0);
-    for (uint32_t op = 10; op <= 15; ++op) {
+    for (uint32_t op = 10; op <= 19; ++op) {
         scene = {};
         CHECK(c.apply(op, 0, joe) == 3);
         scene.ride = scene.deleted = coupe;
@@ -135,6 +141,39 @@ void reject_bad_commands() {
     }
 }
 
+void garage() {
+    scene = {};
+    Controls c;
+    Vehicle car{};
+    uint32_t style = 0;
+    CHECK(c.capture(joe, car, style) == 3);
+    scene.ride = coupe;
+    scene.driver = other;
+    CHECK(c.capture(joe, car, style) == 6);
+    scene.driver = joe;
+    CHECK(!c.restore(joe, coupe, 0xFFFFFFFFu));
+    for (int i = 0; i < 8; ++i) {
+        CHECK(!Controls::valid_style((Controls::sizes[i]+1) << (4*i)));
+        CHECK(c.apply(Controls::ops[i], Controls::sizes[i]-1, joe) == 1);
+    }
+    scene.count = 1;
+    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x823E8468u);
+    CHECK(c.restore(joe, car, style));
+    CHECK(scene.lights == 3 && scene.part == 0x7A98FF1A);
+    scene.last_rate(coupe, 5.f);
+    scene.count = 513;
+    CHECK(c.capture(joe, car, style) == 10);
+    scene.count = -1;
+    CHECK(c.capture(joe, car, style) == 10);
+    scene.count = 1;
+    scene.ride = van;
+    scene.part = 0xCCB1EBDE;
+    CHECK(c.capture(joe, car, style) == 1 && style == 0x300);
+    scene.allow_parts = false;
+    CHECK(!c.restore(joe, van, 0x300));
+    scene.driver = other;
+    CHECK(!c.restore(joe, van, 0x200000));
+}
 void service_and_parts() {
     scene = {};
     scene.ride = coupe;
@@ -233,9 +272,10 @@ void reset_and_transitions() {
 
 int main() {
     reject_bad_commands();
+    garage();
     service_and_parts();
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 5 groups passed, 10 operations covered.");
+    std::puts("Vice Visor offline controls: 6 groups passed, including Garage and Studio.");
 }

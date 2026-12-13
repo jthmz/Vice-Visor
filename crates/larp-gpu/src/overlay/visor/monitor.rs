@@ -28,6 +28,7 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
     let x = look.margin as i32;
     let width = w - 2 * x;
     let mut y = x;
+    let mut section_ink = p.accent;
     ramp(c, 0, 0, w / 2, 3, p.accent, [93, 191, 255]);
     ramp(c, w / 2, 0, w - w / 2, 3, [93, 191, 255], [255, 133, 157]);
     c.rect(0, h - 1, w, 1, p.border_strong);
@@ -60,6 +61,7 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
                     ink(title.tone)
                 };
                 let surface = blend(p.bg_elevated, accent, 0.06);
+                section_ink = accent;
                 c.rect(0, y + 2, w, ht - 4, surface);
                 c.rect(0, y + 2, 4, ht - 4, accent);
                 let mut room = width;
@@ -141,6 +143,23 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
                 }
             }
             Band::Rule => c.rect(x, y + ht / 2, width, 1, p.border),
+            Band::Plain if r.spans.len() == 1 => {
+                // A full-width suggestion below its live insight badge.
+                let message = &r.spans[0];
+                c.rect(0, y - 2, w, ht + 2, blend(p.bg, section_ink, 0.06));
+                c.rect(0, y - 2, 4, ht + 2, section_ink);
+                c.text(
+                    &message.text,
+                    x,
+                    y - 1,
+                    width,
+                    ht,
+                    17,
+                    600,
+                    ink(message.tone),
+                    LEFT,
+                );
+            }
             _ => {
                 let sz = 18;
                 let mut room = width;
