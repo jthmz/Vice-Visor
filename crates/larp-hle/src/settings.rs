@@ -35,7 +35,7 @@ use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Tar
 
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PIN, PREV_PAGE, QUICK_KEY, RIGHT, ROUTE_KEY, TOGGLE, UP, input,
-    input_with_keys, SPAWN_KEY, PERFORMANCE_KEY,
+    input_with_keys, SPAWN_KEY, PERFORMANCE_KEY, RAM_KEY,
 };
 
 /// An option's value: one of its choices, or `None`, the title's own (the
@@ -1217,37 +1217,64 @@ mod tests {
             assert!(input(action, true));
             input(0, false);
         };
-        let row = SETTINGS.iter()
-            .filter(|s| s.page == larp_game::settings::Page::Picture && !s.at_launch() && !s.ini_only())
-            .position(|s| s.target == Target::RamAssist)
-            .unwrap();
         assert!(!larp_gpu::cardmem::ram_cache_active());
         press(TOGGLE);
-        press(PERFORMANCE_KEY);
-        for _ in 0..row {
-            press(DOWN);
-        }
+        press(RAM_KEY);
+        // R jumps to the same row as navigating there manually, without
+        // editing the preset or applying changes.
+        assert!(!larp_gpu::cardmem::ram_cache_active());
+        assert!(!fs::read_to_string(&path).unwrap().contains("ram_assist = "));
         for label in [
             "cache", "16 GiB", "32 GiB", "64 GiB", "128 GiB", "cache + guard",
-            "16 GiB + guard", "32 GiB + guard", "64 GiB + guard", "128 GiB + guard", "off", "default",
+            "16 GiB + guard", "32 GiB + guard", "64 GiB + guard", "128 GiB + guard",
+            "auto", "auto + guard", "off", "default",
         ] {
             press(CONFIRM);
             press(RIGHT);
             press(CONFIRM);
             let saved = fs::read_to_string(&path).unwrap();
             assert!(saved.contains(&format!("ram_assist = {label}\n")), "{saved}");
+            #[cfg(debug_assertions)]
+            if label == "auto" {
+                larp_gpu::overlay::preview_menu("f10-auto");
+            }
             assert!(saved.contains("; keep me\ntexture_detail = full\n"));
             assert_eq!(saved.matches("ram_assist = ").count(), 1);
             let status = ours_status(Target::RamAssist);
             assert!(status.len() <= 74);
             if !matches!(label, "off" | "default") {
-                assert!(larp_gpu::cardmem::ram_cache_active() || status.starts_with("Paused"));
+                assert!(
+                    larp_gpu::cardmem::ram_cache_active() || status.starts_with("Paused"),
+                    "{label}: {status}"
+                );
             } else {
                 assert!(!larp_gpu::cardmem::ram_cache_active());
             }
             assert!(!QUEUED.load(Ordering::Acquire));
         }
         press(TOGGLE);
+        // The selected policy must survive a restart even if the live file budget changes.
+        for (value, label, code) in [
+            ("auto", "auto", 4.0),
+            ("AUTO + GUARD", "auto + guard", 5.0),
+            ("4", "auto", 4.0),
+            ("5", "auto + guard", 5.0),
+        ] {
+            let ini = format!("[picture]\nram_assist = {value}\n");
+            fs::write(&path, &ini).unwrap();
+            load(path.clone());
+            let guard = state();
+            let opt = guard
+                .as_ref()
+                .unwrap()
+                .opts
+                .iter()
+                .find(|o| o.def.target == Target::RamAssist)
+                .unwrap();
+            assert_eq!(opt.text(opt.wanted), label);
+            assert_eq!(opt.written(), Some(code));
+            assert_eq!(fs::read_to_string(&path).unwrap(), ini);
+        }
         fs::write(&path, "[picture]\nram_assist = cache + guard\n").unwrap();
         load(path.clone());
         let status = ours_status(Target::RamAssist);

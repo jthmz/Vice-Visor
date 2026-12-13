@@ -9,6 +9,8 @@ Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     & node scripts/tests/ram-assist-lab.cjs
     if ($LASTEXITCODE -ne 0) { throw 'RAM Assist Lab checks failed.' }
+    & node scripts/tests/auto-budget.cjs
+    if ($LASTEXITCODE -ne 0) { throw 'Auto budget calculator checks failed.' }
     & node scripts/tests/route-planner.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Vice Visor route planner checks failed.' }
     if ($LabOnly) { return }

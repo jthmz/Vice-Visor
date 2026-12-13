@@ -412,7 +412,7 @@ pub(super) fn keys(b: &Browser) -> &'static str {
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
     } else {
-        "Enter/A select   F/Y pin   Esc/B back   Left/Right page   S/X Spawn"
+        "Enter/A select   F/Y pin   Esc/B back   Left/Right page   S/X Spawn   R RAM assist"
     }
 }
 

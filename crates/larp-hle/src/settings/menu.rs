@@ -65,6 +65,7 @@ pub const QUICK_KEY: u32 = 0x800;
 pub const ROUTE_KEY: u32 = 0x1000;
 pub const SPAWN_KEY: u32 = 0x2000;
 pub const PERFORMANCE_KEY: u32 = 0x4000;
+pub const RAM_KEY: u32 = 0x8000;
 
 const AIM_SENS_STEPS: &[f32] = &[
     0.0004, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0018, 0.0022, 0.0026, 0.0030, 0.0040, 0.0050,
@@ -323,7 +324,9 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     } else if fov::mouse(s) {
         if s.menu.edit.is_none() { drive::return_to_drive(s); }
         show(s);
-    } else if ((s.menu.page == ROUTES && s.menu.routes.is_running()) || (SPAWN..=PLAYER).contains(&s.menu.page))
+    } else if ((s.menu.page == ROUTES && s.menu.routes.is_running())
+        || (SPAWN..=PLAYER).contains(&s.menu.page)
+        || matches!(s.menu.page, 0 | QUICK | DRIVE))
         && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250))
     {
         s.menu.last_tick = Some(now);
@@ -692,6 +695,15 @@ fn extra_panel(
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     s.menu.note = None;
+    if s.menu.edit.is_none() && act & RAM_KEY != 0 {
+        if let Some(row) = on_page(s, 0).iter().position(|&o| s.opts[o].def.target == Target::RamAssist) {
+            s.menu.spawn.cancel();
+            s.menu.page = 0;
+            s.menu.cursor[0] = row;
+            scroll(s);
+        }
+        return;
+    }
     if s.menu.edit.is_none() && act & (QUICK_KEY | ROUTE_KEY | SPAWN_KEY | PERFORMANCE_KEY) != 0 {
         s.menu.spawn.cancel();
         s.menu.page = if act & SPAWN_KEY != 0 { SPAWN }
@@ -878,25 +890,17 @@ fn when_text(when: When) -> (&'static str, Tone) {
 }
 
 fn title_bar(page: usize) -> Row {
-    let mut title = vec![span(1, "Vice Visor", Tone::Heading)];
-    let mut column = 13;
-    // Slide a five-tab window across the fixed-width overlay.
+    let mut title = Vec::with_capacity(PAGE_COUNT);
+    let mut column = 0;
     let labels = ["Performance", "Untested", "Controls", "Drive", "Benchmark", "Spawn", "Vehicle", "World", "Player", "Favorites"];
-    let start = ((page + PAGE_COUNT - SPAWN) % PAGE_COUNT).saturating_sub(2).min(PAGE_COUNT - 5);
-    for offset in start..start + 5 {
+    for offset in 0..PAGE_COUNT {
         let i = (SPAWN + offset) % PAGE_COUNT;
         let name = labels[i];
         let tone = if i == page { Tone::Value } else { Tone::Dim };
-        let text = if i == page {
-            format!("[{name}]")
-        } else {
-            format!(" {name} ")
-        };
-        let width = text.len() as u16 + 1;
-        title.push(span(column, text, tone));
-        column += width;
+        title.push(span(column, name, tone));
+        column += name.len() as u16;
     }
-    row(Band::Title, title)
+    row(Band::Navigation, title)
 }
 
 fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'static str) {
@@ -1098,7 +1102,7 @@ fn show(s: &mut State) {
     let about_page = match page {
         QUICK if list.is_empty() => "Use F or pad Y on a Performance or Untested row.",
         QUICK => "Pinned settings. F or pad Y removes the selected pin.",
-        0 => "Picture settings / Home Favorites   End Benchmark   S Spawn",
+        0 => "Performance and picture settings",
         _ => "Untested on this host. F or pad Y pins a setting.",
     };
     rows.push(row(
@@ -1202,7 +1206,10 @@ fn show(s: &mut State) {
         rows.push(row(Band::Plain, vec![span(1, line, effect_tone)]));
     }
     let line = s.menu.note.clone().unwrap_or(state_line);
-    rows.push(row(Band::Plain, vec![span(1, line, Tone::Later)]));
+    let ram = selected.is_some_and(|o| o.def.target == Target::RamAssist);
+    rows.push(row(if ram {Band::Assist} else {Band::Plain}, vec![
+        span(1, line, if ram && s.menu.note.is_none() {Tone::Dim} else {Tone::Later})
+    ]));
     if s.menu.note.is_none() && s.manager.is_none() && selected.is_some_and(|o| o.def.target.in_block()) {
         let last = rows.len() - 1;
         rows[last] = row(
@@ -1220,7 +1227,7 @@ fn show(s: &mut State) {
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter set   B/Esc cancel"
     } else {
-        "Up/Down move   Left/Right page   A/Enter edit   F/Y pin   Esc close"
+        "Up/Down move   Left/Right page   A/Enter edit   F/Y pin   R RAM assist   Esc close"
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
     overlay::show(Panel {
@@ -1487,8 +1494,8 @@ mod integration {
     fn all_tab_names_fit() {
         for page in 0..PAGE_COUNT {
             let bar = title_bar(page);
-            assert_eq!(bar.spans.len(), 6);
-            assert_eq!(bar.spans.iter().filter(|s| s.text.starts_with('[')).count(),1);
+            assert_eq!(bar.spans.len(), PAGE_COUNT);
+            assert_eq!(bar.spans.iter().filter(|s| s.tone == Tone::Value).count(),1);
             for col in bar.spans {
                 assert!(usize::from(col.column) + col.text.len() <= usize::from(COLUMNS));
             }

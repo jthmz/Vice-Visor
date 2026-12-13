@@ -41,12 +41,30 @@ A GiB is 1,024 MiB. The memory menu uses those units consistently. A preset is a
 | --- | --- | --- |
 | Off or default | Use the original VODKA behavior. | Start here for a baseline or return here if the game feels worse. |
 | Cache | Expand two existing areas. One holds up to 2 GiB of unpacked zlib data. The other keeps up to 1 GiB of reusable working space. | Find out what those two changes alone can do. |
+| Auto | Adjust the extra file limit between 0 and 125 GiB while the game runs. | Other apps come and go, or you want to avoid picking a fixed size. |
 | 16 GiB | Keep the two areas above and add up to 13 GiB of file results. | First test for a machine with lots of spare RAM. |
 | 32 GiB | Up to 29 GiB of file results. | The smaller cache fills and the game asks for things it recently had to throw out. |
 | 64 GiB | Up to 61 GiB of file results. | Long sessions that show repeated demand beyond 29 GiB. |
 | 128 GiB | Up to 125 GiB of file results. | High-memory workstations where a smaller size has already shown a limitation. |
 
 The game, Windows and other programs still need their own memory. The file cache starts when Windows reports enough free physical memory and enough room to promise memory to applications. That second measure is called **commit headroom**. Both must reach 16 GiB to start. If either falls below 12 GiB, the cache backs off. A gap between those thresholds helps avoid repeated on/off switching.
+
+### How Auto chooses a limit
+
+Open the [interactive example](../tools/auto-budget.html) locally to try different amounts of RAM without allocating them.
+
+Press **F10**, then **R**. Press **Enter**, use the arrow keys to choose **auto**, then press **Enter** again. The setting is saved immediately. You can return to the same menu to pick a fixed limit or turn it off. The gauge shows the active limit while you browse choices. It updates after you confirm.
+
+Picture a 128 GiB machine running a game and several other apps. Assume Windows reports 96 GiB available and at least as much commit headroom.
+
+1. **Keep room for other work.** Auto sets aside a quarter of physical RAM in its calculation, with a minimum of 12 GiB. Here that leaves 96 − 32 = 64 GiB.
+2. **Offer half the remaining space to the file cache.** That gives a 32 GiB file limit. Nothing fills it until the game actually reads eligible files.
+3. **Avoid counting the same memory twice.** After the cache fills, Windows might report 64 GiB available. Auto adds the 32 GiB already held back into its calculation, so it still sees 96 GiB to work with.
+4. **Respond to another app.** If a video editor now uses 24 GiB more, availability drops to 40 GiB. The new target is (40 + 32 − 32) ÷ 2 = **20 GiB**. Cleanup can free about 12 GiB of cached data. Readers already using an entry can finish first. When the editor closes, the limit can grow again.
+
+The background worker uses the smaller of available physical RAM and Windows commit headroom. It checks roughly four times a second, caps the estimate at physical RAM, rounds the file limit down to whole GiB and stops at 125 GiB. A one-step increase needs an extra 256 MiB of margin so a small fluctuation won't keep changing the limit. A failed reading or less than 12 GiB of headroom stops new file retention. Cleanup takes time, so usage may briefly exceed the limit.
+
+This is a budget for retained file data. Windows can still page memory, and the game, cache metadata, in-flight reads and base pools have their own costs. A higher limit only helps if a later request can use something the smaller cache would have discarded.
 
 ### Is Guard better?
 
@@ -56,7 +74,17 @@ If you see a reserve of 2,048 MiB, that is a margin used to make a decision. It 
 
 ## Reading the dashboard without a stopwatch
 
-Press **F10 → Performance → RAM assist** to choose a mode. From a hidden overlay, press **F9 twice** to see the full performance display. Here’s a fictional example.
+From a hidden overlay, press **F9** for the compact view, **F9 again** for diagnostics and **F9 a third time** to hide it. Use **F10 → R** to change the mode. You can also find it under Performance.
+
+![F9 with illustrative readings for a 512 GiB machine](visor-memory.png)
+
+- **File cache** measures payload held now against the effective file limit. The two base pools are separate. Off and cache-only modes have no extra file budget.
+- **Session hits** counts the share of eligible lookups that found a saved result. **Files reused** adds up completed copies. Both totals continue across preset changes until exit. The full display's **Base reused** measures decoded zlib bytes returned by the regular cache, which can also work with RAM Assist off.
+- **Reuse rate** shows file data served in MiB per second. The chart holds up to 120 samples, about 30 seconds at normal refresh. It rescales to the highest recent rate and starts fresh after a preset change or hiding the display. A dash means there is no measurement yet.
+- **PC RAM** covers the whole system. **Game private RAM** is the game process's private memory currently in physical RAM. Its resident cache pages are included. If Windows can only report memory promised to the process, the label changes to **Game commit**.
+- **VRAM budget** compares current graphics memory use with the budget Windows assigned to the game. That budget can change. It can be smaller than the amount printed on the graphics card's box.
+
+Here’s a fictional example of the F10 status line and full F9 diagnostics.
 
 | What you see | How to read it |
 | --- | --- |

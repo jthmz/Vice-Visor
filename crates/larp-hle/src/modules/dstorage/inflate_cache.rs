@@ -124,8 +124,12 @@ fn shard(key: &Key) -> &'static Mutex<Shard> {
 
 static REUSED: AtomicU64 = AtomicU64::new(0);
 
+pub(super) fn reused_bytes() -> u64 {
+    REUSED.load(Relaxed)
+}
+
 pub(crate) fn reused_mb() -> u64 {
-    REUSED.load(Relaxed) >> 20
+    reused_bytes() >> 20
 }
 
 fn count(hit: bool, size: usize, memory: bool) {

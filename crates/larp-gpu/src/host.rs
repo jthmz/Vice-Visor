@@ -623,15 +623,20 @@ pub(crate) fn long_ago(moment: u64, ms: u64, frames: u64) -> bool {
     (now >> 32).saturating_sub(moment >> 32) >= frames && tenths * 100 >= ms
 }
 
-/// Available physical RAM on the host in bytes, from `GlobalMemoryStatusEx`.
-pub(crate) fn available_physical_ram() -> Option<u64> {
+/// Available and total physical RAM in bytes, from a single host snapshot.
+pub(crate) fn physical_ram() -> Option<(u64, u64)> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain data the call fills in.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     // SAFETY: a sized structure.
     let ok = unsafe { GlobalMemoryStatusEx(&mut m) } != 0;
-    ok.then_some(m.ullAvailPhys)
+    ok.then_some((m.ullAvailPhys, m.ullTotalPhys))
+}
+
+/// Available physical RAM on the host in bytes, from `GlobalMemoryStatusEx`.
+pub(crate) fn available_physical_ram() -> Option<u64> {
+    physical_ram().map(|(available, _)| available)
 }
 
 /// The commit headroom on the host in bytes: the memory the system could
@@ -1590,17 +1595,23 @@ pub(crate) fn private_bytes() -> u64 {
     c.PagefileUsage as u64
 }
 
-/// The process's private memory that is in the PC's physical memory (the
-/// performance panel's RAM row). The private bytes are not that on
-/// Windows: they count every page committed, touched or not, and whatever
-/// else the system charges to the process's commit. Windows reports the
-/// private working set in the longer form of the counters
-/// (`PROCESS_MEMORY_COUNTERS_EX2`, Windows 10 22H2 on); a system that
-/// fills only the short form leaves the field 0, or refuses the longer
-/// one, and the private bytes stand in: an older Windows, and Wine, whose
-/// private bytes are the anonymous memory resident or swapped out, so the
-/// same thing already.
+/// Preserve the private-byte fallback for existing pipeline diagnostics.
 pub(crate) fn private_resident() -> u64 {
+    match private_memory() {
+        Some(PrivateMemory::Resident(bytes) | PrivateMemory::Committed(bytes)) => bytes,
+        None => 0,
+    }
+}
+
+/// F9 distinguishes private physical pages from the commit charge available
+/// on older systems that cannot report a private working set.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PrivateMemory {
+    Resident(u64),
+    Committed(u64),
+}
+
+pub(crate) fn private_memory() -> Option<PrivateMemory> {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     /// `PROCESS_MEMORY_COUNTERS_EX2`: `cb`, the page faults, six sizes
@@ -1622,14 +1633,14 @@ pub(crate) fn private_resident() -> u64 {
     // and `cb` says its whole size, which is what the call may fill.
     let filled = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), c.cb) } != 0;
     if filled && c.private_working_set != 0 {
-        return c.private_working_set as u64;
+        return Some(PrivateMemory::Resident(c.private_working_set as u64));
     }
     // The short form, which every system fills.
     c = Counters { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
     // SAFETY: as above; the short form is the structure's beginning, up
     // to the peak of `PagefileUsage`.
-    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), c.cb) };
-    c.pagefile as u64
+    let filled = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), c.cb) } != 0;
+    filled.then_some(PrivateMemory::Committed(c.pagefile as u64))
 }
 
 /// What the runtime does when the host GPU fails for good: report it like a

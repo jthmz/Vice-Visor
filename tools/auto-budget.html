@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Auto RAM Assist · Vice Visor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c111e;color:#f2f7ff;font:16px/1.5 "Segoe UI",system-ui,sans-serif;--mint:#4eedc4;--sky:#63d7ff;--line:#2a3852;--muted:#b1c2db;--pink:#ff859d}
+main{max-width:1080px;padding:30px 22px;margin:auto}header,footer,.rail,.stat,.control,.legend{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header,footer{padding:16px 0;border-bottom:1px solid var(--line)}footer{border:0;border-top:1px solid var(--line);margin-top:25px}
+b.logo{font:italic 950 24px/1 "Segoe UI Black",sans-serif;letter-spacing:-1px}em,output,strong{color:var(--mint)}small,footer{font-size:14px;color:var(--muted)}header small{font-weight:600}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.07;letter-spacing:-1.5px;margin:34px 0 10px}h2{font-size:19px;margin:0 0 9px}p{color:var(--muted);margin:0 0 13px}section,article,aside{padding:24px;border-radius:14px;background:#121a2b;border:1px solid var(--line)}
+.rail{justify-content:flex-start;margin:24px 0 14px}button{cursor:pointer;color:#eaf1ff;background:#1b263b;border-radius:8px;border:1px solid var(--line);font:600 15px "Segoe UI",sans-serif;padding:10px 16px}
+button:hover{border-color:var(--mint)}button[aria-pressed=true]{background:var(--mint);color:#0a1921}button:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:4px}
+.grid{display:grid;gap:15px;grid-template-columns:1fr 1.2fr}label{display:block;margin-top:19px;font-weight:600}output,.amount,.stat{font-variant-numeric:tabular-nums}input{display:block;width:100%;margin:10px 0 0;accent-color:var(--mint);cursor:pointer}input[type=checkbox]{width:18px;height:18px;margin:0}
+.amount{font-size:54px;font-weight:700;letter-spacing:-2px;color:var(--mint);line-height:1.15;margin:3px 0}.tag{text-transform:uppercase;font-size:12px;letter-spacing:.15em;font-weight:700;color:var(--sky)}.stat{padding:10px 0;border-bottom:1px solid var(--line)}.bar{display:flex;border-radius:6px;overflow:hidden;height:18px;background:#293851;margin:22px 0 10px}.bar i{display:block}.legend{justify-content:flex-start;font-size:13px;color:var(--muted);gap:12px}.legend span:before{content:'';display:inline-block;background:var(--key);width:9px;height:9px;border-radius:2px;margin-right:5px}
+#why{margin-top:17px;color:#f2f7ff}aside{margin-top:15px}aside p:last-child{margin:0}a{color:var(--sky)}kbd{background:#24324b;padding:2px 6px;border-radius:4px;color:#fff}#checked{display:flex;gap:8px;align-items:center;font-size:14px}
+@media(max-width:750px){.grid{grid-template-columns:1fr}main{padding:12px}section,article,aside{padding:16px}header small{width:100%}}
+</style>
+<main>
+<header><b class="logo">VICE <em>VISOR</em></b><small>Auto RAM Assist &nbsp; / &nbsp; Interactive example</small></header>
+<h1>How much RAM can I spare?</h1>
+<p>Choose a scenario, then move the sliders. This offline simulation never reads or changes your PC. Press <kbd>F9</kbd> in the game for real readings.</p>
+<nav class="rail" aria-label="Memory examples">
+<button data-example="0">512 GiB workstation</button><button data-example="1">128 GiB at launch</button>
+<button data-example="2">After a drive</button><button data-example="3">Open a video editor</button><button data-example="4">Low memory</button>
+</nav>
+<div class="grid">
+<section><h2>What Windows reports</h2>
+<label><span class="control">Usable system RAM <output id="totalOut"></output></span><input id="total" type="range" min="16" max="1024" step="8"></label>
+<label><span class="control">Available RAM now <output id="freeOut"></output></span><input id="free" type="range" min="0" max="1024"></label>
+<label><span class="control">Commit headroom <output id="commitOut"></output></span><input id="commit" type="range" min="0" max="2048"></label>
+<small>How much more memory Windows can promise to apps.</small>
+<label><span class="control">Files already cached <output id="heldOut"></output></span><input id="held" type="range" min="0" max="125"></label>
+<label id="checked"><input id="active" type="checkbox">RAM Assist was already running</label>
+</section>
+<article aria-live="polite" aria-atomic="true">
+<div class="tag">Estimated file limit</div><div class="amount" id="amount"></div>
+<small>A ceiling for file results. The game fills it on demand.</small>
+<div class="bar" aria-hidden="true"><i id="capBar" style="background:var(--mint)"></i><i id="spareBar" style="background:#7792bd"></i><i id="reserveBar" style="background:#af9cff"></i></div>
+<div class="legend"><span style="--key:var(--mint)">File limit</span><span style="--key:#7792bd">Spare</span><span style="--key:#af9cff">Reserve</span><span style="--key:#293851">Unavailable</span></div>
+<p id="why"></p><div class="stat">Room including cached files <b id="room"></b></div><div class="stat">Target reserve <b id="reserve"></b></div><div class="stat">Cached files to release <b id="trim"></b></div>
+</article></div>
+<aside><h2>Why filling the cache doesn't lower its own limit</h2>
+<p>Try <strong>128 GiB at launch</strong>, then <strong>After a drive</strong>. Available RAM falls by 32 GiB. Auto counts the 32 GiB of cached files it could release, so its target stays steady. Now choose <strong>Open a video editor</strong>. The editor needs 24 GiB more. The file target drops from 32 to 20 GiB.</p>
+<p>Auto uses the smaller of available RAM and commit headroom. It adds back cached bytes, capped at total RAM, and sets aside at least 12 GiB or a quarter of the PC. Half of the remainder is eligible for files. The file budget is separate from the two base pools of up to 3 GiB combined. This calculator shows the steady target. In the game, a rise of just 1 GiB needs 256 MiB of extra margin. Cleanup also takes time.</p>
+</aside>
+<footer><span>Vice Visor by Joe Martin</span><span><kbd>F10</kbd> then <kbd>R</kbd> &nbsp; RAM assist &nbsp; / &nbsp; <kbd>F9</kbd> Live stats</span></footer>
+</main>
+<script>
+"use strict";
+const examples=[[512,440,512,0,false],[128,96,160,0,false],[128,64,128,32,true],[128,40,104,32,true],[64,8,12,16,true]];
+function budget(total,free,commit,held,active) {
+  const available=Math.min(free,commit);
+  const room=Math.min(total,available+held);
+  const reserve=Math.max(12,total/4);
+  const floor=active?12:16;
+  const cap=available<floor?0:Math.min(125,Math.max(0,Math.floor((room-reserve)/2)));
+  return {cap,room,reserve,floor,available,trim:Math.max(0,held-cap)};
+}
+</script>
+<script>
+const el=id=>document.getElementById(id);
+const controls=["total","free","commit","held"].map(el);
+const buttons=Array.from(document.querySelectorAll("[data-example]"));
+const gib=n=>n+" GiB";
+function redraw(which) {
+  buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===which)));
+  const total=+el("total").value;
+  el("free").max=total;
+  el("held").max=Math.min(125,total-el("free").value);
+  const values=controls.map(node=>+node.value);
+  controls.forEach((node,i)=>el(node.id+"Out").textContent=gib(values[i]));
+  const {cap,room,reserve,trim,floor,available}=budget(...values,el("active").checked);
+  for(const [key,n] of Object.entries({amount:cap,room,reserve,trim})) el(key).textContent=gib(n);
+  const pad=Math.min(room,reserve);
+  for(const [key,n] of Object.entries({capBar:cap,reserveBar:pad,spareBar:room-pad-cap})) el(key).style.width=(100*n/total)+"%";
+  el("why").textContent=available<floor?"Waiting for both available RAM and commit headroom to reach "+gib(floor)+"."
+    :cap===125?"There’s room for the maximum file budget. A bigger ceiling would exceed the current design limit."
+    :cap===0?"There’s too little room above the reserve to retain another whole GiB."
+    :trim?"Auto can retire about "+gib(trim)+" of file data to make room for other work."
+    :"The cache could keep another "+gib(cap-values[3])+" of files if the game needs them.";
+}
+function choose(index) {
+  el("free").max=1024;
+  el("held").max=125;
+  controls.forEach((node,i)=>node.value=examples[index][i]);
+  el("active").checked=examples[index][4];
+  redraw(index);
+}
+buttons.forEach((b,i)=>b.addEventListener("click",()=>choose(i)));
+for (const control of [...controls,el("active")]) control.addEventListener("input",()=>redraw(-1));
+choose(0);
+</script></html>

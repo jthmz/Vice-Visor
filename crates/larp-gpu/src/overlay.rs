@@ -16,6 +16,7 @@
 //! uploaded by its own worker, so a present only records the copy.
 
 mod font;
+mod visor;
 pub mod perf;
 
 use std::sync::{Mutex, OnceLock};
@@ -43,6 +44,12 @@ pub enum Tone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Band {
     Plain,
+    /// F10 tabs in navigation order. The active tab uses Tone::Value.
+    Navigation,
+    /// Current RAM Assist status and a cache gauge in the F10 sidebar.
+    Assist,
+    /// A labelled group in the corner monitor.
+    Section,
     /// The panel's title row.
     Title,
     /// The row the cursor is on.
@@ -101,7 +108,8 @@ enum Place {
     Top = 2,
 }
 
-const PLACES: [Place; 3] = [Place::Middle, Place::Corner, Place::Top];
+// Keep every F10 action visible if both panels overlap on small outputs.
+const PLACES: [Place; 3] = [Place::Corner, Place::Top, Place::Middle];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -141,6 +149,13 @@ fn take_away(place: Place) {
 /// Shows `panel` in the middle from the next present on, in place of the
 /// one shown there.
 pub fn show(panel: Panel) {
+    // The story link polls even when idle. Reuse an identical upload.
+    let slot = &SLOTS[Place::Middle as usize];
+    if slot.shown.load(Ordering::Acquire)
+        && slot.panel.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(_, old)| old == &panel)
+    {
+        return;
+    }
     put(Place::Middle, panel);
 }
 
@@ -232,9 +247,8 @@ impl Look {
 }
 
 /// Theme palette for all in-game overlays (F9 performance HUD, F10 settings
-/// menu, and pipeline compilation banner). Mirrors the VODKA launcher's CSS
-/// design tokens (`launcher/src/theme.css`), defaulting to **Ember** (dark
-/// volcanic charcoal & orange) and overridable via `LARP_OVERLAY_THEME`.
+/// menu, and pipeline compilation banner). Override the coastal default
+/// with a launcher theme or custom tokens via `LARP_OVERLAY_THEME`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OverlayPalette {
     bg: [u8; 3],
@@ -268,6 +282,22 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
 }
 
 impl OverlayPalette {
+    const COAST: Self = Self {
+        bg: [12, 17, 30],
+        bg_elevated: [18, 26, 43],
+        surface: [27, 38, 59],
+        surface_hover: [37, 52, 77],
+        border: [40, 54, 78],
+        border_strong: [58, 77, 104],
+        fg: [242, 247, 255],
+        fg_muted: [174, 191, 215],
+        fg_subtle: [126, 147, 176],
+        accent: [78, 237, 196],
+        ok: [99, 215, 255],
+        warn: [255, 187, 105],
+        danger: [255, 116, 148],
+    };
+
     const EMBER: Self = Self {
         bg: [0x0c, 0x0b, 0x0a],
         bg_elevated: [0x14, 0x12, 0x10],
@@ -366,6 +396,7 @@ impl OverlayPalette {
 
     fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
+            "coast" => Some(Self::COAST),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
             "paper" => Some(Self::PAPER),
@@ -426,7 +457,7 @@ fn palette() -> &'static OverlayPalette {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::EMBER)
+            .unwrap_or(OverlayPalette::COAST)
     })
 }
 
@@ -466,18 +497,19 @@ fn tone(t: Tone) -> [u8; 3] {
 
 fn row_height(band: &Band, look: &Look) -> u32 {
     match band {
-        Band::Title => TITLE_H,
+        Band::Title | Band::Navigation => TITLE_H,
+        Band::Section => look.row + 8,
         Band::Rule => RULE_H,
         Band::Bars(_) | Band::Head => 2 * look.row,
         Band::Meter { thick, .. } => u32::from(*thick) + 3,
-        Band::Plain | Band::Selected | Band::Slider { .. } => look.row,
+        Band::Plain | Band::Assist | Band::Selected | Band::Slider { .. } => look.row,
     }
 }
 
 /// Where the first row starts before scaling: a title row against the
 /// border, any other a margin below it.
 fn top(panel: &Panel, look: &Look) -> u32 {
-    if panel.rows.first().is_some_and(|r| r.band == Band::Title) { 1 } else { look.margin }
+    if panel.rows.first().is_some_and(|r| matches!(r.band, Band::Title | Band::Navigation)) { 1 } else { look.margin }
 }
 
 /// The panel's size in pixels before scaling.
@@ -519,6 +551,9 @@ fn slider_column(panel: &Panel, (width, height): (u32, u32), [x, y]: [f32; 2], d
     let (w, h) = size(panel, &look);
     let local = |v: f32, output, extent| (v * output as f32 - ((output - extent * s) / 2) as f32) / s as f32;
     let y = local(y, height, h);
+    if let Some(menu) = visor::Menu::from_panel(panel) {
+        return menu.slider(local(x, width, w), y, dragging);
+    }
     let mut at = top(panel, &look);
     for row in &panel.rows {
         let bottom = at + row_height(&row.band, &look);
@@ -537,12 +572,40 @@ pub(crate) struct Picture {
     pub(crate) pixels: Vec<[u8; 3]>,
 }
 
+/// Optional renderer snapshots for debug tests, using the real drawing
+/// path. Never compiled into the shipped runner.
+#[cfg(any(test, debug_assertions))]
+pub fn preview(panel: &Panel, menu: bool, name: &str) {
+    let Some(dir) = std::env::var_os("VICE_VISOR_PREVIEW") else { return };
+    let look = if menu { Look::menu(1) } else { Look::corner(1.0) };
+    let image = visor::render(panel, look).expect("native overlay render");
+    let mut bmp = vec![0u8; 54];
+    bmp[..2].copy_from_slice(b"BM");
+    for (at,value) in [(2,54+image.width*image.height*4),(10,54),(14,40),(18,image.width),
+        (22,image.height),(26,1 | (32 << 16))] {
+        bmp[at..at+4].copy_from_slice(&value.to_le_bytes());
+    }
+    for row in image.pixels.chunks_exact(image.width as usize).rev() {
+        for &[r,g,b] in row { bmp.extend_from_slice(&[b,g,r,255]); }
+    }
+    std::fs::write(std::path::PathBuf::from(dir).join(format!("{name}.bmp")),bmp).unwrap();
+}
+
+#[cfg(debug_assertions)]
+pub fn preview_menu(name: &str) {
+    let slot = SLOTS[Place::Middle as usize].panel.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_,panel))=slot.as_ref() { preview(panel,true,name); }
+}
+
 /// Draws `panel` as `look` has it. An edge is its place before scaling
 /// times the look's scale, rounded to a pixel. A glyph's pixels are laid
 /// over the picture by how much of each of the picture's they cover, so
 /// text keeps its shape at a scale that is not whole; at a whole scale
 /// every pixel is covered wholly or not at all.
 fn raster(panel: &Panel, look: Look) -> Picture {
+    if let Some(image) = visor::render(panel, look) {
+        return image;
+    }
     let p = palette();
     let (w, h) = size(panel, &look);
     let px = |v: u32| look.px(v);
@@ -572,7 +635,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let rh = row_height(&row.band, &look);
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
-            Band::Title => {
+            Band::Title | Band::Navigation | Band::Section => {
                 fill(one, y0, width - one, y1, p.bg_elevated);
                 fill(one, y1.saturating_sub(one), width - one, y1, p.border);
             }
@@ -621,7 +684,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 y += rh;
                 continue;
             }
-            Band::Plain | Band::Head | Band::Slider { selected: false, .. } => {}
+            Band::Plain | Band::Assist | Band::Head | Band::Slider { selected: false, .. } => {}
         }
         if let Band::Slider { start, end, mark, .. } = row.band {
             let edge = |col| px(look.margin + u32::from(col) * CELL_W);
@@ -1056,15 +1119,14 @@ mod copy {
         #[test]
         fn only_f9_uploads_are_invalidated_by_a_panel_scale_change() {
             let output = |place| Output::new(place, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM);
-            let original = PLACES.map(output);
+            let [menu, corner, banner] = [Place::Middle, Place::Corner, Place::Top].map(output);
             assert_eq!(panel_scale(), 100);
             for (asked, kept) in [(50, 75), (75, 75), (125, 125), (200, 200), (900, 200), (100, 100)] {
                 ask_panel_scale(asked);
-                let [menu, corner, banner] = PLACES.map(output);
-                assert_eq!(corner.panel_percent, Some(kept));
-                assert_eq!(corner == original[1], kept == 100);
-                assert_eq!(menu, original[0]);
-                assert_eq!(banner, original[2]);
+                assert_eq!(output(Place::Corner).panel_percent, Some(kept));
+                assert_eq!(corner == output(Place::Corner), kept == 100);
+                assert_eq!(menu, output(Place::Middle));
+                assert_eq!(banner, output(Place::Top));
             }
         }
 
@@ -1144,6 +1206,29 @@ mod theme_tests {
             assert_eq!(slider_column(&panel, output, [u, 0.0], true), Some(column));
         }
         assert_eq!(slider_column(&panel, (800, 600), [0.5; 2], true), None);
+    }
+
+    #[test]
+    fn visor_slider_matches_the_compact_grid_at_two_scales() {
+        let make = |band| Row { band, spans: vec![Span {column: 2, text: "FOV".into(), tone: Tone::Value}] };
+        let mut rows = vec![make(Band::Navigation), make(Band::Plain), make(Band::Rule)];
+        rows.extend(vec![make(Band::Plain); 13]);
+        rows.push(make(Band::Slider { selected:true, start:34, end:57, mark: u16::MAX }));
+        rows.push(make(Band::Rule));
+        rows.extend(vec![make(Band::Plain); 5]);
+        rows.extend([make(Band::Rule), make(Band::Plain)]);
+        let panel = Panel { columns:76, rows };
+        for (w,h) in [(1280,720),(1920,1080),(3840,2160)] {
+            let s = scale(&panel,w,h);
+            let img = visor::render(&panel,Look::menu(s)).unwrap();
+            let (x,y) = (478*s,524*s);
+            let u = ((w-img.width)/2+x) as f32/w as f32;
+            let v = ((h-img.height)/2+y) as f32/h as f32;
+            let col = slider_column(&panel,(w,h),[u,v],false).unwrap();
+            assert!((col-57.0).abs()<0.001);
+            assert_eq!(slider_column(&panel,(w,h),[u,0.0],false),None);
+            assert_eq!(img.pixels[(y*img.width+x) as usize],palette().bg);
+        }
     }
 
     #[test]

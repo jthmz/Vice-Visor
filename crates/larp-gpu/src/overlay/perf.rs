@@ -6,7 +6,8 @@
 //! for the slowest hundredth and thousandth of the last minute's frames and
 //! for its longest frame, how busy the card is and what a frame copies, how
 //! busy the processors are (this process and the whole PC), the
-//! process's and the card's memory (VRAM use, streaming target and DXGI
+//! file cache occupancy, reuse and hit rate, system RAM, private game
+//! memory and the card's memory (VRAM use, streaming target and DXGI
 //! budget), what of the card's memory each of the layer's
 //! pools holds (`crate::hostmem`), and the host pipelines made and being
 //! made. Toggled with F9 (`larp_hle`'s
@@ -25,9 +26,24 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 static FILE_MISSES: AtomicU64 = AtomicU64::new(0);
 static CACHE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static CACHE_HINT: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+static CACHE_STATS: std::sync::OnceLock<fn() -> ArchiveStats> = std::sync::OnceLock::new();
 
-pub fn archive_preset_changed(hint: fn() -> Option<String>) {
+/// File counts are cumulative for the session. Sizes and reused totals
+/// are bytes. The file limit can vary while the preset remains unchanged.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ArchiveStats {
+    pub preset: u8,
+    pub cap: u64,
+    pub used: u64,
+    pub hits: u64,
+    pub requests: u64,
+    pub reused: u64,
+    pub base_reused: u64,
+}
+
+pub fn archive_preset_changed(hint: fn() -> Option<String>, stats: fn() -> ArchiveStats) {
     let _ = CACHE_HINT.set(hint);
+    let _ = CACHE_STATS.set(stats);
     CACHE_EPOCH.fetch_add(1, Ordering::Release);
 }
 
@@ -35,7 +51,11 @@ pub fn archive_miss() {
     FILE_MISSES.fetch_add(1, Ordering::Relaxed);
 }
 
-/// The panel's size: off, simple (FPS, frame time, 1% low), or full.
+pub(super) fn archive_snapshot() -> Option<ArchiveStats> {
+    CACHE_STATS.get().map(|read| read())
+}
+
+/// The panel's size: off, simple (FPS, 1% low, RAM Assist, memory), or full.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
     Off = 0,
@@ -350,6 +370,9 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
 }
 
 mod sampler {
+    mod readout;
+    use readout::{History, Readout, section};
+
     use std::collections::VecDeque;
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
@@ -649,24 +672,9 @@ mod sampler {
         bytes as f64 / f64::from(1u32 << 30)
     }
 
-    fn vram_rows(used: u64, target: Option<u64>, budget: u64) -> [Row; 2] {
-        let tone = if used > budget { Tone::Fixed } else { Tone::Value };
-        let used = gb(used);
-        let usage = match target.map(gb) {
-            Some(target) => {
-                // Keep both figures within four columns, even on cards over 99 GB.
-                let precision = usize::from(used.max(target) < 99.95);
-                format!("used {used:.precision$}  target {target:.precision$} GB")
-            }
-            None => format!("used {used:.1} GB"),
-        };
-        [line("VRAM", usage, tone), line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value)]
-    }
-
-    /// A size as the pools' rows give it: GB with a decimal from 1 GB on,
-    /// else MB.
+    /// The pool breakdown and the live totals share binary units.
     fn size(bytes: u64) -> String {
-        if bytes >= 1 << 30 { format!("{:.1} GB", gb(bytes)) } else { format!("{} MB", bytes >> 20) }
+        if bytes >= 1 << 30 { format!("{:.1} GiB", gb(bytes)) } else { format!("{} MiB", bytes >> 20) }
     }
 
     /// A pool's colour, harmonized with the VODKA launcher theme palette.
@@ -759,10 +767,23 @@ mod sampler {
             rows.push(line("File misses", format!("{total} / {}f", bars.len()), Tone::Value));
             rows.push(Row { band: Band::Bars(bars), spans: Vec::new() });
             rows.push(line("Spikes with misses", format!("{together} of {spikes}"), Tone::Value));
-            rows.push(line("RAM assist", hint, Tone::Now));
+            rows.push(line("Advice", hint, Tone::Now));
         }
 
         fn panel(&self) -> Panel {
+            // Per redraw on the worker, never per storage lookup. The fallback
+            // renderer on the present thread has its own history too.
+            thread_local! {
+                static HISTORY: std::cell::RefCell<History> = std::cell::RefCell::default();
+            }
+            let data = Readout::live();
+            HISTORY.with_borrow_mut(|history| {
+                history.sample(self.toggles, self.cache_epoch, Instant::now(), data.archive);
+                self.panel_with(&data, history)
+            })
+        }
+
+        fn panel_with(&self, data: &Readout, history: &History) -> Panel {
             // The title's frames: the last second's rate, large, and its
             // frame time; after the rate, in brackets, what the swap chain
             // was given while frame generation runs.
@@ -786,9 +807,8 @@ mod sampler {
                 }
                 (n, sum) = (n + 1, sum + ms);
             }
-            let longest = self.times.iter().copied().fold(0.0f32, f32::max);
             let mut head = Vec::new();
-            if n > 0 {
+            if n > 0 && sum > 0.0 {
                 let rate = format!("{:.0}", n as f32 * 1000.0 / sum);
                 let mut after = rate.chars().count() as u16 * 2 + 1;
                 head.push(span(0, rate, Tone::Heading));
@@ -808,17 +828,21 @@ mod sampler {
             if let Some([rw, rh, ow, oh]) = crate::dlss::dispatch_sizes() {
                 rows.push(line("Render", format!("{rw}x{rh} > {ow}x{oh}"), Tone::Value));
             }
-            if Size::of(self.toggles) == Size::Simple {
-                if let Some([one, _, _]) = super::frame_lows(self.minute.iter().copied()) {
-                    rows.push(line("1% low", rate_and_time(one), Tone::Value));
-                } else {
-                    rows.push(line("1% low", "-", Tone::Dim));
-                }
+            let full = Size::of(self.toggles) == Size::Full;
+            let lows = super::frame_lows(self.minute.iter().copied());
+            rows.push(match lows {
+                Some([one, _, _]) => line("1% low", rate_and_time(one), Tone::Value),
+                None => line("1% low", "-", Tone::Dim),
+            });
+            data.rows(&mut rows, history, full);
+            if !full {
                 return Panel { columns: COLUMNS, rows };
             }
+            rows.push(section("FRAME TIMES", format!("{} frames", self.times.len())));
             // The frames' times, a bar each, the top of the graph the
             // longest (at least 33.3 ms, a frame at 30 fps); one more than
             // half again as long as the median is a hitch.
+            let longest = self.times.iter().copied().fold(0.0f32, f32::max);
             let mut sorted: Vec<f32> = self.times.iter().copied().collect();
             sorted.sort_by(f32::total_cmp);
             let median = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
@@ -841,12 +865,11 @@ mod sampler {
             // The last minute's frames: the slowest hundredth and the
             // slowest thousandth of them, each as the mean of those
             // frames' times (at least one frame), and the longest.
-            if let Some([one, tenth, longest]) = super::frame_lows(self.minute.iter().copied()) {
-                rows.push(line("1% low", rate_and_time(one), Tone::Value));
+            if let Some([_, tenth, longest]) = lows {
                 rows.push(line("0.1% low", rate_and_time(tenth), Tone::Value));
                 rows.push(line("longest", rate_and_time(longest), Tone::Dim));
             } else {
-                for label in ["1% low", "0.1% low", "longest"] {
+                for label in ["0.1% low", "longest"] {
                     rows.push(line(label, "-", Tone::Dim));
                 }
             }
@@ -867,20 +890,14 @@ mod sampler {
                     rows.push(line("busiest thread", "-", Tone::Dim));
                 }
             }
-            // Memory: the process's private memory in the PC's physical
-            // memory (`crate::host::private_resident`); the card's own memory in
-            // use, the target the layer aims to stay under
-            // (`crate::cardmem`) and the budget, then that memory by the
-            // layer's pools ([`memory`]); and the PC's memory shared with
-            // the card once it is used.
-            rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_resident())), Tone::Value));
-            if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
-                let target = crate::cardmem::figures().map(|f| f.target());
-                rows.extend(vram_rows(g[0][1], target, g[0][0]));
+            // The streaming target differs from the DXGI budget on the
+            // VRAM meter. Reuse that meter's sample for the pool breakdown.
+            if let Some(g) = data.video {
+                rows.push(readout::pool_title(crate::cardmem::figures().map(|f| f.target())));
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
                     let tone = if g[1][1] > g[1][0] { Tone::Fixed } else { Tone::Value };
-                    rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), tone));
+                    rows.push(line("shared", format!("{:.1} / {:.1} GiB", gb(g[1][1]), gb(g[1][0])), tone));
                 }
             }
             // Reflex 2 Frame Warp metrics (only shown in the expanded panel when enabled).
@@ -954,25 +971,40 @@ mod sampler {
         }
 
         #[test]
-        fn vram_rows_distinguish_target_from_dxgi_budget() {
-            let rows = vram_rows(10 << 30, Some(8 << 30), 9 << 30);
-            assert_eq!(rows[0], line("VRAM", "used 10.0  target 8.0 GB", Tone::Fixed));
-            assert_eq!(rows[1], line("DXGI budget", "9.0 GB", Tone::Value));
-            let rows = vram_rows(9 << 30, Some(8 << 30), 9 << 30);
-            assert_eq!(rows[0].spans[1].tone, Tone::Value);
-            let rows = vram_rows(8 << 30, None, 9 << 30);
-            assert_eq!(rows[0], line("VRAM", "used 8.0 GB", Tone::Value));
-        }
-
-        #[test]
-        fn vram_rows_fit_columns() {
-            for capacity in [96u64, 128, 192] {
-                for row in vram_rows(capacity << 30, Some((capacity - 6) << 30), (capacity - 1) << 30) {
-                    let value = &row.spans[1];
-                    assert!(row.spans[0].text.len() < value.column as usize);
-                    assert_eq!(value.column as usize + value.text.len(), COLUMNS as usize);
-                }
+        fn vice_visor_f9_preview() {
+            use super::super::ArchiveStats;
+            use crate::host::PrivateMemory;
+            const MIB: u64 = 1 << 20;
+            const GIB: u64 = 1 << 30;
+            let now = Instant::now();
+            let mut s = Sampler::new(Size::Simple as u32, now);
+            s.minute.extend([12.5; 588]);
+            s.minute.extend([17.2; 12]);
+            s.times.extend(s.minute.iter().rev().take(GRAPH).rev().copied());
+            let mut history = History::default();
+            let mut stats = ArchiveStats {
+                preset: 5, cap: 125 * GIB, used: 70_208 * MIB, hits: 347_118,
+                requests: 485_915, reused: 94 * GIB, base_reused: 11 * GIB,
+            };
+            for i in 0..=GRAPH {
+                // Deterministic synthetic bursts. The normal rate calculation
+                // and panel builder do the same work as in a live session.
+                let phase = i as f64 * 0.14;
+                let mib = 17.0 + 9.0 * phase.sin() + 6.0 * (phase * 3.1).sin();
+                stats.reused += (mib as u64 + (i as u64 * 7 % 11)) * MIB;
+                history.sample(1, 1, now + REFRESH * i as u32, Some(stats));
             }
+            let data = Readout {
+                archive: Some(stats), game: Some(PrivateMemory::Resident(81_414 * MIB)),
+                system: Some((120_430 * MIB, 512 * GIB)),
+                video: Some([[23_347 * MIB, 13_215 * MIB, 0, 0], [0; 4]]),
+            };
+            let panel = s.panel_with(&data, &history);
+            assert_eq!(panel.rows.iter().filter(|r| matches!(r.band, Band::Meter { .. })).count(), 3);
+            assert!(panel.rows.iter().any(|r| matches!(&r.band, Band::Bars(v) if v.len() == GRAPH)));
+            assert!(panel.rows.iter().flat_map(|r| &r.spans).any(|s| s.text == "Auto + Guard"));
+            assert!(!panel.rows.iter().flat_map(|r| &r.spans).any(|s| s.text == "Base reused"));
+            crate::overlay::preview(&panel, false, "f9");
         }
 
         #[test]

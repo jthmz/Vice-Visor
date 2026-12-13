@@ -87,8 +87,19 @@ fn offline_menu_to_plugin_and_back() {
         assert_eq!(visor::poll(1, r.id, 1).id, 0);
     };
     let page = || state().as_ref().unwrap().menu.page;
-    keys(&[TOGGLE, CONFIRM, CONFIRM, CONFIRM, CONFIRM]); // No plugin. Nothing queued.
+    press(TOGGLE);
+    keys(&[CONFIRM, CONFIRM, CONFIRM]);
+    press(CONFIRM); // No plugin. Nothing queued.
     assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    if std::env::var_os("VICE_VISOR_PREVIEW").is_some() {
+        keys(&[BACK, BACK]);
+        overlay::preview_menu("f10");
+        keys(&[CONFIRM, CONFIRM, CONFIRM]);
+        overlay::preview_menu("f10-review");
+        press(BACK);
+        poll();
+    }
     keys(&[PIN, CONFIRM, BACK]);
     assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
     assert_eq!(poll().id, 0);

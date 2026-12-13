@@ -10,20 +10,25 @@
 
 The optional story plugin requires [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) and the supported Windows runner for story build 1.0.2.1. The existing performance, driving and benchmarking tools work on their own.
 
+![F10 with the Spawn menu, keyboard shortcuts and vehicle placement controls](docs/visor-menu.png)
+
+*Renderer preview from the offline menu test with a simulated plugin connection.*
+
 | Try this | In the game |
 | --- | --- |
 | **Spawn your ride** | Stand on foot with open ground ahead. Choose **Spawn → Vehicles → Sports & supercars → Banshee**. Press Enter or A again to confirm. |
 | **Make it yours** | **Vehicle** offers paint, tint, lighting, acceleration, wash and repair from the driver's seat. |
 | **Set the scene** | **World** offers six weather choices, automatic weather, a clock and a shortcut to traffic controls. **Player** has movement rates and appearance cleanup. |
 | **Pin a favorite** | Use **F / Y** on a model for Spawn favorites or a Performance setting for **Home → Favorites**. |
-| **Use spare RAM** | **F10 → P** opens Performance. Pick **RAM assist** to try a larger cache for repeated drives. |
+| **Use spare RAM** | **F10 → R** jumps to RAM assist. Press Enter, choose **auto** with the arrows and press Enter again. The limit adjusts as other apps come and go. |
+| **Watch it work** | **F9** shows the live cache, reuse speed, game memory, PC RAM and VRAM budget. Press again for detail, then once more to hide. |
 | **Change the streets** | **F10 → Drive → Street profile** switches between Quiet, Light, Normal and Rush hour. Restore your earlier settings before exiting. |
 | **Time a route** | **F10 → End → Start run**. Close the menu, drive, then reopen it to mark a split and finish. No files required. |
-| **Check a hitch** | **F9 twice** from hidden shows frame times and cache misses with a 16–128 GiB preset. |
+| **Check a hitch** | **F9 twice** from hidden shows frame times and cache misses with Auto or a 16–128 GiB preset. |
 
 [**Your first drive**](docs/vice-visor.md) · [**Offline route planner**](tools/route-planner.html) · [**Compare timed runs**](tools/ram-assist-lab.html) · [**Try the cache simulator**](tools/second-lap.html)
 
-Bring saved places from Kerosene or WorldSmith, or name your own checkpoints. The timer uses manual button presses and counts pauses. All three HTML tools run locally. Download the raw files or open them from your clone.
+Bring saved places from Kerosene or WorldSmith, or name your own checkpoints. The timer uses manual button presses and counts pauses. All four HTML tools run locally. Download the raw files or open them from your clone.
 
 ## What do you do with 512 GB of RAM after work?
 
@@ -46,17 +51,22 @@ One surprising result came from testing the actual cache logic with a made-up ro
 
 ## How much RAM should I give it?
 
+**[Try the Auto budget calculator](tools/auto-budget.html)**. Open it locally and choose a 512 GiB workstation or a 128 GiB PC. Try opening a video editor while the game is running. The example shows how much room Auto would give back.
+
 Open **F10 → Performance → RAM assist** in a build of this fork. Press **Enter**, choose with the arrow keys and press **Enter** to save. Choose **off** or **default** to return to standard VODKA behavior.
 
 | Preset | Extra file cache | When I'd try it |
 | --- | ---: | --- |
 | **cache** | Off | Try the expanded 3 GiB base cache on its own. |
+| **auto** | 0–125 GiB | Give the game flexibility when browsers, editors or other apps also need RAM. |
 | **16 GiB** | 13 GiB | Start here. Drive a familiar route and check the counters. |
 | **32 GiB** | 29 GiB | The 16 GiB cache fills and you regularly revisit the same areas. |
 | **64 GiB** | 61 GiB | You have a workstation with plenty of headroom and a long route to test. |
 | **128 GiB** | 125 GiB | You built a machine like mine and want to find out where the returns stop. |
 
 **Why does 128 show 125?** Every enabled mode leaves up to 2 GiB for the regular decoded zlib cache and 1 GiB for reusable streaming pages. The file counter shows the rest. Choosing 128 GiB does **not** immediately allocate 128 GiB. The cache fills as you play, and a workload that uses 6 GiB can stay at 6 GiB.
+
+**How Auto thinks about a big workstation.** Imagine 512 GiB installed and 440 GiB available, with plenty of Windows commit headroom. Auto sets aside a quarter of the machine in its calculation, then allows half the remaining headroom for file results, up to 125 GiB. Here it hits that ceiling. If you open a huge project, Auto can lower the limit and retire old entries. The setting stays on Auto. [Work through a smaller example and see the safeguards](docs/ram-assist-explained.md#how-auto-chooses-a-limit).
 
 Each size also has a **+ guard** version. Guard lets eligible new buffer copies stay in system RAM sooner as VRAM fills. It lowers their placement threshold by 10% of the GPU memory budget, capped at 2 GiB. It leaves existing GPU resources alone. Reads across PCIe can cost frame time, so **try plain 16 GiB before enabling Guard**.
 
@@ -76,19 +86,29 @@ In this example there's still 5 GiB of space. Moving to 128 GiB wouldn't help th
 
 **What has actually been tested?** The automated stress test retained 4 GiB across 1,024 synthetic blocks, sampled every 4 KiB page on readback and verified the retained payload counter returned to zero after switching off. Tests also exercise the menu, cache eviction and failed reads. On a 512 GB workstation, the [full capacity test](docs/ram-assist-research.md#capacity-test-on-a-512-gb-workstation) also filled the 128 GiB preset’s entire **125 GiB file cache**, checked 8,000 synthetic blocks and stepped down to zero. That test excludes the two base pools. Gameplay FPS gains remain unverified. If you publish a comparison, include both laps, frame times, hit rate and cache occupancy.
 
+## Watch your memory while you play
+
+![F9 sample with the mint file cache, purple PC RAM and blue VRAM bars](docs/visor-memory.png)
+
+*Sample readings from the renderer test. Your machine supplies the live numbers.*
+
+Press **F9 once** from hidden. The **mint bar** shows how much file data Vice Visor is holding right now. The graph below it shows how quickly the game is reusing that data. A full bar and a flat graph can both be correct when you stand still. Move back through a busy area to see if reuse picks up. The graph scales to the highest recent rate.
+
+The cache is part of the game process. The **purple bar** covers the whole PC, including the game. The **blue bar** compares graphics memory in use with the current Windows GPU budget. Adding those numbers together would count some memory twice. Spare PC RAM can reduce repeat work but cannot expand the memory chips on the graphics card.
+
 ## Did the game hitch when the cache missed?
 
-Press **F9 twice** from the hidden state to open the full overlay with a 16–128 GiB preset selected. Look for two graphs. The top graph shows frame times. The lower graph shows file cache misses during the same frame intervals. Both scroll right to left and hold up to 120 frames.
+Press **F9 twice** from hidden with Auto or a 16–128 GiB preset selected. Below the memory bars, the **Frame times** and **File misses** graphs cover the same intervals. Both scroll right to left and hold up to 120 frames.
 
 ```text
 File misses          27 / 120f
 Spikes with misses      2 of 5
-RAM assist          Try 32 GiB
+Advice              Try 32 GiB
 ```
 
 In this example, five frames took more than 1.5 times the recent median. Two of those frames also saw a cache miss. That coincidence is a clue. Storage is asynchronous, so a miss can affect a later frame, and unrelated work can stall a frame too.
 
-The last line is a suggestion. It never changes your settings. After at least 30 seconds and 256 eligible reads, the advisor looks for **blocks that were evicted and then requested again**. It suggests moving up one size only when the file cache is at least 90% full, those repeat misses are frequent and Windows reports enough headroom. A busy first visit alone won't earn an upgrade.
+For a fixed preset the last line is a suggestion. It never changes your settings. Auto shows its current file limit there instead. After at least 30 seconds and 256 eligible reads, the fixed-size advisor looks for **blocks that were evicted and then requested again**. It suggests moving up one size only when the file cache is at least 90% full, those repeat misses are frequent and Windows reports enough headroom. A busy first visit alone won't earn an upgrade.
 
 After two minutes of light use with successful hits and no detected repeat misses, the advisor can suggest a smaller preset. It keeps only a bounded sample of recent evictions. Treat the advice as a reason to try a comparison, and let frame times decide.
 

@@ -13,9 +13,13 @@ const LANES: usize = 64;
 const MAX_RECORD: usize = 16 * MIB;
 const ENTRY_LIMIT: usize = 65536;
 const BATCH: usize = 64;
+const MAX_FILES: usize = 125 * GIB;
 
-static REQUESTED: AtomicUsize = AtomicUsize::new(0);
+// Out-of-range sentinel registers the callbacks even for an initial Off.
+// Its low byte reads as Off until the first configure call.
+static PRESET: AtomicUsize = AtomicUsize::new(256);
 static ALLOWED: AtomicUsize = AtomicUsize::new(0);
+static AUTO_ALLOWED: AtomicUsize = AtomicUsize::new(0);
 static USED: AtomicUsize = AtomicUsize::new(0);
 static REUSED: AtomicU64 = AtomicU64::new(0);
 static HITS: AtomicU64 = AtomicU64::new(0);
@@ -68,13 +72,38 @@ fn recommendation(
     format!("Keep {current} GiB")
 }
 
+/// The F9 sampler reads independent counters that may advance between loads.
+/// A lower cap can take effect before the trimmer releases old entries.
+/// Totals survive disabling the cache and switching presets.
+fn archive_stats() -> larp_gpu::overlay::perf::ArchiveStats {
+    let preset = selected();
+    larp_gpu::overlay::perf::ArchiveStats {
+        preset,
+        cap: limit_for(preset) as u64,
+        used: USED.load(Relaxed) as u64,
+        hits: HITS.load(Relaxed),
+        requests: READS.load(Relaxed),
+        reused: REUSED.load(Relaxed),
+        base_reused: super::inflate_cache::reused_bytes(),
+    }
+}
+
 fn hint() -> Option<String> {
-    let requested = REQUESTED.load(Relaxed);
+    let value = selected();
+    let (_, requested) = preset(value);
     if requested == 0 {
         return None;
     }
     if !larp_gpu::cardmem::ram_cache_active() {
         return Some("Paused".into());
+    }
+    if automatic(value) {
+        let gib = limit_for(value) / GIB;
+        return Some(if gib == 0 {
+            "Auto waiting for RAM".into()
+        } else {
+            format!("Auto {gib} GiB files")
+        });
     }
     let (at, reads, hits, returned) = (*BASELINE.lock().unwrap_or_else(|e| e.into_inner()))?;
     Some(recommendation(
@@ -89,9 +118,18 @@ fn hint() -> Option<String> {
     ))
 }
 
+fn selected() -> u8 {
+    PRESET.load(Relaxed) as u8
+}
+
+fn automatic(value: u8) -> bool {
+    matches!(value, 4 | 5)
+}
+
 fn preset(value: u8) -> (u8, usize) {
     match value {
         1 | 2 => (value, 0),
+        4 | 5 => (1 + (value & 1), MAX_FILES),
         16 | 17 | 32 | 33 | 64 | 65 | 128 | 129 => {
             (1 + (value & 1), (usize::from(value & !1) - 3) * GIB)
         }
@@ -101,12 +139,10 @@ fn preset(value: u8) -> (u8, usize) {
 
 pub(crate) fn configure(value: u8) {
     let (mode, bytes) = preset(value);
-    static PRESET: AtomicUsize = AtomicUsize::new(0);
     larp_gpu::cardmem::ask_ram_assist(mode);
     if PRESET.swap(value as usize, Relaxed) == value as usize {
         return;
     }
-    REQUESTED.store(bytes, Relaxed);
     GENERATION.fetch_add(1, Relaxed);
     *BASELINE.lock().unwrap_or_else(|e| e.into_inner()) = Some((
         std::time::Instant::now(),
@@ -114,8 +150,12 @@ pub(crate) fn configure(value: u8) {
         HITS.load(Relaxed),
         RETURNED.load(Relaxed),
     ));
-    larp_gpu::overlay::perf::archive_preset_changed(hint);
-    tracing::info!(archive_gib = bytes / GIB, "RAM assist archive cache");
+    larp_gpu::overlay::perf::archive_preset_changed(hint, archive_stats);
+    tracing::info!(
+        automatic = automatic(value),
+        archive_max_gib = bytes / GIB,
+        "RAM assist archive cache"
+    );
     if bytes != 0 {
         static STARTED: OnceLock<bool> = OnceLock::new();
         STARTED.get_or_init(|| {
@@ -133,32 +173,61 @@ pub(crate) fn configure(value: u8) {
 
 pub(crate) fn status() -> String {
     let normal = larp_gpu::cardmem::ram_assist_status(super::inflate_cache::reused_mb());
-    if REQUESTED.load(Relaxed) == 0 || !larp_gpu::cardmem::ram_cache_active() {
+    let value = selected();
+    if preset(value).1 == 0 || !larp_gpu::cardmem::ram_cache_active() {
         return normal;
     }
-    let cap = limit() / MIB;
+    let cap = limit_for(value) / MIB;
     if cap == 0 {
+        if automatic(value) {
+            return "Auto waiting for memory. Base cache active.".into();
+        }
         return "Archive cache waiting for memory. Base cache active.".into();
     }
     let used = USED.load(Relaxed) / MIB;
     let reused = REUSED.load(Relaxed) >> 20;
     let rate = HITS.load(Relaxed).saturating_mul(100) / READS.load(Relaxed).max(1);
-    format!("Files {used}/{cap} MiB | {rate}% hits | {reused} MiB reused this run")
+    let label = if automatic(value) {
+        "Auto files"
+    } else {
+        "Files"
+    };
+    format!("{label} {used}/{cap} MiB | {rate}% hits | {reused} MiB reused this run")
 }
 
-// Recheck host headroom independently of the render loop during long loads.
-// Allow at most half the spare bytes above the floor between checks.
-fn available() -> Option<usize> {
+#[derive(Clone, Copy)]
+struct HostMemory {
+    total: usize,
+    available: usize,
+    commit: usize,
+}
+
+impl HostMemory {
+    fn headroom(self) -> usize {
+        self.available.min(self.commit)
+    }
+}
+
+// Recheck RAM and commitment together independently of the render loop.
+fn host_memory() -> Option<HostMemory> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut m = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
     };
     // SAFETY: a sized, writable memory status structure.
-    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0)
-        .then_some(m.ullAvailPhys.min(m.ullAvailPageFile) as usize)
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(HostMemory {
+        total: m.ullTotalPhys as usize,
+        available: m.ullAvailPhys as usize,
+        commit: m.ullAvailPageFile as usize,
+    })
 }
 
+fn available() -> Option<usize> {
+    host_memory().map(HostMemory::headroom)
+}
+
+// Fixed presets may grow by at most half the spare bytes above the floor.
 fn ceiling(wanted: usize, used: usize, free: Option<usize>) -> usize {
     let Some(free) = free.filter(|v| *v >= 12 * GIB) else {
         return 0;
@@ -166,25 +235,61 @@ fn ceiling(wanted: usize, used: usize, free: Option<usize>) -> usize {
     wanted.min(used.saturating_add((free - 12 * GIB) / 2))
 }
 
-fn limit() -> usize {
-    if larp_gpu::cardmem::ram_cache_active() {
-        REQUESTED.load(Relaxed).min(ALLOWED.load(Relaxed))
-    } else {
-        0
+// This is a retention ceiling, never a reservation. Count bytes already
+// held before halving the surplus so filling the cache doesn't move its
+// own target. Clamp to physical capacity in case some pages were paged out.
+fn auto_ceiling(used: usize, previous: usize, sample: Option<HostMemory>) -> usize {
+    let Some(host) = sample else { return 0 };
+    let free = host.headroom();
+    if host.available > host.total || free < 12 * GIB {
+        return 0;
     }
+    let reserve = (host.total / 4).max(12 * GIB);
+    let recoverable = free.saturating_add(used).min(host.total);
+    let budget = recoverable.saturating_sub(reserve) / 2;
+    let target = budget.min(MAX_FILES) / GIB * GIB;
+    // Cut immediately. A one-step increase needs a little extra headroom
+    // so small fluctuations don't keep evicting and re-admitting entries.
+    if target == previous.saturating_add(GIB) && budget < target + 256 * MIB {
+        return previous;
+    }
+    target
+}
+
+fn limit() -> usize {
+    limit_for(selected())
+}
+
+fn limit_for(value: u8) -> usize {
+    if !larp_gpu::cardmem::ram_cache_active() {
+        return 0;
+    }
+    if automatic(value) {
+        return AUTO_ALLOWED.load(Relaxed);
+    }
+    preset(value).1.min(ALLOWED.load(Relaxed))
 }
 
 fn maintain() {
     let mut tick = 0u32;
     loop {
-        let wanted = REQUESTED.load(Relaxed);
+        let wanted = preset(selected()).1;
         let used = USED.load(Relaxed);
         if wanted == 0 && used == 0 {
             ALLOWED.store(0, Relaxed);
+            AUTO_ALLOWED.store(0, Relaxed);
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
-        ALLOWED.store(ceiling(wanted, used, available()), Relaxed);
+        // Publish both ceilings from the same sample so a preset change
+        // never borrows a fixed preset's larger allowance for Auto.
+        let sample = host_memory();
+        let auto = auto_ceiling(used, AUTO_ALLOWED.load(Relaxed), sample);
+        AUTO_ALLOWED.store(auto, Relaxed);
+        ALLOWED.store(
+            ceiling(wanted, used, sample.map(HostMemory::headroom)),
+            Relaxed,
+        );
         let cap = limit();
         if tick.is_multiple_of(120) {
             tracing::info!(
@@ -232,8 +337,7 @@ pub(super) struct Key {
 }
 
 pub(super) fn key(r: &Request) -> Option<Key> {
-    if REQUESTED.load(Relaxed) == 0
-        || limit() == 0
+    if limit() == 0
         || r.options & MEMORY_SOURCE != 0
         || r.source.is_null()
         || r.source_size == 0
@@ -444,7 +548,11 @@ mod tests {
 
     #[test]
     fn presets_share_the_same_reserve_and_honor_host_limits() {
+        assert_eq!(preset(4), (1, MAX_FILES));
+        assert_eq!(preset(5), (2, MAX_FILES));
+        assert!(automatic(4) && automatic(5));
         for gib in [16u8, 32, 64, 128] {
+            assert!(!automatic(gib) && !automatic(gib + 1));
             let extra = (gib as usize - 3) * GIB;
             assert_eq!(preset(gib), (1, extra));
             assert_eq!(preset(gib + 1), (2, extra));
@@ -458,6 +566,61 @@ mod tests {
         for n in [0, 3, 15, 127, 130, 255] {
             assert_eq!(preset(n), (0, 0));
         }
+    }
+
+    fn host_gib(total: usize, available: usize, commit: usize) -> Option<HostMemory> {
+        Some(HostMemory {
+            total: total * GIB,
+            available: available * GIB,
+            commit: commit * GIB,
+        })
+    }
+
+    #[test]
+    fn auto_reserves_ram_and_caps_large_hosts_without_allocating() {
+        assert_eq!(auto_ceiling(0, 0, host_gib(32, 24, 32)), 6 * GIB);
+        assert_eq!(auto_ceiling(0, 0, host_gib(128, 96, 160)), 32 * GIB);
+        assert_eq!(auto_ceiling(0, 0, host_gib(128, 96, 56)), 12 * GIB);
+        assert_eq!(auto_ceiling(0, 0, host_gib(512, 440, 440)), 125 * GIB);
+        assert_eq!(auto_ceiling(0, 0, host_gib(1024, 900, 256)), 0);
+    }
+
+    #[test]
+    fn auto_shrinks_under_pressure_then_recovers_without_chasing_usage() {
+        let mut cap = auto_ceiling(0, 0, host_gib(128, 96, 96));
+        for used in 0..=32 {
+            cap = auto_ceiling(used * GIB, cap, host_gib(128, 96 - used, 96 - used));
+            assert_eq!(cap, 32 * GIB);
+        }
+        // Another app takes 48 GiB. Trim even though 16 GiB is still free.
+        cap = auto_ceiling(32 * GIB, cap, host_gib(128, 16, 16));
+        assert_eq!(cap, 8 * GIB);
+        cap = auto_ceiling(8 * GIB, cap, host_gib(128, 40, 40));
+        assert_eq!(cap, 8 * GIB);
+        // A tiny fluctuation around the 9 GiB boundary should not cause churn.
+        for offset in [0, 16, 0, 100] {
+            let mut host = host_gib(128, 42, 96).unwrap();
+            host.available += offset * MIB;
+            cap = auto_ceiling(8 * GIB, cap, Some(host));
+            assert_eq!(cap, 8 * GIB);
+        }
+        cap = auto_ceiling(8 * GIB, cap, host_gib(128, 43, 96));
+        assert_eq!(cap, 9 * GIB);
+        assert_eq!(auto_ceiling(8 * GIB, cap, host_gib(128, 88, 88)), 32 * GIB);
+    }
+
+    #[test]
+    fn auto_fails_closed_on_missing_invalid_or_critical_samples() {
+        for sample in [
+            None,
+            host_gib(0, 0, 0),
+            host_gib(128, 129, 128),
+            host_gib(128, 11, 64),
+            host_gib(128, 64, 11),
+        ] {
+            assert_eq!(auto_ceiling(32 * GIB, 32 * GIB, sample), 0);
+        }
+        assert_eq!(auto_ceiling(0, 0, host_gib(128, 64, 64)), 16 * GIB);
     }
 
     #[test]
@@ -752,6 +915,21 @@ mod tests {
         }
         assert_eq!(HITS.load(Relaxed), 2);
         assert_eq!(REUSED.load(Relaxed), 4096 + 8192);
+        let snapshot = archive_stats();
+        assert_eq!(snapshot.preset, 128);
+        assert_eq!((snapshot.hits, snapshot.requests), (2, 4));
+        assert_eq!(snapshot.reused, 4096 + 8192);
+        assert!(snapshot.used >= snapshot.reused && snapshot.cap >= snapshot.used);
+        assert_eq!(snapshot.base_reused, 0);
+        // Exercise a separate base-cache miss and hit. The decoded byte
+        // count is smaller than the destination and well below one MiB.
+        for _ in 0..2 {
+            inflate_cache::serve(&zlib).unwrap().unwrap();
+        }
+        let after_base = archive_stats();
+        assert_eq!(after_base.base_reused, 8192);
+        assert_eq!(after_base.reused, snapshot.reused);
+        assert_eq!(after_base.requests, snapshot.requests);
         let invalid = Request {
             offset: 1 << 32,
             ..raw
@@ -772,8 +950,23 @@ mod tests {
         drop(second);
         std::fs::remove_file(path).unwrap();
         println!("Archive read checks passed. {}", status());
+        let before = archive_stats();
+        configure(4);
+        assert_eq!(archive_stats().preset, 4);
+        assert!(hint().is_some_and(|msg| msg.starts_with("Auto")));
+        assert!(status().starts_with("Auto"));
+        configure(5);
+        assert_eq!(archive_stats().preset, 5);
         configure(0);
         wait_for(|| USED.load(Relaxed) == 0);
+        let disabled = archive_stats();
+        assert_eq!(disabled.preset, 0);
+        assert_eq!(hint(), None);
+        assert_eq!((disabled.used, disabled.cap), (0, 0));
+        assert_eq!(disabled.hits, before.hits);
+        assert_eq!(disabled.requests, before.requests);
+        assert_eq!(disabled.reused, before.reused);
+        assert_eq!(disabled.base_reused, before.base_reused);
 
         // Opt-in large memory exercise. Normal CI never allocates gigabytes.
         if std::env::var_os("LARP_TEST_4GIB").is_some()
