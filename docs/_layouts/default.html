@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="{{ page.lang | default: site.lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% seo %}
+<link rel="icon" href="{{ '/vice-visor-icon.png' | relative_url }}">
+<meta name="theme-color" content="#0c111e">
+<style>
+:root{--bg:#0c111e;--card:#141b2e;--line:#27304b;--fg:#e6ebff;--dim:#a3add0;--mint:#4eedc4;--pink:#ff5c9d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+a{color:var(--mint)}a:hover{color:var(--pink)}
+header{border-bottom:2px solid;border-image:linear-gradient(90deg,var(--mint),var(--pink)) 1;background:#10162a}
+.bar{max-width:980px;margin:auto;padding:14px 20px;display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+.brand{font-weight:900;font-style:italic;font-size:22px;text-decoration:none;color:#fff;letter-spacing:.5px}
+.brand b{color:var(--mint)}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px}
+nav a{color:var(--dim);text-decoration:none}nav a:hover{color:var(--mint)}
+.get{margin-left:auto;background:var(--mint);color:#06281f;font-weight:700;padding:7px 14px;border-radius:8px;text-decoration:none;box-shadow:0 0 18px #4eedc455}
+.get:hover{color:#06281f;background:#8ff5dc}
+main{max-width:860px;margin:auto;padding:28px 20px 60px}
+h1{font-size:2em;line-height:1.2}h2{margin-top:1.8em;padding-top:.4em;border-top:1px solid var(--line)}
+img{max-width:100%;height:auto;border-radius:10px}
+table{border-collapse:collapse;display:block;overflow-x:auto;margin:1em 0}
+th,td{border:1px solid var(--line);padding:8px 12px;vertical-align:top}th{background:var(--card)}
+code,kbd{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.9em}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto}pre code{border:0;padding:0}
+blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid var(--pink);background:var(--card);border-radius:0 8px 8px 0}
+footer{border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+footer div{max-width:860px;margin:auto;padding:22px 20px}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<a class="brand" href="{{ '/' | relative_url }}">VICE<b>VISOR</b></a>
+<nav aria-label="Guides">
+<a href="{{ '/gta-6-fps-stutter-fix/' | relative_url }}">FPS and stutter</a>
+<a href="{{ '/gta-6-fps-counter-overlay/' | relative_url }}">F9 overlay</a>
+<a href="{{ '/gta-6-vehicle-spawner/' | relative_url }}">Spawner</a>
+<a href="{{ '/gta-6-garage-car-customization/' | relative_url }}">Garage</a>
+<a href="{{ '/gta-6-ram-assist/' | relative_url }}">RAM Assist</a>
+<a href="{{ '/install/' | relative_url }}">Install</a>
+</nav>
+<a class="get" href="{{ site.repo }}/releases/latest">Download</a>
+</div></header>
+<main>
+{{ content | replace: 'href="../', 'href="https://github.com/jthmz/Vice-Visor/blob/main/' }}
+</main>
+<footer><div>
+Vice Visor by <a href="https://github.com/jthmz">Joe Martin</a>. Free and open source under the GPL.
+<a href="{{ site.repo }}">Source on GitHub</a> · <a href="{{ site.repo }}/releases">All releases</a> · <a href="{{ site.repo }}/issues">Report a problem</a><br>
+An independent community project for offline story mode. Bring your own game files. Not affiliated with Rockstar Games or Take-Two Interactive.
+</div></footer>
+</body>
+</html>
