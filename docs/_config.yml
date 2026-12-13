@@ -1,0 +1,106 @@
+# GitHub Pages site for the guides in this folder.
+# Settings > Pages > Deploy from a branch > main, /docs.
+title: Vice Visor
+tagline: GTA 6 FPS overlay, stutter tools and story mode trainer for VODKA
+description: >-
+  Free GTA 6 FPS counter, 1% lows, VRAM and RAM cache overlay with a vehicle
+  spawner and Garage for offline story mode. For VODKA, LARP and Americas
+  Launcher on Windows.
+url: https://jthmz.github.io
+baseurl: /Vice-Visor
+lang: en
+author:
+  name: Joe Martin
+  url: https://github.com/jthmz
+repo: https://github.com/jthmz/Vice-Visor
+logo: /vice-visor-icon.png
+social:
+  name: Vice Visor
+  links:
+    - https://github.com/jthmz/Vice-Visor
+
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+  - jekyll-default-layout
+
+titles_from_headings:
+  strip_title: false
+  collapse_whitespace: true
+
+# Titles, descriptions and addresses live here so the guides stay plain
+# Markdown on GitHub.
+defaults:
+  - scope: { path: "" }
+    values:
+      layout: default
+      image: /art/vice-visor-coast.jpg
+  - scope: { path: "gta-6-fps-larp-vodka-americas-launcher.md" }
+    values:
+      permalink: /gta-6-fps-stutter-fix/
+      description: >-
+        Fix low FPS and stutter in GTA 6 on VODKA, LARP and Americas Launcher.
+        Match the symptom to a test: GPU busy, traffic drops, VRAM budget, DLSS, FSR and XeSS.
+      image: /art/gta-6-fps-larp-vodka-americas-launcher.jpg
+  - scope: { path: "vice-visor.md" }
+    values:
+      permalink: /gta-6-fps-counter-overlay/
+      description: >-
+        Show FPS, 1% lows, frame times, RAM and VRAM in GTA 6 with the F9 overlay.
+        Time two drives and compare them with the built-in benchmark.
+  - scope: { path: "install.md" }
+    values:
+      permalink: /install/
+      description: >-
+        Install Vice Visor on Windows with Americas Launcher and ViceHook 0.9.0.
+        Signed files, automatic backup, rollback steps and fixes when setup stops.
+  - scope: { path: "spawn.md" }
+    values:
+      permalink: /gta-6-vehicle-spawner/
+      description: >-
+        Spawn cars, motorcycles, wildlife, NPCs and props in GTA 6 offline story mode.
+        Weather, clock, God Mode, road trips and playing as Mandy from the F10 menu.
+  - scope: { path: "catalog.md" }
+    values:
+      permalink: /gta-6-spawn-list/
+      description: >-
+        The Vice Visor spawn list for GTA 6 story mode: 269 models across 205 vehicles,
+        17 motorcycles, 16 animals, 36 civilian NPCs and 12 props.
+  - scope: { path: "garage.md" }
+    values:
+      permalink: /gta-6-garage-car-customization/
+      description: >-
+        Customize cars in GTA 6 story mode: paint, tint, underglow, rims and acceleration.
+        Try 12 movie-inspired builds and save 32 of your own.
+      image: /art/after-hours-garage.jpg
+  - scope: { path: "ram-assist-explained.md" }
+    values:
+      permalink: /gta-6-ram-assist/
+      description: >-
+        How much RAM should GTA 6 use on VODKA? What Auto RAM Assist caches,
+        why RAM cannot become VRAM, and how to read the F9 memory overlay.
+      image: /art/second-lap-ram-assist.jpg
+  - scope: { path: "ram-assist-research.md" }
+    values:
+      permalink: /ram-cache-research/
+      description: >-
+        Test notes behind Vice Visor's RAM cache: when another 100 GiB helps,
+        a 512 GB capacity test and a route comparison other players can repeat.
+  - scope: { path: "smart-cache.md" }
+    values:
+      permalink: /smart-cache/
+      description: >-
+        Smart cache is an experimental RAM Assist mode for repeat drives in GTA 6.
+        How it decides what to keep and what the test showed.
+  - scope: { path: "desktop-updates.md" }
+    values:
+      permalink: /desktop-shortcut-updates/
+      description: >-
+        The Vice Visor desktop shortcut checks for signed stable updates before play.
+        How to install it, pause it, recover and check manually.
+
+exclude:
+  - README.md
