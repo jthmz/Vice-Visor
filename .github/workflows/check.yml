@@ -6,6 +6,14 @@ on:
       - '**/*.md'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/assets/**'
+  # Every change that lands on main is built and tested on Windows too.
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/assets/**'
   workflow_dispatch:
 
 permissions:
@@ -36,4 +44,18 @@ jobs:
       - name: Install pnpm
         run: npm install --global pnpm@11.21.0
       - name: Check runtime and launcher
-        run: .\scripts\check.ps1
+        # The debug tests also save pictures of the F9 and F10 panels, drawn
+        # by the real renderer, into this folder.
+        env:
+          VICE_VISOR_PREVIEW: ${{ runner.temp }}\vice-visor-preview
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:VICE_VISOR_PREVIEW | Out-Null
+          .\scripts\check.ps1
+      - name: Keep the panel pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vice-visor-panels
+          path: ${{ runner.temp }}\vice-visor-preview
+          if-no-files-found: ignore
+          retention-days: 30
