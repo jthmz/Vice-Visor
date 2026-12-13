@@ -123,7 +123,7 @@ void reject_bad_commands() {
     CHECK(!c.active() && c.apply(20, 7, Ped{}) == 2);
     CHECK(c.apply(999, 0, joe) == 2);
     constexpr struct { uint32_t op, count; } cases[] = {
-        {10, 1}, {11, 1}, {12, 8}, {13, 3}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 8},
+        {10, 1}, {11, 1}, {12, 9}, {13, 3}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
         {20, 24}, {21, 7}, {30, 3}, {31, 4}
     };
     for (auto entry : cases) {
@@ -167,7 +167,7 @@ void garage() {
         CHECK(c.apply(Controls::ops[i], Controls::sizes[i]-1, joe) == (i == 4 ? 5 : 1));
     }
     scene.count = 1;
-    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x82308468u);
+    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x92308469u);
     CHECK(c.restore(joe, car, style));
     CHECK(scene.lights == 3 && scene.part == 0x7A98FF1A);
     scene.last_rate(coupe, 5.f);
@@ -336,6 +336,8 @@ void service_and_parts() {
     CHECK(c.apply(14, 0, joe) == 1 && scene.lights == 0);
     CHECK(c.apply(12, 0, joe) == 1 && scene.part == 0x1E999670u);
     CHECK(c.apply(12, 7, joe) == 1 && scene.part == 0xC2526BAEu);
+    CHECK(c.apply(12, 8, joe) == 1 && scene.part == 0xBFA83E59u);
+    CHECK(c.apply(19, 8, joe) == 1 && scene.part == 0x1B03E709u);
     CHECK(c.apply(15, 0, joe) == 1 && scene.part == 0x65F5E3D7u);
     CHECK(c.apply(15, 5, joe) == 1 && scene.part == 0x9DF037C6u);
     scene.allow_parts = false;

@@ -293,7 +293,7 @@ fn offline_menu_to_plugin_and_back() {
     let car = poll();
     let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
     assert_eq!(car.value, elegy.key);
-    assert_eq!(car.reserved, 0x62307121);
+    assert_eq!(car.reserved, 0x92307121);
     ack(car, 1);
     press(RECALL_KEY);
     let repeated = poll();
@@ -304,7 +304,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(repeated, 1);
     keys(&[DOWN, CONFIRM]);
     let two = fs::read_to_string(&garage_path).unwrap();
-    assert!(two.contains("elegy 62307121") && two.contains("banshee"));
+    assert!(two.contains("elegy 92307121") && two.contains("banshee"));
     keys(&[
         GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ]);

@@ -13,8 +13,10 @@ const PAINT: &[&str] = &[
     "Harbor Blue",
     "Pure Violet",
     "Pink",
+    // Appended, so earlier saved builds keep their colors.
+    "Met Blue",
 ];
-const RGB: [[u8; 3]; 8] = [
+const RGB: [[u8; 3]; 9] = [
     [185, 199, 215],
     [140, 54, 33],
     [255, 197, 42],
@@ -23,6 +25,7 @@ const RGB: [[u8; 3]; 8] = [
     [24, 140, 255],
     [155, 75, 240],
     [240, 60, 129],
+    [22, 62, 148],
 ];
 // Low to high nibbles, matching plugins/vice-visor/controls.hpp.
 // Zero leaves a part at the game's default.
@@ -157,7 +160,7 @@ impl Special {
 // Original two-tone designs using the game's catalog, without movie decals.
 #[rustfmt::skip]
 pub(super) const FILMS:&[Special]=&[
-    Special("Skyline / Silver Rush","elegy",[1,6,2,1,7],"A Fast & Furious tribute. Harbor Grey and blue on an Elegy with blue underglow and race rims."),
+    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"A Fast & Furious tribute. Harbor Grey with deep Met Blue on an Elegy, blue underglow and race rims."),
     Special("Supra / Solar Flare","penumbraff",[3,2,2,4,6],"Gold and mahogany with green neon. A street-racing tribute on the Penumbra FF."),
     Special("Charger / Midnight Run","gauntlet5",[5,1,4,2,4],"Deep navy muscle with smoke glass and white neon, inspired by the Fast & Furious Charger."),
     Special("Tokyo / Drift Signal","futo",[7,8,6,3,3],"Violet and pink for a midnight drift through the city."),
@@ -690,7 +693,7 @@ mod tests {
         let copy = Collection::decode(&c.encode()).unwrap();
         assert_eq!(copy.theme, 3);
         assert_eq!(copy.cars, c.cars);
-        assert_eq!(copy.cars[0].style, 0x62307121);
+        assert_eq!(copy.cars[0].style, 0x92307121);
         assert_eq!(copy.cars[0].specs(), ["5x", "Race Sport", "On"]);
         assert!(copy.cars.iter().all(|c| c.slot(5) == 3 && c.slot(6) == 2 && c.slot(4) == 0));
         let old = Collection::decode("garage-v1 Coast\nelegy 600e7121\n").unwrap();
@@ -700,12 +703,12 @@ mod tests {
         assert!(!ORDER.contains(&4));
         assert_eq!(
             FIELDS.iter().map(|x| x.2.len()).collect::<Vec<_>>(),
-            [8, 6, 4, 8, 14, 3, 2, 8]
+            [9, 6, 4, 8, 14, 3, 2, 9]
         );
         for invalid in [
             "unknown 00000000",
             "elegy ffffffff",
-            "elegy 00000009",
+            "elegy 0000000a",
             "elegy 0000000",
             "prop_am_bench_01a 00000000",
         ] {

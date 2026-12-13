@@ -9,10 +9,10 @@ namespace visor {
 // alone. Saved files never supply raw part IDs to ViceHook.
 struct Controls {
     static constexpr uint32_t ops[] = {12, 15, 16, 17, 18, 13, 14, 19};
-    static constexpr uint32_t sizes[] = {8, 6, 4, 8, 14, 3, 2, 8};
+    static constexpr uint32_t sizes[] = {9, 6, 4, 8, 14, 3, 2, 9};
     static constexpr uint32_t parts[8][14] = {
         {0x1E999670, 0xBD7415B9, 0x05F909B9, 0x61474F9A,
-         0xB0682DDC, 0xF2E0D1BB, 0x157F8FF3, 0xC2526BAE},
+         0xB0682DDC, 0xF2E0D1BB, 0x157F8FF3, 0xC2526BAE, 0xBFA83E59},
         {0x65F5E3D7, 0x616A4F6A, 0x2CF4CAFC, 0x1B1B682D, 0x77551085, 0x9DF037C6},
         {0x6B5C3311, 0x9A2FFC41, 0xCCB1EBDE, 0xDF912DC6},
         {0x4C414588, 0x57FC5D06, 0x59CD60A8, 0x7CFC26FD,
@@ -20,7 +20,7 @@ struct Controls {
         {}, // Legacy wheel positions can hide tires. Keep the original fitment.
         {}, {},
         {0xB0A8AB70, 0xFA3E35A5, 0xA999392E, 0x72F3A38B,
-         0xCFB2612E, 0x011C9F39, 0x41439184, 0xE775A937}
+         0xCFB2612E, 0x011C9F39, 0x41439184, 0xE775A937, 0x1B03E709}
     };
 
     static bool valid_style(uint32_t style) {

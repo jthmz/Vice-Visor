@@ -14,12 +14,31 @@ struct PedVisibility {
     bool ready = false;
 };
 
+// The game streams out a new ped it does not own, which can leave an animal
+// heard but never seen. Hold the newest few as mission entities, as Kerosene
+// 9bdbe08 src/peds.cpp does, and hand the oldest back so they cannot pile up.
+struct KeptPeds {
+    static constexpr unsigned capacity = 8;
+    Ped slots[capacity]{};
+    unsigned next = 0;
+    void keep(Ped ped, Ped player) {
+        for (Ped held : slots) if (held == ped) return;
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(ped, TRUE, TRUE);
+        Ped old = slots[next];
+        slots[next] = ped;
+        next = (next + 1) % capacity;
+        if (old.valid() && old != player && ENTITY::DOES_ENTITY_EXIST(old))
+            ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&old));
+    }
+} kept_peds;
+
 // Async creation can return a valid ped with its visibility flag still off.
 // Only show the new handle. Wait on the script fiber, never the F10 thread.
 // Visible means enabled for drawing, independent of the current camera angle.
 int show_spawned_ped(Ped ped, Ped player, PedVisibility& check) {
     if (ped == player) return 2;
     if (local_player() != player) return 7;
+    kept_peds.keep(ped, player);
     ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
     // A fixed frame count cuts the streaming window short on fast PCs.
     // Check on the next frame, then at 50 ms intervals for up to two seconds.
@@ -72,7 +91,9 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
     BOOL accepted = FALSE;
     switch (r.op) {
         case 1: accepted = spawnVehicle(r.value, at, heading, &out); break;
-        case 2: accepted = spawnPed(r.value, at, std::fmod(heading + 180.f, 360.f), &out); break;
+        // Headings are radians in this game (ViceHook v0.9.0 docs/lua-api.md).
+        // Adding 180 turned the ped about 233 degrees, never to face the player.
+        case 2: accepted = spawnPed(r.value, at, heading + 3.14159265f, &out); break;
         case 3: accepted = spawnObject(r.value, at, &out); break;
         default: return 5;
     }
