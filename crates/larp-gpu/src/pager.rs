@@ -510,21 +510,36 @@ struct State {
 /// decommitted (`VirtualFree`) and re-committed on the next allocation.
 /// Default 256 MB; set `LARP_ARENA_KEEP=0` to disable.
 fn keep_pages() -> u32 {
-    static PAGES: OnceLock<u32> = OnceLock::new();
-    *PAGES.get_or_init(|| {
-        let mb: u64 = std::env::var("LARP_ARENA_KEEP")
+    static PAGES: OnceLock<(u32, bool)> = OnceLock::new();
+    let &(base, automatic) = PAGES.get_or_init(|| {
+        let explicit: Option<u64> = std::env::var("LARP_ARENA_KEEP")
             .ok()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(256);
+            .and_then(|v| v.trim().parse().ok());
+        let mb = explicit.unwrap_or(256);
         let pages = (mb.min(1 << 20) << 20) / PAGE as u64;
         if pages > 0 {
             tracing::info!(
                 mb,
-                "streamed memory: up to {mb} MB of returned arena pages stay committed (set LARP_ARENA_KEEP=0 to disable)"
+                "streamed memory: base limit {mb} MiB of returned arena pages (set LARP_ARENA_KEEP=0 to disable)"
             );
         }
-        pages as u32
-    })
+        (pages as u32, explicit.is_none())
+    });
+    // No eager allocation. On a reduction existing pages age out as reused.
+    page_limit(base, automatic, crate::cardmem::ram_cache_active())
+}
+
+fn page_limit(base: u32, automatic: bool, active: bool) -> u32 {
+    if automatic && active { (1 << 30) / PAGE as u32 } else { base }
+}
+
+#[test]
+fn ram_assist_respects_manual_page_limits() {
+    let normal = (256 << 20) / PAGE as u32;
+    assert_eq!(page_limit(normal, true, true) as usize * PAGE, 1 << 30);
+    assert_eq!(page_limit(normal, true, false), normal);
+    assert_eq!(page_limit(0, false, true), 0);
+    assert_eq!(page_limit(normal * 8, false, true), normal * 8);
 }
 
 /// Settles resting blocks in place, keeping the vector's allocation for later waits.

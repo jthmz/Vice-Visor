@@ -1,3 +1,61 @@
+# VODKA RAM Assist
+
+This community fork of [VODKA v0.7.0](https://github.com/skuza-oss/vodka/tree/ad61e45734ef790fe2de3f16e425eb566e48fc2d) adds an optional system RAM cache for repeated asset reads. It also lets you reserve more GPU memory for rendering by keeping eligible new buffer copies in RAM sooner.
+
+**Build this fork to get the feature.** The upstream releases and benchmarks below describe the original VODKA project. RAM Assist has been tested with synthetic workloads. Gameplay improvements have not been measured.
+
+## Getting started
+
+Build on Windows x64 with rustup, Visual Studio C++ Build Tools, the Windows SDK and DirectX Shader Compiler. The checkout pins its Rust toolchain. Run these commands from the repository root.
+
+```powershell
+cargo build --locked --release -p larp --bin vodka
+.\target\release\vodka.exe config
+```
+
+Follow the upstream runtime instructions below with your own game files. Start the built runtime and open **F10 → Picture → RAM assist**. Press Enter, select a mode with the arrows, then press Enter again to save. Changes take effect for new work. **Default** and **off** restore standard VODKA behavior.
+
+| Menu choice | Base cache limits | Extra file cache |
+| --- | --- | --- |
+| cache | 3 GiB | Disabled |
+| 16 GiB | 3 GiB | 13 GiB |
+| 32 GiB | 3 GiB | 29 GiB |
+| 64 GiB | 3 GiB | 61 GiB |
+| 128 GiB | 3 GiB | 125 GiB |
+
+Each preset has a **+ guard** variant. Guard lowers the VRAM threshold for eligible new buffer copies and later promotions by 10% of the GPU budget, up to 2 GiB. It does not move existing textures or add physical VRAM. Extra PCIe traffic can reduce frame rates.
+
+### Choosing a size
+
+Start with **16 GiB** on a machine with plenty of free RAM. Repeat the same route after the game has warmed up. In F10, highlight RAM assist to see the file cache’s retained payload, current limit, percentage of eligible reads served from RAM and cumulative bytes reused. These counters cover the extra file cache across the current session. The F9 panel shows VRAM and frame timing. Try a larger size if the cache fills and the same assets are requested again. Restart between benchmark runs for comparable counters.
+
+The cache grows on demand. The preset is a ceiling for retained payload and reusable pages. Indexes, temporary buffers, in-flight reads and the rest of the game use additional memory. The base allocation allows up to 2 GiB for decoded zlib blocks and 1 GiB for reusable streaming pages. Explicit `LARP_INFLATE_CACHE_MB` and `LARP_ARENA_KEEP` overrides take priority. A manual zlib limit also keeps ordinary zlib requests on the base cache path.
+
+The [file cache](crates/larp-hle/src/modules/dstorage/asset_cache.rs) stores successful plain, zlib and BCPack file reads from 4 KiB through 16 MiB per result. Keys include the open file generation, offset, sizes and decoding options. Reopening a file creates a separate identity. Mutable memory inputs bypass this file cache. The pressure checks require both free physical memory and commit headroom to reach 16 GiB before activation. Below 12 GiB the extra cache starts shedding data. Lowering the preset triggers background cleanup. Existing users can finish reading their blocks.
+
+### Verification
+
+```powershell
+cargo test --locked --lib -p larp-game -p larp-gpu -p larp-hle -- ram_assist settings:: cardmem:: pager:: modules::dstorage:: shadow::host_ram_floor ownedslab::
+```
+
+An optional stress test retains 1,024 synthetic 4 MiB blocks, checks a byte per 4 KiB page, then switches off caching and verifies the retained payload count returns to zero. This part runs only when available physical memory and commit headroom both exceed the test threshold of 64 GiB.
+
+```powershell
+$env:LARP_TEST_4GIB = '1'
+try {
+    cargo test --locked --lib -p larp-hle -- asset_cache:: --nocapture
+} finally {
+    Remove-Item Env:LARP_TEST_4GIB
+}
+```
+
+The fork also renames a local HLSL variable in two replacement shaders to avoid a conflict with the DXC `matrix` type. The [upstream license](LICENSE) applies. No game files, saves, runtime binaries or personal settings are included.
+
+---
+
+## Original VODKA documentation
+
 # VODKA
 
 **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**

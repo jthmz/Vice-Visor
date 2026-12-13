@@ -50,6 +50,110 @@ use crate::hostmem::Pool;
 
 pub(crate) mod placeline;
 
+/// RAM assist is optional. Keep slow OS queries off storage and allocation threads.
+/// The low two bits hold the requested mode. Bit 2 means the host has room.
+static RAM_ASSIST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const READY: u8 = 4;
+const CACHE: u8 = 1;
+const GUARD: u8 = 2;
+
+fn checked_mode(state: u8, physical: Option<u64>, commit: Option<u64>) -> u8 {
+    let mode = state & !READY;
+    // Hysteresis prevents repeated switching as the caches fill.
+    let threshold = if state & READY != 0 { 12 << 30 } else { 16 << 30 };
+    if matches!(mode, CACHE | GUARD) && physical.zip(commit).is_some_and(|(p, c)| p.min(c) >= threshold) {
+        mode | READY
+    } else {
+        mode
+    }
+}
+
+fn refresh_ram_assist() {
+    let state = RAM_ASSIST.load(Relaxed);
+    if state == 0 {
+        return;
+    }
+    let next = checked_mode(state, crate::host::available_physical_ram(), crate::host::available_commit_headroom());
+    if state != next && RAM_ASSIST.compare_exchange(state, next, Relaxed, Relaxed).is_ok() {
+        tracing::info!(active = next & READY != 0, "RAM assist host memory check");
+    }
+}
+
+/// F10 Picture option. Existing buffers remain valid until their normal release.
+pub fn ask_ram_assist(mode: u8) {
+    let mode = if matches!(mode, CACHE | GUARD) { mode } else { 0 };
+    let previous = RAM_ASSIST.fetch_update(Relaxed, Relaxed, |s| (s & !READY != mode).then_some(mode));
+    if previous.is_ok() {
+        tracing::info!(mode, "RAM assist selection");
+        refresh_ram_assist();
+    }
+}
+
+/// The storage cache and the streaming arena use the same host headroom gate.
+pub fn ram_cache_active() -> bool {
+    RAM_ASSIST.load(Relaxed) & READY != 0
+}
+
+fn assist_reserve(budget: u64, state: u8) -> u64 {
+    if state == (GUARD | READY) {
+        (budget / 10).min(2 << 30)
+    } else {
+        0
+    }
+}
+
+/// Status for the selected F10 row. Avoid any new GPU queries in the menu.
+pub fn ram_assist_status(reused_mb: u64) -> String {
+    match RAM_ASSIST.load(Relaxed) {
+        0 => "Standard cache limits and VRAM placement.".into(),
+        n if n & READY == 0 => "Paused until free RAM and commit headroom both reach 16 GiB.".into(),
+        n if n == (GUARD | READY) => format!("Guard active. Decoded data reused this run: {reused_mb} MiB."),
+        _ => format!("Cache active. Decoded data reused this run: {reused_mb} MiB."),
+    }
+}
+
+#[cfg(test)]
+mod ram_assist_tests {
+    use super::*;
+
+    #[test]
+    fn ram_assist_needs_both_limits_and_recovers_without_chatter() {
+        let gib = 1u64 << 30;
+        let high = Some(16 * gib);
+        let mid = Some(14 * gib);
+        let low = Some(12 * gib - 1);
+        assert_eq!(checked_mode(0, high, high), 0);
+        for mode in [CACHE, GUARD] {
+            assert_eq!(checked_mode(mode, high, mid), mode);
+            assert_eq!(checked_mode(mode, mid, high), mode);
+            assert_eq!(checked_mode(mode, high, high), mode | READY);
+            assert_eq!(checked_mode(mode | READY, mid, mid), mode | READY);
+            assert_eq!(checked_mode(mode | READY, high, low), mode);
+            assert_eq!(checked_mode(mode | READY, low, high), mode);
+            assert_eq!(checked_mode(mode | READY, high, None), mode);
+            assert_eq!(checked_mode(mode | READY, None, high), mode);
+        }
+    }
+
+    #[test]
+    fn ram_assist_only_guards_eligible_copies_and_caps_the_reserve() {
+        let gib = 1u64 << 30;
+        let budget = 23 * gib;
+        for state in [0, CACHE, CACHE | READY, GUARD] {
+            assert_eq!(assist_reserve(budget, state), 0);
+        }
+        assert_eq!(assist_reserve(budget, GUARD | READY), 2 * gib);
+        assert_eq!(assist_reserve(8 * gib, GUARD | READY), 8 * gib / 10);
+        assert_eq!(assist_reserve(0, GUARD | READY), 0);
+        let f = Figures { budget, system: budget, used: 17 * gib };
+        assert!(copy_room(f, 0, false, CACHE | READY) > gib);
+        assert_eq!(copy_room(f, 0, false, GUARD | READY), 0);
+        let low = Figures { used: 8 * gib, ..f };
+        assert_eq!(copy_room(low, gib, false, GUARD | READY), copy_room(low, 0, false, 0) - 3 * gib);
+        assert_eq!(copy_room(low, u64::MAX, false, GUARD | READY), 0);
+    }
+}
+
 /// What may be done with a pool's memory when the use nears the target
 /// (module comment), in the order it is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,6 +493,9 @@ pub(crate) fn pressure_tick(frame: u64) {
     if last == frame || PRESSURE_FRAME.compare_exchange(last, frame, Relaxed, Relaxed).is_err() {
         return;
     }
+    if frame % 60 == 0 {
+        refresh_ram_assist();
+    }
     let Some((refused_total, used, budget)) = crate::pager::pressure_sample() else { return };
     let Ok(mut g) = PRESSURE.try_lock() else { return };
     let (p, seen) = &mut *g;
@@ -455,6 +562,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64) {
     tracing::info!(
         pools = %pools,
         free_in_layer_heaps_mb = free,
+        ram_cache = ram_cache_active(),
+        extra_copy_reserve_mb = mb(assist_reserve(f.budget, RAM_ASSIST.load(Relaxed))),
         card_mb = mb(f.used),
         budget_mb = mb(f.budget),
         target_mb = mb(f.target()),
@@ -524,7 +633,14 @@ pub(crate) fn may_place(bytes: u64) -> bool {
 }
 
 fn placement_room_since(f: Figures, placed: u64, upscaler: bool) -> u64 {
-    placement_cap(f.budget, upscaler).saturating_sub(f.used.saturating_add(placed))
+    copy_room(f, placed, upscaler, RAM_ASSIST.load(Relaxed))
+}
+
+fn copy_room(f: Figures, placed: u64, upscaler: bool, state: u8) -> u64 {
+    // New allocations and the background promoter must honor the same limit.
+    placement_cap(f.budget, upscaler)
+        .saturating_sub(assist_reserve(f.budget, state))
+        .saturating_sub(f.used.saturating_add(placed))
 }
 
 /// What the copies leave on a card under [`SHARE_UNDER`] for Ray

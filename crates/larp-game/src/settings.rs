@@ -55,6 +55,8 @@ pub enum Target {
     /// The levels below the title's choice every streamed texture is asked
     /// for (`larp_gpu::cardmem` `ask_texture_drop`): 0 to 2.
     TextureDetail,
+    /// Extra host caching and optional VRAM headroom for new buffer copies.
+    RamAssist,
     /// The title's first-person camera: 0 off, 1 on.
     FirstPerson,
     /// Horizontal field of view in whole degrees at 16:9. Default leaves the camera alone.
@@ -99,6 +101,7 @@ impl Target {
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
+            Target::RamAssist => Some("off"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
             Target::ScreenEffect(_) => Some("on"),
@@ -123,6 +126,7 @@ impl Target {
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
+            | Target::RamAssist
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -546,6 +550,20 @@ pub const SETTINGS: &[Setting] = &[
         about: "Experimental NVIDIA Reflex 2 Frame Warp (requires nvngx_latewarp.dll in dlss/ or streamline/). Warps each HUDless 3D frame to your latest camera aim right before display while keeping the HUD unwarped. Best in 1st-person at high FPS without Frame Gen. Off by default.",
         target: Target::FrameWarp,
         choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "ram_assist",
+        page: Page::Picture,
+        label: "RAM assist",
+        about: "Choose a RAM limit for streamed files. Cache alone uses up to 3 GiB. Guard favors RAM for new buffer copies and may lower FPS.",
+        target: Target::RamAssist,
+        choices: &[
+            c("cache", 1.0), c("16 GiB", 16.0), c("32 GiB", 32.0), c("64 GiB", 64.0), c("128 GiB", 128.0),
+            c("cache + guard", 2.0), c("16 GiB + guard", 17.0), c("32 GiB + guard", 33.0),
+            c("64 GiB + guard", 65.0), c("128 GiB + guard", 129.0), c("off", 0.0),
+        ],
         when: When::Now,
         env: None,
     },

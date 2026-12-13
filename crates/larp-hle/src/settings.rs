@@ -240,6 +240,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
+        Target::RamAssist => None,
         Target::TextureDetail | Target::FirstPerson => match text.trim() {
             "0" => Some(0.0),
             "1" => Some(1.0),
@@ -296,6 +297,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
+        Target::RamAssist => crate::modules::dstorage::asset_cache::configure(value.unwrap_or(0.0) as u8),
         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
@@ -332,6 +334,7 @@ fn ours_status(target: Target) -> String {
         Target::Sharpening | Target::Sharpener => larp_gpu::sharpen::status(),
         Target::RayReconstruction => larp_gpu::rr::status(),
         Target::FrameGenerator => larp_gpu::dlssfg::status(),
+        Target::RamAssist => crate::modules::dstorage::asset_cache::status(),
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::DisplayMode => larp_gpu::display_mode_status(),
         Target::Hdr => larp_gpu::hdr::status(),
@@ -713,6 +716,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
+            | Target::RamAssist
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -751,6 +755,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
+            | Target::RamAssist
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -1187,6 +1192,66 @@ fn thread() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ram_assist_menu_saves_live_and_reloads_from_an_old_ini() {
+        use std::fs;
+        // Keep global menu state, RAM readings and INI writes isolated from other tests.
+        const CHILD: &str = "LARP_TEST_RAM_ASSIST";
+        if std::env::var_os(CHILD).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let log = String::from_utf8_lossy(&result.stdout);
+            assert!(result.status.success() && log.contains("1 passed;"), "{log}{}", String::from_utf8_lossy(&result.stderr));
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("larp-ram-test-{}.ini", std::process::id()));
+        fs::write(&path, "[picture]\n; keep me\ntexture_detail = full\n[untested]\n").unwrap();
+        load(path.clone());
+        let press = |action| {
+            assert!(input(action, true));
+            input(0, false);
+        };
+        let row = SETTINGS.iter()
+            .filter(|s| s.page == larp_game::settings::Page::Picture && !s.at_launch() && !s.ini_only())
+            .position(|s| s.target == Target::RamAssist)
+            .unwrap();
+        assert!(!larp_gpu::cardmem::ram_cache_active());
+        press(TOGGLE);
+        for _ in 0..row {
+            press(DOWN);
+        }
+        for label in [
+            "cache", "16 GiB", "32 GiB", "64 GiB", "128 GiB", "cache + guard",
+            "16 GiB + guard", "32 GiB + guard", "64 GiB + guard", "128 GiB + guard", "off", "default",
+        ] {
+            press(CONFIRM);
+            press(RIGHT);
+            press(CONFIRM);
+            let saved = fs::read_to_string(&path).unwrap();
+            assert!(saved.contains(&format!("ram_assist = {label}\n")), "{saved}");
+            assert!(saved.contains("; keep me\ntexture_detail = full\n"));
+            assert_eq!(saved.matches("ram_assist = ").count(), 1);
+            let status = ours_status(Target::RamAssist);
+            assert!(status.len() <= 74);
+            if !matches!(label, "off" | "default") {
+                assert!(larp_gpu::cardmem::ram_cache_active() || status.starts_with("Paused"));
+            } else {
+                assert!(!larp_gpu::cardmem::ram_cache_active());
+            }
+            assert!(!QUEUED.load(Ordering::Acquire));
+        }
+        press(TOGGLE);
+        fs::write(&path, "[picture]\nram_assist = cache + guard\n").unwrap();
+        load(path.clone());
+        let status = ours_status(Target::RamAssist);
+        assert!(status.starts_with("Guard") || status.starts_with("Paused"), "{status}");
+        fs::remove_file(path).unwrap();
+    }
+
 
     #[test]
     fn panel_scale_env_takes_a_percent_or_a_factor_within_bounds() {

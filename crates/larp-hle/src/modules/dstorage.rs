@@ -34,6 +34,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use larp_formats::bcpack::{self, Tables};
 use larp_gpu::mips::Destination;
 
+pub(crate) mod asset_cache;
 mod inflate_cache;
 mod stats;
 mod store;
@@ -1222,6 +1223,38 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
     }
     let bc = ((options & BCPACK) >> 1) as u8;
     let size = request.destination_size as usize;
+    let archive = asset_cache::key(request);
+    if let Some(key) = archive {
+        if let Some(data) = asset_cache::lookup(key) {
+            // Match the original write/notification range, including short
+            // zlib streams and the transient mip buffer's zeroed tail.
+            let len = if options == 0 { request.source_size as usize } else { size };
+            stats::timed(Phase::Write, || {
+                into_destination(request, into, len, |out| {
+                    out[..data.len()].copy_from_slice(&data);
+                    Ok(data.len())
+                })
+            })?;
+            asset_cache::reused(data.len());
+            return Ok(if options == 0 { Served::Plain } else { Served::Stored });
+        }
+        if options == ZLIB {
+            // Use only one cache per request. Failed or recovered streams
+            // stay on the ordinary replay path and are never remembered.
+            let entry = inflate_cache::decode(request)?;
+            let retained = match &entry {
+                inflate_cache::Entry::Decoded(data) => Some(data.clone()),
+                inflate_cache::Entry::Replay(_) => None,
+            };
+            stats::timed(Phase::Write, || {
+                into_destination(request, into, size, |out| entry.fill(request, out))
+            })?;
+            if let Some(data) = retained {
+                asset_cache::put(key, data);
+            }
+            return Ok(Served::Decoded);
+        }
+    }
     if options & (ZLIB | BCPACK) == 0 {
         if request.source_size > request.destination_size {
             return Err(fail(E_INVALIDARG, "source larger than destination"));
@@ -1243,7 +1276,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         } else {
             None
         };
-        return stats::timed(Phase::Write, || {
+        stats::timed(Phase::Write, || {
             into_destination(request, into, size, |out| {
                 if let Some(data) = &bytes {
                     out.copy_from_slice(data);
@@ -1252,8 +1285,11 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
                 read_into(request, out).map(|()| size)
             })
         })
-        .map(|()| Served::Plain)
-        .map_err(|hr| fail(hr, "copying"));
+        .map_err(|hr| fail(hr, "copying"))?;
+        if let (Some(key), Some(bytes)) = (archive, bytes) {
+            asset_cache::put(key, std::sync::Arc::new(bytes));
+        }
+        return Ok(Served::Plain);
     }
     if let Some(result) = inflate_cache::serve(request) {
         let entry = result?;
@@ -1283,9 +1319,13 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
                 Ok(n)
             })
         })?;
+        if let Some(key) = archive && let Some(copy) = asset_cache::copy(&bytes[..n]) {
+            asset_cache::put(key, copy);
+        }
         return Ok(Served::Stored);
     }
     let source = unpacked_source(request, bc)?;
+    let mut retained = None;
     let mut kept = None;
     stats::timed(Phase::Write, || {
         into_destination(request, into, size, |out| {
@@ -1293,9 +1333,15 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
             if let Some(wanted) = &wanted {
                 kept = stats::timed(Phase::Store, || wanted.keep(&out[..n]));
             }
+            if let Some(key) = archive && let Some(data) = asset_cache::copy(&out[..n]) {
+                retained = Some((key, data));
+            }
             Ok(n)
         })
     })?;
+    if let Some((key, data)) = retained {
+        asset_cache::put(key, data);
+    }
     if let (Some(wanted), Some(kept)) = (wanted, kept) {
         wanted.put(kept);
     }

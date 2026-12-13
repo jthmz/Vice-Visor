@@ -83,16 +83,31 @@ fn budget() -> usize {
     if let Some(limit) = tests::LIMIT.get() {
         return limit;
     }
-    static BYTES: OnceLock<usize> = OnceLock::new();
-    *BYTES.get_or_init(|| {
-        let mb = std::env::var("LARP_INFLATE_CACHE_MB")
+    static BYTES: OnceLock<(usize, bool)> = OnceLock::new();
+    let &(base, automatic) = BYTES.get_or_init(|| {
+        let explicit = std::env::var("LARP_INFLATE_CACHE_MB")
             .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or_else(|| budget_mb(super::total_ram_gib()))
+            .and_then(|s| s.parse::<usize>().ok());
+        let mb = explicit.unwrap_or_else(|| budget_mb(super::total_ram_gib()))
             .min(2048);
-        tracing::info!(mb, "dstorage: decoded zlib working set");
-        mb * MIB / SHARDS
-    })
+        tracing::info!(mb, "dstorage: base decoded zlib working set");
+        (mb * MIB / SHARDS, explicit.is_none())
+    });
+    // Existing shards shrink on insertion. Never flush active reads on a menu change.
+    shard_limit(base, automatic, larp_gpu::cardmem::ram_cache_active())
+}
+
+fn shard_limit(base: usize, automatic: bool, active: bool) -> usize {
+    if automatic && active { 2048 * MIB / SHARDS } else { base }
+}
+
+#[test]
+fn ram_assist_respects_manual_zlib_limits() {
+    let normal = 768 * MIB / SHARDS;
+    assert_eq!(shard_limit(normal, true, true) * SHARDS, 2048 * MIB);
+    assert_eq!(shard_limit(normal, true, false), normal);
+    assert_eq!(shard_limit(normal, false, true), normal);
+    assert_eq!(shard_limit(0, false, true), 0);
 }
 
 fn shard(key: &Key) -> &'static Mutex<Shard> {
@@ -107,18 +122,25 @@ fn shard(key: &Key) -> &'static Mutex<Shard> {
     &shards[(seed.wrapping_mul(0x9e3779b97f4a7c15) >> 60) as usize]
 }
 
+static REUSED: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn reused_mb() -> u64 {
+    REUSED.load(Relaxed) >> 20
+}
+
 fn count(hit: bool, size: usize, memory: bool) {
     static REPORT: OnceLock<bool> = OnceLock::new();
+    if hit {
+        REUSED.fetch_add(size as u64, Relaxed);
+    }
     if !*REPORT.get_or_init(|| std::env::var("LARP_INFLATE_STATS").as_deref() == Ok("1")) {
         return;
     }
     static REQUESTS: AtomicU64 = AtomicU64::new(0);
     static MEMORY: AtomicU64 = AtomicU64::new(0);
     static HITS: AtomicU64 = AtomicU64::new(0);
-    static BYTES: AtomicU64 = AtomicU64::new(0);
     if hit {
         HITS.fetch_add(1, Relaxed);
-        BYTES.fetch_add(size as u64, Relaxed);
     }
     if memory {
         MEMORY.fetch_add(1, Relaxed);
@@ -129,7 +151,7 @@ fn count(hit: bool, size: usize, memory: bool) {
             requests,
             memory = MEMORY.load(Relaxed),
             hits = HITS.load(Relaxed),
-            reused_mb = BYTES.load(Relaxed) >> 20,
+            reused_mb = reused_mb(),
             "dstorage: zlib reuse"
         );
     }
@@ -190,31 +212,32 @@ fn serve_with_limit(request: &Request, limit: usize) -> Option<Result<Entry, HRE
     let key = Key { source, size };
     let bucket = shard(&key);
     let hit = bucket.lock().unwrap_or_else(|e| e.into_inner()).get(&key);
-    count(hit.is_some(), size as usize, memory);
+    count(hit.is_some(), hit.as_ref().map_or(0, |data| data.len()), memory);
     if let Some(data) = hit {
         return Some(Ok(Entry::Decoded(data)));
     }
-    // No lock held during I/O, decoding or copying to the title. Cache only
-    // successful results, and never remember uninitialised destination tails.
-    Some((|| {
-        let compressed = super::unpacked_source(request, 0)?;
-        let mut data = vec![0; size as usize];
-        // #820/#827: a decoder may have written part of a block when it
-        // fails, with no reliable byte count. Replay the *same* source in
-        // into_destination so the title sees those writes and the GPU is
-        // notified. Only that path retries the archive and reports failures.
-        let Ok(n) = super::inflate(&compressed, &mut data) else {
-            return Ok(Entry::Replay(compressed));
-        };
-        data.truncate(n);
+    // Never hold a cache lock over I/O, decompression or destination writes.
+    Some(decode(request).inspect(|entry| {
+        if let Entry::Decoded(bytes) = entry {
+            bucket.lock().unwrap_or_else(|e| e.into_inner()).insert(key, bytes.clone(), limit);
+        }
+    }))
+}
 
-        let decoded = Arc::new(data);
-        bucket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, decoded.clone(), limit);
-        Ok(Entry::Decoded(decoded))
-    })())
+pub(super) fn decode(request: &Request) -> Result<Entry, HRESULT> {
+    let compressed = super::unpacked_source(request, 0)?;
+    let mut data = Vec::new();
+    if data.try_reserve_exact(request.destination_size as usize).is_err() {
+        return Ok(Entry::Replay(compressed));
+    }
+    data.resize(request.destination_size as usize, 0);
+    // #820/#827: on failure replay the same source in into_destination so
+    // partial writes, retries and GPU notifications follow the normal path.
+    let Ok(n) = super::inflate(&compressed, &mut data) else {
+        return Ok(Entry::Replay(compressed));
+    };
+    data.truncate(n);
+    Ok(Entry::Decoded(Arc::new(data)))
 }
 
 /// Failed plain file reads only. Use the original handle for the retry,
