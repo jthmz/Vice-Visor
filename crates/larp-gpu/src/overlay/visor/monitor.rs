@@ -1,13 +1,35 @@
 //! Corner readout. Share the exact row metrics used by DPI fitting.
-use super::{Band, Canvas, LEFT, Look, Panel, RIGHT, blend, palette, tone};
+use super::{Band, CENTER, Canvas, Color, LEFT, Look, Panel, RIGHT, Tone, blend, palette, tone};
+
+// The meter colors are designed for a dark surface. Keep the hue on
+// light themes too, but use the theme foreground for most of the ink.
+fn ink(t: Tone) -> Color {
+    let p = palette();
+    match t {
+        Tone::Rgb(rgb) if p.bg[1] > 140 => blend(rgb, p.fg, 0.70),
+        Tone::Rgb(rgb) => blend(rgb, p.fg, 0.12),
+        _ => tone(t),
+    }
+}
+
+fn ramp(c: &Canvas, x: i32, y: i32, width: i32, ht: i32, start: Color, end: Color) {
+    // Bound work per meter. The final edge is the actual measured fill.
+    let steps = width.min(32);
+    for i in 0..steps {
+        let left = width * i / steps;
+        let right = width * (i + 1) / steps;
+        let mix = i as f32 / (steps - 1).max(1) as f32;
+        c.rect(x + left, y, right - left, ht, blend(start, end, mix));
+    }
+}
 
 pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
     let p = palette();
     let x = look.margin as i32;
     let width = w - 2 * x;
     let mut y = x;
-    c.rect(0, 0, w, 2, p.accent);
-    c.rect(w - 48, 0, 48, 2, [255, 133, 157]);
+    ramp(c, 0, 0, w / 2, 3, p.accent, [93, 191, 255]);
+    ramp(c, w / 2, 0, w - w / 2, 3, [93, 191, 255], [255, 133, 157]);
     c.rect(0, h - 1, w, 1, p.border_strong);
     for r in &panel.rows {
         let ht = super::super::row_height(&r.band, &look) as i32;
@@ -27,17 +49,68 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
                     }
                 }
             }
+            Band::Section => {
+                let Some(title) = r.spans.first() else {
+                    y += ht;
+                    continue;
+                };
+                let accent = if title.tone == Tone::Heading {
+                    p.accent
+                } else {
+                    ink(title.tone)
+                };
+                let surface = blend(p.bg_elevated, accent, 0.06);
+                c.rect(0, y + 2, w, ht - 4, surface);
+                c.rect(0, y + 2, 4, ht - 4, accent);
+                let mut room = width;
+                if let Some(value) = r.spans.get(1).filter(|v| !v.text.is_empty()) {
+                    let badge = (c.measure(&value.text, 16, 700) + 20).min(width / 2);
+                    let left = w - x - badge;
+                    c.tile(left, y + 4, badge, ht - 8, 6, blend(surface, accent, 0.14));
+                    c.text(&value.text, left, y, badge, ht, 16, 700, p.fg, CENTER);
+                    room -= badge + 6;
+                }
+                c.text(&title.text, x, y, room, ht, 17, 700, accent, LEFT);
+            }
             Band::Bars(bars) => {
                 c.rect(x, y + 3, width, ht - 5, p.bg_elevated);
                 for dy in [ht / 3, 2 * ht / 3, ht - 2] {
                     c.rect(x, y + dy, width, 1, p.border);
+                }
+                if let Some(message) = r.spans.first() {
+                    let tag = (c.measure(&message.text, 17, 600) + 28).min(width);
+                    c.tile(
+                        (w - tag) / 2,
+                        y + (ht - 26) / 2,
+                        tag,
+                        26,
+                        7,
+                        p.surface_hover,
+                    );
+                    c.text(
+                        &message.text,
+                        x,
+                        y,
+                        width,
+                        ht,
+                        17,
+                        600,
+                        ink(message.tone),
+                        CENTER,
+                    );
                 }
                 for (i, &(v, t)) in bars.iter().rev().take((width / 3) as usize).enumerate() {
                     if v == 0 {
                         continue;
                     }
                     let h = ((ht - 6) * i32::from(v) / 255).max(1);
-                    c.rect(w - x - 2 - i as i32 * 3, y + ht - 2 - h, 2, h, tone(t));
+                    let left = w - x - 2 - i as i32 * 3;
+                    let top = y + ht - 2 - h;
+                    let color = tone(t);
+                    c.rect(left, top, 2, h, color);
+                    if h >= 5 {
+                        c.rect(left, top, 2, 2, blend(color, p.fg, 0.48));
+                    }
                 }
             }
             Band::Meter { parts, mark, thick } => {
@@ -47,7 +120,20 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
                 let mut at = 0;
                 for &(len, color) in parts {
                     let next = at + i32::from(len);
-                    c.rect(edge(at), y + 1, edge(next) - edge(at), thick, color);
+                    let length = edge(next) - edge(at);
+                    if thick >= 5 && parts.len() == 1 {
+                        ramp(
+                            c,
+                            edge(at),
+                            y + 1,
+                            length,
+                            thick,
+                            blend(color, [85, 157, 255], 0.55),
+                            color,
+                        );
+                    } else {
+                        c.rect(edge(at), y + 1, length, thick, color);
+                    }
                     at = next;
                 }
                 if let Some(m) = mark {
@@ -56,17 +142,10 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
             }
             Band::Rule => c.rect(x, y + ht / 2, width, 1, p.border),
             _ => {
-                let section = r.band == Band::Section;
-                if section {
-                    c.rect(0, y + 2, w, ht - 4, blend(p.bg_elevated, p.accent, 0.05));
-                    c.rect(0, y + 2, 4, ht - 4, p.accent);
-                }
-                let sz = if section { 16 } else { 18 };
+                let sz = 18;
                 let mut room = width;
                 for (idx, s) in r.spans.iter().enumerate().rev() {
-                    let weight = if section {
-                        700
-                    } else if idx == 0 {
+                    let weight = if idx == 0 && s.tone == Tone::Dim {
                         400
                     } else {
                         600
@@ -77,7 +156,7 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
                     } else {
                         sz
                     };
-                    c.text(&s.text, x, y, room, ht, size, weight, tone(s.tone), align);
+                    c.text(&s.text, x, y, room, ht, size, weight, ink(s.tone), align);
                     room -= c.measure(&s.text, size, weight) + 6;
                 }
             }

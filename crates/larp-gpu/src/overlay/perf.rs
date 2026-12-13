@@ -716,7 +716,7 @@ mod sampler {
         let mut parts: Vec<(&str, u64, [u8; 3])> =
             a.largest(Place::Card).into_iter().map(|(p, bytes)| (p.name(), bytes, colour(p))).collect();
         if a.free[Place::Card as usize] > 0 {
-            parts.push(("heaps' free space", a.free[Place::Card as usize], free));
+            parts.push(("Free heap space", a.free[Place::Card as usize], free));
         }
         parts.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
         let named = a.total(Place::Card);
@@ -731,17 +731,17 @@ mod sampler {
         rows.push(meter(stacked, Some(share(budget)), 4));
         if unnamed > 0 {
             let at = parts.iter().position(|p| p.1 < unnamed).unwrap_or(parts.len());
-            parts.insert(at, ("named by no pool", unnamed, unnamed_c));
+            parts.insert(at, ("Outside pools", unnamed, unnamed_c));
         }
         let small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
         if small > 0 {
-            parts.push(("the smaller ones", small, other));
+            parts.push(("Smaller pools", small, other));
         }
         for (name, bytes, c) in parts {
-            // The remainder's name in the panel's dim tone: its colour is
-            // dimmer, as its bar's place is.
-            let tone = if c == unnamed_c { Tone::Dim } else { Tone::Rgb(c) };
+            // Neutral segments use surface/border colors, which are too
+            // close to the background for text on a small HUD.
+            let tone = if [unnamed_c, free, other].contains(&c) { Tone::Text } else { Tone::Rgb(c) };
             let spans = vec![span(0, name, tone), right(size(bytes), Tone::Text)];
             rows.push(Row { band: Band::Plain, spans });
             rows.push(meter(vec![(share(bytes), c)], None, 2));

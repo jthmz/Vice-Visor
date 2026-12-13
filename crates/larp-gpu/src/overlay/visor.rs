@@ -174,7 +174,15 @@ impl<'a> Menu<'a> {
         if status.is_empty() {
             status="S   Spawn          P   Performance          Home   Favorites          End   Benchmark".into();
         }
-        c.tile(25, footer - 23, 8, 8, 4, color);
+        let dot = if status.ends_with("/ connected") {
+            p.accent
+        } else if status.starts_with("Offline") {
+            p.warn
+        } else {
+            color
+        };
+        c.tile(21, footer - 27, 16, 16, 8, blend(p.bg, dot, 0.19));
+        c.tile(25, footer - 23, 8, 8, 4, dot);
         c.text(&status, 46, footer - 37, 888, 36, 15, 600, color, LEFT);
         c.rect(0, footer, 952, 54, p.bg_elevated);
         keys(c, self.keys, footer + 12);
@@ -188,7 +196,7 @@ impl<'a> Menu<'a> {
         let label = first(row);
         let favorite = row.spans.iter().any(|s| s.column == 0) || label.starts_with("* ");
         if active {
-            c.tile(18, y, 586, ht, 6, p.accent);
+            art::selection(c, y, ht);
         } else if large || index % 2 == 0 {
             c.tile(18, y, 586, ht, 6, p.bg_elevated);
         }
@@ -246,7 +254,14 @@ impl<'a> Menu<'a> {
         let action = row.spans.iter().find(|s| s.column == 60);
         let label_size = if large { 18 } else { 16 };
         let available = (426 - c.measure(label, label_size, 600)).clamp(135, 356);
-        let value_w = value.map_or(0, |s| (c.measure(&s.text, 16, 600) + 3).min(available));
+        let value_size = if value.is_some_and(|s| c.measure(&s.text, 16, 600) > available - 3) {
+            14
+        } else {
+            16
+        };
+        let value_w = value.map_or(0, |s| {
+            (c.measure(&s.text, value_size, 600) + 3).min(available)
+        });
         let left = 486 - value_w;
         c.text(
             label.trim_start_matches("* "),
@@ -266,7 +281,7 @@ impl<'a> Menu<'a> {
                 y,
                 value_w,
                 ht,
-                16,
+                value_size,
                 600,
                 if !active && s.tone == Tone::Fixed {
                     p.warn
@@ -282,7 +297,25 @@ impl<'a> Menu<'a> {
             } else {
                 muted
             };
-            c.text(&s.text, 496, y, 95, ht, 14, 600, tag, RIGHT);
+            let tw = c.measure(&s.text, 14, 600);
+            if large && !s.text.is_empty() && tw <= 79 {
+                let mid = y + ht / 2;
+                c.tile(
+                    590 - tw - 16,
+                    mid - 12,
+                    tw + 16,
+                    24,
+                    6,
+                    if active {
+                        blend(p.accent, p.bg, 0.13)
+                    } else {
+                        p.surface
+                    },
+                );
+                c.text(&s.text, 590 - tw - 16, y, tw + 16, ht, 14, 600, tag, CENTER);
+            } else {
+                c.text(&s.text, 496, y, 95, ht, 14, 600, tag, RIGHT);
+            }
         }
     }
 
@@ -397,8 +430,8 @@ impl<'a> Menu<'a> {
         } else if !assist {
             // The active action and value stay visible while editing.
             if let Some(r) = active {
-                if label == "Vehicles" && y < 332 {
-                    art::coupe(c);
+                if y < 332 {
+                    art::category(c, label);
                 }
                 let value = r
                     .spans

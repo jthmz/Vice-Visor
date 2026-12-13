@@ -1,14 +1,16 @@
-![Vice Visor by Joe Martin — Give the second lap a head start](vice-visor.svg)
+<img align="right" src="docs/vice-visor-icon.png" alt="Vice Visor sunset icon" width="104">
 
-# Vice Visor
+# Vice Visor · GTA 6 vehicle spawner, FPS overlay and RAM Assist for VODKA
 
-**A VODKA community fork by [Joe Martin](https://github.com/jthmz)** · [Build](#build-this-fork) · [Choose a preset](#how-much-ram-should-i-give-it) · [Test it](#the-two-lap-test) · [Lab](#put-two-laps-side-by-side) · [Research](docs/ram-assist-research.md) · [Upstream documentation](UPSTREAM.md)
+**Vice Visor** is an unofficial **Grand Theft Auto VI** (GTA 6) offline story mode trainer and performance monitor by [Joe Martin](https://github.com/jthmz). Built on VODKA for Windows x64, it brings a vehicle, NPC and prop spawner to **F10** and a live FPS, RAM and VRAM overlay to **F9**.
 
-**Pick a car, paint it and take the long way home.** Vice Visor opens on a new **F10 → Spawn** page. Choose from 48 vehicles, 12 civilian NPCs and 12 props. Set the direction and distance, review the placement and confirm. Your favorites are a button away.
+**Pick a car, paint it and take the long way home.** Choose from 48 vehicles, 12 civilian NPCs and 12 props. Set direction and distance, review placement and confirm. Save favorites for next time.
 
-**[Install the offline story plugin and spawn your first car](docs/spawn.md)** · [Build the runner](#build-this-fork) · [See the catalog](crates/larp-hle/src/settings/menu/spawn/catalog.rs)
+**[Build on Windows](#build-this-fork)** · [Install the spawner](docs/spawn.md#install-the-story-plugin) · [Show FPS and VRAM](docs/vice-visor.md#how-to-show-fps-ram-and-vram-in-game) · [Set up Auto](docs/ram-assist-explained.md#how-auto-chooses-a-limit) · [Desktop shortcut and updates](docs/desktop-updates.md)
 
-The optional story plugin requires [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) and the supported Windows runner for story build 1.0.2.1. The existing performance, driving and benchmarking tools work on their own.
+**Compatibility.** The optional story plugin targets **story build 1.0.2.1** with [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). Bring your own game files. The performance tools work without the story plugin. This project targets offline play only and has no affiliation with Rockstar Games or Take-Two.
+
+## GTA 6 story mode menu and hotkeys
 
 ![F10 with the Spawn menu, keyboard shortcuts and vehicle placement controls](docs/visor-menu.png)
 
@@ -28,7 +30,15 @@ The optional story plugin requires [ViceHook 0.9.0](https://github.com/0x000NULL
 
 [**Your first drive**](docs/vice-visor.md) · [**Offline route planner**](tools/route-planner.html) · [**Compare timed runs**](tools/ram-assist-lab.html) · [**Try the cache simulator**](tools/second-lap.html)
 
-Bring saved places from Kerosene or WorldSmith, or name your own checkpoints. The timer uses manual button presses and counts pauses. All four HTML tools run locally. Download the raw files or open them from your clone.
+The optional timer accepts saved places from Kerosene and WorldSmith. All four HTML tools run locally. Download the raw files or open them from your clone.
+
+## Common questions
+
+**How do I spawn a car?** In a clear area, stand on foot and press **F10 → Spawn → Vehicles**. Pick a category and model, then confirm. [See all 72 models](crates/larp-hle/src/settings/menu/spawn/catalog.rs) or [troubleshoot a disconnected plugin](docs/spawn.md).
+
+**Can I use just the FPS counter?** Yes. Build the runner and press **F9** for FPS, frame time and memory. You can skip the spawner, benchmarks and RAM Assist.
+
+**Does spare RAM give me more VRAM?** Physical VRAM stays fixed. RAM Assist can serve repeat requests from a file cache in system memory. [See the measurements and limitations](docs/ram-assist-research.md).
 
 ## What do you do with 512 GB of RAM after work?
 
@@ -137,6 +147,8 @@ cargo build --locked --release -p larp --bin vodka
 ```
 
 Use the runtime setup in the [original VODKA guide](UPSTREAM.md#quick-start) with your own game files. **Launch the executable you built here.** Installing a stock upstream release can replace the Vice Visor build. The executable keeps its original `vodka.exe` name so existing launchers, settings and saves keep their usual paths.
+
+If you use the Windows Americas Launcher setup with the story plugin, the optional [desktop shortcut](docs/desktop-updates.md) checks for signed stable updates before starting the game. A source commit alone does not trigger an update.
 
 <details>
 <summary><strong>Under the hood · What gets cached, and when does it let go?</strong></summary>

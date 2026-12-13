@@ -88,15 +88,28 @@ impl History {
             .collect();
         rows.push(Row {
             band: Band::Bars(bars),
-            spans: vec![],
+            // Keep the chart's height fixed while waiting for the first
+            // nonzero sample. The numeric row above distinguishes no data
+            // from an observed interval of zero activity.
+            spans: if peak == 0.0 {
+                vec![span(0, "Waiting for reuse", Tone::Text)]
+            } else {
+                vec![]
+            },
         });
     }
 }
 
 pub(super) fn section(label: &str, value: impl Into<String>) -> Row {
+    let accent = match label {
+        "RAM ASSIST" => Tone::Rgb(MINT),
+        "MEMORY" => Tone::Rgb(LAVENDER),
+        "VRAM POOLS" => Tone::Rgb(SKY),
+        _ => Tone::Heading,
+    };
     Row {
         band: Band::Section,
-        spans: vec![span(0, label, Tone::Heading), right(value, Tone::Text)],
+        spans: vec![span(0, label, accent), right(value, Tone::Text)],
     }
 }
 
@@ -413,6 +426,24 @@ mod tests {
         s.preset = 0;
         s.used = 0;
         assert_eq!(value(&render(s), "File cache"), "Off");
+    }
+
+    #[test]
+    fn idle_chart_keeps_its_height_and_distinguishes_missing_samples() {
+        let mut h = History::default();
+        let mut rows = vec![];
+        for expected in ["-", "0.0 MiB/s"] {
+            rows.clear();
+            h.chart(&mut rows);
+            assert_eq!(value(&rows, "Reuse rate"), expected);
+            assert!(matches!(&rows[1].band, Band::Bars(b) if b.iter().all(|v| v.0 == 0)));
+            assert_eq!(rows[1].spans[0].text, "Waiting for reuse");
+            h.rates.push_back(0.0);
+        }
+        h.rates.extend([1.0, 0.0]);
+        rows.clear();
+        h.chart(&mut rows);
+        assert!(rows[1].spans.is_empty());
     }
 
     #[test]

@@ -1,12 +1,14 @@
-# RAM Assist in plain English
+# GTA 6 RAM Assist guide for VODKA players
+
+Vice Visor can cache repeated file reads in spare system RAM while you play Grand Theft Auto VI offline. Press **F10 → R** to choose a cache mode and **F9** to see how much memory the game is actually using. You need the [Vice Visor runner](../README.md#build-this-fork). The story plugin is optional.
 
 **Joe Martin · Vice Visor** · [Back to the project](../README.md) · [Interactive example](../tools/second-lap.html) · [Measure a run](../tools/ram-assist-lab.html)
 
-## The short answer
+## Can I turn spare RAM into more VRAM?
 
-If you have a huge amount of regular RAM, some of it can help the game keep useful work around. Your graphics card keeps the same physical memory. The opportunity is to spend less time finding and preparing the same data on repeated visits.
+No. Your graphics card keeps the same physical memory. Spare RAM can help the game spend less time finding and preparing the same data on repeated visits. Whether that changes your frame times depends on what was slowing the game down.
 
-**Start with plain 16 GiB.** Keep your usual graphics settings. Take a familiar route, turn around and come back. Then try a loop in the same direction. Those two trips can give very different answers about the same amount of memory.
+**Choose [Auto](#how-auto-chooses-a-limit)** if other apps need memory while you play. For a repeatable comparison, try the fixed **16 GiB** preset. Keep your usual graphics settings. Take a familiar route, turn around and come back. Then try a loop in the same direction. Those two trips can give very different answers about the same amount of memory.
 
 ## Follow one hotel sign through the computer
 
@@ -72,7 +74,7 @@ Guard changes a different decision. When the graphics card's memory budget is ge
 
 If you see a reserve of 2,048 MiB, that is a margin used to make a decision. It does **not** mean the game freed 2 GiB. Existing graphics resources stay where they are until the game releases them.
 
-## Reading the dashboard without a stopwatch
+## How to read the F9 memory overlay
 
 From a hidden overlay, press **F9** for the compact view, **F9 again** for diagnostics and **F9 a third time** to hide it. Use **F10 → R** to change the mode. You can also find it under Performance.
 
@@ -83,6 +85,16 @@ From a hidden overlay, press **F9** for the compact view, **F9 again** for diagn
 - **Reuse rate** shows file data served in MiB per second. The chart holds up to 120 samples, about 30 seconds at normal refresh. It rescales to the highest recent rate and starts fresh after a preset change or hiding the display. A dash means there is no measurement yet.
 - **PC RAM** covers the whole system. **Game private RAM** is the game process's private memory currently in physical RAM. Its resident cache pages are included. If Windows can only report memory promised to the process, the label changes to **Game commit**.
 - **VRAM budget** compares current graphics memory use with the budget Windows assigned to the game. That budget can change. It can be smaller than the amount printed on the graphics card's box.
+
+### Why does the file cache say Off or Waiting for RAM?
+
+**Off** is expected with the default, off, cache and cache + guard settings. To retain file results, choose **auto** or a 16–128 GiB preset with **F10 → R** and press **Enter** to save.
+
+**Waiting for RAM** means the file cache currently has no usable budget. Even a high-memory PC can run low on Windows commit headroom. Auto can also leave the remaining space for other apps. The limit is checked again in the background.
+
+**The meter is full but the graph is flat.** The meter counts bytes kept. The graph counts bytes served each second. Stop somewhere and the game may ask for nothing new. Drive back through the same streets and check the graph again. For a useful comparison, [check frame times on two drives](vice-visor.md#compare-two-drives).
+
+### What do the counters mean?
 
 Here’s a fictional example of the F10 status line and full F9 diagnostics.
 

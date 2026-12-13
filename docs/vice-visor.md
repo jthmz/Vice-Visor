@@ -1,8 +1,23 @@
-# Vice Visor · Your first drive
+# GTA 6 FPS overlay and driving benchmarks with Vice Visor
+
+Press **F9** to see FPS, memory use and file reuse while playing Grand Theft Auto VI offline through the [Vice Visor build of VODKA](../README.md#build-this-fork). Use **F10** to adjust traffic, try a different cache size or time a drive. These tools work without the optional [story plugin and vehicle spawner](spawn.md).
 
 **By [Joe Martin](https://github.com/jthmz)** · [Home](../README.md) · [Route planner](../tools/route-planner.html) · [RAM Assist Lab](../tools/ram-assist-lab.html) · [How the cache works](ram-assist-explained.md)
 
-Here to spawn something? [Start with the story menu](spawn.md). The route timer below is optional.
+## How to show FPS, RAM and VRAM in game
+
+Starting with the overlay hidden, press **F9** once for the compact display, twice for diagnostics and a third time to hide it. You can leave the stopwatch off.
+
+| What you want to check | Where to look |
+| --- | --- |
+| Is the game running smoothly? | Check **FPS** and **1% low**. A much lower second number points to slow frames that the average can hide. |
+| Is the game reusing files? | Look at **File cache** for data held now and **Reuse rate** for how fast the game is reading it back. **F10 → R** opens [RAM Assist](ram-assist-explained.md#how-auto-chooses-a-limit). |
+| How much memory is in use? | **PC RAM** covers the whole computer. **Game private RAM** covers the game's private resident pages. **VRAM budget** compares graphics memory usage with the budget Windows currently gives the game. |
+| Did a hitch happen near a cache miss? | With Auto or a 16–128 GiB preset active, compare **Frame times** and **File misses** on the full display. A spike in both is a clue. The game can finish the read several frames later. |
+
+**Is the text too small?** Open **F10 → P → Performance overlay size**. Choose 75%, 100%, 125%, 150% or 200%. Large panels shrink to fit the window. If the setting is locked, check for a `LARP_PANEL_SCALE` override.
+
+## Compare two drives
 
 Pick two landmarks you can recognize at speed. A bridge and a pier will do. Drive from the bridge to the pier, turn around, and come back. If a corner feels smoother on the way back, you now have a way to find that part of the drive in your performance log.
 
@@ -21,7 +36,9 @@ Use **Left / Right** to switch pages while browsing, **Up / Down** to choose a r
 
 | With F10 open | What it does |
 | --- | --- |
-| **S** or controller **X** | Opens Spawn. **P** jumps to Performance. |
+| **S** or controller **X** | Opens Spawn. |
+| **P** | Opens Performance and picture settings. |
+| **R** | Selects RAM assist. Press **Enter** to edit, use the arrows to pick a preset and press **Enter** to save. |
 | **Home** | Opens **Favorites**. You can also go left from Performance. |
 | **F** or controller **Y** | Pins or unpins the highlighted setting on Performance, Untested or Favorites. A star marks a favorite. |
 | **End** | Opens **Benchmark**. |

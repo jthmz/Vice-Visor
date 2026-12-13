@@ -1,8 +1,10 @@
-# Vice Visor for offline story mode
+# GTA 6 vehicle, NPC and prop spawner for VODKA
+
+Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** menu. In Grand Theft Auto VI offline story mode, choose a car, bike, civilian or prop, check the placement, then confirm. The plugin targets **Windows x64, story build 1.0.2.1 and ViceHook 0.9.0**. Bring your own game files.
 
 **Joe Martin** · [Project](../README.md) · [Build and install](#install-the-story-plugin) · [Performance and benchmarking](vice-visor.md)
 
-## Put a car in front of you
+## How to spawn a car in GTA 6 story mode
 
 Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.
 
@@ -13,7 +15,11 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 
 **No route, timer or RAM preset is required.** The game supplies all models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself. The plugin doesn't check for walls or traffic and won't erase nearby objects to make room.
 
-## What fits in the menu?
+![Vice Visor’s F10 Spawn menu showing vehicle count, placement, distance and seat controls](visor-menu.png)
+
+*Menu preview from a test with a simulated plugin connection.*
+
+## Which vehicles, NPCs and props can I spawn?
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
@@ -25,9 +31,9 @@ An NPC is a person controlled by the game. A prop is an object you place in the 
 
 Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A star marks saved models. The list is kept beside your settings in `ram-assist/spawn-favorites.txt`. You can browse and pin even if the plugin is missing. **Placement** offers ahead, left or right. **Distance** offers 5, 8 or 12 meters. These choices last for the session.
 
-## After spawning
+## Vehicle customization, weather and player controls
 
-**Left / Right** and the controller shoulders switch tabs while browsing. **Up / Down** selects a row. Use **Enter / A** to review a choice, arrows to change it and **Enter / A** again to confirm. Back out with **Esc / B**. The top strip slides to keep the selected page visible.
+**Left / Right** and the controller shoulders switch tabs while browsing. **Up / Down** selects a row. Use **Enter / A** to review a choice, arrows to change it and **Enter / A** again to confirm. Back out with **Esc / B**.
 
 | Tab | What you can do |
 | --- | --- |
@@ -35,7 +41,7 @@ Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A s
 | **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. Street profile opens Drive for crowd and traffic controls. |
 | **Player** | Pick a movement rate on foot. Freshen up removes dirt, wetness and stains. There is no wardrobe or character swap. |
 | **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. |
-| **Performance** | **P** opens picture settings including RAM Assist. F9 cycles the stats overlay. |
+| **Performance** | **P** opens picture settings. **R** jumps straight to [RAM Assist](ram-assist-explained.md). **F9** cycles through [live stats and frame times](vice-visor.md#how-to-show-fps-ram-and-vram-in-game). |
 | **Benchmark** | **End** opens the optional stopwatch, splits and saved checkpoints. |
 | **Drive, Controls, Untested** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
 
@@ -50,10 +56,16 @@ The Windows x64 game integration targets **offline story build 1.0.2.1** and **V
 3. Close the game. Place **only** the ZIP's `bin\ViceHook.dll` and your built `target\vice-visor\ViceVisor.asi` in `mods` beside the custom `vodka.exe`. You do not need ViceMenu or the global installer. Check that your launcher permits native mods.
 4. Start your offline game and open **F10** in free play. To disable the integration, close the game and move the ASI outside the mods folder. Remove the host only if no other plugins use it.
 
-## If a request doesn't work
+## Why is the F10 spawn menu missing or offline?
+
+**F10 opens the standard settings menu.** Check which `vodka.exe` your launcher starts. The custom runner supplies the Spawn tab. Installing the plugin files alone won't add it to a stock build. [Build and launch the Vice Visor runner](../README.md#build-this-fork) before checking the plugin.
+
+**Spawn appears, but nothing happens.** Read the status line after confirming the model. You can browse the catalog before the game is ready to accept a request.
 
 - **Offline** means no recent plugin response. Check the two filenames, the active runner folder and whether native mods are enabled. A stock launcher update can replace the custom executable.
+- **Needs ViceHook 0.9.0 and story build 1.0.2.1** means the plugin reported a version mismatch. Check both versions before retrying.
 - **Waiting for a playable character** means you need to finish loading and enter story mode. A missing or unsupported host never queues actions for later.
+- **Vehicle spawned. Enter the vehicle manually.** The vehicle is already there. Walk over to it instead of spawning a second one.
 - **Game declined** means the SDK didn't confirm the request. Choose a different model on open ground. Consult the local ViceHook log. The plugin logs action numbers and results, without coordinates or character names.
 - **No reply** means a submitted action took more than 20 seconds. Look around before retrying. A slow request may still finish. Vice Visor never automatically retries it.
 

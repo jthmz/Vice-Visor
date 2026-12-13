@@ -137,6 +137,15 @@ pub(super) fn banner(c: &mut Canvas) {
     }
     palm(c, 381, 27, 11, ink);
     palm(c, 578, 28, -11, ink);
+    for (x, y) in [(314, 27), (440, 17), (544, 11), (646, 32)] {
+        glint(c, x, y, [255, 224, 194]);
+    }
+    for i in 0..7 {
+        let dx = i * 7;
+        let tint = blend([239, 101, 153], ink, 0.18 + i as f32 / 9.);
+        c.rect(433 - dx, 68 + i * 2, 21 + i * 2, 1, tint);
+        c.rect(522 + dx, 68 + i * 2, 18 + i * 2, 1, tint);
+    }
     // Twin angled V's.
     for (x, color) in [(23, [78, 237, 196]), (44, [255, 131, 154])] {
         c.poly(
@@ -156,7 +165,7 @@ pub(super) fn banner(c: &mut Canvas) {
 
 /// A generic coupe for the vehicle category. The menu never loads model
 /// data or textures to show this illustration.
-pub(super) fn coupe(c: &Canvas) {
+fn coupe(c: &Canvas) {
     let p = palette();
     let dark = p.bg;
     let light = p.accent;
@@ -213,5 +222,118 @@ pub(super) fn coupe(c: &Canvas) {
         ] {
             c.tile(x - r, 381 - r, 2 * r, 2 * r, r, col);
         }
+    }
+}
+
+fn glint(c: &Canvas, x: i32, y: i32, color: Color) {
+    c.poly(
+        [
+            (x - 5, y),
+            (x - 1, y - 1),
+            (x, y - 6),
+            (x + 1, y - 1),
+            (x + 5, y),
+            (x + 1, y + 1),
+            (x, y + 6),
+            (x - 1, y + 1),
+        ],
+        color,
+    );
+}
+
+/// Keep the accent and foreground from the player's theme. The soft
+/// highlights and the angled end caps leave the label area uncluttered.
+pub(super) fn selection(c: &Canvas, y: i32, ht: i32) {
+    let p = palette();
+    c.tile(18, y, 586, ht, 6, p.accent);
+    let edge = blend(p.accent, p.fg, 0.28);
+    for i in 0..72 {
+        let x = 25 + i * 8;
+        c.rect(x, y, 8, ht, blend(p.accent, edge, (i as f32 / 72.).powi(2)));
+    }
+    c.tile(596, y, 8, ht, 5, edge);
+    for (x, d) in [(18, 1), (604, -1)] {
+        c.tile(
+            x.min(x + d * 7),
+            y + 4,
+            7,
+            ht - 8,
+            2,
+            if d == 1 { p.accent } else { edge },
+        );
+    }
+    c.rect(27, y, 567, 1, blend(p.accent, p.fg, 0.45));
+}
+
+pub(super) fn category(c: &Canvas, label: &str) {
+    let p = palette();
+    let pink = [255, 133, 157];
+    let teal = p.accent;
+    match label {
+        "Vehicles" => {
+            for i in 0..11 {
+                let width = 46 - (i - 6i32).pow(2);
+                c.rect(
+                    784 - width,
+                    327 + i * 5,
+                    width * 2,
+                    3,
+                    blend([255, 192, 130], pink, i as f32 / 10.),
+                );
+            }
+            coupe(c);
+            glint(c, 693, 343, teal);
+            glint(c, 856, 348, pink);
+        }
+        "Civilian NPCs" => {
+            for (x, y, col) in [(738, 359, pink), (816, 359, p.ok), (777, 343, teal)] {
+                c.tile(x - 16, y - 16, 32, 32, 16, col);
+                c.tile(x - 32, y + 20, 64, 42, 20, col);
+                c.rect(x - 32, y + 42, 64, 20, p.bg_elevated);
+            }
+        }
+        "Props" => {
+            for (x, y, ink) in [(742, 370, p.ok), (804, 370, pink), (773, 338, teal)] {
+                c.poly([(x, y - 13), (x + 27, y), (x, y + 13), (x - 27, y)], ink);
+                c.poly(
+                    [
+                        (x - 27, y + 2),
+                        (x - 1, y + 15),
+                        (x - 1, y + 45),
+                        (x - 27, y + 32),
+                    ],
+                    blend(ink, p.bg, 0.32),
+                );
+                c.poly(
+                    [
+                        (x + 27, y + 2),
+                        (x + 1, y + 15),
+                        (x + 1, y + 45),
+                        (x + 27, y + 32),
+                    ],
+                    blend(ink, p.bg, 0.6),
+                );
+            }
+        }
+        "Spawn favorites" => {
+            c.poly(
+                [
+                    (777, 326),
+                    (789, 353),
+                    (819, 355),
+                    (797, 376),
+                    (803, 405),
+                    (777, 390),
+                    (751, 405),
+                    (757, 376),
+                    (735, 355),
+                    (765, 353),
+                ],
+                [255, 193, 105],
+            );
+            glint(c, 721, 344, pink);
+            glint(c, 832, 371, teal);
+        }
+        _ => {}
     }
 }
