@@ -423,7 +423,9 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
     use crate::settings as menu;
     // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
     // F/Y pins, Home opens Quick and End opens Routes inside F10 only.
-    const KEYS: [(u8, u32); 14] = [
+    const KEYS: [(u8, u32); 16] = [
+        (0x53, menu::SPAWN_KEY),
+        (0x50, menu::PERFORMANCE_KEY),
         (0x46, menu::PIN),
         (0x24, menu::QUICK_KEY),
         (0x23, menu::ROUTE_KEY),
@@ -439,7 +441,8 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
     ];
-    const BUTTONS: [(u32, u32); 9] = [
+    const BUTTONS: [(u32, u32); 10] = [
+        (X, menu::SPAWN_KEY),
         (Y, menu::PIN),
         (UP, menu::UP),
         (DOWN, menu::DOWN),

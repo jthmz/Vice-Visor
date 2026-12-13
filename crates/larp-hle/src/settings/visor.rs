@@ -1,0 +1,216 @@
+//! The plugin calls poll on its script thread. The F10 input thread never
+//! calls game functions, waits for a spawn or holds a lock across game work.
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+/// ABI version 1. Returned by value, no pointers or allocation across modules.
+#[derive(Default, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Request {
+    pub id: u32,
+    pub op: u32,
+    pub value: u64,
+    pub flags: u32,
+    pub reserved: u32,
+}
+
+const FRESH: Duration = Duration::from_secs(2);
+const LIMIT: Duration = Duration::from_secs(20);
+
+struct Pending {
+    request: Request,
+    label: &'static str,
+    since: Instant,
+    sent: bool,
+}
+
+#[derive(Default)]
+struct Link {
+    last: Option<Instant>,
+    state: u32,
+    next: u32,
+    work: Option<Pending>,
+    message: String,
+}
+
+impl Link {
+    fn expire(&mut self, now: Instant) {
+        if let Some(p) = &self.work {
+            let age = now.saturating_duration_since(p.since);
+            if age > if p.sent { LIMIT } else { FRESH } {
+                self.message = if p.sent {
+                    "No reply. Check the scene before trying again."
+                } else {
+                    "Request expired before delivery."
+                }
+                .into();
+                self.work = None;
+            }
+        }
+    }
+
+    fn unavailable(&self, now: Instant) -> Option<&'static str> {
+        if self
+            .last
+            .is_none_or(|t| now.saturating_duration_since(t) > FRESH)
+        {
+            return Some("Offline. Check ViceHook.dll and ViceVisor.asi in mods.");
+        }
+        match self.state {
+            1 => None,
+            2 => Some("Needs ViceHook 0.9.0 and story build 1.0.2.1."),
+            _ => Some("Waiting for a playable character in story mode."),
+        }
+    }
+
+    fn submit(
+        &mut self,
+        r: Request,
+        label: &'static str,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        self.expire(now);
+        if self.work.is_some() {
+            return Err("Wait for the current action to finish.");
+        }
+        if let Some(reason) = self.unavailable(now) {
+            return Err(reason);
+        }
+        self.next = self.next.wrapping_add(1).max(1);
+        self.work = Some(Pending {
+            request: Request { id: self.next, ..r },
+            label,
+            since: now,
+            sent: false,
+        });
+        self.message.clear();
+        Ok(())
+    }
+
+    fn exchange(&mut self, state: u32, done: u32, result: i32, now: Instant) -> Request {
+        self.expire(now);
+        self.state = state;
+        self.last = Some(now);
+        if let Some(p) = self.work.as_mut() {
+            if p.sent && done == p.request.id {
+                self.message = match result {
+                    1 if p.request.op <= 3 => format!("Spawned {}", p.label),
+                    1 => format!("Sent to game / {}", p.label),
+                    3 => "Get into a vehicle first.".into(),
+                    4 => "Stand on foot in an open area first.".into(),
+                    5 => "Invalid choice. Check the plugin version.".into(),
+                    6 => "Take the driver's seat first.".into(),
+                    7 => "Player unavailable. Return to free play.".into(),
+                    8 => "Vehicle spawned. Enter the vehicle manually.".into(),
+                    _ => format!("Game declined {}. Check ViceHook.log.", p.label),
+                };
+                self.work = None;
+            } else if !p.sent {
+                if state != 1 {
+                    self.work = None;
+                    self.message = "Player unavailable. Request cancelled.".into();
+                } else {
+                    p.sent = true;
+                    return p.request;
+                }
+            }
+        }
+        Request::default()
+    }
+}
+
+static LINK: LazyLock<Mutex<Link>> = LazyLock::new(|| Mutex::new(Link::default()));
+
+/// Called by the matching optional Vice Visor plugin, once per script tick.
+pub fn poll(state: u32, done: u32, result: i32) -> Request {
+    LINK.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .exchange(state, done, result, Instant::now())
+}
+
+pub(super) fn submit(
+    op: u32,
+    value: u64,
+    flags: u32,
+    label: &'static str,
+) -> Result<(), &'static str> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).submit(
+        Request {
+            op,
+            value,
+            flags,
+            ..Request::default()
+        },
+        label,
+        Instant::now(),
+    )
+}
+
+pub(super) fn status() -> String {
+    let now = Instant::now();
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.expire(now);
+    if let Some(p) = &link.work {
+        return format!("Working / {}", p.label);
+    }
+    if let Some(msg) = link.unavailable(now) {
+        return msg.into();
+    }
+    if link.message.is_empty() {
+        "Story mode / connected".into()
+    } else {
+        link.message.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_fresh_requests_once_and_matched_replies() {
+        assert_eq!(std::mem::size_of::<Request>(), 24);
+        let mut l = Link::default();
+        let now = Instant::now();
+        let r = Request {
+            op: 1,
+            value: u64::MAX,
+            flags: 17,
+            ..Request::default()
+        };
+        assert!(l.submit(r, "Car", now).is_err());
+        l.exchange(1, 0, 0, now);
+        l.submit(r, "Car", now).unwrap();
+        assert!(l.submit(r, "Car", now).is_err());
+        let cmd = l.exchange(1, 0, 0, now);
+        assert_eq!((cmd.value, cmd.flags), (u64::MAX, 17));
+        assert_ne!(cmd.id, 0);
+        assert_eq!(l.exchange(1, 0, 0, now).id, 0);
+        l.exchange(1, cmd.id + 1, 1, now);
+        assert!(l.work.is_some());
+        l.exchange(1, cmd.id, 1, now);
+        assert_eq!(l.message, "Spawned Car");
+        l.submit(r, "Car", now).unwrap();
+        assert_eq!(
+            l.exchange(1, 0, 0, now + FRESH + Duration::from_secs(1)).id,
+            0
+        );
+        assert!(l.work.is_none());
+    }
+    #[test]
+    fn unavailable_and_busy_sessions_never_replay_work() {
+        let mut l = Link::default();
+        let now = Instant::now();
+        for state in [2, 3] {
+            l.exchange(state, 0, 0, now);
+            assert!(l.submit(Request::default(), "Test", now).is_err());
+        }
+        l.exchange(1, 0, 0, now);
+        l.submit(Request::default(), "Test", now).unwrap();
+        assert_eq!(l.exchange(3, 0, 0, now).id, 0);
+        assert_eq!(l.exchange(1, 0, 0, now).id, 0);
+        l.submit(Request::default(), "Test", now).unwrap();
+        let id = l.exchange(1, 0, 0, now).id;
+        l.exchange(1, id, 1, now + LIMIT + Duration::from_secs(1));
+        assert!(l.message.starts_with("No reply"));
+    }
+}

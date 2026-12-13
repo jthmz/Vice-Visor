@@ -9,6 +9,7 @@ mod drive;
 mod fov;
 mod quick;
 mod routes;
+mod spawn;
 
 use std::time::{Duration, Instant};
 
@@ -53,11 +54,17 @@ const PAGES: [Page; 2] = [Page::Picture, Page::Untested];
 const CONTROLS_PAGE: usize = 2;
 const DRIVE: usize = 3;
 const ROUTES: usize = 4;
-const QUICK: usize = 5;
-const PAGE_COUNT: usize = 6;
+const SPAWN: usize = 5;
+const RIDE: usize = 6;
+const WORLD: usize = 7;
+const PLAYER: usize = 8;
+const QUICK: usize = 9;
+const PAGE_COUNT: usize = 10;
 pub const PIN: u32 = 0x400;
 pub const QUICK_KEY: u32 = 0x800;
 pub const ROUTE_KEY: u32 = 0x1000;
+pub const SPAWN_KEY: u32 = 0x2000;
+pub const PERFORMANCE_KEY: u32 = 0x4000;
 
 const AIM_SENS_STEPS: &[f32] = &[
     0.0004, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0018, 0.0022, 0.0026, 0.0030, 0.0040, 0.0050,
@@ -141,6 +148,7 @@ pub(super) struct Menu {
     note: Option<String>,
     pins: quick::Pins,
     routes: routes::Routes,
+    spawn: spawn::Browser,
     last_tick: Option<Instant>,
     previous_streets: Option<[Pick; 2]>,
     drive_return: Option<(usize, usize)>,
@@ -315,16 +323,17 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     } else if fov::mouse(s) {
         if s.menu.edit.is_none() { drive::return_to_drive(s); }
         show(s);
-    } else if s.menu.page == ROUTES && s.menu.routes.is_running()
+    } else if ((s.menu.page == ROUTES && s.menu.routes.is_running()) || (SPAWN..=PLAYER).contains(&s.menu.page))
         && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250))
     {
         s.menu.last_tick = Some(now);
-        show_routes(s);
+        show(s);
     }
     true
 }
 
 fn close(s: &mut State) {
+    s.menu.spawn.cancel();
     fov::cancel(s);
     drive::return_to_drive(s);
     s.menu.slider = None;
@@ -556,7 +565,7 @@ fn act_on_controls(s: &mut State, act: u32) {
 /// and only consume shortcuts while the settings menu is visible.
 impl Menu {
     pub(super) fn for_title(path: &std::path::Path, opts: &[super::Opt]) -> Self {
-        let mut menu = Self { pins: quick::Pins::load(path, opts), ..Self::default() };
+    let mut menu = Self { page: SPAWN, spawn: spawn::Browser::load(path), pins: quick::Pins::load(path, opts), ..Self::default() };
         menu.routes.reload(path);
         menu
     }
@@ -669,10 +678,12 @@ fn extra_panel(
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Dim)]));
     rows.push(row(Band::Plain, vec![span(1, s.menu.note.as_deref().unwrap_or(""), Tone::Later)]));
     rows.push(rule());
-    let keys = if s.menu.edit.is_some() {
+    let keys = if (SPAWN..=PLAYER).contains(&page) {
+        spawn::keys(&s.menu.spawn)
+    } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter save   B/Esc cancel"
     } else {
-        "Up/Down move   Left/Right page   Enter select   Home Quick   Esc close"
+        "Up/Down move   Left/Right page   Enter select   Home Favorites   S Spawn"
     };
     rows.push(row(Band::Plain, vec![span(1, keys, Tone::Dim)]));
     overlay::show(Panel { columns: COLUMNS, rows });
@@ -681,8 +692,15 @@ fn extra_panel(
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     s.menu.note = None;
-    if s.menu.edit.is_none() && act & (QUICK_KEY | ROUTE_KEY) != 0 {
-        s.menu.page = if act & QUICK_KEY != 0 { QUICK } else { ROUTES };
+    if s.menu.edit.is_none() && act & (QUICK_KEY | ROUTE_KEY | SPAWN_KEY | PERFORMANCE_KEY) != 0 {
+        s.menu.spawn.cancel();
+        s.menu.page = if act & SPAWN_KEY != 0 { SPAWN }
+            else if act & PERFORMANCE_KEY != 0 { 0 }
+            else if act & QUICK_KEY != 0 { QUICK } else { ROUTES };
+        return;
+    }
+    if (SPAWN..=PLAYER).contains(&page) {
+        spawn::act(s, act);
         return;
     }
     if page == ROUTES {
@@ -861,9 +879,13 @@ fn when_text(when: When) -> (&'static str, Tone) {
 
 fn title_bar(page: usize) -> Row {
     let mut title = vec![span(1, "Vice Visor", Tone::Heading)];
-    let mut column = 17;
-    let labels = ["Picture", "Untested", "Controls", "Drive", "Routes", "Quick"];
-    for (i, name) in labels.iter().enumerate() {
+    let mut column = 13;
+    // Slide a five-tab window across the fixed-width overlay.
+    let labels = ["Performance", "Untested", "Controls", "Drive", "Benchmark", "Spawn", "Vehicle", "World", "Player", "Favorites"];
+    let start = ((page + PAGE_COUNT - SPAWN) % PAGE_COUNT).saturating_sub(2).min(PAGE_COUNT - 5);
+    for offset in start..start + 5 {
+        let i = (SPAWN + offset) % PAGE_COUNT;
+        let name = labels[i];
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         let text = if i == page {
             format!("[{name}]")
@@ -1052,6 +1074,10 @@ fn show_controls(s: &State) {
 fn show(s: &mut State) {
     let page = s.menu.page;
     let mut previous = s.menu.slider.take();
+    if (SPAWN..=PLAYER).contains(&page) {
+        spawn::show(s);
+        return;
+    }
     if page == ROUTES {
         show_routes(s);
         return;
@@ -1070,9 +1096,9 @@ fn show(s: &mut State) {
     let mut rows = Vec::new();
     rows.push(title_bar(page));
     let about_page = match page {
-        QUICK if list.is_empty() => "No pins yet. Use F or pad Y on a Picture or Untested row.",
+        QUICK if list.is_empty() => "Use F or pad Y on a Performance or Untested row.",
         QUICK => "Pinned settings. F or pad Y removes the selected pin.",
-        0 => "Home Quick   End Routes   F or pad Y pins a setting",
+        0 => "Picture settings / Home Favorites   End Benchmark   S Spawn",
         _ => "Untested on this host. F or pad Y pins a setting.",
     };
     rows.push(row(
@@ -1359,9 +1385,11 @@ mod integration {
             m.cursor[m.page]
         };
         crate::settings::load(path.clone());
-        assert!(!input(PIN | ROUTE_KEY | QUICK_KEY, true));
+        assert!(!input(PIN | ROUTE_KEY | QUICK_KEY | SPAWN_KEY | PERFORMANCE_KEY, true));
         input(0, false);
         press(TOGGLE);
+        assert_eq!(page(), SPAWN);
+        press(PERFORMANCE_KEY);
         assert_eq!(page(), 0);
         press(QUICK_KEY);
         assert_eq!(page(), QUICK);
@@ -1373,6 +1401,7 @@ mod integration {
         press(BACK);
         crate::settings::load(path.clone());
         press(TOGGLE);
+        press(PERFORMANCE_KEY);
         press(LEFT);
         assert_eq!(page(), QUICK);
         assert_eq!(state().as_ref().unwrap().menu.pins.items.len(), 5);
@@ -1458,7 +1487,8 @@ mod integration {
     fn all_tab_names_fit() {
         for page in 0..PAGE_COUNT {
             let bar = title_bar(page);
-            assert_eq!(bar.spans.len(), PAGE_COUNT + 1);
+            assert_eq!(bar.spans.len(), 6);
+            assert_eq!(bar.spans.iter().filter(|s| s.text.starts_with('[')).count(),1);
             for col in bar.spans {
                 assert!(usize::from(col.column) + col.text.len() <= usize::from(COLUMNS));
             }

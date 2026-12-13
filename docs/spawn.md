@@ -1,0 +1,66 @@
+# Vice Visor for offline story mode
+
+**Joe Martin** · [Project](../README.md) · [Build and install](#install-the-story-plugin) · [Performance and benchmarking](vice-visor.md)
+
+## Put a car in front of you
+
+Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.
+
+1. Press **F10**. The first page is **Spawn**. If you were on another page, press **S** or controller **X** with the menu open.
+2. Choose **Vehicles → Sports & supercars → Banshee**. Press **Enter** or controller **A** to open each row.
+3. Check the placement, distance and seat in the confirmation. Press **Enter** or **A** again to send a single request. **Esc** or **B** cancels. Holding the button cannot repeat the request.
+4. Look at the result near the bottom of the panel. Close F10 and walk over to the car. If you prefer to get in automatically, change **After spawning a vehicle** to **Enter vehicle** before picking your next car.
+
+**No route, timer or RAM preset is required.** The game supplies all models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself. The plugin doesn't check for walls or traffic and won't erase nearby objects to make room.
+
+## What fits in the menu?
+
+| Spawn | Pick from | Example |
+| --- | ---: | --- |
+| Vehicles | 48 | Sports cars, classics, pickups, bikes and city cars |
+| Civilian NPCs | 12 | A cyclist, barista or dock worker |
+| Props | 12 | A bench, suitcase or street sign |
+
+An NPC is a person controlled by the game. A prop is an object you place in the scene. Picking a person adds a civilian and leaves your character alone. The [full catalog](../crates/larp-hle/src/settings/menu/spawn/catalog.rs) lists model names and keys.
+
+Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A star marks saved models. The list is kept beside your settings in `ram-assist/spawn-favorites.txt`. You can browse and pin even if the plugin is missing. **Placement** offers ahead, left or right. **Distance** offers 5, 8 or 12 meters. These choices last for the session.
+
+## After spawning
+
+**Left / Right** and the controller shoulders switch tabs while browsing. **Up / Down** selects a row. Use **Enter / A** to review a choice, arrows to change it and **Enter / A** again to confirm. Back out with **Esc / B**. The top strip slides to keep the selected page visible.
+
+| Tab | What you can do |
+| --- | --- |
+| **Vehicle** | Take the driver's seat to repair, wash, choose one of eight paints or six tints, set headlights or change acceleration. Try a newly spawned vehicle first. An owned vehicle can keep cosmetic changes. |
+| **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. Street profile opens Drive for crowd and traffic controls. |
+| **Player** | Pick a movement rate on foot. Freshen up removes dirt, wetness and stains. There is no wardrobe or character swap. |
+| **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. |
+| **Performance** | **P** opens picture settings including RAM Assist. F9 cycles the stats overlay. |
+| **Benchmark** | **End** opens the optional stopwatch, splits and saved checkpoints. |
+| **Drive, Controls, Untested** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
+
+Normal restores the default rate. Acceleration applies to your current ride. Leaving the driver's seat ends it. Movement changes end when you enter a vehicle or switch characters. The options shown during selection show the available choices. They may differ from current game values. A message saying **Sent to game** means the game received an action. Story scenes can override it. Spawn success requires the SDK to return a valid entity that exists in the game.
+
+## Install the story plugin
+
+The Windows x64 game integration targets **offline story build 1.0.2.1** and **ViceHook 0.9.0**. Make a backup of saves you care about before trying mods. Native plugins run with the same user permissions as the game. Use the [official ViceHook release](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). The settings menu, route timer and RAM cache work independently of the plugin.
+
+1. [Build this fork's executable](../README.md#build-this-fork). From the project root in PowerShell, run `.\scripts\build-vice-visor-plugin.ps1`. It uses the installed Visual Studio x64 C++ tools and downloads the SDK headers and import library, then checks their hashes before use. To use the release ZIP's SDK offline, add `-SdkDir C:\path\to\SDK`.
+2. Compare the SHA-256 from `Get-FileHash .\ViceHook-0.9.0-windows-x64.zip` with the release digest. The ZIP used here was `3816da41e86a65f8e4149c56a2b759e54ff674dae5b39995fd063743f2fd771f`.
+3. Close the game. Place **only** the ZIP's `bin\ViceHook.dll` and your built `target\vice-visor\ViceVisor.asi` in `mods` beside the custom `vodka.exe`. You do not need ViceMenu or the global installer. Check that your launcher permits native mods.
+4. Start your offline game and open **F10** in free play. To disable the integration, close the game and move the ASI outside the mods folder. Remove the host only if no other plugins use it.
+
+## If a request doesn't work
+
+- **Offline** means no recent plugin response. Check the two filenames, the active runner folder and whether native mods are enabled. A stock launcher update can replace the custom executable.
+- **Waiting for a playable character** means you need to finish loading and enter story mode. A missing or unsupported host never queues actions for later.
+- **Game declined** means the SDK didn't confirm the request. Choose a different model on open ground. Consult the local ViceHook log. The plugin logs action numbers and results, without coordinates or character names.
+- **No reply** means a submitted action took more than 20 seconds. Look around before retrying. A slow request may still finish. Vice Visor never automatically retries it.
+
+## For contributors
+
+The [F10 controller](../crates/larp-hle/src/settings/menu/spawn.rs) submits one confirmed action to a [single-request queue](../crates/larp-hle/src/settings/visor.rs). The [plugin](../plugins/vice-visor/plugin.cpp) polls the exported `ViceVisorPollV1` on the SDK script thread. The ABI returns a 24-byte structure by value. Pending actions expire after two seconds without delivery. A reply must match its request ID. No external commands, file watcher or network service are involved.
+
+Use the [focused Rust checks](../scripts/check-ram-assist.ps1) and compile each of the two [C++ test files](../plugins/vice-visor/tests) separately with a C++17 compiler. The tests exercise simulated SDK responses. They do not load a game or third-party DLL.
+
+Model and vehicle part identifiers and example parameters come from [ViceHook by Ethan Aldrich](https://github.com/0x000NULL/vicehook/tree/v0.9.0) under its [MIT license](../third-party/vicehook/LICENSE). ViceHook's generated SDK wrappers adapt the [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the [upstream notice](../third-party/vicehook/NOTICE.md). This project distributes no game assets or ViceHook binaries.

@@ -2,16 +2,18 @@
 
 **By [Joe Martin](https://github.com/jthmz)** · [Home](../README.md) · [Route planner](../tools/route-planner.html) · [RAM Assist Lab](../tools/ram-assist-lab.html) · [How the cache works](ram-assist-explained.md)
 
+Here to spawn something? [Start with the story menu](spawn.md). The route timer below is optional.
+
 Pick two landmarks you can recognize at speed. A bridge and a pier will do. Drive from the bridge to the pier, turn around, and come back. If a corner feels smoother on the way back, you now have a way to find that part of the drive in your performance log.
 
 ## Start a timer without making any files
 
-1. Stop at the bridge. Press **F10**, then **End** for **Routes**. Highlight **Start run** and press **Enter**. Close the panel with **F10**.
+1. Stop at the bridge. Press **F10**, then **End** for **Benchmark**. Highlight **Start run** and press **Enter**. Close the panel with **F10**.
 2. At the pier, press **F10** again. With no saved points, the cursor is on **Mark free split**. Press **Enter**, close the panel and drive back. A split is the time you passed a landmark, measured from the start.
 3. Back at the bridge, select **Finish run** and press **Enter**. If you took 50 seconds to reach the pier and finished in 1 minute 45 seconds, the return trip took 55 seconds.
 4. Start again to record another run. **Reset timer** clears the on-screen times and leaves your files alone. Finish a run before resetting if you want a complete interval in the Lab.
 
-This is a **manual stopwatch**. Menus and pauses count. Vice Visor waits for you to mark each point. It does not detect your position, move your character or spawn a vehicle. A slow button press can outweigh a small difference between laps. Use the frame-time data when judging smoothness.
+This is a **manual stopwatch**. Menus and pauses count. Vice Visor waits for you to mark each point. The timer does not detect your position or change the scene. A slow button press can outweigh a small difference between laps. Use the frame-time data when judging smoothness.
 
 ## Make F10 yours
 
@@ -19,12 +21,13 @@ Use **Left / Right** to switch pages while browsing, **Up / Down** to choose a r
 
 | With F10 open | What it does |
 | --- | --- |
-| **Home** | Opens **Quick**. You can also go left from Picture. |
-| **F** or controller **Y** | Pins or unpins the highlighted setting on Picture, Untested or Quick. A star marks a favorite. |
-| **End** | Opens **Routes**. |
+| **S** or controller **X** | Opens Spawn. **P** jumps to Performance. |
+| **Home** | Opens **Favorites**. You can also go left from Performance. |
+| **F** or controller **Y** | Pins or unpins the highlighted setting on Performance, Untested or Favorites. A star marks a favorite. |
+| **End** | Opens **Benchmark**. |
 | **Drive** | Brings street density, keyboard driving, vehicle auto-centering, view options, draw distance and RAM Assist together. |
 
-Quick starts with RAM Assist, frame rate, first-person view, traffic, crowds and draw distance. Pinning adds a shortcut. The value stays the same until you edit it. Each game keeps its own list in `ram-assist/favorites.txt` beside `settings.ini`. To recover the starter list, close the game and move that file to a backup folder.
+The Favorites page starts with RAM Assist, frame rate, first-person view, traffic, crowds and draw distance. Pinning adds a shortcut. The value stays the same until you edit it. Each game keeps its own list in `ram-assist/favorites.txt` beside `settings.ini`. To recover the starter list, close the game and move that file to a backup folder.
 
 ## Change the streets
 
@@ -45,7 +48,7 @@ The percentages adjust how densely the game tries to populate the area. Cars alr
 
 Open [Route planner](../tools/route-planner.html) from your local copy. On GitHub, download the raw HTML file first. It works offline. Add coordinates you know, or import one or more files below. Order the stops, check the sketch and export **checkpoints.txt**. The sketch connects points with straight lines. It cannot show roads or tell you which turn to take.
 
-Find the game's `settings.ini`, usually under `%LOCALAPPDATA%\larp\data\<title-id>\`. Create a folder named `ram-assist` beside it if needed. Put your exported file there. **F10 → Routes → Reload checkpoints** reads the list. Start a run and press **Enter** on each row as you reach that landmark. The highlight advances to the next stop and finally to **Finish run**.
+Find the game's `settings.ini`, usually under `%LOCALAPPDATA%\larp\data\<title-id>\`. Create a folder named `ram-assist` beside it if needed. Put your exported file there. **F10 → Benchmark → Reload checkpoints** reads the list. Start a run and press **Enter** on each row as you reach that landmark. The highlight advances to the next stop and finally to **Finish run**.
 
 ### Already have saved places?
 
@@ -72,4 +75,4 @@ To test spare RAM, keep the street profile, camera, save and route fixed. Restar
 
 ## Where these ideas came from
 
-Vice Visor implements the controls in VODKA's own menu. It ships without trainer DLLs, loaders or game files. The [Kerosene bookmarks format by ACDevkit](https://github.com/ACDevkit/Kerosene/blob/9bdbe083cf141b024b1a0d1a8f1f73c627dfc84e/src/bookmarks.cpp) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) informed the saved-place readers. See the [WorldSmith attribution notice](../third-party/worldsmith/NOTICE.md). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu organization. No trainer source code or artwork is included.
+Vice Visor implements the controls in VODKA's own menu. Story controls use the optional [ViceHook integration](spawn.md). The [Kerosene bookmarks format by ACDevkit](https://github.com/ACDevkit/Kerosene/blob/9bdbe083cf141b024b1a0d1a8f1f73c627dfc84e/src/bookmarks.cpp) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) informed the saved-place readers. See the [WorldSmith attribution notice](../third-party/worldsmith/NOTICE.md). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu organization. No trainer source code or artwork is included.

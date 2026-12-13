@@ -24,6 +24,12 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
+/// The optional story plugin receives one confirmed action per request.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorPollV1(state: u32, finished: u32, result: i32) -> larp_hle::settings::visor::Request {
+    larp_hle::settings::visor::poll(state, finished, result)
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

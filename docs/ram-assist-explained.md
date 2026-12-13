@@ -56,7 +56,7 @@ If you see a reserve of 2,048 MiB, that is a margin used to make a decision. It 
 
 ## Reading the dashboard without a stopwatch
 
-Press **F10 → Picture → RAM assist** to choose a mode. From a hidden overlay, press **F9 twice** to see the full performance display. Here’s a fictional example.
+Press **F10 → Performance → RAM assist** to choose a mode. From a hidden overlay, press **F9 twice** to see the full performance display. Here’s a fictional example.
 
 | What you see | How to read it |
 | --- | --- |

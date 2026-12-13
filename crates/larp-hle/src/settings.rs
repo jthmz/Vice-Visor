@@ -24,6 +24,7 @@
 
 mod file;
 mod menu;
+pub mod visor;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -34,7 +35,7 @@ use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Tar
 
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PIN, PREV_PAGE, QUICK_KEY, RIGHT, ROUTE_KEY, TOGGLE, UP, input,
-    input_with_keys,
+    input_with_keys, SPAWN_KEY, PERFORMANCE_KEY,
 };
 
 /// An option's value: one of its choices, or `None`, the title's own (the
@@ -1222,6 +1223,7 @@ mod tests {
             .unwrap();
         assert!(!larp_gpu::cardmem::ram_cache_active());
         press(TOGGLE);
+        press(PERFORMANCE_KEY);
         for _ in 0..row {
             press(DOWN);
         }
@@ -1309,6 +1311,7 @@ mod tests {
             .position(|s| s.target == Target::PanelScale)
             .unwrap();
         press(TOGGLE);
+        press(PERFORMANCE_KEY);
         for _ in 0..row {
             press(DOWN);
         }

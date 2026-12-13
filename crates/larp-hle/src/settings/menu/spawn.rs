@@ -1,0 +1,479 @@
+//! Story-mode menus. Only confirmed items from the built-in catalog can spawn.
+mod catalog;
+#[cfg(test)]
+mod tests;
+
+use super::*;
+use crate::settings::{read_settings, save, visor};
+use catalog::{MODELS, Model};
+use std::path::Path;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Shelf {
+    #[default]
+    Main,
+    Groups(u32),
+    Models(u32, &'static str),
+    Saved,
+}
+
+#[derive(Default)]
+pub(super) struct Browser {
+    shelf: Shelf,
+    root: usize,
+    group: usize,
+    saved: Vec<Model>,
+    previous: Option<String>,
+    locked: bool,
+    confirm: Option<Model>,
+    choice: Option<usize>,
+    placement: [usize; 3],
+}
+
+impl Browser {
+    pub(super) fn load(ini: &Path) -> Self {
+        let file = ini.with_file_name("ram-assist").join("spawn-favorites.txt");
+        let mut b = Browser::default();
+        if file.metadata().is_ok_and(|m| m.len() > 16 * 1024) {
+            b.locked = true;
+            return b;
+        }
+        match read_settings(&file) {
+            Ok(Some(data)) => {
+                for line in data.lines() {
+                    if let Some(m) = MODELS.iter().find(|m| m.code == line.trim())
+                        && !b.saved.contains(m)
+                    {
+                        b.saved.push(*m);
+                    }
+                }
+                b.previous = Some(data);
+            }
+            Ok(None) => {}
+            Err(_) => b.locked = true,
+        }
+        b
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.confirm = None;
+        self.choice = None;
+    }
+
+    fn toggle(&mut self, ini: &Path, m: Model) -> &'static str {
+        if self.locked {
+            return "Check spawn-favorites.txt before editing it.";
+        }
+        let mut next = self.saved.clone();
+        let removed = next.contains(&m);
+        if removed {
+            next.retain(|n| *n != m);
+        } else {
+            next.push(m);
+        }
+        let data = next
+            .iter()
+            .map(|n| format!("{}\n", n.code))
+            .collect::<String>();
+        let dir = ini.with_file_name("ram-assist");
+        if std::fs::create_dir_all(&dir)
+            .and_then(|_| {
+                save(
+                    &dir.join("spawn-favorites.txt"),
+                    self.previous.as_deref(),
+                    &data,
+                )
+            })
+            .is_err()
+        {
+            return "Could not save. Check permissions or reload changed favorites.";
+        }
+        self.saved = next;
+        self.previous = Some(data);
+        if removed {
+            "Removed from Spawn favorites."
+        } else {
+            "Added to Spawn favorites."
+        }
+    }
+
+    fn flags(&self, m: Model) -> u32 {
+        let [side, space, enter] = self.placement;
+        (side | space << 2 | if m.kind == 1 { enter << 4 } else { 0 }) as u32
+    }
+}
+
+const SIDE: &[&str] = &["Ahead", "Left", "Right"];
+const DISTANCE: &[&str] = &["5 m", "8 m", "12 m"];
+const SEAT: &[&str] = &["Stay on foot", "Enter vehicle"];
+const HOURS: &[&str] = &[
+    "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00",
+    "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
+    "20:00", "21:00", "22:00", "23:00",
+];
+
+#[derive(Clone, Copy)]
+enum Action {
+    Open(Shelf),
+    Model(Model),
+    Option(u32, &'static [&'static str]),
+    Drive,
+    Back,
+}
+
+struct Item {
+    name: &'static str,
+    value: String,
+    help: &'static str,
+    action: Action,
+}
+
+fn choice(
+    name: &'static str,
+    op: u32,
+    values: &'static [&'static str],
+    help: &'static str,
+) -> Item {
+    Item {
+        name,
+        value: if values.len() > 1 {
+            format!("{} options", values.len())
+        } else {
+            String::new()
+        },
+        help,
+        action: Action::Option(op, values),
+    }
+}
+
+fn items(b: &Browser, page: usize) -> Vec<Item> {
+    let drive = Item {
+        name: "Street profile & traffic",
+        value: "Drive".into(),
+        help: "Change traffic and crowds together, adjust draw distance or restore your earlier street profile.",
+        action: Action::Drive,
+    };
+    match page {
+        RIDE => {
+            return vec![
+                choice(
+                    "Primary paint",
+                    12,
+                    &[
+                        "Harbor Grey",
+                        "Mahogany",
+                        "Yellow Bird",
+                        "Pistachio Green",
+                        "Dark Blue",
+                        "Harbor Blue",
+                        "Pure Violet",
+                        "Pink",
+                    ],
+                    "Choose a paint finish for the vehicle you are driving. The game can save changes to owned vehicles.",
+                ),
+                choice(
+                    "Window tint",
+                    15,
+                    &[
+                        "Light Smoke",
+                        "Medium Smoke",
+                        "Deep Smoke",
+                        "Dark Smoke",
+                        "Cyan",
+                        "Purple",
+                    ],
+                    "Apply tint to the current vehicle. Some vehicles do not support every part.",
+                ),
+                choice(
+                    "Acceleration",
+                    13,
+                    &["Normal 1x", "Sport 2x", "Quick 5x"],
+                    "Adjust the current vehicle's power while driving. Pick Normal to reset. The boost ends when you leave.",
+                ),
+                choice(
+                    "Headlights",
+                    14,
+                    &["Normal", "On"],
+                    "Return to normal lighting or keep the headlights on.",
+                ),
+                choice(
+                    "Repair",
+                    10,
+                    &["Repair vehicle"],
+                    "Repair the vehicle in the driver's seat.",
+                ),
+                choice(
+                    "Wash",
+                    11,
+                    &["Wash vehicle"],
+                    "Remove exterior dirt from your vehicle.",
+                ),
+                drive,
+            ];
+        }
+        WORLD => {
+            return vec![
+                choice(
+                    "Weather",
+                    21,
+                    &[
+                        "Automatic",
+                        "Sunny",
+                        "Clear",
+                        "Mixed",
+                        "Fog",
+                        "Heavy rain",
+                        "Thunderstorm",
+                    ],
+                    "Choose conditions for a drive. Automatic clears the weather override. Story scenes may take priority.",
+                ),
+                choice(
+                    "Time of day",
+                    20,
+                    HOURS,
+                    "Set local game time to the chosen hour. The clock keeps running.",
+                ),
+                drive,
+            ];
+        }
+        PLAYER => {
+            return vec![
+                choice(
+                    "Movement",
+                    30,
+                    &["Normal 1x", "Brisk 1.25x", "Sprint 1.5x"],
+                    "Set your movement rate on foot. Entering a vehicle or changing character ends the override.",
+                ),
+                choice(
+                    "Appearance",
+                    31,
+                    &["Freshen up", "Remove dirt", "Dry off", "Clear stains"],
+                    "Clean up the current character. Freshen up removes dirt, wetness and stains together. Your outfit is unchanged.",
+                ),
+            ];
+        }
+        _ => {}
+    }
+    let mut rows = Vec::new();
+    match b.shelf {
+        Shelf::Main => {
+            for (kind, name) in [(1, "Vehicles"), (2, "Civilian NPCs"), (3, "Props")] {
+                rows.push(Item{name,value:format!("{} models",MODELS.iter().filter(|m|m.kind==kind).count()),help:"Choose a category, then a model. Confirm once more to spawn. Stand on foot in a clear, level area.",action:Action::Open(Shelf::Groups(kind))});
+            }
+            rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use F or controller Y on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
+            for (i,(name,options,help)) in [
+                ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
+                ("Distance",DISTANCE,"Leave enough room. The game places a model at this offset without checking for obstacles."),
+                ("After spawning a vehicle",SEAT,"Stay on foot by default. Enter vehicle requests the driver's seat only after a successful spawn.")
+            ].into_iter().enumerate(){
+                let mut row=choice(name,100+i as u32,options,help);
+                row.value=options[b.placement[i]].into();
+                rows.push(row);
+            }
+        }
+        Shelf::Groups(k) => {
+            for group in MODELS
+                .chunk_by(|x, y| x.kind == y.kind && x.group == y.group)
+                .filter(|g| g[0].kind == k)
+            {
+                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use F or controller Y on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
+            }
+        }
+        Shelf::Models(..) | Shelf::Saved => {
+            let list = if b.shelf == Shelf::Saved {
+                b.saved.as_slice()
+            } else {
+                MODELS
+            };
+            for &m in list {
+                if b.shelf != Shelf::Saved && b.shelf != Shelf::Models(m.kind, m.group) {
+                    continue;
+                }
+                rows.push(Item{name:m.name,value:m.group.into(),help:"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite.",action:Action::Model(m)});
+            }
+            if rows.is_empty() {
+                rows.push(Item {
+                    name: "Browse models",
+                    value: "Empty".into(),
+                    help: "Choose a model and press F or controller Y to save it here.",
+                    action: Action::Back,
+                });
+            }
+        }
+    }
+    rows
+}
+
+fn jump(s: &mut State, shelf: Shelf, row: usize) {
+    s.menu.spawn.shelf = shelf;
+    s.menu.spawn.cancel();
+    s.menu.cursor[SPAWN] = row;
+    s.menu.top[SPAWN] = row.saturating_sub(VISIBLE - 1);
+}
+
+fn back(s: &mut State) {
+    match s.menu.spawn.shelf {
+        Shelf::Main => close(s),
+        Shelf::Groups(_) | Shelf::Saved => jump(s, Shelf::Main, s.menu.spawn.root),
+        Shelf::Models(k, _) => jump(s, Shelf::Groups(k), s.menu.spawn.group),
+    }
+}
+
+pub(super) fn act(s: &mut State, a: u32) {
+    let page = s.menu.page;
+    let b = &mut s.menu.spawn;
+    let at = s.menu.cursor[page];
+    let list = items(b, page);
+    let Some(row) = list.get(at) else {
+        s.menu.cursor[page] = 0;
+        scroll(s);
+        return;
+    };
+    if let Some(m) = b.confirm {
+        b.confirm = None;
+        if a & BACK == 0 && a & CONFIRM != 0 {
+            s.menu.note = visor::submit(m.kind, m.key, b.flags(m), m.name)
+                .err()
+                .map(String::from);
+        }
+        return;
+    }
+    if let Some(i) = b.choice {
+        let Action::Option(op, values) = row.action else {
+            b.cancel();
+            return;
+        };
+        if a & BACK != 0 {
+            b.cancel();
+        } else if a & CONFIRM != 0 {
+            b.choice = None;
+            if op >= 100 {
+                b.placement[(op - 100) as usize] = i;
+            } else {
+                s.menu.note = visor::submit(op, i as u64, 0, values[i])
+                    .err()
+                    .map(String::from);
+            }
+        } else if a & (UP | LEFT | DOWN | RIGHT) != 0 {
+            let len = values.len();
+            b.choice = Some((i + if a & (UP | LEFT) != 0 { len - 1 } else { 1 }) % len);
+        }
+        return;
+    }
+    if a & BACK != 0 && page == SPAWN {
+        back(s);
+        return;
+    }
+    if a & PIN != 0 {
+        if let Action::Model(m) = row.action {
+            s.menu.note = Some(b.toggle(&s.path, m).into());
+            if b.shelf == Shelf::Saved {
+                s.menu.cursor[SPAWN] = at.min(b.saved.len().saturating_sub(1));
+                scroll(s);
+            }
+        }
+        return;
+    }
+    if navigate(s, a, list.len()) || a & CONFIRM == 0 {
+        return;
+    }
+    let b = &mut s.menu.spawn;
+    match row.action {
+        Action::Open(shelf) => {
+            if b.shelf == Shelf::Main {
+                b.root = at;
+            } else {
+                b.group = at;
+            }
+            jump(s, shelf, 0);
+        }
+        Action::Model(m) => b.confirm = Some(m),
+        Action::Option(op, _) => {
+            b.choice = Some(if op >= 100 {
+                b.placement[(op - 100) as usize]
+            } else if op == 20 {
+                12
+            } else {
+                0
+            })
+        }
+        Action::Drive => {
+            s.menu.page = DRIVE;
+            s.menu.cursor[DRIVE] = 0;
+            scroll(s);
+        }
+        Action::Back => back(s),
+    }
+}
+
+pub(super) fn keys(b: &Browser) -> &'static str {
+    if b.confirm.is_some() {
+        "Enter/A spawn     Esc/B cancel     F10 close"
+    } else if b.choice.is_some() {
+        "Left/Right choose    Enter/A confirm    Esc/B cancel"
+    } else {
+        "Enter/A select   F/Y pin   Esc/B back   Left/Right page   S/X Spawn"
+    }
+}
+
+pub(super) fn show(s: &State) {
+    let page = s.menu.page;
+    let b = &s.menu.spawn;
+    let list = items(b, page);
+    let at = s.menu.cursor[page];
+    let title = match page {
+        RIDE => "Vehicle / driver's seat",
+        WORLD => "World / time and streets",
+        PLAYER => "Player / current character",
+        _ => match b.shelf {
+            Shelf::Main => "Spawn / offline story mode",
+            Shelf::Groups(1) => "Spawn / vehicles",
+            Shelf::Groups(2) => "Spawn / civilians",
+            Shelf::Groups(_) => "Spawn / props",
+            Shelf::Models(_, name) => name,
+            Shelf::Saved => "Spawn / favorites",
+        },
+    };
+    let help = if let Some(m) = b.confirm {
+        let [side, dist, seat] = b.placement;
+        let after = if m.kind == 1 {
+            SEAT[seat]
+        } else {
+            "Stay on foot"
+        };
+        format!(
+            "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press Enter or A to confirm.",
+            m.name, SIDE[side], DISTANCE[dist], after
+        )
+    } else {
+        list.get(at).map_or("", |r| r.help).into()
+    };
+    let rows = list
+        .iter()
+        .enumerate()
+        .skip(s.menu.top[page])
+        .map(|(i, item)| {
+            let mut value = item.value.clone();
+            let mut label = item.name.to_owned();
+            let tag = match item.action {
+                Action::Model(m) => {
+                    if b.saved.contains(&m) {
+                        label.insert_str(0, "* ");
+                    }
+                    if b.confirm == Some(m) {
+                        "SPAWN?"
+                    } else {
+                        "review"
+                    }
+                }
+                Action::Option(_, options) if i == at && b.choice.is_some() => {
+                    value = format!("< {} >", options[b.choice.unwrap()]);
+                    "confirm"
+                }
+                Action::Option(..) => "choose",
+                _ => "open",
+            };
+            (label, value, tag)
+        });
+    extra_panel(s, title, list.len(), rows, &help, &visor::status());
+}

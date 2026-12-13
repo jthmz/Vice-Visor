@@ -1,0 +1,199 @@
+// Offline C++17 test of the same create() used in the plugin.
+// Example: c++ -std=c++17 spawn_test.cpp -o spawn_test && ./spawn_test
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    std::fprintf(stderr, "spawn_test.cpp line %d: %s\n", __LINE__, #expr); \
+    std::exit(EXIT_FAILURE); \
+} } while (false)
+
+namespace {
+using BOOL = int;
+constexpr BOOL FALSE = 0;
+struct Entity {
+    uint64_t id = 0, generation = 0;
+    bool valid() const { return id != 0 || generation != 0; }
+    bool operator==(Entity e) const { return id == e.id && generation == e.generation; }
+    bool operator!=(Entity e) const { return !(*this == e); }
+};
+using Ped = Entity;
+using Vehicle = Entity;
+using Object = Entity;
+struct Vector3 { float x, y, z, w; };
+
+// Synthetic keys intentionally share the same low 32 bits.
+constexpr uint64_t car = 0x100000001ULL, walker = 0x200000001ULL, prop = 0x300000001ULL;
+constexpr Ped joe{1, 1}, replacement{1, 2};
+constexpr Entity created{2, 1};
+struct Scene {
+    Ped player = joe, after_spawn = joe, after_wait = joe, driver{};
+    Vehicle current{};
+    bool on_foot = true, still_on_foot = true, accept = true, exists = true;
+    bool empty_output = false, allow_seat = true;
+    unsigned calls = 0, seats = 0, waits = 0, kind = 0;
+    Vector3 origin{47, -20, 4, 0}, position{};
+    float heading = 270, rotation = 0;
+} scene;
+
+Ped local_player() { return scene.player; }
+namespace ENTITY {
+Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Ped p, Vector3 local) {
+    CHECK(p == joe && local.z == 0 && local.w == 0);
+    // Simulate the SDK converting local offsets into a rotated world frame.
+    return {scene.origin.x + local.y, scene.origin.y - local.x, scene.origin.z, 0};
+}
+float GET_ENTITY_HEADING(Ped p) { CHECK(p == joe); return scene.heading; }
+bool DOES_ENTITY_EXIST(Entity e) { CHECK(e == created); return scene.exists; }
+}
+namespace PED {
+bool IS_PED_ON_FOOT(Ped p) { CHECK(p == scene.player); return scene.on_foot; }
+void SET_PED_INTO_VEHICLE(Ped p, Vehicle v, int seat) {
+    CHECK(p == scene.player && p == joe && scene.on_foot && !scene.driver.valid());
+    CHECK(v == created && scene.kind == 1 && seat == -1);
+    ++scene.seats;
+    if (scene.allow_seat) scene.current = v;
+}
+Vehicle GET_VEHICLE_PED_IS_USING(Ped p, BOOL last) {
+    CHECK(p == scene.player && !last && scene.waits == 1);
+    return scene.current;
+}
+}
+namespace VEHICLE {
+Ped GET_PED_IN_VEHICLE_SEAT(Vehicle v, int seat) {
+    CHECK(v == created && scene.kind == 1 && seat == -1);
+    return scene.driver;
+}
+}
+void scriptWait(unsigned ms) {
+    CHECK(ms == 0 && scene.seats == 1);
+    ++scene.waits;
+    scene.player = scene.after_wait;
+}
+
+// Only the fake SDK knows which synthetic model belongs to each category.
+BOOL spawn(unsigned kind, uint64_t model, Vector3 at, float angle, Entity* out) {
+    CHECK(++scene.calls == 1);
+    scene.kind = kind;
+    scene.position = at;
+    scene.rotation = angle;
+    scene.player = scene.after_spawn;
+    scene.on_foot = scene.still_on_foot;
+    if (!scene.empty_output) *out = created;
+    const uint64_t keys[] = {0, car, walker, prop};
+    return scene.accept && keys[kind] == model;
+}
+BOOL spawnVehicle(uint64_t m, Vector3 at, float angle, Vehicle* out) {
+    return spawn(1, m, at, angle, out);
+}
+BOOL spawnPed(uint64_t m, Vector3 at, float angle, Ped* out) {
+    return spawn(2, m, at, angle, out);
+}
+BOOL spawnObject(uint64_t m, Vector3 at, Object* out) {
+    return spawn(3, m, at, 0, out);
+}
+
+#include "../spawn.hpp"
+
+int run(uint32_t op, uint64_t model, uint32_t flags = 0) {
+    return create(Request{1, op, model, flags, 0}, joe);
+}
+
+void placement() {
+    constexpr float distances[] = {5, 8, 12};
+    for (unsigned space = 0; space < 3; ++space) {
+        for (unsigned side = 0; side < 3; ++side) {
+            scene = {};
+            CHECK(run(1, car, (space << 2) | side) == 1);
+            const float d = distances[space];
+            CHECK(scene.position.x == 47 + (side == 0 ? d : 0));
+            CHECK(scene.position.y == -20 + (side == 1 ? d : side == 2 ? -d : 0));
+            CHECK(scene.position.z == 4 && scene.rotation == 270);
+            CHECK(scene.kind == 1 && scene.seats == 0 && scene.waits == 0);
+        }
+    }
+}
+
+void people_and_props() {
+    scene = {};
+    CHECK(run(2, walker) == 1 && scene.kind == 2 && !scene.seats);
+    CHECK(scene.rotation == 90 && scene.position.x == 52);
+    scene = {};
+    scene.heading = 0;
+    CHECK(run(2, walker, 5) == 1 && scene.rotation == 180 && scene.position.y == -12);
+    scene = {};
+    CHECK(run(3, prop, 10) == 1 && scene.kind == 3 && !scene.seats);
+    CHECK(scene.position.x == 47 && scene.position.y == -32 && scene.position.z == 4);
+}
+
+void invalid_requests() {
+    scene = {};
+    CHECK(run(1, 0) == 5 && run(4, car) == 5);
+    CHECK(run(1, car, 3) == 5 && run(1, car, 12) == 5);
+    CHECK(run(1, car, 32) == 5 && run(1, car, UINT32_MAX) == 5);
+    CHECK(run(2, walker, 16) == 5 && run(3, prop, 16) == 5);
+    scene.on_foot = false;
+    CHECK(run(1, car) == 4 && run(2, walker) == 4 && run(3, prop) == 4);
+    CHECK(!scene.calls && !scene.seats);
+    for (int field = 0; field < 4; ++field) {
+        scene = {};
+        float* values[] = {&scene.origin.x, &scene.origin.y, &scene.origin.z, &scene.heading};
+        *values[field] = std::numeric_limits<float>::quiet_NaN();
+        CHECK(run(1, car, 16) == 7);
+        *values[field] = std::numeric_limits<float>::infinity();
+        CHECK(run(1, car, 16) == 7 && !scene.calls && !scene.seats);
+    }
+}
+
+void rejected_spawns() {
+    scene = {};
+    CHECK(run(1, prop, 16) == 2 && !scene.seats);
+    scene = {};
+    CHECK(run(2, car) == 2);
+    scene = {};
+    CHECK(run(3, walker) == 2);
+    scene = {};
+    scene.accept = false;
+    CHECK(run(1, car, 16) == 2 && !scene.seats);
+    scene = {};
+    scene.empty_output = true;
+    CHECK(run(1, car, 16) == 2 && !scene.seats);
+    scene = {};
+    scene.exists = false;
+    CHECK(run(1, car, 16) == 2 && !scene.seats);
+}
+
+void driver_seat() {
+    scene = {};
+    CHECK(run(1, car, 16) == 1 && scene.seats == 1 && scene.waits == 1);
+    CHECK(scene.current == created);
+    scene = {};
+    scene.after_spawn = replacement;
+    CHECK(run(1, car, 16) == 8 && !scene.seats);
+    scene = {};
+    scene.still_on_foot = false;
+    CHECK(run(1, car, 16) == 8 && !scene.seats);
+    scene = {};
+    scene.driver = replacement;
+    CHECK(run(1, car, 16) == 8 && !scene.seats);
+    scene = {};
+    scene.allow_seat = false;
+    CHECK(run(1, car, 16) == 8 && scene.seats == 1 && scene.waits == 1);
+    scene = {};
+    scene.after_wait = {};
+    CHECK(run(1, car, 16) == 8 && scene.seats == 1 && scene.waits == 1);
+}
+} // namespace
+
+int main() {
+    placement();
+    people_and_props();
+    invalid_requests();
+    rejected_spawns();
+    driver_seat();
+    std::puts("Vice Visor offline spawns: 5 groups passed, all 9 placement combinations covered.");
+}

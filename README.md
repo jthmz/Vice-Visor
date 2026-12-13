@@ -4,11 +4,19 @@
 
 **A VODKA community fork by [Joe Martin](https://github.com/jthmz)** · [Build](#build-this-fork) · [Choose a preset](#how-much-ram-should-i-give-it) · [Test it](#the-two-lap-test) · [Lab](#put-two-laps-side-by-side) · [Research](docs/ram-assist-research.md) · [Upstream documentation](UPSTREAM.md)
 
-**Drive the same block twice. Find out what your spare RAM bought you.** Vice Visor puts favorite settings, traffic controls and a stopwatch in VODKA's F10 menu. Its RAM Assist cache keeps recently unpacked game data in system memory for the drive back.
+**Pick a car, paint it and take the long way home.** Vice Visor opens on a new **F10 → Spawn** page. Choose from 48 vehicles, 12 civilian NPCs and 12 props. Set the direction and distance, review the placement and confirm. Your favorites are a button away.
+
+**[Install the offline story plugin and spawn your first car](docs/spawn.md)** · [Build the runner](#build-this-fork) · [See the catalog](crates/larp-hle/src/settings/menu/spawn/catalog.rs)
+
+The optional story plugin requires [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) and the supported Windows runner for story build 1.0.2.1. The existing performance, driving and benchmarking tools work on their own.
 
 | Try this | In the game |
 | --- | --- |
-| **Build your own menu** | **F10 → Home** opens Quick. Press **F** or controller **Y** on a Picture or Untested option to pin it. |
+| **Spawn your ride** | Stand on foot with open ground ahead. Choose **Spawn → Vehicles → Sports & supercars → Banshee**. Press Enter or A again to confirm. |
+| **Make it yours** | **Vehicle** offers paint, tint, lighting, acceleration, wash and repair from the driver's seat. |
+| **Set the scene** | **World** offers six weather choices, automatic weather, a clock and a shortcut to traffic controls. **Player** has movement rates and appearance cleanup. |
+| **Pin a favorite** | Use **F / Y** on a model for Spawn favorites or a Performance setting for **Home → Favorites**. |
+| **Use spare RAM** | **F10 → P** opens Performance. Pick **RAM assist** to try a larger cache for repeated drives. |
 | **Change the streets** | **F10 → Drive → Street profile** switches between Quiet, Light, Normal and Rush hour. Restore your earlier settings before exiting. |
 | **Time a route** | **F10 → End → Start run**. Close the menu, drive, then reopen it to mark a split and finish. No files required. |
 | **Check a hitch** | **F9 twice** from hidden shows frame times and cache misses with a 16–128 GiB preset. |
@@ -38,7 +46,7 @@ One surprising result came from testing the actual cache logic with a made-up ro
 
 ## How much RAM should I give it?
 
-Open **F10 → Picture → RAM assist** in a build of this fork. Press **Enter**, choose with the arrow keys and press **Enter** to save. Choose **off** or **default** to return to standard VODKA behavior.
+Open **F10 → Performance → RAM assist** in a build of this fork. Press **Enter**, choose with the arrow keys and press **Enter** to save. Choose **off** or **default** to return to standard VODKA behavior.
 
 | Preset | Extra file cache | When I'd try it |
 | --- | ---: | --- |
@@ -151,6 +159,8 @@ try {
 
 **Joe Martin ([@jthmz](https://github.com/jthmz))** created Vice Visor and its high-memory presets. **skuza** and the [VODKA contributors](https://github.com/skuza-oss/vodka) built the compatibility layer this work extends. See the [original credits](UPSTREAM.md) and [GPL license](LICENSE).
 
-Saved-place support follows the formats used by [Kerosene by ACDevkit](https://github.com/ACDevkit/Kerosene) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) ([attribution notice](third-party/worldsmith/NOTICE.md)). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu layout. Vice Visor uses VODKA's own settings and input system. This repository includes no trainer code, art or DLLs.
+Saved-place support follows the formats used by [Kerosene by ACDevkit](https://github.com/ACDevkit/Kerosene) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) ([attribution notice](third-party/worldsmith/NOTICE.md)). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu layout. Vice Visor uses VODKA's own settings and input system. The original trainer binaries and artwork are excluded.
+
+The optional story plugin uses [ViceHook by Ethan Aldrich](https://github.com/0x000NULL/vicehook/tree/v0.9.0) and a curated subset of its model and part identifiers. [SDK attribution and licenses](docs/spawn.md#for-contributors).
 
 Based on [VODKA v0.7.0](https://github.com/skuza-oss/vodka/tree/ad61e45734ef790fe2de3f16e425eb566e48fc2d). This fork also fixes two local HLSL names that conflict with the DXC `matrix` type. No game files, personal settings, saves or proprietary runtime binaries are included.
