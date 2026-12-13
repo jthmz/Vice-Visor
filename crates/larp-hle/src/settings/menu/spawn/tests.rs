@@ -109,7 +109,7 @@ fn polar_bear_pins_resolve_without_rewriting_legacy_favorites() {
     let bear = browser.saved[0];
     assert_eq!((bear.kind, bear.name), (4, "Polar bear"));
     assert_eq!((bear.code, bear.key), ("crm_bear_polar_f_00", 0x2FFE_1F58_C74E_6F91));
-    assert_eq!(MODELS.iter().filter(|m| m.kind == 4).count(), 16);
+    assert_eq!(MODELS.iter().filter(|m| m.kind == 4).count(), 32);
     assert_eq!(MODELS.iter().filter(|m| m.name == "Polar bear").count(), 1);
 
     let car = *MODELS.iter().find(|m| m.code == "banshee").unwrap();
@@ -348,6 +348,7 @@ fn offline_menu_to_plugin_and_back() {
     );
     press(TOGGLE);
     fs::remove_file(favorite).unwrap();
+    garage::test_midnight(&ini, &press);
     // Read the driver's current car. An out-of-order reply, duplicate
     // callback or unknown model must not save or replace anything.
     let garage_path = root.join("ram-assist").join("garage.txt");
@@ -361,7 +362,7 @@ fn offline_menu_to_plugin_and_back() {
         ack(r, 40);
         input(0, false);
     };
-    keys(&[TOGGLE, GARAGE_KEY]);
+    keys(&[TOGGLE, GARAGE_KEY, DOWN, DOWN, DOWN, DOWN]);
     assert_eq!(page(), GARAGE);
     poll();
     capture(0xABCD, 0);
@@ -370,7 +371,7 @@ fn offline_menu_to_plugin_and_back() {
     let saved = fs::read_to_string(&garage_path).unwrap();
     assert!(saved.contains("banshee 60007121"));
     // Open the street cinema collection, edit the Skyline-inspired preset.
-    keys(&[DOWN, DOWN, CONFIRM]);
+    keys(&[UP, UP, CONFIRM]);
     #[cfg(debug_assertions)]
     overlay::preview_menu("movies");
     press(CONFIRM);
@@ -437,7 +438,72 @@ fn offline_menu_to_plugin_and_back() {
         group = Some(animal.group);
         tested += 1;
     }
-    assert_eq!(tested, 16);
+    assert_eq!(tested, 32);
+
+    // At the last group, Down reaches Shuffle animal and another Down
+    // reaches Animal Storm. Up from the first group is the shortcut.
+    keys(&[BACK, DOWN, CONFIRM]);
+    let first_roll = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
+    keys(&[BACK, CONFIRM]);
+    let second_roll = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
+    assert_eq!((first_roll.kind, second_roll.kind), (4, 4));
+    assert_ne!(first_roll.key, second_roll.key);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    let random = poll();
+    assert_eq!(random.value, second_roll.key);
+    ack(random, 2);
+    visor::publish_scene(0, 0, 0);
+    keys(&[DOWN, CONFIRM]);
+    assert!(state().as_ref().unwrap().menu.spawn.shelf == Shelf::Storm);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("storm");
+    keys(&[CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let shop = poll();
+    assert_eq!((shop.value, shop.flags, shop.reserved), (0, 0, 0));
+    ack(shop, 50);
+    visor::publish_scene(0, 1, 1);
+    keys(&[CONFIRM, CONFIRM]); // Cannot stack a second wave.
+    assert_eq!(poll().id, 0);
+    press(DOWN);
+    assert_eq!(storm::status(), "1 live / 1 queued");
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("storm-live");
+    press(CONFIRM);
+    let stop = poll();
+    assert_eq!((stop.value, stop.flags, stop.reserved), (0, 0, 0));
+    ack(stop, 51);
+    visor::publish_scene(0, 0, 0);
+
+    // Bird parade automatically widens to 6 m. Trying to narrow the
+    // ring again leaves the previous valid spacing intact.
+    keys(&[DOWN, CONFIRM, RIGHT, RIGHT, CONFIRM]); // Mix 2
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Six animals
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Compact rejected
+    assert!(state().as_ref().unwrap().menu.note.is_some());
+    keys(&[DOWN, CONFIRM, RIGHT, CONFIRM]); // 30 seconds
+    keys(&[UP; 5]);
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("storm-birds");
+    press(CONFIRM);
+    let birds = poll();
+    assert_eq!((birds.value, birds.flags, birds.reserved), (2, 2 | 4 | 8, 0));
+    ack(birds, 50);
+    keys(&[DOWN, CONFIRM]);
+    ack(poll(), 51);
+    visor::publish_scene(0, 0, 0);
+    keys(&[UP, UP, UP, CONFIRM, RIGHT, CONFIRM]); // Single direction, left
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Last small model
+    let nearby = poll();
+    let opossum = MODELS.iter().find(|m| m.name == "Virginia opossum").unwrap();
+    assert_eq!((nearby.value, nearby.flags, nearby.reserved), (opossum.key, 1, 0));
+    ack(nearby, 52);
+    keys(&[BACK, DOWN, UP, CONFIRM]);
+    assert!(state().as_ref().unwrap().menu.spawn.shelf == Shelf::Storm);
     keys(&[BACK, BACK, UP, UP, CONFIRM, DOWN, DOWN, CONFIRM, CONFIRM]);
     let first = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
     keys(&[BACK, CONFIRM]);

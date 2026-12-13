@@ -323,6 +323,26 @@ pub(super) const MODELS: &[Model] = &[
     model(4, "Snakes", "Eastern coral snake", "crr_snake_coraleastern_m_00", 0x2B85_548F_F876_EBAC),
     model(4, "Snakes", "Eastern diamondback", "crr_snake_rattlediamondbackeastern_m_00", 0xDA41_6CD9_6220_4047),
     model(4, "Snakes", "Florida cottonmouth", "crr_snake_cottonmouthflorida_m_00", 0x00B0_08B1_5630_F9F8),
+
+    model(4, "Checkout crew", "Domestic cat", "crm_cat_domestic_m_00", 0x4E96_EEC0_08E8_4A97),
+    model(4, "Checkout crew", "Chihuahua", "crm_dog_chihuahua_m_00", 0x4CEF_56F7_4A60_D46A),
+    model(4, "Checkout crew", "French bulldog", "crm_dog_bulldogfrench_m_00", 0xC968_E544_7A26_CB76),
+    model(4, "Checkout crew", "Dachshund", "crm_dog_dachshund_m_00", 0x5FA0_31C3_89DF_74AD),
+
+    model(4, "Night shift", "Eastern cottontail", "crm_rabbit_cottontaileastern_m_00", 0x1140_7CE8_4A6C_4684),
+    model(4, "Night shift", "Nine-banded armadillo", "crm_armadillo_ninebanded_m_00", 0xB2C7_7AE9_4D15_791C),
+    model(4, "Night shift", "Northern raccoon", "crm_raccoon_northern_m_00", 0xFB70_E5F4_1A8E_B361),
+    model(4, "Night shift", "Virginia opossum", "crm_opossum_virginia_m_00", 0x8C68_5EA7_5A1C_78D2),
+
+    model(4, "Bird parade", "Leghorn chicken", "crb_chicken_leghorn_f_00", 0xD4B6_BD55_42F3_59A2),
+    model(4, "Bird parade", "Pekin duck", "crb_duck_pekinamerican_m_00", 0xF85D_A27F_7CF0_47AE),
+    model(4, "Bird parade", "Canada goose", "crb_goose_canada_m_00", 0x19C2_9F14_560B_5178),
+    model(4, "Bird parade", "American flamingo", "crb_flamingo_american_m_00", 0xF54F_E917_BD4C_3602),
+
+    model(4, "Sunny side", "Green iguana", "crr_iguana_green_m_00", 0xF5AF_AB9D_3DC3_D199),
+    model(4, "Sunny side", "White-headed capuchin", "crm_monkey_capuchinwhiteheaded_m_00", 0xC24C_B529_9FDF_7046),
+    model(4, "Sunny side", "Alpine goat", "crm_goat_alpine_m_00", 0x00DA_84A5_90E3_0D7C),
+    model(4, "Sunny side", "White-tailed deer", "crm_deer_whitetailed_m_00", 0x7527_005B_005C_813E),
 ];
 
 #[cfg(test)]
@@ -359,7 +379,7 @@ mod tests {
                 previous = Some(group);
             }
         }
-        assert_eq!(counts, [205, 36, 12, 16]);
+        assert_eq!(counts, [205, 36, 12, 32]);
     }
 
     #[test]
@@ -383,10 +403,13 @@ mod tests {
             assert!(bikes.clone().any(|m| m.code == code), "{code}");
         }
         for m in MODELS {
-            let animal = m.code.starts_with("crr_") || m.code.starts_with("crm_");
+            let animal = ["crr_", "crm_", "crb_"].iter().any(|prefix| m.code.starts_with(prefix));
             assert_eq!(animal, m.kind == 4, "{}", m.code);
         }
-        for group in ["Swamp predators", "Wild cats", "Wild mammals", "Snakes"] {
+        for group in [
+            "Swamp predators", "Wild cats", "Wild mammals", "Snakes",
+            "Checkout crew", "Night shift", "Bird parade", "Sunny side",
+        ] {
             let count = MODELS
                 .iter()
                 .filter(|m| m.kind == 4 && m.group == group)
@@ -400,13 +423,14 @@ mod tests {
         let source = include_str!("../../../../../../plugins/vice-visor/wildlife.hpp");
         let (_, table) = source.split_once("animal_keys[] = {").unwrap();
         let (table, _) = table.split_once("};").unwrap();
-        let native: HashSet<_> = table
+        // Storm groups are sequential slices of this list. Compare order too.
+        let native: Vec<_> = table
             .lines()
             .filter_map(|line| line.trim().strip_prefix("0x"))
             .map(|key| u64::from_str_radix(key.split_once("ull").unwrap().0, 16).unwrap())
             .collect();
-        let menu: HashSet<_> = MODELS.iter().filter(|m| m.kind == 4).map(|m| m.key).collect();
-        assert_eq!(menu.len(), 16);
+        let menu: Vec<_> = MODELS.iter().filter(|m| m.kind == 4).map(|m| m.key).collect();
+        assert_eq!(menu.len(), 32);
         assert_eq!(menu, native);
     }
 

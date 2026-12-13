@@ -26,7 +26,7 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
 | Vehicles | 205 | Sports cars, classics, pickups, 17 motorcycles and city cars |
-| Wildlife | 16 | American alligator, Bengal tiger, panthers and snakes |
+| Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and dachshund |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
@@ -34,11 +34,13 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 
 **Check the build in F10, then drive with F9.** All 12 movie presets, including the two bikes, use **Quick 5x** acceleration and **Headlights → On**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Try the same car at 1x, 2x and 5x](garage.md#how-to-check-your-acceleration-with-f9).
 
-**Wildlife** · Stand on foot facing open, level ground. Try **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Choose **Ahead** and confirm once. [See all 16 animals and how older polar bear favorites work](catalog.md#wildlife).
+**Wildlife** · Stand on foot facing open, level ground. Try **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Choose **Ahead** and confirm once. [See all 32 animals and how older polar bear favorites work](catalog.md#wildlife).
+
+**Animal Storm** · From the first Wildlife group, press **Up**, then **Enter / A**. Try two small animals on a clear shop floor for 15 seconds. **Start Animal Storm** opens a review. Confirm again to send the request. **Stop & clear** ends this wave. To place one small animal 2.5 meters away without the timer, use **Single nearby**. [Check spacing and all six mixes](animal-storm.md).
 
 ### What if I hear the animal but can't see it?
 
-Check the F10 status before trying again. In 0.3.2, Vice Visor gives the game about four seconds to load the selected animal before requesting a single spawn. Once the game creates an animal or civilian, the plugin asks the game to show it and checks visibility and readiness to draw for up to two seconds.
+Check the F10 status before trying again. For a regular Wildlife pick, Vice Visor gives the game about four seconds to load the selected animal before requesting a single spawn. Once the game creates an animal or civilian, the plugin asks the game to show it and checks visibility and readiness to draw for up to two seconds.
 
 | F10 status | What to do |
 | --- | --- |

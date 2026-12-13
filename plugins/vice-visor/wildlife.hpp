@@ -19,6 +19,22 @@ constexpr uint64_t animal_keys[] = {
     0x2B85548FF876EBACull, // Eastern coral snake
     0xDA416CD962204047ull, // Eastern diamondback
     0x00B008B15630F9F8ull, // Florida cottonmouth
+    0x4E96EEC008E84A97ull, // Domestic cat
+    0x4CEF56F74A60D46Aull, // Chihuahua
+    0xC968E5447A26CB76ull, // French bulldog
+    0x5FA031C389DF74ADull, // Dachshund
+    0x11407CE84A6C4684ull, // Eastern cottontail
+    0xB2C77AE94D15791Cull, // Nine-banded armadillo
+    0xFB70E5F41A8EB361ull, // Northern raccoon
+    0x8C685EA75A1C78D2ull, // Virginia opossum
+    0xD4B6BD5542F359A2ull, // Leghorn chicken
+    0xF85DA27F7CF047AEull, // Pekin duck
+    0x19C29F14560B5178ull, // Canada goose
+    0xF54FE917BD4C3602ull, // American flamingo
+    0xF5AFAB9D3DC3D199ull, // Green iguana
+    0xC24CB5299FDF7046ull, // White-headed capuchin
+    0x00DA84A590E30D7Cull, // Alpine goat
+    0x7527005B005C813Eull, // White-tailed deer
 };
 
 struct StreamReport {
@@ -27,7 +43,40 @@ struct StreamReport {
     bool loaded = false;
     bool ped = false;
     unsigned elapsed_ms = 0;
+
+    // One step of the same bounded model request for singles and storms.
+    // A zero result leaves the model pending. Release once after the
+    // creation attempt, failure or cancellation, including mid-load stops.
+    int step(uint64_t start, unsigned attempt) {
+        elapsed_ms = static_cast<unsigned>(GetTickCount64() - start);
+        vh::invoke<void>(0x9DB903CF05D701C5ull, key, FALSE);
+        loaded = vh::invoke<bool>(0x622A2E49ED7C4747ull, key);
+        if (!loaded && elapsed_ms < 4000 && attempt < 80) return 0;
+        ped = vh::invoke<bool>(0x292E82253C0F6216ull, key);
+        return !ped ? 16 : loaded ? 1 : 17;
+    }
+    void release() const { vh::invoke<void>(0xD742B065B5269106ull, key); }
 };
+
+template <class Spawn>
+int load_animal(Ped p, StreamReport& report, Spawn spawn) {
+    if (!p.valid() || local_player() != p) return 7;
+    if (!(PED::IS_PED_ON_FOOT(p) & 0xff)) return 4;
+    const auto started = GetTickCount64();
+    int result = 17;
+    for (unsigned attempt = 0; attempt <= 80; ++attempt) {
+        if (attempt && local_player() != p) { result = 7; break; }
+        if (attempt && !(PED::IS_PED_ON_FOOT(p) & 0xff)) { result = 4; break; }
+        result = report.step(started, attempt);
+        if (result) {
+            if (result == 1) result = spawn();
+            break;
+        }
+        scriptWait(50);
+    }
+    report.release();
+    return result;
+}
 
 int create_streamed(const Request& r, Ped p, Entity* out, PedVisibility* check, StreamReport& report) {
     report = {};
@@ -41,36 +90,9 @@ int create_streamed(const Request& r, Ped p, Entity* out, PedVisibility* check, 
     }
     if (!report.wildlife) return create(r, p, out, check);
     if (r.reserved || r.flags >= 16 || (r.flags & 3) == 3 || (r.flags & 12) == 12) return 5;
-    if (!p.valid() || local_player() != p) return 7;
-    if (!PED::IS_PED_ON_FOOT(p)) return 4;
-
-    constexpr uint64_t is_ped = 0x292E82253C0F6216ull;
-    constexpr uint64_t request_model = 0x9DB903CF05D701C5ull;
-    constexpr uint64_t has_loaded = 0x622A2E49ED7C4747ull;
-    constexpr uint64_t release_model = 0xD742B065B5269106ull;
-    const auto started = GetTickCount64();
-    const auto key = report.key;
-    int result = 17;
-    for (unsigned attempt = 0; attempt <= 80; ++attempt) {
-        report.elapsed_ms = static_cast<unsigned>(GetTickCount64() - started);
-        if (attempt && local_player() != p) { result = 7; break; }
-        if (attempt && !PED::IS_PED_ON_FOOT(p)) { result = 4; break; }
-        vh::invoke<void>(request_model, key, FALSE);
-        report.loaded = vh::invoke<bool>(has_loaded, key);
-        if (report.loaded || report.elapsed_ms >= 4000 || attempt == 80) {
-            report.ped = vh::invoke<bool>(is_ped, key);
-            if (!report.ped) result = 16;
-            else if (report.loaded) {
-                auto selected = r;
-                selected.value = key;
-                // Recompute placement only after loading. A timed-out creation
-                // may complete later, so never try another creation here.
-                result = create(selected, p, out, check);
-            }
-            break;
-        }
-        scriptWait(50);
-    }
-    vh::invoke<void>(release_model, key);
-    return result;
+    return load_animal(p, report, [&] {
+        auto selected = r;
+        selected.value = report.key;
+        return create(selected, p, out, check);
+    });
 }

@@ -1,9 +1,11 @@
 //! F10 Garage. Only known vehicle codes and validated part choices cross the
 //! save boundary. Names, vehicle handles and game assets never go to disk.
 use super::*;
+mod midnight;
+use midnight::*;
 
 const MAX: usize = 32;
-const THEMES: &[&str] = &["Coast", "Sunset", "Lagoon", "Midnight"];
+const THEMES: &[&str] = &["Coast", "Sunset", "Lagoon", "Midnight", "Carbon", "Ocean Drive"];
 const PAINT: &[&str] = &[
     "Harbor Grey",
     "Mahogany",
@@ -70,7 +72,11 @@ pub(super) const FIELDS: &[(&str, u32, &[&str])] = &[
 // Garage v1 still reads and preserves slot 4. It selects wheel positions,
 // which can make tires disappear. Never offer it or send it to the game.
 pub(super) const ORDER: [usize; 7] = [0, 7, 1, 2, 3, 5, 6];
-const REMOVE: usize = 2 + ORDER.len();
+const FINISH: usize = 2 + ORDER.len();
+const RANDOM: usize = FINISH + 1;
+const ASSIGN: usize = RANDOM + 1;
+const REMOVE: usize = ASSIGN + 1;
+const SAVED: usize = 6;
 pub(super) const TIPS: [&str; 8] = [
     "The illustration previews approximate colors. The actual finish depends on the vehicle and light.",
     "Choose a tint for compatible glass. Some vehicles have no tintable windows.",
@@ -211,6 +217,8 @@ enum View {
     #[default]
     Home,
     Movies,
+    Customs,
+    Dream,
     Studio(Build, Option<usize>),
 }
 #[derive(Clone, Copy)]
@@ -219,10 +227,18 @@ enum Edit {
     Theme(usize),
     Spawn,
     Delete,
+    Finish(usize),
+    Remix(Build),
+    Assign(usize),
+    Bay(usize, Build),
+    Lineup(usize),
+    Display,
+    Clear,
 }
 #[derive(Default)]
 pub(super) struct Garage {
     data: Collection,
+    floor: Floor,
     previous: Option<String>,
     locked: bool,
     view: View,
@@ -235,7 +251,7 @@ impl Garage {
     }
     pub(super) fn load(ini: &Path) -> Self {
         let file = Self::path(ini);
-        let mut g = Self::default();
+        let mut g = Self { floor: Floor::load(ini), ..Self::default() };
         if file.metadata().is_ok_and(|m| m.len() > 16 * 1024) {
             g.locked = true;
             return g;
@@ -298,13 +314,23 @@ impl Garage {
     }
     fn preview(&self, at: usize) -> Option<Build> {
         match self.view {
-            View::Home if at == 1 => recent(),
+            View::Home if at == 0 => CUSTOMS.first()?.build(),
+            View::Home if at == 1 => Some(self.floor.cars[1]),
             View::Home if at == 2 => FILMS.first()?.build(),
-            View::Home => self.data.cars.get(at.checked_sub(4)?).copied(),
+            View::Home if at == 5 => recent(),
+            View::Home => self.data.cars.get(at.checked_sub(SAVED)?).copied(),
             View::Movies => FILMS.get(at)?.build(),
+            View::Customs => CUSTOMS.get(at)?.build(),
+            View::Dream => Some(self.lineup()[bay_index(at).unwrap_or(1)]),
             View::Studio(mut ride, _) => {
                 if let Some(Edit::Part(i, n)) = self.edit {
                     ride.set(i, n);
+                }
+                if let Some(Edit::Finish(i)) = self.edit {
+                    ride = finish(ride, i);
+                }
+                if let Some(Edit::Remix(preview)) = self.edit {
+                    ride = preview;
                 }
                 Some(ride)
             }
@@ -373,6 +399,26 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
     let mut ride = None;
     if s.menu.page == GARAGE {
         ride = g.preview(at);
+        let dream = matches!(g.view, View::Dream);
+        spans.push(span(83, if dream { "dream" } else { "midnight" }, Tone::Dim));
+        if let Some(car) = ride {
+            spans.push(span(84, car.model.name, Tone::Dim));
+            spans.push(span(85, car.spawn_style().to_string(), Tone::Dim));
+        }
+        if dream {
+            if let Some(bay) = bay_index(at) {
+                spans.push(span(86, bay.to_string(), Tone::Dim));
+            }
+            if let Some((mask, ..)) = visor::scene() {
+                spans.push(span(87, mask.to_string(), Tone::Dim));
+            }
+            for (index, car) in g.lineup().into_iter().enumerate() {
+                let tone = |part| car.slot(part).checked_sub(1)
+                    .map_or(Tone::Value, |id| Tone::Rgb(RGB[id]));
+                spans.push(span(90 + index as u16, car.model.name, tone(0)));
+                spans.push(span(93 + index as u16, car.model.group, tone(7)));
+            }
+        }
     }
     if s.menu.page == SPAWN
         && let Some(row) = items(b, SPAWN).get(at)
@@ -434,6 +480,10 @@ pub(super) fn act(s: &mut State, a: u32) {
             return;
         }
         match edit {
+            Edit::Finish(_) | Edit::Remix(_) | Edit::Assign(_) | Edit::Bay(..)
+            | Edit::Lineup(_) | Edit::Display | Edit::Clear => {
+                s.menu.note = g.adjust(&s.path, edit, a);
+            }
             Edit::Part(i, n) => {
                 if yes {
                     if let View::Studio(build, _) = &mut g.view {
@@ -469,7 +519,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                     data.cars.remove(i);
                     match g.store(&s.path, data) {
                         Ok(()) => {
-                            enter(s, View::Home, 3 + i);
+                            enter(s, View::Home, SAVED - 1 + i);
                             s.menu.note =
                                 Some("Removed from Garage. The live vehicle is untouched.".into());
                         }
@@ -483,14 +533,18 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     let view = g.view;
     let len = match view {
-        View::Home => 4 + g.data.cars.len(),
+        View::Home => SAVED + g.data.cars.len(),
         View::Movies => FILMS.len(),
+        View::Customs => CUSTOMS.len(),
+        View::Dream => 7,
         View::Studio(_, slot) => REMOVE + usize::from(slot.is_some()),
     };
     if a & BACK != 0 {
         match view {
             View::Home => close(s),
             View::Movies => enter(s, View::Home, 2),
+            View::Customs => enter(s, View::Home, 0),
+            View::Dream => enter(s, View::Home, 1),
             View::Studio(..) => {
                 if let Some((view, row)) = g.origin.take() {
                     enter(s, view, row)
@@ -506,18 +560,22 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     let g = &mut s.menu.spawn.garage;
     match view {
-        View::Home if at == 0 => {
+        View::Home if at == 0 => enter(s, View::Customs, 0),
+        View::Home if at == 1 => enter(s, View::Dream, 0),
+        View::Home if at == 4 => {
             s.menu.note = visor::submit(40, 0, 0, "Read vehicle")
                 .err()
                 .map(String::from)
         }
         View::Home if at == 2 => movies(s),
         View::Home if at == 3 => g.edit = Some(Edit::Theme(g.data.theme)),
-        View::Home | View::Movies => {
+        View::Dream if at == 6 => enter(s, View::Home, 1),
+        View::Dream => s.menu.note = g.choose_display(at),
+        View::Home | View::Movies | View::Customs => {
             if let Some(ride) = g.preview(at) {
                 g.origin = Some((view, at));
                 let slot = if matches!(view, View::Home) {
-                    at.checked_sub(4)
+                    at.checked_sub(SAVED)
                 } else {
                     None
                 };
@@ -530,15 +588,19 @@ pub(super) fn act(s: &mut State, a: u32) {
             0 => g.edit = Some(Edit::Spawn),
             1 => match g.save_build(&s.path, ride, index) {
                 Ok(i) => {
-                    enter(s, View::Home, i + 4);
+                    enter(s, View::Home, i + SAVED);
                     s.menu.note = Some(format!("Saved {} to slot {:02}.", ride.model.name, i + 1));
                 }
                 Err(e) => s.menu.note = Some(e.into()),
             },
-            2..REMOVE => {
+            2..FINISH => {
                 let field = ORDER[at - 2];
                 g.edit = Some(Edit::Part(field, ride.slot(field)));
             }
+            FINISH => g.edit = Some(Edit::Finish(0)),
+            RANDOM => g.edit = Some(Edit::Remix(remix(ride, ride))),
+            ASSIGN if ride.displayable() => g.edit = Some(Edit::Assign(1)),
+            ASSIGN => s.menu.note = Some("Choose a road car or motorcycle for the display.".into()),
             REMOVE if index.is_some() => g.edit = Some(Edit::Delete),
             _ => {}
         },
@@ -548,6 +610,8 @@ pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => "Enter/A spawn    Esc/B cancel    F10 close",
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
+        Some(Edit::Display | Edit::Clear) => "Enter/A confirm    Esc/B cancel    F10 close",
+        Some(Edit::Remix(_)) => "Left/Right reroll    Enter/A apply    Esc/B cancel",
         Some(_) => "Left/Right choose    Enter/A confirm    Esc/B cancel",
         None => "Enter/A select   Esc/B back   G Garage   Q Recall   S Spawn   R RAM assist",
     }
@@ -563,12 +627,8 @@ pub(super) fn show(s: &State) {
     match g.view {
         View::Home => {
             title = format!("Garage / {:02} of {MAX} saved", g.data.cars.len());
-            rows.push(("Save current vehicle".into(), "Driver seat".into(), "save"));
-            rows.push((
-                "Last ride".into(),
-                recent().map_or("No ride yet", |b| b.model.name).into(),
-                "edit",
-            ));
+            rows.push(("Midnight Customs".into(), format!("{} builds", CUSTOMS.len()), "open"));
+            rows.push(("Dream Garage".into(), "3 display bays".into(), "open"));
             rows.push((
                 "Movie cars".into(),
                 format!("{} builds", FILMS.len()),
@@ -583,6 +643,8 @@ pub(super) fn show(s: &State) {
                     "choose"
                 },
             ));
+            rows.push(("Save current vehicle".into(), "Driver seat".into(), "save"));
+            rows.push(("Last ride".into(), recent().map_or("No ride yet", |b| b.model.name).into(), "edit"));
             for (i, ride) in g.data.cars.iter().enumerate() {
                 rows.push((
                     format!("{:02}  {}", i + 1, ride.model.name),
@@ -591,23 +653,35 @@ pub(super) fn show(s: &State) {
                 ));
             }
             help=match at{
-                0=>"Save the catalog vehicle you are driving and its supported parts. For a new build, pick Movie cars or press V on a vehicle in Spawn.",
-                1=>"Edit your last successful spawn. Press Q in F10 to recall it directly while on foot.",
+                0=>"Explore 12 original builds. Mix finishes, try a random design or send your favorite to a showroom bay.",
+                1=>"Pick three builds. Stand in a wide, empty lot and open your own walkable display. Take any car out for a drive.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
-                3=>"Choose Coast, Sunset, Lagoon or Midnight. Preview with the arrows, then confirm to keep it.",
+                3=>"Preview six palettes with the arrows. Confirm to keep one on this PC.",
+                4=>"Save the vehicle you are driving and its supported parts. Press V on a vehicle in Spawn to start a different design.",
+                5=>"Edit your last successful spawn. Press Q in F10 to recall it directly while on foot.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
             }.into();
         }
-        View::Movies => {
-            title = "Garage / Movie cars".into();
-            for film in FILMS {
+        View::Dream => {
+            title = "Garage / Dream Garage".into();
+            help = g.show_floor(at, &mut rows);
+        }
+        View::Movies | View::Customs => {
+            let films = if matches!(g.view, View::Movies) {
+                title = "Garage / Movie cars".into();
+                FILMS
+            } else {
+                title = "Garage / Midnight Customs".into();
+                CUSTOMS
+            };
+            for film in films {
                 rows.push((
                     film.0.into(),
                     film.build().map_or("Unavailable", |v| v.model.name).into(),
                     "studio",
                 ));
             }
-            help = FILMS[at].3.into();
+            help = films[at].3.into();
         }
         View::Studio(build, slot) => {
             let ride = g.preview(at).unwrap_or(build);
@@ -644,6 +718,7 @@ pub(super) fn show(s: &State) {
                     if choosing { "confirm" } else { "edit" },
                 ));
             }
+            g.studio_rows(ride, &mut rows);
             if slot.is_some() {
                 rows.push((
                     "Remove from Garage".into(),
@@ -657,13 +732,18 @@ pub(super) fn show(s: &State) {
                 _=>match at{
                     0=>"Check placement and spawn this design. The picture previews your colors. The game supplies the vehicle.".into(),
                     1=>"Save this combination. The game chooses the remaining factory parts.".into(),
+                    FINISH=>"Preview a complete color treatment. Confirm to apply it to this design. Power and headlights stay as set.".into(),
+                    RANDOM=>"Roll a new finish with the arrows. Confirm to keep it on this draft. Back cancels the preview.".into(),
+                    ASSIGN=>g.assignment_help(),
                     REMOVE=>"Remove this design without touching a live vehicle.".into(),
                     _=>TIPS[ORDER[at-2]].into()
                 }
             }
         }
     }
-    let status = if g.locked {
+    let status = if matches!(g.view, View::Dream) && g.floor.locked {
+        "Check dream-garage.txt. Editing is locked.".into()
+    } else if g.locked {
         "Garage file unreadable. Check garage.txt.".into()
     } else {
         visor::status()
@@ -676,6 +756,75 @@ pub(super) fn show(s: &State) {
         &help,
         &status,
     );
+}
+
+#[cfg(test)]
+pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
+    let keys = |seq: &[u32]| { for &key in seq { press(key); } };
+    let poll = || visor::poll(1, 0, 0);
+    let scene = |bays| { poll(); visor::publish_scene(bays, 0, 0); };
+    let snapshot = || {
+        let guard = state();
+        let s = guard.as_ref().unwrap();
+        s.menu.spawn.garage.preview(s.menu.cursor[GARAGE]).unwrap()
+    };
+    scene(0);
+    keys(&[TOGGLE, GARAGE_KEY]);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("midnight-home");
+    press(CONFIRM);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("midnight");
+    press(CONFIRM);
+    let draft = snapshot();
+    assert_eq!(draft, CUSTOMS[0].build().unwrap());
+    keys(&[DOWN; FINISH]);
+    keys(&[CONFIRM, RIGHT]);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("midnight-kit");
+    assert_ne!(snapshot(), draft);
+    press(BACK);
+    assert_eq!(snapshot(), draft);
+    keys(&[DOWN, CONFIRM, RIGHT]);
+    let rolled = snapshot();
+    assert_ne!(rolled.slot(0), draft.slot(0));
+    assert_eq!(rolled.slot(5), draft.slot(5));
+    keys(&[CONFIRM, DOWN, CONFIRM, LEFT, CONFIRM]);
+    assert_eq!(Floor::load(ini).cars[0], rolled);
+    keys(&[GARAGE_KEY, DOWN, CONFIRM, DOWN, DOWN, CONFIRM, RIGHT, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[DOWN, DOWN, CONFIRM, RIGHT, CONFIRM]);
+    let expected = Floor::load(ini).cars;
+    assert_eq!(expected[0], CUSTOMS[3].build().unwrap());
+    keys(&[UP; 4]);
+    scene(0);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("dream");
+    keys(&[CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let mut r = poll();
+    for (i, car) in expected.iter().enumerate() {
+        assert_eq!((r.op, r.flags, r.value, r.reserved), (41, i as u32, car.model.key, car.spawn_style()));
+        assert!(visor::display_locked());
+        assert_eq!(poll().id, 0);
+        visor::publish_scene((1 << (i + 1)) - 1, 0, 0);
+        r = visor::poll(1, r.id, 1);
+    }
+    assert_eq!(r.id, 0);
+    press(DOWN);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("dream-live");
+    press(CONFIRM);
+    assert!(!state().as_ref().unwrap().menu.spawn.garage.editing());
+    keys(&[UP, UP, UP, CONFIRM, CONFIRM]);
+    let clear = poll();
+    assert_eq!((clear.op, clear.value, clear.flags, clear.reserved), (42, 0, 0, 0));
+    scene(0);
+    assert_eq!(visor::poll(1, clear.id, 1).id, 0);
+    assert_eq!(Floor::load(ini).cars, expected);
+    press(TOGGLE);
+    std::fs::remove_file(ini.with_file_name("ram-assist").join("dream-garage.txt")).unwrap();
 }
 
 #[cfg(test)]

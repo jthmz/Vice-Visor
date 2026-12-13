@@ -291,7 +291,9 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 
 ## GTA 6 story mode menu and hotkeys
 
-**269 models** across **205 vehicles** including **17 motorcycles**, **16 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or an alligator.
+**285 models** across **205 vehicles** including **17 motorcycles**, **32 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or a flamingo.
+
+**Animal Storm** · Open **F10 → Spawn → Wildlife**, then press **Up** from the first group. Try **Checkout crew** on a clear shop floor for a cat and a Chihuahua, or take **Bird parade** outdoors. Review the mix and confirm one timed wave. **Stop & clear** ends it early. [See the six mixes, timer and cleanup controls](docs/animal-storm.md). This feature needs the matching preview runner and story plugin. In-game behavior is still unverified.
 
 **Casting a street scene?** Open **F10 → Spawn → Civilian NPCs**. Try **Shuffle look** in [Women's looks or Men's looks](docs/catalog.md#civilian-npcs) for a pick from 24 new civilian models. Check the pick and placement before you confirm.
 
@@ -301,7 +303,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 
 **First spawn** · Stand on foot in a clear, level spot. Face the open space. Select **F10 → Spawn → Vehicles → Sports & supercars → Banshee**. Check the proposed placement and seat. Confirm once more to send the request. The character's direction can differ from the camera. The game can decline a model.
 
-**Polar bears in 0.3.2** · Open **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Your old favorite automatically selects the new model. For all [16 animals](docs/catalog.md#wildlife), Vice Visor now waits for the model to load before asking the game to create it. If F10 says **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again.
+**Polar bears** · Open **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Your old favorite automatically selects the new model. For all [32 animals](docs/catalog.md#wildlife), Vice Visor waits for the model to load before asking the game to create it. If F10 says **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again.
 
 | While F10 is open | What happens |
 | --- | --- |

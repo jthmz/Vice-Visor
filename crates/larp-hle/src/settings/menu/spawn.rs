@@ -2,6 +2,7 @@
 mod catalog;
 pub(super) mod garage;
 mod lead;
+mod storm;
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -18,6 +19,7 @@ enum Shelf {
     Main,
     Groups(u32),
     Models(u32, &'static str),
+    Storm,
     Saved,
     Trips,
     Trip(usize),
@@ -33,6 +35,8 @@ pub(super) struct Browser {
     locked: bool,
     confirm: Option<Model>,
     last_look: Option<Model>,
+    last_animal: Option<Model>,
+    storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
     placement: [usize; 3],
@@ -240,6 +244,8 @@ enum Action {
     Movies,
     GodMode,
     ShuffleCivilian,
+    ShuffleAnimal,
+    StopStorm,
     Model(Model),
     Option(u32, &'static [&'static str]),
     Drive,
@@ -425,7 +431,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             ] {
                 rows.push(Item{name,value:format!("{} models",MODELS.iter().filter(|m|m.kind==kind).count()),help:match kind {
                     1=>"Choose a vehicle, then confirm placement. Press V on a model to customize it in the Garage.",
-                    4=>"Pick a predator or other animal. Use open space and check the distance first. The game controls its behavior.",
+                    4=>"Pick one animal or roll a surprise. Open Wildlife and press Up for Animal Storm, a timed group with a shop floor option.",
                     _=>"Choose a category and model. Stand on foot in a clear area and confirm placement."
                 },action:Action::Open(Shelf::Groups(kind))});
             }
@@ -443,6 +449,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             // Last, so the rows above keep their places. Up from Vehicles lands here.
             rows.push(Item{name:"Leonida road trips",value:format!("{} regions",TRIPS.len()),help:"Six regions, each with a time-and-weather scene and a short list of models that suit it. Trips never move you.",action:Action::Open(Shelf::Trips)});
         }
+        Shelf::Storm => return b.storm.rows(),
         Shelf::Trips => {
             for (i, trip) in TRIPS.iter().enumerate() {
                 rows.push(Item {
@@ -473,6 +480,20 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 .filter(|g| g[0].kind == k)
             {
                 rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use F or controller Y on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
+            }
+            if k == 4 {
+                rows.push(Item {
+                    name: "Shuffle animal",
+                    value: b.confirm.map_or("Roll one", |m| m.name).into(),
+                    help: "Roll one animal from any group. Review it before spawning. Cancel and roll again for a different animal.",
+                    action: Action::ShuffleAnimal,
+                });
+                rows.push(Item {
+                    name: "Animal Storm",
+                    value: storm::status(),
+                    help: "Bring a timed group of animals into the scene. Try Checkout crew on a clear shop floor. Stop & clear ends the wave.",
+                    action: Action::Open(Shelf::Storm),
+                });
             }
         }
         Shelf::Models(..) | Shelf::Saved => {
@@ -524,6 +545,7 @@ fn back(s: &mut State) {
         Shelf::Main => close(s),
         Shelf::Groups(_) | Shelf::Saved | Shelf::Trips => jump(s, Shelf::Main, s.menu.spawn.root),
         Shelf::Models(k, _) => jump(s, Shelf::Groups(k), s.menu.spawn.group),
+        Shelf::Storm => jump(s, Shelf::Groups(4), s.menu.spawn.group),
         Shelf::Trip(_) => jump(s, Shelf::Trips, s.menu.spawn.group),
     }
 }
@@ -571,6 +593,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 return;
             }
             let sent = match op {
+                storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
                 SCENE.. => set_scene((op - SCENE) as usize + i),
                 PLACE.. => {
@@ -625,6 +648,11 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.confirm = shuffle_civilian(b.shelf, b.last_look);
             b.last_look = b.confirm;
         }
+        Action::ShuffleAnimal => {
+            b.confirm = storm::shuffle(b.last_animal);
+            b.last_animal = b.confirm;
+        }
+        Action::StopStorm => s.menu.note = storm::stop().err().map(String::from),
         Action::Movies => garage::movies(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
@@ -641,6 +669,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         },
         Action::Option(op, _) => {
             b.choice = Some(match op {
+                storm::FIRST..=storm::LAST => b.storm.pick(op),
                 SCENE.. => 0,
                 PLACE.. => b.placement[(op - PLACE) as usize],
                 20 => 12,
@@ -686,6 +715,7 @@ pub(super) fn show(s: &State) {
             Shelf::Groups(4) => "Spawn / Wildlife",
             Shelf::Groups(_) => "Spawn / props",
             Shelf::Models(_, name) => name,
+            Shelf::Storm => "Wildlife / Animal Storm",
             Shelf::Saved => "Spawn / favorites",
             Shelf::Trips => "Spawn / Leonida road trips",
             Shelf::Trip(i) => TRIPS[i].name,
@@ -702,6 +732,8 @@ pub(super) fn show(s: &State) {
             "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press Enter or A to confirm.",
             m.name, SIDE[side], DISTANCE[dist], after
         )
+    } else if page == SPAWN && b.shelf == Shelf::Storm {
+        list.get(at).map_or_else(String::new, |row| b.storm.help(row, b.choice))
     } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
         set_preview(i)
     } else {
@@ -730,8 +762,10 @@ pub(super) fn show(s: &State) {
                     "confirm"
                 }
                 Action::GodMode => "toggle",
-                Action::ShuffleCivilian if b.confirm.is_some() => "SPAWN?",
-                Action::ShuffleCivilian => "roll",
+                Action::ShuffleCivilian | Action::ShuffleAnimal if b.confirm.is_some() => "SPAWN?",
+                Action::ShuffleCivilian | Action::ShuffleAnimal => "roll",
+                Action::StopStorm => "stop",
+                Action::Option(storm::START, _) => "review",
                 Action::Option(..) => "choose",
                 _ => "open",
             };

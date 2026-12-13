@@ -43,6 +43,12 @@ pub extern "C" fn ViceVisorDriveV1(speed_mps: f32, power: u32, god: u32) {
     larp_hle::settings::visor::publish_protection(god);
 }
 
+/// The story plugin owns entity references. Only occupancy and counts reach F10.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorSceneV1(bays: u32, live: u32, remaining: u32) {
+    larp_hle::settings::visor::publish_scene(bays, live, remaining);
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

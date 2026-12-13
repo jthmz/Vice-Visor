@@ -1,0 +1,380 @@
+// Standalone C++17. Simulates the scene API with opaque two-cell references.
+// No game files, script host or native DLLs are loaded.
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+#include <limits>
+#include <type_traits>
+
+#define CHECK(x) do { if (!(x)) { \
+    std::fprintf(stderr, "scenes_test.cpp line %d: %s\n", __LINE__, #x); \
+    std::exit(EXIT_FAILURE); \
+} } while (false)
+
+namespace {
+using Any = uintptr_t;
+using BOOL = int;
+constexpr BOOL TRUE = 1, FALSE = 0;
+struct Entity {
+    uint64_t id = 0, generation = 0;
+    bool valid() const { return id || generation; }
+    bool operator==(Entity b) const { return id == b.id && generation == b.generation; }
+    bool operator!=(Entity b) const { return !(*this == b); }
+};
+using Ped = Entity;
+using Vehicle = Entity;
+using Object = Entity;
+struct Vector3 { float x, y, z, w; };
+constexpr Ped joe{1, 11}, replacement{1, 12};
+constexpr uint64_t coupe = 0x4892BE1F9E76DE37ull;
+struct Entry {
+    Entity ref{};
+    uint64_t key = 0;
+    Vector3 at{};
+    bool car = false, occupied = false, protected_ped = false, mission = false;
+    bool visible = false, ready = true, held = false;
+    int passengers = 0;
+    float speed = 0, heading = 0;
+};
+struct Game {
+    Ped me = joe;
+    uint64_t now = 0xffffff80ull, unavailable = 0, requested = 0;
+    bool foot = true, dying = false, loaded = true, switch_on_spawn = false;
+    bool occupied = false, refuse_delete = false, restored = true, is_ped = true;
+    unsigned spawns = 0, deletes = 0, probes = 0, releases = 0, restores = 0;
+    unsigned waits = 0, requests = 0;
+    Vector3 origin{10, 15, 6, 0};
+    float heading = 0.f;
+    Entry slots[24]{};
+    Entry& get(Entity ref) {
+        CHECK(ref.id >= 2 && ref.id < 24);
+        return slots[ref.id];
+    }
+    Entry& spawn(uint64_t key, Vector3 at, float h, bool car, Entity* out) {
+        CHECK(!occupied && key && spawns < 22);
+        *out = {2 + spawns++, 13};
+        auto& item = get(*out);
+        item = {*out, key, at, car};
+        item.heading = h;
+        if (switch_on_spawn) me = replacement;
+        return item;
+    }
+    void erase(Any ref, bool car) {
+        CHECK(ref % 16 == 0);
+        auto& copy = *reinterpret_cast<Entity*>(ref);
+        auto& item = get(copy);
+        CHECK(copy == item.ref && item.car == car && !item.mission &&
+              !item.occupied && !item.passengers && !item.protected_ped);
+        CHECK(copy != me && copy != joe);
+        ++deletes;
+        copy = {};
+        if (!refuse_delete) item.ref = {};
+    }
+} game;
+
+// Native booleans may include stale high bytes.
+int flag(bool b) { return b ? 0x101 : 0x100; }
+uint64_t GetTickCount64() { return game.now; }
+void scriptWait(unsigned t) { ++game.waits; game.now += t ? t : 16; }
+bool nativeExists(uint64_t id) { return game.unavailable != id; }
+void logLine(const char*) {}
+Ped local_player() { return game.me; }
+namespace PLAYER { Ped PLAYER_PED_ID() { return game.me; } }
+
+namespace ENTITY {
+int DOES_ENTITY_EXIST(Entity ref) { return flag(game.get(ref).ref == ref); }
+int IS_ENTITY_A_VEHICLE(Entity ref) { return flag(game.get(ref).car); }
+int IS_ENTITY_A_PED(Entity ref) { return flag(!game.get(ref).car); }
+int IS_ENTITY_A_MISSION_ENTITY(Entity ref) { return flag(game.get(ref).mission || game.get(ref).held); }
+int DOES_ENTITY_BELONG_TO_THIS_SCRIPT(Entity ref) {
+    return flag(game.get(ref).held && !game.get(ref).mission);
+}
+void SET_ENTITY_AS_MISSION_ENTITY(Entity ref, BOOL owned, BOOL grab) {
+    CHECK(owned == TRUE && !game.get(ref).mission && !game.get(ref).car);
+    CHECK(grab == TRUE || grab == FALSE);
+    game.get(ref).held = true;
+}
+[[maybe_unused]] void SET_ENTITY_AS_NO_LONGER_NEEDED(Any ref) {
+    game.get(*reinterpret_cast<Entity*>(ref)).held = false;
+}
+float GET_ENTITY_HEADING(Entity p) { CHECK(p == game.me); return game.heading; }
+float GET_ENTITY_SPEED(Entity ref) { return game.get(ref).speed; }
+Vector3 GET_ENTITY_COORDS(Entity ref, int) { return ref == game.me ? game.origin : game.get(ref).at; }
+Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity p, Vector3 v) {
+    CHECK(p == game.me && !v.z && !v.w);
+    return {game.origin.x + v.x, game.origin.y + v.y, game.origin.z, 0.f};
+}
+void SET_ENTITY_VISIBLE(Entity ref, int) { game.get(ref).visible = true; }
+int IS_ENTITY_VISIBLE(Entity ref) { return flag(game.get(ref).visible); }
+}
+namespace MISC {
+int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3, Any height, Any) {
+    ++game.probes;
+    *reinterpret_cast<float*>(height) = 5.f;
+    return flag(true);
+}
+int IS_POSITION_OCCUPIED(Vector3, float radius, int, int cars, int peds, int, int, Ped p, int) {
+    CHECK(radius > 0 && p == game.me && cars && peds);
+    return flag(game.occupied);
+}
+}
+namespace PED {
+int IS_PED_ON_FOOT(Ped p) { CHECK(p == game.me); return flag(game.foot); }
+int IS_PED_DEAD_OR_DYING(Ped p, int) { CHECK(p == game.me); return flag(game.dying); }
+int IS_PED_A_PLAYER(Ped ref) { return flag(game.get(ref).protected_ped); }
+int IS_PED_READY_TO_RENDER(Ped ref) { return flag(game.get(ref).ready); }
+void DELETE_PED(Any ref) { game.erase(ref, false); }
+void SET_PED_INTO_VEHICLE(Ped, Vehicle, int) { CHECK(false); }
+Vehicle GET_VEHICLE_PED_IS_USING(Ped, int) { return {}; }
+}
+namespace VEHICLE {
+Ped GET_PED_IN_VEHICLE_SEAT(Vehicle ref, int seat) {
+    CHECK(seat == -1);
+    return game.get(ref).occupied ? joe : Entity{};
+}
+int IS_VEHICLE_SEAT_FREE(Vehicle ref, int) { return flag(!game.get(ref).occupied); }
+int GET_VEHICLE_NUMBER_OF_PASSENGERS(Vehicle ref) { return game.get(ref).passengers; }
+void DELETE_VEHICLE(Any ref) { game.erase(ref, true); }
+}
+bool spawnVehicle(uint64_t key, Vector3 at, float h, Vehicle* out) {
+    game.spawn(key, at, h, true, out);
+    return true;
+}
+bool spawnPed(uint64_t key, Vector3 at, float h, Ped* out) {
+    CHECK(game.requested == key);
+    game.spawn(key, at, h, false, out);
+    return true;
+}
+bool spawnObject(uint64_t, Vector3, Object*) { CHECK(false); return false; }
+namespace visor {
+struct Controls {
+    static bool valid_style(uint32_t style) { return style <= 7; }
+    bool restore(Ped p, Vehicle v, uint32_t style) {
+        CHECK(p == joe && game.me == joe && game.get(v).car && style == 7);
+        ++game.restores;
+        return game.restored;
+    }
+};
+}
+namespace vh {
+template<class T, class Key, class... Args>
+T invoke(uint64_t native, Key id, Args...) {
+    if constexpr (std::is_same_v<Key, Entity>) {
+        static_assert(std::is_same_v<T, uint64_t>);
+        CHECK(native == 0x6DEF2C9A2589560Cull);
+        return game.get(id).key;
+    } else {
+        static_assert(sizeof(Key) == 8);
+        if constexpr (std::is_void_v<T>) {
+            if (native == 0x9DB903CF05D701C5ull) {
+                CHECK(!game.requested || id == game.requested);
+                game.requested = id;
+                ++game.requests;
+            } else {
+                CHECK(native == 0xD742B065B5269106ull && game.requested == id);
+                game.requested = 0;
+                ++game.releases;
+            }
+        } else {
+            CHECK(id == game.requested);
+            if (native == 0x622A2E49ED7C4747ull) return game.loaded;
+            CHECK(native == 0x292E82253C0F6216ull);
+            return game.is_ped;
+        }
+    }
+}
+}
+
+#include "../spawn.hpp"
+#include "../wildlife.hpp"
+#include "../scenes.hpp"
+
+struct Run {
+    scene::Scenes scenes{};
+    visor::Controls controls{};
+    Run() { game = {}; }
+    int send(uint32_t op, uint64_t value = 0, uint32_t flags = 0, uint32_t reserved = 0) {
+        return scenes.apply({1, op, value, flags, reserved}, game.me, controls);
+    }
+    void advance(unsigned ms, bool idle = true) {
+        game.now += ms;
+        scenes.tick(game.me, idle);
+    }
+};
+
+void garage() {
+    Run x;
+    CHECK(x.send(41, coupe, 2, 7) == 1 && game.restores == 1);
+    CHECK(x.scenes.room.bays() == 4 && game.slots[2].heading == scene::pi);
+    game.origin.x += 1.f;
+    game.heading = 1.2f;
+    CHECK(x.send(41, coupe, 2) == 23 && game.spawns == 1);
+    CHECK(x.send(41, coupe, 0) == 1);
+    CHECK(x.send(41, coupe, 1) == 1);
+    CHECK(x.scenes.room.bays() == 7 && !game.deletes);
+    CHECK(game.slots[2].at.x == 15 && game.slots[3].at.x == 5 && game.slots[4].at.x == 10);
+    CHECK(game.slots[4].heading == scene::pi && game.slots[3].at.y == 23);
+    game.slots[2].occupied = true;
+    game.slots[3].passengers = 1;
+    game.slots[4].speed = 5;
+    CHECK(x.send(42) == 25 && game.deletes == 0);
+    game.slots[4].at.x += 6.f; // Taken for a drive.
+    game.slots[2].occupied = false;
+    game.slots[3].passengers = 0;
+    CHECK(x.send(42) == 1 && game.deletes == 2 && !x.scenes.room.bays());
+    CHECK(game.slots[4].ref.valid());
+    game.restored = false;
+    CHECK(x.send(41, coupe, 0, 7) == 9 && x.scenes.room.bays() == 1);
+    game.origin.y += 100;
+    CHECK(x.send(41, coupe, 1) == 24);
+    game.slots[5].mission = true;
+    CHECK(x.send(42) == 25 && game.deletes == 2);
+    game.slots[5].key ^= 1ull << 56;
+    CHECK(x.send(42) == 1 && game.deletes == 2);
+}
+
+void malformed() {
+    Run x;
+    CHECK(x.send(41) == 5 && x.send(41, coupe, 3) == 5 && x.send(41, coupe, 2, 8) == 5);
+    CHECK(x.send(42, 1) == 5 && x.send(42, 0, 1) == 5 && x.send(42, 0, 0, 1) == 5);
+    CHECK(x.send(50, 6) == 5 && x.send(50, 1ull << 32) == 5 && x.send(50, 0, 0, 1) == 5);
+    for (auto flags : {3u, 24u, 32u, 0xfffffffdu}) CHECK(x.send(50, 0, flags) == 5);
+    CHECK(x.send(50, 2) == 28 && x.send(52, animal_keys[15]) == 28 && x.send(52, animal_keys[24]) == 28);
+    CHECK(x.send(52, animal_keys[16], 3) == 5 && x.send(52, animal_keys[16], 0, 1) == 5);
+    CHECK(x.send(51, 1) == 5 && x.send(51, 0, 1) == 5 && x.send(51, 0, 0, 1) == 5);
+    game.foot = false;
+    CHECK(x.send(41, coupe) == 4 && x.send(50) == 4 && x.send(52, animal_keys[16]) == 4);
+    game.foot = true;
+    game.unavailable = 0xBC7CEFEA7DA35C12ull;
+    CHECK(x.send(41, coupe) == 26 && x.send(50) == 26 && x.send(52, animal_keys[16]) == 26);
+    game.unavailable = 0;
+    game.occupied = true;
+    CHECK(x.send(41, coupe) == 24 && x.send(52, animal_keys[16]) == 24);
+    game.origin.x = std::numeric_limits<float>::quiet_NaN();
+    CHECK(x.send(41, coupe) == 24 && x.send(50) == 24);
+    CHECK(!game.spawns && !game.deletes);
+}
+
+void compact() {
+    Run x;
+    game.heading = 1.5f;
+    for (unsigned i = 16; i < 24; ++i) {
+        const auto side = i % 3;
+        CHECK(x.send(52, animal_keys[i], side) == 1);
+        const auto& animal = game.slots[game.spawns + 1];
+        CHECK(animal.visible && animal.key == animal_keys[i]);
+        CHECK(animal.heading == 1.5f + scene::pi);
+        CHECK(animal.at.x == game.origin.x + (side == 1 ? -2.5f : side == 2 ? 2.5f : 0.f));
+        CHECK(animal.at.y == game.origin.y + (side ? 0.f : 2.5f));
+        CHECK(animal.at.z == 6.f && !game.probes);
+    }
+    CHECK(game.releases == 8 && !game.requested);
+    CHECK(x.send(51) == 1 && !game.deletes); // Singles aren't part of a wave.
+}
+
+void all_waves() {
+    constexpr unsigned groups[] = {16, 20, 24, 28, 4, 8};
+    for (unsigned pick = 0; pick < 6; ++pick) {
+        for (unsigned outside = 0; outside <= 1; ++outside) {
+            for (unsigned size = 0; size <= 2; ++size) {
+                for (unsigned time = 0; time <= 2; ++time) {
+                    Run x;
+                    const int status = x.send(50, pick, size | outside << 2 | time << 3);
+                    if (!outside && pick >= 2) { CHECK(status == 28); continue; }
+                    CHECK(status == 1 && game.spawns == 0 && x.send(50) == 27);
+                    const auto n = 2 * (size + 1);
+                    auto& wave = x.scenes.storm;
+                    const auto deadline = game.now + (15000u << time);
+                    CHECK(wave.remaining() == n && !wave.live());
+                    for (unsigned i = 0; i < n; ++i) {
+                        x.advance(600);
+                        CHECK(wave.remaining() == n - 1 - i && wave.live() == i + 1);
+                        const auto& animal = game.slots[i + 2];
+                        CHECK(animal.visible && animal.held && animal.key == animal_keys[groups[pick] + i % 4]);
+                        const float expected = scene::pi * (1.f - 2.f * i / n);
+                        CHECK(std::fabs(animal.heading - expected) < .00001f);
+                        CHECK(animal.at.z == (outside ? 5.f : 6.f));
+                        x.advance(50);
+                        CHECK(!wave.checking);
+                    }
+                    CHECK(!game.waits && game.releases == n && game.probes == (outside ? n : 0u));
+                    game.now = deadline - 1;
+                    x.advance(0);
+                    CHECK(wave.live() == n);
+                    x.advance(1);
+                    CHECK(!wave.live() && !wave.remaining() && game.deletes == n);
+                    CHECK(!game.requested && x.send(51) == 1 && game.deletes == n);
+                }
+            }
+        }
+    }
+}
+
+void interruptions() {
+    for (unsigned reason = 0; reason < 5; ++reason) {
+        Run x;
+        CHECK(x.send(50) == 1);
+        if (reason == 4) game.switch_on_spawn = true;
+        x.advance(0);
+        if (!reason) game.me = replacement;
+        if (reason == 1) game.origin.x += 7.f;
+        if (reason == 2) game.foot = false;
+        if (reason == 3) game.dying = true;
+        x.advance(200);
+        CHECK(!x.scenes.storm.live() && !x.scenes.storm.remaining());
+        CHECK(game.deletes == 1 && game.spawns == 1 && game.releases == 1);
+    }
+    Run x;
+    game.loaded = false;
+    CHECK(x.send(50) == 1);
+    x.advance(0);
+    CHECK(game.requested && !game.spawns);
+    CHECK(x.send(51) == 1 && game.releases == 1 && !game.requested);
+    x.advance(1000);
+    CHECK(!game.spawns && !game.waits);
+    CHECK(x.send(50) == 1);
+    x.advance(0);
+    x.advance(4000);
+    CHECK(game.releases == 2 && !game.spawns && x.scenes.storm.remaining() == 1);
+    game.loaded = true;
+    x.advance(600);
+    game.slots[2].ready = false;
+    x.advance(2000);
+    CHECK(game.spawns == 1 && game.deletes == 1 && game.releases == 3);
+}
+
+void isolation() {
+    Run x;
+    CHECK(x.send(41, coupe) == 1 && x.send(50, 0, 2) == 1);
+    for (int i = 0; i < 6; ++i) {
+        x.advance(600);
+        x.advance(50);
+    }
+    game.slots[3].protected_ped = true;
+    game.slots[4].ref.generation++;
+    game.slots[5].key ^= 1ull << 50;
+    game.slots[6].mission = true;
+    game.slots[7].car = true;
+    game.refuse_delete = true;
+    CHECK(x.send(51) == 25 && game.deletes == 1 && x.scenes.storm.live() == 2);
+    CHECK(x.send(50) == 27);
+    game.refuse_delete = false;
+    CHECK(x.send(51) == 25 && game.deletes == 2);
+    game.slots[6].mission = false;
+    CHECK(x.send(51) == 1 && game.deletes == 3 && x.scenes.room.bays() == 1);
+    CHECK(x.send(42) == 1 && game.deletes == 4);
+}
+} // namespace
+
+int main() {
+    garage();
+    malformed();
+    compact();
+    all_waves();
+    interruptions();
+    isolation();
+    std::puts("Vice Visor offline scenes: 6 groups passed, all 108 group / size / layout / duration choices.");
+}

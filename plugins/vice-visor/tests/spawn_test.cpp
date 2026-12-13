@@ -64,7 +64,7 @@ Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Ped p, Vector3 local) {
     return {scene.origin.x + local.y, scene.origin.y - local.x, scene.origin.z, 0};
 }
 float GET_ENTITY_HEADING(Ped p) { CHECK(p == joe); return scene.heading; }
-bool DOES_ENTITY_EXIST(Entity e) { CHECK(e == scene.output); return scene.exists; }
+BOOL DOES_ENTITY_EXIST(Entity e) { CHECK(e == scene.output); return scene.exists; }
 void SET_ENTITY_VISIBLE(Entity e, BOOL enabled) {
     check_spawned_ped(e);
     CHECK(enabled == TRUE);
@@ -112,7 +112,7 @@ Ped GET_PED_IN_VEHICLE_SEAT(Vehicle v, int seat) {
 }
 uint64_t GetTickCount64() { return scene.clock; }
 void scriptWait(unsigned ms) {
-    CHECK(ms == (scene.kind == 2 && scene.waits ? 50 : 0));
+    CHECK(ms == (scene.kind == 2 && scene.waits ? 50u : 0u));
     scene.clock += ms + scene.extra_delay;
     if (scene.kind == 2) {
         CHECK(!scene.seats && scene.show_calls > 0 && scene.waits < 41);

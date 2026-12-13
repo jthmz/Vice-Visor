@@ -20,6 +20,7 @@ Ped local_player() {
 #include "spawn.hpp"
 #include "wildlife.hpp"
 #include "loadouts.hpp"
+#include "scenes.hpp"
 
 using Poll = Request (*)(uint32_t state, uint32_t finished, int result);
 Poll poll = nullptr;
@@ -30,6 +31,8 @@ Snapshot snapshot = nullptr;
 // passenger's speed or an on-foot movement override.
 using Drive = void (*)(float mps, uint32_t power, uint32_t god);
 Drive drive = nullptr;
+using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
+SceneReport scene_report = nullptr;
 void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals) {
     if (!drive) return;
     const uint32_t god = vitals.god_mode() ? 1u : 0u;
@@ -44,8 +47,11 @@ void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals)
     drive(0.f, 0, god);
 }
 
-int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals) {
+int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals,
+             scene::Scenes& scenes) {
     if (!p.valid()) return 7;
+    if (r.op == 41 || r.op == 42 || (r.op >= 50 && r.op <= 52))
+        return scenes.apply(r, p, controls);
     if (r.reserved && (r.op != 1 || !visor::Controls::valid_style(r.reserved))) return 5;
     if (r.op == 40) {
         if (!snapshot || r.flags || r.value) return 5;
@@ -93,7 +99,8 @@ void story() {
     const bool supported = getHookVersion() == 0x000900 && getGameVersion() == 1794606036;
     visor::Controls controls;
     visor::Vitals vitals;
-    ULONGLONG next_sample = 0;
+    scene::Scenes scenes;
+    ULONGLONG next_sample = 0, next_scene = 0;
     uint32_t done = 0;
     int result = 0;
     logLine(supported ? "Vice Visor / story controls connected" : "Vice Visor / unsupported runtime");
@@ -115,11 +122,16 @@ void story() {
         }
         if (r.id) {
             done = r.id;
-            result = dispatch(r, p, controls, vitals);
+            result = dispatch(r, p, controls, vitals, scenes);
             if (r.op == 32) report(local_player(), controls, vitals);
             char status[100]{};
             std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
             logLine(status);
+        }
+        scenes.tick(p, r.id == 0);
+        if (scene_report && (r.id || now >= next_scene)) {
+            scene_report(scenes.room.bays(), scenes.storm.live(), scenes.storm.remaining());
+            next_scene = now + 250;
         }
         scriptWait((done || controls.active() || vitals.active()) ? 0 : 60);
     }
@@ -132,6 +144,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         poll = reinterpret_cast<Poll>(GetProcAddress(app, "ViceVisorPollV1"));
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
+        scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

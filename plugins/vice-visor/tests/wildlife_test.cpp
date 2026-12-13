@@ -37,6 +37,10 @@ constexpr uint64_t catalog[] = {
     0xE7F7F58DC54686D9ull, 0xC6E7E49266B1EE9Full, 0xFC68E808B510F820ull, 0x26417F50D0746FE7ull,
     0x77DC3510037DCE9Bull, 0xDF44DF5198CAF527ull, polar, 0x63CD79FA8E9A2350ull,
     0xF5D268E5D381D898ull, 0x2B85548FF876EBACull, 0xDA416CD962204047ull, 0x00B008B15630F9F8ull,
+    0x4E96EEC008E84A97ull, 0x4CEF56F74A60D46Aull, 0xC968E5447A26CB76ull, 0x5FA031C389DF74ADull,
+    0x11407CE84A6C4684ull, 0xB2C77AE94D15791Cull, 0xFB70E5F41A8EB361ull, 0x8C685EA75A1C78D2ull,
+    0xD4B6BD5542F359A2ull, 0xF85DA27F7CF047AEull, 0x19C29F14560B5178ull, 0xF54FE917BD4C3602ull,
+    0xF5AFAB9D3DC3D199ull, 0xC24CB5299FDF7046ull, 0x00DA84A590E30D7Cull, 0x7527005B005C813Eull,
 };
 
 struct Scene {
@@ -51,7 +55,7 @@ struct Scene {
 
 Ped local_player() { return scene.current; }
 namespace PED {
-bool IS_PED_ON_FOOT(Ped p) { CHECK(p == scene.current); return scene.on_foot; }
+int IS_PED_ON_FOOT(Ped p) { CHECK(p == scene.current); return scene.on_foot; }
 }
 uint64_t GetTickCount64() { return 0xfffffff0ull + scene.waits * scene.frame_ms; }
 void scriptWait(unsigned delay) {
@@ -198,5 +202,5 @@ int main() {
     rejected_before_request();
     interrupted();
     failures();
-    std::puts("Vice Visor offline wildlife: 5 groups passed, 16 models and legacy polar bear.");
+    std::puts("Vice Visor offline wildlife: 5 groups passed, 32 models and legacy polar bear.");
 }

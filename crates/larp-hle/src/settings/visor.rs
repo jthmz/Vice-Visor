@@ -22,8 +22,8 @@ struct Pending {
     label: &'static str,
     since: Instant,
     sent: bool,
-    // A second step for the same label, sent only after the first succeeds.
-    then: Option<Request>,
+    // At most two more steps. Advance only on a matched successful reply.
+    then: std::collections::VecDeque<Request>,
     sample: Option<(u64, u32)>,
 }
 
@@ -37,9 +37,16 @@ struct Link {
     recent: Option<(u64, u32)>,
     captured: Option<(u64, u32)>,
     protection: Option<(Instant, bool)>,
+    scene: Option<(Instant, u32, u32, u32)>,
 }
 
 impl Link {
+    fn scene(&self, now: Instant) -> Option<(u32, u32, u32)> {
+        let (sent, bays, live, pending) = self.scene?;
+        (self.unavailable(now).is_none() && now.saturating_duration_since(sent) <= FRESH)
+            .then_some((bays, live, pending))
+    }
+
     fn god_mode(&self, now: Instant) -> Option<bool> {
         let (sent, enabled) = self.protection?;
         (self.unavailable(now).is_none() && now.saturating_duration_since(sent) <= FRESH)
@@ -95,7 +102,7 @@ impl Link {
             label,
             since: now,
             sent: false,
-            then,
+            then: then.into_iter().collect(),
             sample: None,
         });
         self.message.clear();
@@ -106,11 +113,14 @@ impl Link {
         self.expire(now);
         self.state = state;
         self.last = Some(now);
+        if state != 1 {
+            self.scene = None;
+        }
         if let Some(p) = self.work.as_mut()
             && p.sent
             && done == p.request.id
         {
-            if let Some(next) = p.then.take().filter(|_| result == 1) {
+            if result == 1 && let Some(next) = p.then.pop_front() {
                 // Each step gets its own ID and a fresh delivery window.
                 self.next = self.next.wrapping_add(1).max(1);
                 p.request = Request {
@@ -129,6 +139,20 @@ impl Link {
                 self.message = match result {
                     1 if p.request.op == 40 && p.sample.is_some() => "Vehicle scan complete.".into(),
                     1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
+                    1 if p.request.op == 41 => "Showroom ready. Walk up to a ride to take it out.".into(),
+                    1 if p.request.op == 42 => "Showroom cleared. Your saved lineup is unchanged.".into(),
+                    1 if p.request.op == 50 => "Animal Storm started. Stop & clear removes this wave.".into(),
+                    1 if p.request.op == 51 => "Animal Storm stopped and cleared.".into(),
+                    1 if p.request.op == 52 => format!("Spawned {} nearby.", p.label),
+                    9 if p.request.op == 41 => "Lineup paused. Some parts could not be fitted.".into(),
+                    23 => "Bay already occupied. Clear the display or drive away.".into(),
+                    24 if matches!(p.request.op, 50 | 52) => "Choose a clear spot on foot and try again.".into(),
+                    24 => "Check the space and stand within 20 m of the display.".into(),
+                    25 if p.request.op == 42 => "Some cars remain. Leave them empty and try Clear again.".into(),
+                    25 => "Some animals remain. Try Stop & clear again.".into(),
+                    26 => "Scene controls unavailable. Check the story plugin.".into(),
+                    27 => "A wave is still active. Stop & clear it first.".into(),
+                    28 => "Choose a small animal for tight spaces.".into(),
                     9 => "Spawned. Some parts could not be applied.".into(),
                     14 => "No armor to refill. Equip a vest first.".into(),
                     15 => "Health restored. No armor equipped.".into(),
@@ -144,9 +168,9 @@ impl Link {
                     21 if p.request.op == 38 => format!("{} / No items confirmed. Check your inventory.", p.label),
                     22 if matches!(p.request.op, 37 | 38) => "Inventory action unavailable on this game build.".into(),
                     10 => "Could not read vehicle parts. Try another ride.".into(),
-                    16 if p.request.op == 2 => "Animal model unavailable on this game build.".into(),
-                    17 if p.request.op == 2 => "Animal model still loading. No spawn was sent.".into(),
-                    11 if p.request.op == 2 => "Visibility unconfirmed. Check the area before spawning again.".into(),
+                    16 if matches!(p.request.op, 2 | 52) => "Animal model unavailable on this game build.".into(),
+                    17 if matches!(p.request.op, 2 | 52) => "Animal model still loading. No spawn was sent.".into(),
+                    11 if matches!(p.request.op, 2 | 52) => "Visibility unconfirmed. Check the area before spawning again.".into(),
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
                     1 => format!("Sent to game / {}", p.label),
                     3 => "Get into a vehicle first.".into(),
@@ -188,6 +212,43 @@ pub fn poll(state: u32, done: u32, result: i32) -> Request {
 pub fn publish_protection(god: u32) {
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
     link.protection = (god <= 1).then(|| (Instant::now(), god == 1));
+}
+
+pub fn publish_scene(bays: u32, live: u32, pending: u32) {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.scene = (bays <= 7 && live.saturating_add(pending) <= 6)
+        .then(|| (Instant::now(), bays, live, pending));
+}
+
+pub(super) fn scene() -> Option<(u32, u32, u32)> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).scene(Instant::now())
+}
+
+pub(super) fn display_locked() -> bool {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.expire(Instant::now());
+    link.scene.is_some_and(|(_, mask, ..)| mask != 0)
+        || link.work.as_ref().is_some_and(|p| matches!(p.request.op, 41 | 42))
+}
+
+fn showroom(link: &mut Link, cars: [(u64, u32); 3], now: Instant) -> Result<(), &'static str> {
+    let (occupied, ..) = link.scene(now).ok_or("Connect the matching story plugin to open a showroom.")?;
+    let mut requests = cars.into_iter().enumerate()
+        .filter(|(bay, (key, _))| *key != 0 && occupied & (1 << bay) == 0)
+        .map(|(bay, (value, style))| Request {
+            op: 41, value, flags: bay as u32, reserved: style, ..Request::default()
+        });
+    let first = requests.next().ok_or("Every bay is occupied. Drive a car away or clear the display.")?;
+    link.submit(first, None, "Dream Garage", now)?;
+    if let Some(p) = link.work.as_mut() {
+        p.then.extend(requests);
+    }
+    Ok(())
+}
+
+pub(super) fn open_showroom(cars: [(u64, u32); 3]) -> Result<(), &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    showroom(&mut link, cars, Instant::now())
 }
 
 pub(super) fn god_mode() -> Option<bool> {
