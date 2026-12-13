@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="402" viewBox="0 0 1280 402" role="img" aria-labelledby="title">
+<title id="title">VODKA RAM Assist by Joe Martin. Four cache presets up to 128 GiB.</title>
+<defs>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.2" fill="#355055"/></pattern>
+  <linearGradient id="pcb" x1="0" x2="0.9" y1="0" y2="1"><stop stop-color="#133038"/><stop offset="1" stop-color="#07151b"/></linearGradient>
+  <pattern id="gold" width="6" height="8" patternUnits="userSpaceOnUse"><rect width="4.5" height="8" rx=".6" fill="#d1b57e"/></pattern>
+</defs>
+<rect width="1280" height="402" rx="18" fill="url(#pcb)"/>
+<rect width="1280" height="402" rx="18" fill="url(#grid)" opacity=".7"/>
+<g fill="none" stroke="#417578" stroke-width="1.5" opacity=".55">
+<path d="M636 0v30l120 120h480"/>
+<path d="M534 402v-26l68 -68h565"/>
+<path d="M648 0v42l115 115h480"/>
+<path d="M547 402v-36l71 -71h565"/>
+<path d="M660 0v54l110 110h480"/>
+<path d="M560 402v-46l74 -74h565"/>
+<path d="M672 0v66l105 105h480"/>
+<path d="M573 402v-56l77 -77h565"/>
+<path d="M684 0v78l100 100h480"/>
+<path d="M586 402v-66l80 -80h565"/>
+<path d="M696 0v90l95 95h480"/>
+<path d="M599 402v-76l83 -83h565"/>
+<path d="M708 0v102l90 90h480"/>
+<path d="M612 402v-86l86 -86h565"/>
+<path d="M720 0v114l85 85h480"/>
+<path d="M625 402v-96l89 -89h565"/>
+</g>
+<g font-family="Consolas, monospace" font-size="20" letter-spacing="3">
+<path fill="#fd9657" d="M58 47h8v21h-8zM72 47h8v21h-8zM86 47h8v21h-8z"/>
+<text x="114" y="65" fill="#aee9de">VODKA  /  COMMUNITY FORK</text>
+<text x="59" y="344" fill="#ebf3ec">BY JOE MARTIN</text>
+</g>
+<text x="51" y="184" font-family="Arial, Helvetica, sans-serif" font-weight="900" letter-spacing="-5" font-size="98" fill="#f0f8f0">RAM <tspan fill="#6de6c3">ASSIST</tspan></text>
+<text x="58" y="242" font-family="Arial, Helvetica, sans-serif" font-size="31" fill="#c4d7d9">Give the second lap a head start.</text>
+<path d="M58 291H589" stroke="#477577"/>
+<g transform="translate(778 46) skewX(-12)">
+<g transform="translate(0 0)"><rect x="8" y="10" width="428" height="56" rx="5" fill="#071219"/><rect x="12" y="50" width="405" height="13" fill="url(#gold)"/><rect x="221" y="50" width="10" height="14" fill="#08171b"/><path d="M0 5L5 0H423L428 5V50H0Z" fill="#163338" stroke="#68e0be" stroke-width="2"/>
+<rect x="13" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M18 15h8M18 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="55" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M60 15h8M60 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="97" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M102 15h8M102 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="139" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M144 15h8M144 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="181" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M186 15h8M186 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="223" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M228 15h8M228 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="265" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M270 15h8M270 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<text x="410" y="33" fill="#68e0be" font-family="Consolas, monospace" font-weight="bold" font-size="23" text-anchor="end">16 GiB</text></g>
+<g transform="translate(0 78)"><rect x="8" y="10" width="428" height="56" rx="5" fill="#071219"/><rect x="12" y="50" width="405" height="13" fill="url(#gold)"/><rect x="221" y="50" width="10" height="14" fill="#08171b"/><path d="M0 5L5 0H423L428 5V50H0Z" fill="#163338" stroke="#68e0be" stroke-width="2"/>
+<rect x="13" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M18 15h8M18 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="55" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M60 15h8M60 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="97" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M102 15h8M102 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="139" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M144 15h8M144 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="181" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M186 15h8M186 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="223" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M228 15h8M228 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="265" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M270 15h8M270 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<text x="410" y="33" fill="#68e0be" font-family="Consolas, monospace" font-weight="bold" font-size="23" text-anchor="end">32 GiB</text></g>
+<g transform="translate(0 156)"><rect x="8" y="10" width="428" height="56" rx="5" fill="#071219"/><rect x="12" y="50" width="405" height="13" fill="url(#gold)"/><rect x="221" y="50" width="10" height="14" fill="#08171b"/><path d="M0 5L5 0H423L428 5V50H0Z" fill="#163338" stroke="#68e0be" stroke-width="2"/>
+<rect x="13" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M18 15h8M18 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="55" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M60 15h8M60 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="97" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M102 15h8M102 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="139" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M144 15h8M144 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="181" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M186 15h8M186 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="223" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M228 15h8M228 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<rect x="265" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M270 15h8M270 20h5" stroke="#68e0be" stroke-width="1.5"/>
+<text x="410" y="33" fill="#68e0be" font-family="Consolas, monospace" font-weight="bold" font-size="23" text-anchor="end">64 GiB</text></g>
+<g transform="translate(0 234)"><rect x="8" y="10" width="428" height="56" rx="5" fill="#071219"/><rect x="12" y="50" width="405" height="13" fill="url(#gold)"/><rect x="221" y="50" width="10" height="14" fill="#08171b"/><path d="M0 5L5 0H423L428 5V50H0Z" fill="#163338" stroke="#ff995d" stroke-width="2"/>
+<rect x="13" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M18 15h8M18 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<rect x="55" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M60 15h8M60 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<rect x="97" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M102 15h8M102 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<rect x="139" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M144 15h8M144 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<rect x="181" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M186 15h8M186 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<rect x="223" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M228 15h8M228 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<rect x="265" y="9" width="32" height="32" rx="2" fill="#08171c" stroke="#45656b"/><path d="M270 15h8M270 20h5" stroke="#ff995d" stroke-width="1.5"/>
+<text x="410" y="33" fill="#ff995d" font-family="Consolas, monospace" font-weight="bold" font-size="23" text-anchor="end">128 GiB</text></g>
+</g></svg>
