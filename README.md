@@ -29,6 +29,8 @@
 | **Spawn your ride** | Stand on foot with open ground ahead. Choose **Spawn → Vehicles → Sports & supercars → Banshee**. Press Enter or A again to confirm. |
 | **Make it yours** | Use **Vehicle** to customize the car you are driving. Choose **G → Save current vehicle** to save the supported parts. |
 | **Set the scene** | **World** offers six weather choices, automatic weather, a clock and a shortcut to traffic controls. **Player** has movement rates and appearance cleanup. |
+| **Play as Mandy** | With the separate [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka) mod installed, **Player → Play Lucia as** switches between Lucia and Mandy, picks one of Mandy's nine outfits and chooses whose wardrobe she wears. |
+| **Chase the rumors** | Open the [Leonida sightings board](tools/leonida-sightings.html) for the UFO, the Ghost Lady, the Skunk Ape and more. It shows where guides agree, tracks what you have seen and exports your saved places as an F10 checklist. |
 | **Tour Leonida** | **Spawn → Leonida road trips** has a shelf for each of the state's six regions. **Set the scene** changes the clock and weather together, then pick a ride that suits it. Try **Leonida Keys** for golden hour and a Manana. |
 | **Pin a favorite** | Use **F / Y** on a model for Spawn favorites or a Performance setting for **Home → Favorites**. |
 | **Use spare RAM** | **F10 → R** jumps to RAM assist. Press Enter, choose **auto** with the arrows and press Enter again. The limit adjusts as other apps come and go. |
@@ -37,9 +39,9 @@
 | **Time a route** | **F10 → End → Start run**. Close the menu, drive, then reopen it to mark a split and finish. No files required. |
 | **Check a hitch** | **F9 twice** from hidden shows frame times and cache misses with Auto or a 16–128 GiB preset. |
 
-[**Your first drive**](docs/vice-visor.md) · [**Offline route planner**](tools/route-planner.html) · [**Compare timed runs**](tools/ram-assist-lab.html) · [**Try the cache simulator**](tools/second-lap.html)
+[**Your first drive**](docs/vice-visor.md) · [**Offline route planner**](tools/route-planner.html) · [**Compare timed runs**](tools/ram-assist-lab.html) · [**Try the cache simulator**](tools/second-lap.html) · [**Sightings board**](tools/leonida-sightings.html)
 
-The optional timer accepts saved places from Kerosene and WorldSmith. All four HTML tools run locally. Download the raw files or open them from your clone.
+The optional timer accepts saved places from Kerosene and WorldSmith. All five HTML tools run locally. Download the raw files or open them from your clone.
 
 ## Common questions
 

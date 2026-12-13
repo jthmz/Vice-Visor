@@ -1,6 +1,7 @@
 //! Story-mode menus. Only confirmed items from the built-in catalog can spawn.
 mod catalog;
 pub(super) mod garage;
+mod lead;
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -126,11 +127,55 @@ const HOURS: &[&str] = &[
     "20:00", "21:00", "22:00", "23:00",
 ];
 
-// Options from 100 stay in the menu. PLACE + n is a placement choice.
-// SCENE + n starts the scene list at trip n, so one row can offer every
-// scene or a single trip's own.
+// Options from 100 are worked out in the menu. PLACE + n is a placement
+// choice. SCENE + n starts the scene list at trip n, so one row can offer
+// every scene or a single trip's own. LEAD + n is a line of the Mandy Love
+// mod's settings file. NOW sends this PC's hour as the game clock.
 const PLACE: u32 = 100;
 const SCENE: u32 = 200;
+const LEAD: u32 = 300;
+const NOW: u32 = 400;
+const LEAD_MISSING: &str = "Mandy Love has not run from the mods folder. See docs/spawn.md.";
+
+#[cfg(windows)]
+fn local_hour() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: GetLocalTime fills the plain structure it is handed.
+    let now = unsafe {
+        let mut now = std::mem::zeroed();
+        GetLocalTime(&mut now);
+        now
+    };
+    u64::from(now.wHour).min(23)
+}
+
+#[cfg(not(windows))]
+fn local_hour() -> u64 {
+    12
+}
+
+fn lead_file() -> Option<(std::path::PathBuf, String)> {
+    let path = lead::find(&lead::folders())?;
+    let text = read_settings(&path).ok()??;
+    Some((path, text))
+}
+
+// Edit the latest text and refuse to replace a change the mod made meanwhile.
+fn set_lead(row: usize, pick: usize) -> &'static str {
+    let Some((path, text)) = lead_file() else {
+        return LEAD_MISSING;
+    };
+    let Some((next, note)) = lead::choose(&text, row, pick) else {
+        return "Unknown choice.";
+    };
+    if next == text {
+        return "Already set.";
+    }
+    match save(&path, Some(&text), &next) {
+        Ok(()) => note,
+        Err(_) => "Could not save protagonist-swap.ini. Try again in a moment.",
+    }
+}
 const SCENE_HELP: &str = "Set the clock and weather together for a Leonida mood. You stay where you are. Automatic weather clears it. Story scenes may take priority.";
 
 fn set_scene(index: usize) -> Result<(), &'static str> {
@@ -171,6 +216,24 @@ fn choice(
         help,
         action: Action::Option(op, values),
     }
+}
+
+// Three lines of the Mandy Love mod's settings, shown as they are on disk.
+fn lead_rows() -> Vec<Item> {
+    let now = lead_file().map(|(_, text)| lead::parse(&text).picks);
+    [
+        ("Play Lucia as", lead::PLAY, "Needs the separate Mandy Love mod, enabled under Mods. Mandy takes Lucia's place in play, missions and cutscenes. Jason stays Jason. Voices do not change."),
+        ("Mandy's outfit", lead::LOOKS, "One of Mandy's nine own outfits. She wears it when the game's wardrobe is off in the mod's settings, or when Mandy wears her own outfit."),
+        ("Mandy wears", lead::WEARS, "Lucia's wardrobe puts the save's and the story's outfits on Mandy, clothes only. Her own outfit keeps the look chosen above."),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(row, (name, options, help))| {
+        let mut item = choice(name, LEAD + row as u32, options, help);
+        item.value = now.map_or("Not installed", |picks| options[picks[row]]).into();
+        item
+    })
+    .collect()
 }
 
 fn items(b: &Browser, page: usize) -> Vec<Item> {
@@ -216,6 +279,12 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     HOURS,
                     "Set local game time to the chosen hour. The clock keeps running.",
                 ),
+                choice(
+                    "Match my clock",
+                    NOW,
+                    &["This PC's hour"],
+                    "Set the game clock to the hour on this PC, so an evening session plays at dusk. The game clock keeps its own pace afterwards.",
+                ),
                 choice("Leonida scene", SCENE, &SCENES, SCENE_HELP),
                 drive,
             ];
@@ -234,7 +303,10 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     &["Freshen up", "Remove dirt", "Dry off", "Clear stains"],
                     "Clean up the current character. Freshen up removes dirt, wetness and stains together. Your outfit is unchanged.",
                 ),
-            ];
+            ]
+            .into_iter()
+            .chain(lead_rows())
+            .collect();
         }
         _ => {}
     }
@@ -381,7 +453,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
         } else if a & CONFIRM != 0 {
             b.choice = None;
+            if (LEAD..NOW).contains(&op) {
+                s.menu.note = Some(set_lead((op - LEAD) as usize, i).into());
+                return;
+            }
             let sent = match op {
+                NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
                 SCENE.. => set_scene((op - SCENE) as usize + i),
                 PLACE.. => {
                     b.placement[(op - PLACE) as usize] = i;
@@ -432,6 +509,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         Action::Model(m) => b.confirm = Some(m),
         Action::Movies => garage::movies(s),
+        Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
+            Some((_, text)) => b.choice = Some(lead::parse(&text).picks[(op - LEAD) as usize]),
+            None => s.menu.note = Some(LEAD_MISSING.into()),
+        },
         Action::Option(op, _) => {
             b.choice = Some(match op {
                 SCENE.. => 0,

@@ -13,6 +13,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Auto budget calculator checks failed.' }
     & node scripts/tests/route-planner.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Vice Visor route planner checks failed.' }
+    & node scripts/tests/leonida-sightings.cjs
+    if ($LASTEXITCODE -ne 0) { throw 'Leonida sightings board checks failed.' }
     if ($LabOnly) { return }
     $env:LARP_TEST_4GIB = $null
     $testArgs = @('test','--locked','--lib','-p','larp-game','-p','larp-gpu','-p','larp-hle','--',

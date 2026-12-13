@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Leonida sightings board · Vice Visor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c111e;color:#f2f7ff;font:16px/1.5 "Segoe UI",system-ui,sans-serif;--mint:#4eedc4;--sky:#63d7ff;--line:#2a3852;--muted:#b1c2db;--pink:#ff859d;--gold:#ffd36b}
+main{max-width:1080px;padding:30px 22px;margin:auto}header,footer,.rail,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,footer{justify-content:space-between;padding:16px 0;border-bottom:1px solid var(--line)}footer{border:0;border-top:1px solid var(--line);margin-top:25px}
+b.logo{font:italic 950 24px/1 "Segoe UI Black",sans-serif;letter-spacing:-1px}em{color:var(--mint)}small,footer{font-size:14px;color:var(--muted)}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.07;letter-spacing:-1.5px;margin:34px 0 10px}h2{font-size:20px;margin:0 0 6px}h3{font-size:16px;margin:26px 0 8px}p{color:var(--muted);margin:0 0 12px}
+.rail{margin:22px 0 14px}button{cursor:pointer;color:#eaf1ff;background:#1b263b;border-radius:8px;border:1px solid var(--line);font:600 15px "Segoe UI",sans-serif;padding:9px 14px}button:hover{border-color:var(--mint)}button[aria-pressed=true],button.primary{background:var(--mint);color:#0a1921}button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+input,select{background:#0c111e;color:#f2f7ff;border:1px solid var(--line);border-radius:8px;font:15px "Segoe UI",sans-serif;padding:8px 10px;min-width:0}input[type=checkbox]{width:18px;height:18px;accent-color:var(--mint)}
+#list{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}article,section{padding:20px;border-radius:14px;background:#121a2b;border:1px solid var(--line)}section{margin-top:16px}
+.tag{text-transform:uppercase;font-size:12px;letter-spacing:.12em;font-weight:700;color:var(--sky)}.badge{font-size:12px;font-weight:700;border-radius:99px;padding:2px 9px;border:1px solid currentColor}.agree{color:var(--mint)}.disputed{color:var(--gold)}.thin{color:var(--muted)}.mine{color:var(--pink)}
+dl{margin:10px 0;display:grid;grid-template-columns:86px 1fr;gap:4px 10px;font-size:14px}dt{color:var(--muted)}dd{margin:0}.xyz{flex-wrap:nowrap}.xyz input{width:62px;padding:8px 6px}.xyz{margin-top:10px}ul.src{margin:8px 0 0;padding-left:18px;font-size:13px}a{color:var(--sky)}kbd{background:#24324b;padding:2px 6px;border-radius:4px;color:#fff}#note{min-height:24px;color:var(--mint)}form input{flex:1 1 160px}
+@media(max-width:750px){main{padding:12px}}
+</style>
+<main>
+<header><b class="logo">VICE <em>VISOR</em></b><small>Leonida sightings board &nbsp; / &nbsp; Offline</small></header>
+<h1>What is everyone finding out there?</h1>
+<p>UFOs, a ghost on a back road, a swamp cryptid. This board collects finds that guides and players keep posting about, says how well the reports agree, and helps you plan the trip. Tick what you have seen, add your own finds and export the ones you have pinned down as an F10 checklist.</p>
+<p><strong>No coordinates are supplied.</strong> I could not confirm exact positions, and several guides contradict each other. Stand on the spot, save the place with your trainer, then type its numbers here. Nothing leaves this page. Your ticks and finds stay in this browser.</p>
+<nav class="rail" id="kinds" aria-label="Filter by kind"></nav>
+<div class="row"><input id="search" type="search" placeholder="Search a place or name" aria-label="Search"><label class="row"><input id="unseen" type="checkbox">Only what I have not seen</label><span id="count" class="tag"></span></div>
+<h3 id="note" role="status"></h3>
+<div id="list"></div>
+<section>
+<h2>Add your own find</h2>
+<p>Seen something worth a drive? Add it to your board. It is saved in this browser only.</p>
+<form id="add" class="row"><input id="newName" placeholder="What is it?" maxlength="60" required aria-label="Name"><select id="newKind" aria-label="Kind"></select><input id="newWhere" placeholder="Where, in words" maxlength="120" aria-label="Where"><input id="newWhen" placeholder="When or how" maxlength="120" aria-label="When"><button class="primary">Add</button></form>
+</section>
+<section>
+<h2>Take it into the game</h2>
+<p><button class="primary" id="save" disabled>Export checkpoints.txt</button> &nbsp; <button id="share" disabled>Copy my finds as text</button></p>
+<p>The export holds every entry with X, Y and Z filled in. Put <code>checkpoints.txt</code> in the <code>ram-assist</code> folder beside the title's <code>settings.ini</code>, then choose <kbd>F10</kbd> → <kbd>End</kbd> → <strong>Reload checkpoints</strong>. The list is a checklist and a stopwatch. It does not teleport you. Keep a copy of any route already in that folder.</p>
+</section>
+<footer><span>Reports gathered 13 December 2026 from public guides. Places and names belong to their owners.</span><span>Vice Visor · offline story mode</span></footer>
+</main>
+<script>
+'use strict';
+const KINDS = ['UFO','Ghost','Cryptid','Wreck','Oddity'];
+const STATUS = {agree:'Guides agree',disputed:'Guides disagree',thin:'Thin reports',mine:'My find'};
+// Starter list. Every line here is something public guides reported, not
+// something Vice Visor checked in the game. Sources disagree where marked.
+const SPOTS = [
+ {id:'ufo',kind:'UFO',name:'UFO abduction',status:'disputed',
+  where:'Kelly County, a dirt road northwest of the Starlet Motel, east of Port Gellhorn.',
+  when:'A random event at night. Guides disagree on the rest: after 2 AM, after Chapter 1, or in Chapter 2.',
+  bring:'An off-roader for the dirt road. A follow-up called Alien Dreams is placed near South Point Airfield, south of Hamlet.',
+  prep:'F10 → World → Time of day → 02:00',
+  sources:[['GTA Zone','https://gta-zone.com/news/gta-6-easter-eggs/'],['The GTA 6 Map','https://thegta6map.com/easter-eggs'],['Vice City Wired','https://vicecitywired.com/']]},
+ {id:'ghost-lady',kind:'Ghost',name:'Ghost Lady on the road',status:'disputed',
+  where:'North Leonida. Two guides list six possible roads across Lummox and Kelly counties. Another names one Lummox County road north of the Killtelligence Provisions marker.',
+  when:'Most guides say 1 AM to 4 AM. Drive alone and slowly. Green fog and a failing car are the cue. No weather requirement is confirmed.',
+  bring:'Any car, and patience. Some guides call her La Llorona.',
+  prep:'F10 → World → Time of day → 01:00',
+  sources:[['NoobFeed','https://www.noobfeed.com/articles/gta-6-ghost-lady-easter-egg'],['KeenGamer','https://www.keengamer.com/articles/guides/gta-6-ghost-girl-location-and-haunted-car-walkthrough/'],['Dexerto','https://www.dexerto.com/wikis/gta-6/easter-eggs/haunted-car/'],['GTA Wiki','https://gta.wiki/w/Ghost_Lady_(GTA_VI)']]},
+ {id:'skunk-ape',kind:'Cryptid',name:'Skunk Ape',status:'disputed',
+  where:'Swamp country. One guide says the Grassrivers swamps of Mariana County, another the bogs of Kelly County.',
+  when:'One guide starts a hunt from a "Have You Seen Skunk Ape?" flyer at Skeeter\'s bar in Hamlet.',
+  bring:'An airboat. Guides say most cars cannot cross the Grassrivers marsh.',
+  prep:'F10 → Spawn → Leonida road trips → Grassrivers → Set the scene',
+  sources:[['Of Zen and Computing','https://www.ofzenandcomputing.com/gta-6-bigfoot-location-guide/'],['Beebom','https://beebom.com/gta-6-grassrivers-guide/']]},
+ {id:'ghost-ship',kind:'Wreck',name:'Ghost ship at Lucia Lighthouse',status:'thin',
+  where:'The north tip of Little Hardin Island, Leonard County.',
+  when:'Guides describe diving at the wreck and a Cursed Knife as the reward.',
+  bring:'A boat and diving time.',prep:'',
+  sources:[['Game8','https://game8.co/games/GTA-6/archives/638651'],['MMO Culture','https://mmoculture.com/tips-guides/gta-6-best-easter-eggs-hidden-locations-in-leonida/']]},
+ {id:'bunker',kind:'Oddity',name:'Bunker entrance',status:'thin',
+  where:'A small island south of Little Hardin Island.',when:'No conditions reported.',bring:'A boat.',prep:'',
+  sources:[['Game8','https://game8.co/games/GTA-6/archives/638651']]},
+ {id:'belville-house',kind:'Oddity',name:'San Andreas house',status:'thin',
+  where:'Belville.',when:'A nod to an earlier game. No conditions reported.',bring:'',prep:'',
+  sources:[['Game8','https://game8.co/games/GTA-6/archives/638651']]},
+ {id:'radio-nest',kind:'Oddity',name:'Bird\'s nest with eggs',status:'thin',
+  where:'The top of the Bluegrass radio tower.',when:'No conditions reported.',bring:'A way up, and a way down.',prep:'',
+  sources:[['Game8','https://game8.co/games/GTA-6/archives/638651']]},
+];
+
+function matches(spot, kind, text, hideSeen, seen) {
+  if (kind && spot.kind !== kind) return false;
+  if (hideSeen && seen[spot.id]) return false;
+  const q = text.trim().toLowerCase();
+  return !q || [spot.name, spot.where, spot.when, spot.kind].join(' ').toLowerCase().includes(q);
+}
+// One value of a checkpoint row, as the F10 reader accepts it.
+function coordinate(text) {
+  const t = String(text == null ? '' : text).trim();
+  if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+  const n = Number(t);
+  return Math.abs(n) <= 1000000 ? n : null;
+}
+function position(xyz) {
+  const p = (xyz || []).map(coordinate);
+  return p.length === 3 && p.every(n => n !== null) ? p : null;
+}
+function label(name) {
+  return String(name).replace(/[|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+}
+// checkpoints.txt rows: name|x|y|z|heading. At most 64, like the reader.
+function serialize(spots, places) {
+  const rows = [];
+  for (const spot of spots) {
+    const p = position(places[spot.id]);
+    if (p && label(spot.name) && rows.length < 64) rows.push(label(spot.name) + '|' + p.join('|') + '|0');
+  }
+  return rows.length ? '# Leonida sightings from the Vice Visor board\n' + rows.join('\n') + '\n' : '';
+}
+function custom(entry, taken) {
+  const name = label(entry.name || '');
+  if (!name || !KINDS.includes(entry.kind)) return null;
+  let id = 'my-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  while (taken.includes(id)) id += '-2';
+  const clip = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return {id, kind:entry.kind, name, status:'mine', where:clip(entry.where), when:clip(entry.when), bring:'', prep:'', sources:[]};
+}
+function shareText(spots) {
+  return spots.map(s => s.kind + ': ' + s.name + (s.where ? ' / ' + s.where : '') + (s.when ? ' / ' + s.when : '')).join('\n');
+}
+</script>
+<script>
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const KEY = 'vice-visor-sightings-v1';
+  let state = {seen:{}, places:{}, mine:[]};
+  try { state = Object.assign(state, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+  let kind = '';
+  const all = () => SPOTS.concat(state.mine);
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+  const el = (tag, props, kids) => { const n = Object.assign(document.createElement(tag), props || {}); (kids || []).forEach(k => n.append(k)); return n; };
+  const note = text => { $('note').textContent = text; };
+
+  function card(spot) {
+    const seen = el('input', {type:'checkbox', checked:!!state.seen[spot.id]});
+    seen.addEventListener('change', () => { state.seen[spot.id] = seen.checked; keep(); draw(); });
+    const facts = el('dl');
+    [['Where', spot.where], ['When', spot.when], ['Bring', spot.bring], ['In F10', spot.prep]].forEach(([k, v]) => { if (v) facts.append(el('dt', {textContent:k}), el('dd', {textContent:v})); });
+    const xyz = el('div', {className:'row xyz'}, [el('small', {textContent:'Your saved place'})]);
+    ['X', 'Y', 'Z'].forEach((axis, i) => {
+      const box = el('input', {placeholder:axis, inputMode:'decimal', value:(state.places[spot.id] || [])[i] || ''});
+      box.setAttribute('aria-label', axis + ' for ' + spot.name);
+      box.addEventListener('input', () => { const p = state.places[spot.id] || ['', '', '']; p[i] = box.value; state.places[spot.id] = p; keep(); buttons(); });
+      xyz.append(box);
+    });
+    const src = el('ul', {className:'src'});
+    spot.sources.forEach(([name, url]) => src.append(el('li', {}, [el('a', {href:url, textContent:name, rel:'noopener noreferrer', target:'_blank'})])));
+    const head = el('div', {className:'row'}, [el('span', {className:'tag', textContent:spot.kind}), el('span', {className:'badge ' + spot.status, textContent:STATUS[spot.status]})]);
+    const kids = [head, el('h2', {textContent:spot.name}), facts, el('label', {className:'row'}, [seen, 'I have seen it']), xyz, src];
+    if (spot.status === 'mine') {
+      const drop = el('button', {textContent:'Remove'});
+      drop.addEventListener('click', () => { state.mine = state.mine.filter(s => s.id !== spot.id); delete state.seen[spot.id]; delete state.places[spot.id]; keep(); draw(); });
+      kids.push(el('p', {}, [drop]));
+    }
+    return el('article', {}, kids);
+  }
+  function buttons() {
+    $('save').disabled = !serialize(all(), state.places);
+    $('share').disabled = !state.mine.length;
+  }
+  function draw() {
+    const shown = all().filter(s => matches(s, kind, $('search').value, $('unseen').checked, state.seen));
+    $('list').replaceChildren(...shown.map(card));
+    $('count').textContent = shown.length + ' of ' + all().length + ' shown / ' + all().filter(s => state.seen[s.id]).length + ' seen';
+    buttons();
+  }
+  ['', ...KINDS].forEach(k => {
+    const b = el('button', {textContent:k || 'Everything'});
+    b.setAttribute('aria-pressed', String(k === kind));
+    b.addEventListener('click', () => { kind = k; [...$('kinds').children].forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); });
+    $('kinds').append(b);
+  });
+  KINDS.forEach(k => $('newKind').append(el('option', {textContent:k})));
+  $('search').addEventListener('input', draw);
+  $('unseen').addEventListener('change', draw);
+  $('add').addEventListener('submit', event => {
+    event.preventDefault();
+    const spot = custom({name:$('newName').value, kind:$('newKind').value, where:$('newWhere').value, when:$('newWhen').value}, all().map(s => s.id));
+    if (!spot) return note('Give the find a name first.');
+    state.mine.push(spot); keep(); $('add').reset(); draw(); note('Added ' + spot.name + '.');
+  });
+  $('save').addEventListener('click', () => {
+    const link = el('a', {href:URL.createObjectURL(new Blob([serialize(all(), state.places)], {type:'text/plain;charset=utf-8'})), download:'checkpoints.txt'});
+    link.click(); URL.revokeObjectURL(link.href);
+    note('Exported. Place checkpoints.txt in the ram-assist folder.');
+  });
+  $('share').addEventListener('click', () => {
+    navigator.clipboard.writeText(shareText(state.mine)).then(() => note('Copied your finds. No coordinates are included.'), () => note('Copy failed. Select the cards and copy them by hand.'));
+  });
+  draw();
+})();
+</script>
+</html>

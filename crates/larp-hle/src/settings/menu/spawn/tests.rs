@@ -42,6 +42,8 @@ fn all_positions_and_option_ranges_fit() {
                     20 => 24,
                     21 => 7,
                     31 => 4,
+                    NOW => 1,
+                    LEAD.. => [2, 9, 2][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),

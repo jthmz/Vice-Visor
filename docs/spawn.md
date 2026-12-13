@@ -66,14 +66,33 @@ The six scenes are also together under **World → Leonida scene**. To go back, 
 | --- | --- |
 | **Garage** | Press **G** to open saved builds, Movie cars and themes. **Q** recalls the last vehicle from the current session. |
 | **Vehicle** | Take the driver's seat to repair, wash, choose two paints, tint, neon, rims or wheels, set headlights or change acceleration. Try a newly spawned vehicle first. An owned vehicle can keep cosmetic changes. |
-| **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. **Leonida scene** sets both in one step. Street profile opens Drive for crowd and traffic controls. |
-| **Player** | Pick a movement rate on foot. Freshen up removes dirt, wetness and stains. There is no wardrobe or character swap. |
+| **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. **Match my clock** sets the game to the hour on your PC. **Leonida scene** sets clock and weather in one step. Street profile opens Drive for crowd and traffic controls. |
+| **Player** | Pick a movement rate on foot. Freshen up removes dirt, wetness and stains. With the Mandy Love mod installed, [play as Mandy](#play-as-mandy-in-place-of-lucia) and choose her outfit. |
 | **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. |
 | **Performance** | **P** opens picture settings. **R** jumps straight to [RAM Assist](ram-assist-explained.md). **F9** cycles through [live stats and frame times](vice-visor.md#how-to-show-fps-ram-and-vram-in-game). |
 | **Benchmark** | **End** opens the optional stopwatch, splits and saved checkpoints. |
 | **Drive, Controls, Labs** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
 
 Normal restores the default rate. Acceleration applies to your current ride. Leaving the driver's seat ends it. Movement changes end when you enter a vehicle or switch characters. The options shown during selection show the available choices. They may differ from current game values. A message saying **Sent to game** means the game received an action. Story scenes can override it. Spawn success requires the SDK to return a valid entity that exists in the game.
+
+## Play as Mandy in place of Lucia
+
+Vice Visor does not swap characters itself. It gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0 mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia: in play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.
+
+1. Install Mandy Love as its README describes: `mandy-love.asi` in `mods` beside `vodka.exe`, enabled on the launcher's **Mods** page with native mods on. Start the game once so the mod writes `protagonist-swap.ini` beside itself.
+2. Press **F10** and go to **Player**. Three rows appear below Appearance.
+
+| Row | Choices | What it changes in `protagonist-swap.ini` |
+| --- | --- | --- |
+| **Play Lucia as** | Lucia, Mandy | `mod = off` for Lucia. `mod = on` and `lucia = mandy` for Mandy. |
+| **Mandy's outfit** | Outfit 1 to 9 | `lucia_look`, from 0 to 8 |
+| **Mandy wears** | Lucia's wardrobe, Her own outfit | `lucia_clothes` |
+
+The mod rereads its file every second, so a choice applies without a restart. **After switching character or wardrobe, save your game and load that save once.** The mod's author asks for this so the game's wardrobe follows the change. Before removing the mod for good, follow the removal steps in its README, which start with switching back to Lucia here.
+
+**Not installed** on a row means no `protagonist-swap.ini` was found in `LARP_MODS_DIR` or in `mods` beside the executable. These rows do not need the story plugin or ViceHook. Vice Visor edits only those lines and leaves the rest of the file, comments included, as it was. It refuses to save if the file changed while you were choosing.
+
+Mandy Love's own notes say its VODKA install path is supported but that in-game behavior on VODKA had not been confirmed when this was written. I have not tried it in the game either. Its known issues are those of the mod, so report them there with `protagonist-swap.log`. Do not run it together with the full Protagonist Swap Mod or another character editor that changes the same things.
 
 ## Install the story plugin
 
@@ -101,7 +120,7 @@ If you already use Americas Launcher with the supported ViceHook runtime, follow
 
 ## For contributors
 
-The [F10 controller](../crates/larp-hle/src/settings/menu/spawn.rs) submits one confirmed action to a [single-request queue](../crates/larp-hle/src/settings/visor.rs). A scene is two existing actions under one label. The weather request leaves only after the plugin confirms the clock, so the plugin and its ABI are unchanged. The [trip list](../crates/larp-hle/src/settings/menu/spawn/trips.rs) refers to catalog models by code, and a test rejects unknown or repeated picks. The [plugin](../plugins/vice-visor/plugin.cpp) polls the exported `ViceVisorPollV1` on the SDK script thread. The ABI returns a 24-byte structure by value. Pending actions expire after two seconds without delivery. A reply must match its request ID. No external commands, file watcher or network service are involved.
+The [F10 controller](../crates/larp-hle/src/settings/menu/spawn.rs) submits one confirmed action to a [single-request queue](../crates/larp-hle/src/settings/visor.rs). A scene is two existing actions under one label. The weather request leaves only after the plugin confirms the clock, so the plugin and its ABI are unchanged. The [Mandy rows](../crates/larp-hle/src/settings/menu/spawn/lead.rs) edit a settings file and make no game call. No code or data from that mod is included. The [trip list](../crates/larp-hle/src/settings/menu/spawn/trips.rs) refers to catalog models by code, and a test rejects unknown or repeated picks. The [plugin](../plugins/vice-visor/plugin.cpp) polls the exported `ViceVisorPollV1` on the SDK script thread. The ABI returns a 24-byte structure by value. Pending actions expire after two seconds without delivery. A reply must match its request ID. No external commands, file watcher or network service are involved.
 
 Use the [focused Rust checks](../scripts/check-ram-assist.ps1) and compile each of the two [C++ test files](../plugins/vice-visor/tests) separately with a C++17 compiler. The tests exercise simulated SDK responses. They do not load a game or third-party DLL.
 
