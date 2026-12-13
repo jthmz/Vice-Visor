@@ -1,0 +1,83 @@
+# RAM Assist in plain English
+
+**Joe Martin · VODKA RAM Assist** · [Back to the project](../README.md) · [Interactive example](../tools/second-lap.html) · [Measure a run](../tools/ram-assist-lab.html)
+
+## The short answer
+
+If you have a huge amount of regular RAM, some of it can help the game keep useful work around. Your graphics card keeps the same physical memory. The opportunity is to spend less time finding and preparing the same data on repeated visits.
+
+**Start with plain 16 GiB.** Keep your usual graphics settings. Take a familiar route, turn around and come back. Then try a loop in the same direction. Those two trips can give very different answers about the same amount of memory.
+
+## Follow one hotel sign through the computer
+
+You turn a corner and there's a hotel with a red sign. To draw it, the game may need pieces of a texture, the sign's shape and other information. We’ll follow one piece. A file request doesn't tell RAM Assist that the piece happens to belong to a hotel.
+
+1. **Storage is where the game lives.** Your SSD keeps files after the PC shuts down. The game asks for specific bytes. Windows might already have some of them in memory. Otherwise they may need to come from storage.
+2. **The CPU prepares the piece.** Some files are packed to take up less space. They need unpacking before use. Think of opening a compressed folder. Some pieces arrive ready to use.
+3. **System RAM can hold a spare copy.** RAM Assist can save the finished result of an eligible request. A cache is simply a collection of things kept nearby because they might be needed again.
+4. **The graphics card draws the scene.** VRAM is the graphics card's own high-speed working memory. Data the card needs still has to be accessible to it. Keeping a copy in system RAM doesn't make the card faster at lighting, reflections or drawing pixels.
+5. **You come back.** If the game still has the sign, it may never ask RAM Assist for anything. If it asks for the same piece and RAM Assist still has it, that's a **hit**. If the piece is missing, that's a **miss**. The game uses its usual read path and can store the result for later.
+
+An identical view can produce different requests. Opening the file again, asking for a slightly different range or using different decoding options can all prevent a match. Being strict here helps avoid returning the wrong bytes.
+
+## Why a full cache can give you zero hits
+
+Imagine a shelf with room for three folders. You need A, B, C, D and E in that order. After the first trip, the shelf holds C, D and E.
+
+| Return trip | What happens | Hits |
+| --- | --- | ---: |
+| E → D → C → B → A | The first three folders are waiting for you. | 3 of 5 |
+| A → B → C → D → E | A displaces C. B displaces D. Getting C back displaces E. The shelf stays one step behind you. | 0 of 5 |
+
+The amount of memory didn't change. The **order** did. This is why comparing only how many gigabytes the cache uses can be misleading.
+
+Try it in [The second lap](../tools/second-lap.html). Download the raw HTML file, open it locally and leave the route at 20 GiB. Change **Same loop twice** to **Turn around and retrace**. With the 16 GiB preset, the model moves from 0 to 13 hits in 20 steps. The example assumes evenly sized pieces and a perfect distribution. Your game can behave differently.
+
+## What the settings mean
+
+A GiB is 1,024 MiB. The memory menu uses those units consistently. A preset is a spending limit. Picking 128 GiB does not immediately spend 128 GiB.
+
+| F10 choice | What it does | When to try it |
+| --- | --- | --- |
+| Off or default | Use the original VODKA behavior. | Start here for a baseline or return here if the game feels worse. |
+| Cache | Expand two existing areas. One holds up to 2 GiB of unpacked zlib data. The other keeps up to 1 GiB of reusable working space. | Find out what those two changes alone can do. |
+| 16 GiB | Keep the two areas above and add up to 13 GiB of file results. | First test for a machine with lots of spare RAM. |
+| 32 GiB | Up to 29 GiB of file results. | The smaller cache fills and the game asks for things it recently had to throw out. |
+| 64 GiB | Up to 61 GiB of file results. | Long sessions that show repeated demand beyond 29 GiB. |
+| 128 GiB | Up to 125 GiB of file results. | High-memory workstations where a smaller size has already shown a limitation. |
+
+The game, Windows and other programs still need their own memory. The file cache starts when Windows reports enough free physical memory and enough room to promise memory to applications. That second measure is called **commit headroom**. Both must reach 16 GiB to start. If either falls below 12 GiB, the cache backs off. A gap between those thresholds helps avoid repeated on/off switching.
+
+### Is Guard better?
+
+Guard changes a different decision. When the graphics card's memory budget is getting crowded, some new copies can stay in ordinary RAM earlier. The connection between the graphics card and regular RAM can be slower than the card’s own memory. Try Guard separately so that you know which setting made the difference.
+
+If you see a reserve of 2,048 MiB, that is a margin used to make a decision. It does **not** mean the game freed 2 GiB. Existing graphics resources stay where they are until the game releases them.
+
+## Reading the dashboard without a stopwatch
+
+Press **F10 → Picture → RAM assist** to choose a mode. From a hidden overlay, press **F9 twice** to see the full performance display. Here’s a fictional example.
+
+| What you see | How to read it |
+| --- | --- |
+| Files 8192/13312 MiB | About 8 GiB of 13 GiB is occupied. There’s room to grow. |
+| 35% hits | About 35 of every 100 eligible requests were served by this file cache. This says nothing about the other parts of the frame. |
+| 6120 MiB reused | The amount served from the file cache during this run. Reusing the same 1 MiB piece ten times adds 10 MiB. |
+| Spikes with misses 2 of 5 | Two of the five unusually slow frames also had a miss. A miss can finish later, and something else can cause a hitch. |
+| Try 32 GiB | The advisor saw signs that recently discarded data was wanted again. Treat this as an invitation to compare two sizes. |
+
+**Frame time** is how long a frame takes. Lower is usually better. Evenly spaced frames every 16.7 milliseconds work out to about 60 per second. A single 100 ms gap can feel like a freeze even with a healthy average.
+
+**P99** describes the slow end. Sort 100 frame times from fastest to slowest. Look near the 99th one. The Lab receives summaries of small groups of frames and shows the middle P99 across those groups. The longest interval is useful for spotting an isolated hitch that this middle value can hide.
+
+**Frame generation** can add pictures between the game's own frames. The log measures the game's present intervals. A monitor’s displayed frame rate can be different. Keep frame generation the same in both runs.
+
+## A test you can do after dinner
+
+1. Pick a route you can repeat in about two minutes. Start from the same save and leave the resolution and graphics settings alone.
+2. Select **Cache**. Restart VODKA, drive the route twice and keep the log before the next launch. The first lap gives the cache a chance to fill.
+3. Repeat with **16 GiB**. This isolates the added file space because both choices already have the two expanded areas.
+4. Open [RAM Assist Lab](../tools/ram-assist-lab.html) locally. Put the two logs in A and B. Compare the same stretch on lap two. A negative change in milliseconds means B was quicker for that measure. A dash means there wasn't enough information.
+5. Repeat the pair in the opposite order. A background download, traffic change or warm Windows file cache can affect one run. If the results keep disagreeing, say so.
+
+If everything feels the same, keep the smaller setting. If hits are frequent but the game still stutters, the next question is what the slow frames are waiting for. If nearly every request is new, extra space alone has little to reuse. For deeper testing, see the [research notes and comparison worksheet](ram-assist-research.md).

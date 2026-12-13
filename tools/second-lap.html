@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>The second lap · VODKA RAM Assist</title>
+<style>
+:root{color-scheme:dark;--bg:#081419;--panel:#10232a;--rule:#2e474e;--body:#b6cbd0;--ink:#f6f8f0;--mint:#66e5bc;--peach:#ffb373;--mono:Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 30% 0,#183841,transparent 36%),var(--bg);font:16px/1.55 'Segoe UI',sans-serif;color:var(--body)}
+main{max-width:1060px;margin:auto;padding:24px 32px 52px}
+header,.row,.controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+header,.tag,small,footer{font:bold 12px/1.6 var(--mono);text-transform:uppercase;letter-spacing:1.3px}
+header{padding-bottom:16px;border-bottom:1px solid var(--rule)}
+header b,.mint,output,.tag{color:var(--mint)}
+header i{display:inline-block;background:repeating-linear-gradient(90deg,var(--peach) 0 5px,transparent 5px 10px);width:25px;height:15px;transform:skewX(-15deg);vertical-align:-3px;margin-right:12px}
+h1,h2,h3,b,strong,summary{color:var(--ink)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(42px,6vw,72px);letter-spacing:-2.5px;line-height:1.05;margin:34px 0 12px}
+h2{font-size:clamp(23px,3vw,30px);line-height:1.2;letter-spacing:-.8px;margin-bottom:12px}
+h3{font-size:18px;margin:7px 0}
+p{max-width:80ch}
+.intro{font-size:19px;max-width:710px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:24px 0}
+article,section{background:var(--panel);border:1px solid var(--rule);padding:20px;border-radius:15px}
+article{font-size:15px}
+section{margin:20px 0;padding:24px}
+section p+p,details p{margin-top:10px}
+button,select{cursor:pointer;background:#193740;color:var(--ink);border:1px solid #41636d;border-radius:7px;font:600 15px 'Segoe UI',sans-serif;padding:10px 12px}
+button:hover,select:hover{background:#25505b}
+:focus-visible{outline:3px solid var(--peach);outline-offset:4px}
+.controls{align-items:flex-end;margin:20px 0}
+label{display:grid;gap:7px;font-weight:600;font-size:14px;color:var(--body)}
+label:first-child{flex:1;min-width:185px}
+input{width:100%;height:34px;accent-color:var(--mint);cursor:pointer}
+output{font:bold 18px var(--mono)}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:19px}
+.result{padding:17px;border:1px solid var(--rule);background:#0a191e;border-radius:10px}
+.score{font:bold clamp(32px,4vw,44px)/1.3 var(--mono);color:var(--mint)}
+.alt .score,.alt small,.peach{color:var(--peach)}
+.band{display:flex;gap:2px;margin:10px 0}
+.band i{display:block;flex:1;height:30px;background:#32454c;border-radius:2px}
+.band i.hit{background:var(--mint)}
+.alt .band i.hit{background:var(--peach)}
+.band.dense{gap:0}
+.note{font-size:14px;margin-top:14px}
+#lesson{border-left:3px solid var(--mint);padding:4px 0 4px 14px;color:var(--ink);margin:20px 0}
+.bar{display:grid;grid-template-columns:70px 1fr 60px;align-items:center;gap:12px;margin-top:10px;font:14px var(--mono)}
+.track{height:9px;border-radius:3px;background:#31464e}
+.track i{display:block;height:100%;background:var(--mint);border-radius:3px}
+details{border-top:1px solid var(--rule);padding:16px 0}
+summary{cursor:pointer;font-size:17px;font-weight:600}
+footer{margin-top:22px}
+@media(max-width:680px){main{padding:18px 14px}.grid,.compare{grid-template-columns:1fr}article,section{padding:16px}label,select{width:100%}header{gap:5px}.controls{gap:12px}}
+</style></head>
+<body><main>
+<header><div><i></i>VODKA <b>/ RAM Assist</b></div><span>Joe Martin · Interactive guide</span></header>
+<h1>The second lap.</h1>
+<p class="intro">You’ve got 512 GB of RAM and a 24 GB graphics card. You drive past the same hotel twice. What can all that spare memory actually do on the way back?</p>
+<div class="grid">
+<article><span class="tag">01 / SSD</span><h3>Find the pieces</h3><p>The game asks for pieces of files that might describe a wall, a sign or part of the road. Some pieces need unpacking before they’re useful.</p></article>
+<article><span class="tag">02 / System RAM</span><h3>Keep a prepared copy</h3><p>RAM Assist can keep the finished bytes in your computer’s main memory. If the game asks for the exact same piece again, the copy is ready.</p></article>
+<article><span class="tag">03 / VRAM</span><h3>Draw the frame</h3><p>The graphics card still needs the data it uses to draw the hotel. It still has 24 GB. The possible saving comes earlier, during preparation.</p></article>
+</div>
+<section>
+<div class="row"><h2>Try the same street twice</h2><button id="reset">Reset example</button></div>
+<p>Imagine each step along your route needs one GiB of different reusable data. Change the route size, then try turning around. This model uses small numbers in the browser. It never allocates the selected amount of RAM.</p>
+<div class="controls">
+<label><span>Route data &nbsp; <output id="amount" for="size">20 GiB</output></span><input type="range" min="1" max="160" value="20" id="size"></label>
+<label>RAM Assist preset<select id="preset"><option value="16">16 GiB</option><option value="32">32 GiB</option><option value="64">64 GiB</option><option value="128">128 GiB</option></select></label>
+<label>Driving pattern<select id="route"><option value="loop">Same loop twice</option><option value="return">Turn around and retrace</option><option value="switch">Two laps here, two elsewhere</option></select></label>
+</div>
+<p id="space"></p>
+<div class="compare" aria-live="polite">
+<div class="result"><small>Current rule · Model</small><div class="score" id="now"></div><div id="nowBand" class="band" aria-hidden="true"></div><p id="nowText"></p></div>
+<div class="result alt"><small>Experiment · Model only</small><div class="score" id="trial"></div><div id="trialBand" class="band" aria-hidden="true"></div><p id="trialText"></p></div>
+</div>
+<p class="note">Read left to right along the final lap. Color means the data was ready. Gray means the cache missed. The percentages count requests served from the cache. They predict neither FPS nor time saved.</p>
+<p id="lesson" aria-live="polite"></p>
+<h3>What if you changed the preset?</h3>
+<p class="note">Same driving pattern and route data, using the current rule in the model.</p>
+<div id="bars"></div>
+</section>
+<section>
+<h2>Why can turning around matter?</h2>
+<p>Picture a shelf that holds three folders. You use folders A, B, C, D and E in order. By the end, the shelf holds C, D and E. Turn around and you immediately find E, D and C. Three hits.</p>
+<p>Now start again at A. Making room for A pushes out C. Getting B pushes out D. By the time you reach C, it’s already gone. The shelf was full the whole time and still gave you zero hits.</p>
+<h3>What the orange result is testing</h3>
+<p>Once the shelf is full, the experiment saves only every fourth missing folder. <strong>You still receive every folder you ask for.</strong> The experiment changes which ones earn a spot on the shelf for next time. It can protect old favorites, but it can also take too long to learn a new neighborhood.</p>
+<p>Try 20 GiB of route data with the 16 GiB preset on a loop. Then select 32 GiB and drive two laps here and two elsewhere. The experiment helps in the first example and hurts in the second. It stays in this guide while we look for real gameplay evidence.</p>
+</section>
+<h2>Questions worth asking</h2>
+<details open><summary>Does selecting 128 GiB use it all right away?</summary><p>No. The preset sets a ceiling. Up to 2 GiB helps with unpacked zlib data and 1 GiB keeps work space ready for reuse. That leaves 125 GiB for file results. The file cache grows with eligible requests and backs off when Windows reports too little headroom.</p></details>
+<details><summary>Why could I get lots of hits and still see a hitch?</summary><p>The game may already be waiting on the graphics card, shaders or another task. Windows can also keep recently read file data in memory. A cache hit helps most when it skips work the next frame really needed to finish.</p></details>
+<details><summary>What do Guard, F9 and F10 do?</summary><p>F10 → Picture → RAM assist chooses the preset. Start with plain 16 GiB. Guard can leave some new copies in main memory earlier when video memory gets crowded. Reading across the connection to the graphics card can take longer, so try Guard separately.</p><p>From the hidden state, press F9 twice. Watch for slow frames and file misses. The suggestion offers a size to test. You decide whether to change it.</p></details>
+<details><summary>What does a 99th percentile mean?</summary><p>Imagine sorting 100 frame times from fastest to slowest. P99 is near the slow end. A few very slow frames can feel like little freezes even when most frames are fast. The Lab summarizes P99 values from short periods. It cannot reconstruct every frame from those summaries.</p></details>
+<details><summary>What has the model left out?</summary><p>Each step represents 64 equal 16 MiB blocks, one per cache group. The model tracks one representative group with the same second-chance rule and 64-step search limit. A reused item gets one extra turn before removal. The experimental rule counts misses separately within that group.</p><p>Real reads vary in size, order, timing and distribution. A reopened file gets a new identity. The game might keep the hotel itself and never ask for it twice. The model assumes a stable memory ceiling, sequential completed requests, no competing work and no failures. It excludes the base pools, disk speed and GPU timing.</p></details>
+<footer>VODKA RAM Assist · Joe Martin &nbsp; / &nbsp; Offline teaching model</footer>
+</main>
+<script id="model">
+'use strict';
+// Each step represents a group of 64 equal 16 MiB blocks, one per lane.
+// All lanes see the same order. The browser only stores small integer IDs.
+function simulate(size, preset, route, stride) {
+  const capacity=preset-3, queue=[], records=new Map(), outcome=[];
+  let fullMisses=0;
+  function request(id) {
+    if(records.has(id)) {
+      records.set(id,true);
+      return true;
+    }
+    if(queue.length===capacity && ++fullMisses%stride!==0) return false;
+    for(let work=0;queue.length===capacity && work<64;work++) {
+      const old=queue.shift();
+      if(records.get(old)) {
+        records.set(old,false);
+        queue.push(old);
+      } else records.delete(old);
+    }
+    if(queue.length<capacity) {
+      queue.push(id);
+      records.set(id,false);
+    }
+    return false;
+  }
+  const laps=route==='switch'?4:2;
+  for(let lap=0;lap<laps;lap++) {
+    for(let i=0;i<size;i++) {
+      const key=route==='return' && lap===1 ? size-1-i : i+size*Math.floor(lap/2);
+      const hit=request(key);
+      if(lap===laps-1) outcome.push(hit);
+    }
+  }
+  const hits=outcome.filter(Boolean).length;
+  return {hits,outcome,percent:Math.round(hits/size*100)};
+}
+</script>
+<script>
+const field=id=>document.getElementById(id);
+function showResults() {
+  const size=Number(field('size').value), preset=Number(field('preset').value), route=field('route').value;
+  field('amount').textContent=size+' GiB';
+  field('space').textContent=preset+' GiB preset = 3 GiB for the two base pools + '+(preset-3)+' GiB of file space.';
+  const now=simulate(size,preset,route,1), trial=simulate(size,preset,route,4);
+  for(const [id,r] of [['now',now],['trial',trial]]) {
+    field(id).textContent=r.percent+'%';
+    const bar=field(id+'Band');
+    bar.className='band'+(size>48?' dense':'');
+    bar.innerHTML=r.outcome.map(hit=>hit?'<i class="hit"></i>':'<i></i>').join('');
+    field(id+'Text').textContent=r.hits+' of '+size+' steps ready on the final lap.';
+  }
+  const diff=trial.hits-now.hits;
+  const reason=diff>0?'Keeping fewer new copies protected older ones. The experiment served '+diff+' more steps.':
+    diff<0?'Saving fewer new copies left useful data out. The current rule served '+(-diff)+' more steps.':
+    now.hits===size?'Every step was ready. A bigger preset cannot improve this hit count.':
+    'Both rules served the same number of steps. Try changing direction or route size.';
+  field('lesson').textContent=reason;
+  field('bars').innerHTML=[16,32,64,128].map(n=>{
+    const r=simulate(size,n,route,1);
+    return '<div class="bar"><span>'+n+' GiB</span><div class="track"><i style="width:'+r.percent+'%"></i></div><b>'+r.percent+'%</b></div>';
+  }).join('');
+}
+for(const id of ['size','preset','route']) field(id).oninput=showResults;
+field('reset').onclick=()=>{field('size').value=20;field('preset').value=16;field('route').value='loop';showResults();};
+showResults();
+</script></body></html>

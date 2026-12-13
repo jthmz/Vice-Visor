@@ -73,8 +73,57 @@ A split inside one log helps explore a setting change. The Lab removes the first
 
 The new experiments in this table are proposals. The current implementation does not automatically tune presets or predict where a player will drive.
 
+## Capacity test on a 512 GB workstation
+
+The 128 GiB preset allows 125 GiB of file payload plus two separate base pools. On a 512 GB workstation the opt-in Rust test filled **all 125 GiB of the file cache** with 8,000 synthetic records of 16 MiB each. It checked the record identifier and one byte on each of 32,768,000 4 KiB pages. The test then exercised replacement in every cache group and reduced the size while the cache was live.
+
+| Preset | File payload checked after background cleanup |
+| --- | ---: |
+| 128 GiB | 125 GiB |
+| 64 GiB | 61 GiB |
+| 32 GiB | 29 GiB |
+| 16 GiB | 13 GiB |
+| Off | 0 GiB |
+
+The last step also checked that every group’s item map was empty. The process reported 16.29 seconds to fill the cache and 23.31 seconds for the complete exercise in one debug test run. The test generates bytes directly in memory. These timings cannot measure SSD throughput, loading speed or gameplay FPS. The two base pools were outside this test. The 0 GiB result describes tracked payload, not the total process working set.
+
+The test is ignored during normal runs. It requires an explicit opt-in and at least 320 GiB of available physical memory **and** commit headroom. Its workload can briefly affect other applications. Run it alone on a suitable workstation.
+
+```powershell
+$previous = $env:LARP_TEST_FULL_CACHE
+try {
+    $env:LARP_TEST_FULL_CACHE = '125'
+    cargo test --locked --lib -p larp-hle -- --exact modules::dstorage::asset_cache::tests::full_archive_capacity_and_live_shrink --ignored --nocapture
+} finally {
+    $env:LARP_TEST_FULL_CACHE = $previous
+}
+```
+
+Check for `8000 records verified`, `Preset 0: 0 GiB retained` and one passing test. The [source and assertions](../crates/larp-hle/src/modules/dstorage/asset_cache.rs) document what was actually measured.
+
+## The route-order experiment
+
+**Can the cache help by keeping fewer new results?** A large one-time scan can push frequently reused files out before the next visit. [TinyLFU](https://arxiv.org/abs/1512.00727) studies choosing what to admit using frequency estimates. [S3-FIFO](https://jasony.me/publication/sosp23-s3fifo.pdf) uses a small first queue to handle objects with little reuse. Both suggest looking at which new items get to stay.
+
+We tried a deliberately simple control. Once a cache group fills, store only every fourth result that missed. All requests still complete. The actual game keeps its original second-chance rule. This experimental control exists only in tests and [the interactive guide](../tools/second-lap.html).
+
+Each simulated route touches 20 different equal-sized groups of data. Each step represents 64 blocks of 16 MiB, one per cache lane. The Rust test uses the actual lane logic with smaller payloads and the same number of slots. The browser follows the same rules with integer identities. The table shows **hits out of 20 on the final lap**.
+
+| Preset | Route | Current rule | Every fourth after full |
+| --- | --- | ---: | ---: |
+| 16 GiB | A, then A in the same direction | 0 | 11 |
+| 32 GiB | A, then A in the same direction | 20 | 20 |
+| 32 GiB | A twice, then a different B twice | 11 | 8 |
+| 64 GiB | A twice, then a different B twice | 20 | 20 |
+
+With the 16 GiB preset, reversing direction on the second pass gives the current rule **13 hits instead of zero**. The contents at the end of lap one are identical. The order of the next requests determines whether those entries survive long enough to be reused.
+
+The experimental rule protects older entries on a repeating loop and can be slow to adapt after a move. The result argues against applying it globally. The browser test suite checks 3,840 combinations of size, preset, route and policy plus reference values from the Rust test.
+
+A more useful follow-up would be to estimate several capacities from a single session without keeping duplicate payloads. [SHARDS](https://www.usenix.org/conference/fast15/technical-sessions/presentation/waldspurger) shows how sampled requests can estimate the relationship between cache space and misses. A VODKA implementation would need to account for variable sizes, file reopen events and the per-lane policy. Compare estimated hit rates with measured runs before showing that prediction to players.
+
 ## Reproduction and privacy
 
-Run the [focused checks](../scripts/check-ram-assist.ps1) before sharing changes. The optional 4 GiB stress run checks cache behavior with synthetic data. It does not validate a full 128 GiB fill, correct rendering on every GPU or an FPS improvement.
+Run the [focused checks](../scripts/check-ram-assist.ps1) before sharing changes. The optional 4 GiB stress run checks cache behavior with synthetic data. Use the separate capacity test above for the 125 GiB file limit. Neither test establishes correct rendering on every GPU or an FPS improvement.
 
 Use the offline comparison tool on your own computer. Its CSV contains relative seconds, labels and timing statistics. Review it before publishing. Raw game logs can contain file paths and hardware details. Keep them, captures, saves and game content out of public issues.

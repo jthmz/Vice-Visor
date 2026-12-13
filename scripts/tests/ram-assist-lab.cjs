@@ -53,3 +53,29 @@ for (const [name,test] of checks) {
   try {test();} catch(err) {console.error(name);throw err;}
 }
 console.log(checks.length+' RAM Assist Lab checks passed.');
+
+const guide = fs.readFileSync(path.join(__dirname,'../../tools/second-lap.html'),'utf8');
+const model = guide.match(/<script id="model">([\s\S]*?)<\/script>/)[1];
+vm.runInContext(model,ctx);
+const {simulate} = ctx;
+// Matched by route_order_and_admission_tradeoffs in asset_cache.rs.
+for(const [preset,route,stride,hits] of [
+  [16,'loop',1,0], [16,'return',1,13], [16,'loop',4,11], [16,'switch',4,5],
+  [32,'loop',1,20], [32,'switch',1,11], [32,'switch',4,8], [64,'switch',1,20]
+]) assert.equal(simulate(20,preset,route,stride).hits,hits);
+let cases=0;
+for(const size of Array.from({length:160},(_,i)=>i+1)) {
+  for(const preset of [16,32,64,128]) {
+    for(const route of ['loop','return','switch']) {
+      for(const stride of [1,4]) {
+        const r=simulate(size,preset,route,stride);
+        assert.equal(r.outcome.length,size);
+        assert.ok(r.hits>=0 && r.hits<=Math.min(size,preset-3));
+        if(route==='return' && stride===1) assert.equal(r.hits,Math.min(size,preset-3));
+        if(route!=='switch' && size<=preset-3) assert.equal(r.hits,size);
+        cases++;
+      }
+    }
+  }
+}
+console.log('8 Rust reference results and '+cases+' teaching model combinations passed.');

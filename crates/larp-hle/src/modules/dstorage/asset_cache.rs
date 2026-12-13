@@ -497,6 +497,147 @@ mod tests {
         }
     }
 
+    // A toy route with equal blocks. Use the real lane, with each block scaled
+    // down to 4 KiB. Changing admission here never changes production behavior.
+    #[test]
+    fn route_order_and_admission_tradeoffs() {
+        fn drive(capacity: usize, stride: usize, reverse: bool) -> [usize; 4] {
+            let mut slot = Lane::default();
+            let mut misses_at_capacity = 0;
+            let data = Arc::new(vec![0; 4096]);
+            let mut hits = [0; 4];
+            for (lap, result) in hits.iter_mut().enumerate() {
+                for step in 0..20 {
+                    let position = if reverse && lap == 1 { 19 - step } else { step };
+                    let key = record((lap / 2 * 20 + position) as u64);
+                    if slot.get(key).is_some() {
+                        *result += 1;
+                        continue;
+                    }
+                    let cap = 4096 * capacity;
+                    if slot.used == cap {
+                        misses_at_capacity += 1;
+                        if misses_at_capacity % stride != 0 {
+                            continue;
+                        }
+                    }
+                    slot.insert(key, &data, cap, &mut Vec::new());
+                    assert!(slot.used <= cap);
+                }
+            }
+            hits
+        }
+        assert_eq!(drive(13, 1, false), [0, 0, 0, 0]);
+        assert_eq!(drive(13, 1, true)[1], 13);
+        assert_eq!(drive(13, 4, false), [0, 11, 0, 5]);
+        assert_eq!(drive(29, 1, false), [0, 20, 0, 11]);
+        assert_eq!(drive(29, 4, false), [0, 20, 0, 8]);
+        assert_eq!(drive(61, 1, false), [0, 20, 0, 20]);
+    }
+
+    /// Independent of gameplay. Run alone with --ignored --exact and the explicit
+    /// opt-in variable. Each 16 MiB record costs exactly one GiB across 64 lanes.
+    #[test]
+    #[ignore = "requires 320 GiB free RAM and commit headroom plus LARP_TEST_FULL_CACHE=125"]
+    fn full_archive_capacity_and_live_shrink() {
+        assert_eq!(std::env::var("LARP_TEST_FULL_CACHE").as_deref(), Ok("125"));
+        assert!(
+            available().is_some_and(|free| free >= 320 * GIB),
+            "need at least 320 GiB available physical memory and commit headroom"
+        );
+        let started = Instant::now();
+        configure(128);
+        wait_for(|| limit() == 125 * GIB);
+        assert_eq!(USED.load(Relaxed), 0);
+        let mut keys: [Vec<Key>; LANES] = std::array::from_fn(|_| Vec::new());
+        for n in 0..100_000u64 {
+            let k = Key {
+                generation: 987,
+                offset: n * MAX_RECORD as u64,
+                input: MAX_RECORD as u32,
+                output: MAX_RECORD as u32,
+                ..record(0)
+            };
+            let slot = lane(k);
+            let index = BANK
+                .get()
+                .unwrap()
+                .iter()
+                .position(|p| std::ptr::eq(p, slot))
+                .unwrap();
+            if keys[index].len() < 126 {
+                keys[index].push(k);
+            }
+            if keys.iter().all(|group| group.len() == 126) {
+                break;
+            }
+        }
+        assert!(keys.iter().all(|group| group.len() == 126));
+        let pattern = |k: Key| ((k.offset >> 24) % 251 + 1) as u8;
+        let fill = |k: Key| {
+            let mut bytes = vec![pattern(k); MAX_RECORD];
+            bytes[..8].copy_from_slice(&k.offset.to_le_bytes());
+            put(k, Arc::new(bytes));
+        };
+        for round in 0..125 {
+            assert!(available().is_some_and(|free| free >= 128 * GIB));
+            assert_eq!(limit(), 125 * GIB);
+            for group in &keys {
+                fill(group[round]);
+            }
+            assert_eq!(USED.load(Relaxed), (round + 1) * GIB);
+        }
+        println!("125 GiB file payload retained in {:?}", started.elapsed());
+        let mut pages = 0usize;
+        for group in &keys {
+            assert!(available().is_some_and(|free| free >= 128 * GIB));
+            for &key in &group[..125] {
+                let bytes = lookup(key).unwrap();
+                assert_eq!(bytes.len(), MAX_RECORD);
+                assert_eq!(&bytes[..8], &key.offset.to_le_bytes());
+                assert!(
+                    bytes[4095..]
+                        .iter()
+                        .step_by(4096)
+                        .all(|v| *v == pattern(key))
+                );
+                pages += bytes.len() / 4096;
+                reused(bytes.len());
+            }
+        }
+        assert_eq!(pages, 125 * GIB / 4096);
+        println!(
+            "8000 records verified across {pages} pages in {:?}",
+            started.elapsed()
+        );
+
+        // All keys have their second chance set. Bound each probe, then ensure
+        // another eligible insertion can eventually replace a cold entry.
+        for group in &keys {
+            for _ in 0..3 {
+                fill(group[125]);
+                if lookup(group[125]).is_some() {
+                    break;
+                }
+            }
+            assert!(lookup(group[125]).is_some());
+            assert!(lookup(group[0]).is_none());
+            assert_eq!(USED.load(Relaxed), 125 * GIB);
+        }
+        for preset in [64u8, 32, 16, 0] {
+            configure(preset);
+            let target = (preset as usize).saturating_sub(3) * GIB;
+            wait_for(|| USED.load(Relaxed) == target);
+            for slot in BANK.get().unwrap() {
+                let guard = slot.lock().unwrap();
+                assert_eq!(guard.used, target / LANES);
+                assert_eq!(guard.items.len(), target / LANES / MAX_RECORD);
+            }
+            println!("Preset {preset}: {} GiB retained", target / GIB);
+        }
+        println!("Full cache test complete in {:?}", started.elapsed());
+    }
+
     #[test]
     fn archive_reads_match_outputs_and_preserve_failed_requests() {
         const CHILD: &str = "LARP_TEST_ARCHIVE_CACHE";

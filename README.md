@@ -17,6 +17,12 @@ That's the bet behind this project. **The second lap is where it gets interestin
 > [!IMPORTANT]
 > Your 24 GB card stays a 24 GB card. The extra memory holds reusable data on the CPU side. The GPU still needs to receive and render it. A larger cache can save repeated reads and decompression, but it can't make a GPU-bound frame render faster.
 
+## New to all this? Take a test drive
+
+[**Read the plain-English guide**](docs/ram-assist-explained.md) to follow a hotel sign from the SSD to your screen. Then download [**The second lap**](tools/second-lap.html) and open the HTML file in a browser. Move the slider, change the preset and try turning around. The little colored strips show which requests the cache could answer in a simplified model.
+
+One surprising result came from testing the actual cache logic with a made-up route. With room for 13 of 20 pieces, driving the same loop again gave **zero hits**. Turning around gave **13 hits**. A different rule for keeping new pieces helped on the loop and hurt after changing neighborhoods. [See the results on both routes](docs/ram-assist-research.md#the-route-order-experiment). The experiment stays in the guide for now.
+
 ## How much RAM should I give it?
 
 Open **F10 → Picture → RAM assist** in a build of this fork. Press **Enter**, choose with the arrow keys and press **Enter** to save. Choose **off** or **default** to return to standard VODKA behavior.
@@ -47,7 +53,7 @@ Files 8192/13312 MiB | 35% hits | 6120 MiB reused this run
 
 In this example there's still 5 GiB of space. Moving to 128 GiB wouldn't help this route fit any better. If the cache is full and a larger preset improves repeat visits, that's a reason to keep the larger preset.
 
-**What has actually been tested?** The automated stress test retained 4 GiB across 1,024 synthetic blocks, sampled every 4 KiB page on readback and verified the retained payload counter returned to zero after switching off. Tests also exercise the menu, cache eviction and failed reads. A full 128 GiB fill and gameplay FPS gains remain unverified. If you publish a comparison, include both laps, frame times, hit rate and cache occupancy.
+**What has actually been tested?** The automated stress test retained 4 GiB across 1,024 synthetic blocks, sampled every 4 KiB page on readback and verified the retained payload counter returned to zero after switching off. Tests also exercise the menu, cache eviction and failed reads. On a 512 GB workstation, the [full capacity test](docs/ram-assist-research.md#capacity-test-on-a-512-gb-workstation) also filled the 128 GiB preset’s entire **125 GiB file cache**, checked 8,000 synthetic blocks and stepped down to zero. That test excludes the two base pools. Gameplay FPS gains remain unverified. If you publish a comparison, include both laps, frame times, hit rate and cache occupancy.
 
 ## Did the game hitch when the cache missed?
 
