@@ -31,6 +31,26 @@ An NPC is a person controlled by the game. A prop is an object you place in the 
 
 Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A star marks saved models. The list is kept beside your settings in `ram-assist/spawn-favorites.txt`. You can browse and pin even if the plugin is missing. **Placement** offers ahead, left or right. **Distance** offers 5, 8 or 12 meters. These choices last for the session.
 
+## Leonida road trips
+
+Leonida has six regions, and each one looks best in its own light. **Spawn → Leonida road trips** is the last row on the Spawn page. Press **Up** from Vehicles to reach it in one step. Open a region, then:
+
+1. Choose **Set the scene** and confirm. The clock and weather change together. The status line reads **Sent to game** with the scene's name once both have gone through.
+2. Pick a model below it and confirm the placement, exactly as you would from the full catalog. **F / Y** pins it to Spawn favorites.
+
+| Region | Scene | Clock and weather | On the shelf |
+| --- | --- | --- | --- |
+| Vice City | Vice City neon | 22:00, Clear | Itali RSX, Thrax, Banshee, Cypher, a tourist, a hotel valet and a suitcase |
+| Leonida Keys | Keys golden hour | 18:00, Sunny | Manana, Coquette, Cruiser, a beach local, a cooler, a beach ball and a bodyboard |
+| Grassrivers | Grassrivers fog | 06:00, Fog | Rebel, Bison, Rancher, Sanchez and a cardboard sign |
+| Port Gellhorn | Port Gellhorn storm | 20:00, Thunderstorm | Dominator, Ruiner, Buccaneer, Bobcat XL, a dock worker and a street bench |
+| Ambrosia | Ambrosia haze | 14:00, Mixed | Contender, Deviant, Phoenix, Enduro and a delivery driver |
+| Mount Kalaga | Kalaga dawn | 07:00, Clear | Granger, Toros, Scorcher, BMX, a cyclist and a garden bench |
+
+**A trip never moves you.** There is no teleport. A scene dresses the street you are standing on, so drive to the region first, or enjoy a Port Gellhorn storm over Vice City. The pairings are my own picks from the existing catalog. No extra models are involved.
+
+The six scenes are also together under **World → Leonida scene**. To go back, choose **World → Weather → Automatic**. The clock keeps running from the scene's hour. If the game refuses the clock, the weather is left alone and the status line shows the reason.
+
 ## Vehicle customization, weather and player controls
 
 **Left / Right** and the controller shoulders switch tabs while browsing. **Up / Down** selects a row. Use **Enter / A** to review a choice, arrows to change it and **Enter / A** again to confirm. Back out with **Esc / B**.
@@ -38,7 +58,7 @@ Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A s
 | Tab | What you can do |
 | --- | --- |
 | **Vehicle** | Take the driver's seat to repair, wash, choose one of eight paints or six tints, set headlights or change acceleration. Try a newly spawned vehicle first. An owned vehicle can keep cosmetic changes. |
-| **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. Street profile opens Drive for crowd and traffic controls. |
+| **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. **Leonida scene** sets both in one step. Street profile opens Drive for crowd and traffic controls. |
 | **Player** | Pick a movement rate on foot. Freshen up removes dirt, wetness and stains. There is no wardrobe or character swap. |
 | **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. |
 | **Performance** | **P** opens picture settings. **R** jumps straight to [RAM Assist](ram-assist-explained.md). **F9** cycles through [live stats and frame times](vice-visor.md#how-to-show-fps-ram-and-vram-in-game). |
@@ -71,7 +91,7 @@ The Windows x64 game integration targets **offline story build 1.0.2.1** and **V
 
 ## For contributors
 
-The [F10 controller](../crates/larp-hle/src/settings/menu/spawn.rs) submits one confirmed action to a [single-request queue](../crates/larp-hle/src/settings/visor.rs). The [plugin](../plugins/vice-visor/plugin.cpp) polls the exported `ViceVisorPollV1` on the SDK script thread. The ABI returns a 24-byte structure by value. Pending actions expire after two seconds without delivery. A reply must match its request ID. No external commands, file watcher or network service are involved.
+The [F10 controller](../crates/larp-hle/src/settings/menu/spawn.rs) submits one confirmed action to a [single-request queue](../crates/larp-hle/src/settings/visor.rs). A scene is two existing actions under one label. The weather request leaves only after the plugin confirms the clock, so the plugin and its ABI are unchanged. The [trip list](../crates/larp-hle/src/settings/menu/spawn/trips.rs) refers to catalog models by code, and a test rejects unknown or repeated picks. The [plugin](../plugins/vice-visor/plugin.cpp) polls the exported `ViceVisorPollV1` on the SDK script thread. The ABI returns a 24-byte structure by value. Pending actions expire after two seconds without delivery. A reply must match its request ID. No external commands, file watcher or network service are involved.
 
 Use the [focused Rust checks](../scripts/check-ram-assist.ps1) and compile each of the two [C++ test files](../plugins/vice-visor/tests) separately with a C++17 compiler. The tests exercise simulated SDK responses. They do not load a game or third-party DLL.
 

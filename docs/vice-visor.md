@@ -21,6 +21,21 @@ Starting with the overlay hidden, press **F9** once for the compact display, twi
 
 Pick two landmarks you can recognize at speed. A bridge and a pier will do. Drive from the bridge to the pier, turn around, and come back. If a corner feels smoother on the way back, you now have a way to find that part of the drive in your performance log.
 
+### Six Leonida laps to try
+
+Each region asks something different of the cache. These are starting points for your own two-lap comparisons. I haven't measured them.
+
+| Region | A lap worth timing | What to watch on F9 |
+| --- | --- | --- |
+| Vice City | A few dense blocks, there and back | Whether the file cache fills before you turn around |
+| Leonida Keys | Out along the islands and home again | Reuse on the return leg, since every street repeats in reverse |
+| Grassrivers | A long straight through open wetland | How little the cache needs when the scenery changes slowly |
+| Port Gellhorn | Town to coast and back | Misses at the edge of town, where the scenery changes |
+| Ambrosia | A loop around the industrial side | The same loop twice, then once in reverse |
+| Mount Kalaga | Up a trail and back down | Draw distance against frame times on the climb |
+
+With the [story plugin](spawn.md#leonida-road-trips) installed, **Spawn → Leonida road trips** sets a matching clock and weather for each region. Use the same scene for both laps. Weather changes what is drawn, so a foggy first lap and a clear second lap are not a fair pair.
+
 ## Start a timer without making any files
 
 1. Stop at the bridge. Press **F10**, then **End** for **Benchmark**. Highlight **Start run** and press **Enter**. Close the panel with **F10**.

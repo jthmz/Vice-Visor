@@ -22,6 +22,8 @@ struct Pending {
     label: &'static str,
     since: Instant,
     sent: bool,
+    // A second step for the same label, sent only after the first succeeds.
+    then: Option<Request>,
 }
 
 #[derive(Default)]
@@ -66,6 +68,7 @@ impl Link {
     fn submit(
         &mut self,
         r: Request,
+        then: Option<Request>,
         label: &'static str,
         now: Instant,
     ) -> Result<(), &'static str> {
@@ -82,6 +85,7 @@ impl Link {
             label,
             since: now,
             sent: false,
+            then,
         });
         self.message.clear();
         Ok(())
@@ -91,8 +95,20 @@ impl Link {
         self.expire(now);
         self.state = state;
         self.last = Some(now);
-        if let Some(p) = self.work.as_mut() {
-            if p.sent && done == p.request.id {
+        if let Some(p) = self.work.as_mut()
+            && p.sent
+            && done == p.request.id
+        {
+            if let Some(next) = p.then.take().filter(|_| result == 1) {
+                // Each step gets its own ID and a fresh delivery window.
+                self.next = self.next.wrapping_add(1).max(1);
+                p.request = Request {
+                    id: self.next,
+                    ..next
+                };
+                p.since = now;
+                p.sent = false;
+            } else {
                 self.message = match result {
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
                     1 => format!("Sent to game / {}", p.label),
@@ -105,14 +121,17 @@ impl Link {
                     _ => format!("Game declined {}. Check ViceHook.log.", p.label),
                 };
                 self.work = None;
-            } else if !p.sent {
-                if state != 1 {
-                    self.work = None;
-                    self.message = "Player unavailable. Request cancelled.".into();
-                } else {
-                    p.sent = true;
-                    return p.request;
-                }
+            }
+        }
+        if let Some(p) = self.work.as_mut()
+            && !p.sent
+        {
+            if state != 1 {
+                self.work = None;
+                self.message = "Player unavailable. Request cancelled.".into();
+            } else {
+                p.sent = true;
+                return p.request;
             }
         }
         Request::default()
@@ -141,6 +160,27 @@ pub(super) fn submit(
             flags,
             ..Request::default()
         },
+        None,
+        label,
+        Instant::now(),
+    )
+}
+
+/// Two plain actions under one label. The second goes out only after the game
+/// confirms the first, so the plugin still sees one request at a time.
+pub(super) fn submit_pair(
+    first: (u32, u64),
+    second: (u32, u64),
+    label: &'static str,
+) -> Result<(), &'static str> {
+    let step = |(op, value)| Request {
+        op,
+        value,
+        ..Request::default()
+    };
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).submit(
+        step(first),
+        Some(step(second)),
         label,
         Instant::now(),
     )
@@ -177,10 +217,10 @@ mod tests {
             flags: 17,
             ..Request::default()
         };
-        assert!(l.submit(r, "Car", now).is_err());
+        assert!(l.submit(r, None, "Car", now).is_err());
         l.exchange(1, 0, 0, now);
-        l.submit(r, "Car", now).unwrap();
-        assert!(l.submit(r, "Car", now).is_err());
+        l.submit(r, None, "Car", now).unwrap();
+        assert!(l.submit(r, None, "Car", now).is_err());
         let cmd = l.exchange(1, 0, 0, now);
         assert_eq!((cmd.value, cmd.flags), (u64::MAX, 17));
         assert_ne!(cmd.id, 0);
@@ -189,7 +229,7 @@ mod tests {
         assert!(l.work.is_some());
         l.exchange(1, cmd.id, 1, now);
         assert_eq!(l.message, "Spawned Car");
-        l.submit(r, "Car", now).unwrap();
+        l.submit(r, None, "Car", now).unwrap();
         assert_eq!(
             l.exchange(1, 0, 0, now + FRESH + Duration::from_secs(1)).id,
             0
@@ -202,15 +242,59 @@ mod tests {
         let now = Instant::now();
         for state in [2, 3] {
             l.exchange(state, 0, 0, now);
-            assert!(l.submit(Request::default(), "Test", now).is_err());
+            assert!(l.submit(Request::default(), None, "Test", now).is_err());
         }
         l.exchange(1, 0, 0, now);
-        l.submit(Request::default(), "Test", now).unwrap();
+        l.submit(Request::default(), None, "Test", now).unwrap();
         assert_eq!(l.exchange(3, 0, 0, now).id, 0);
         assert_eq!(l.exchange(1, 0, 0, now).id, 0);
-        l.submit(Request::default(), "Test", now).unwrap();
+        l.submit(Request::default(), None, "Test", now).unwrap();
         let id = l.exchange(1, 0, 0, now).id;
         l.exchange(1, id, 1, now + LIMIT + Duration::from_secs(1));
         assert!(l.message.starts_with("No reply"));
+    }
+    #[test]
+    fn a_pair_sends_its_second_step_only_after_the_first_succeeds() {
+        let step = |op, value| Request {
+            op,
+            value,
+            ..Request::default()
+        };
+        let mut l = Link::default();
+        let now = Instant::now();
+        l.exchange(1, 0, 0, now);
+        l.submit(step(20, 18), Some(step(21, 1)), "Dusk", now)
+            .unwrap();
+        let first = l.exchange(1, 0, 0, now);
+        assert_eq!((first.op, first.value), (20, 18));
+        assert_eq!(l.exchange(1, 0, 0, now).id, 0);
+        // The reply to the first step carries the second, under a new ID.
+        let later = now + FRESH + Duration::from_secs(1);
+        let second = l.exchange(1, first.id, 1, later);
+        assert_eq!((second.op, second.value), (21, 1));
+        assert!(second.id != 0 && second.id != first.id);
+        assert!(l.message.is_empty());
+        assert!(l.submit(step(10, 0), None, "Repair", later).is_err());
+        // A stale reply to the first step cannot finish the second.
+        assert_eq!(l.exchange(1, first.id, 1, later).id, 0);
+        assert!(l.work.is_some());
+        l.exchange(1, second.id, 1, later);
+        assert_eq!(l.message, "Sent to game / Dusk");
+        assert!(l.work.is_none());
+
+        // A refused first step drops the second.
+        l.submit(step(20, 18), Some(step(21, 1)), "Dusk", later)
+            .unwrap();
+        let first = l.exchange(1, 0, 0, later);
+        assert_eq!(l.exchange(1, first.id, 7, later).id, 0);
+        assert!(l.work.is_none() && l.message.starts_with("Player unavailable"));
+        assert_eq!(l.exchange(1, 0, 0, later).id, 0);
+
+        // Losing the player between steps cancels the rest.
+        l.submit(step(20, 18), Some(step(21, 1)), "Dusk", later)
+            .unwrap();
+        let first = l.exchange(1, 0, 0, later);
+        assert_eq!(l.exchange(3, first.id, 1, later).id, 0);
+        assert!(l.work.is_none() && l.message.ends_with("Request cancelled."));
     }
 }

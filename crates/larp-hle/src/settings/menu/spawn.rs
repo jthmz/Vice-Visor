@@ -2,10 +2,12 @@
 mod catalog;
 #[cfg(test)]
 mod tests;
+mod trips;
 
 use super::*;
 use crate::settings::{read_settings, save, visor};
 use catalog::{MODELS, Model};
+use trips::{SCENES, TRIPS, WEATHER};
 use std::path::Path;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -15,6 +17,8 @@ enum Shelf {
     Groups(u32),
     Models(u32, &'static str),
     Saved,
+    Trips,
+    Trip(usize),
 }
 
 #[derive(Default)]
@@ -111,6 +115,18 @@ const HOURS: &[&str] = &[
     "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
     "20:00", "21:00", "22:00", "23:00",
 ];
+
+// Options from 100 stay in the menu. PLACE + n is a placement choice.
+// SCENE + n starts the scene list at trip n, so one row can offer every
+// scene or a single trip's own.
+const PLACE: u32 = 100;
+const SCENE: u32 = 200;
+const SCENE_HELP: &str = "Set the clock and weather together for a Leonida mood. You stay where you are. Automatic weather clears it. Story scenes may take priority.";
+
+fn set_scene(index: usize) -> Result<(), &'static str> {
+    let trip = TRIPS.get(index).ok_or("Unknown scene.")?;
+    visor::submit_pair((20, trip.hour), (21, trip.weather), trip.scene)
+}
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -216,15 +232,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 choice(
                     "Weather",
                     21,
-                    &[
-                        "Automatic",
-                        "Sunny",
-                        "Clear",
-                        "Mixed",
-                        "Fog",
-                        "Heavy rain",
-                        "Thunderstorm",
-                    ],
+                    WEATHER,
                     "Choose conditions for a drive. Automatic clears the weather override. Story scenes may take priority.",
                 ),
                 choice(
@@ -233,6 +241,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     HOURS,
                     "Set local game time to the chosen hour. The clock keeps running.",
                 ),
+                choice("Leonida scene", SCENE, &SCENES, SCENE_HELP),
                 drive,
             ];
         }
@@ -266,9 +275,35 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 ("Distance",DISTANCE,"Leave enough room. The game places a model at this offset without checking for obstacles."),
                 ("After spawning a vehicle",SEAT,"Stay on foot by default. Enter vehicle requests the driver's seat only after a successful spawn.")
             ].into_iter().enumerate(){
-                let mut row=choice(name,100+i as u32,options,help);
+                let mut row=choice(name,PLACE+i as u32,options,help);
                 row.value=options[b.placement[i]].into();
                 rows.push(row);
+            }
+            // Last, so the rows above keep their places. Up from Vehicles lands here.
+            rows.push(Item{name:"Leonida road trips",value:format!("{} regions",TRIPS.len()),help:"Six regions, each with a time-and-weather scene and a short list of models that suit it. Trips never move you.",action:Action::Open(Shelf::Trips)});
+        }
+        Shelf::Trips => {
+            for (i, trip) in TRIPS.iter().enumerate() {
+                rows.push(Item {
+                    name: trip.name,
+                    value: format!("{} picks", trip.models().count()),
+                    help: trip.about,
+                    action: Action::Open(Shelf::Trip(i)),
+                });
+            }
+        }
+        Shelf::Trip(i) => {
+            let trip = &TRIPS[i];
+            let mut scene = choice(
+                "Set the scene",
+                SCENE + i as u32,
+                std::slice::from_ref(&trip.scene),
+                SCENE_HELP,
+            );
+            scene.value = format!("{:02}:00 / {}", trip.hour, WEATHER[trip.weather as usize]);
+            rows.push(scene);
+            for m in trip.models() {
+                rows.push(Item{name:m.name,value:m.group.into(),help:"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite.",action:Action::Model(m)});
             }
         }
         Shelf::Groups(k) => {
@@ -314,8 +349,9 @@ fn jump(s: &mut State, shelf: Shelf, row: usize) {
 fn back(s: &mut State) {
     match s.menu.spawn.shelf {
         Shelf::Main => close(s),
-        Shelf::Groups(_) | Shelf::Saved => jump(s, Shelf::Main, s.menu.spawn.root),
+        Shelf::Groups(_) | Shelf::Saved | Shelf::Trips => jump(s, Shelf::Main, s.menu.spawn.root),
         Shelf::Models(k, _) => jump(s, Shelf::Groups(k), s.menu.spawn.group),
+        Shelf::Trip(_) => jump(s, Shelf::Trips, s.menu.spawn.group),
     }
 }
 
@@ -347,13 +383,15 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
         } else if a & CONFIRM != 0 {
             b.choice = None;
-            if op >= 100 {
-                b.placement[(op - 100) as usize] = i;
-            } else {
-                s.menu.note = visor::submit(op, i as u64, 0, values[i])
-                    .err()
-                    .map(String::from);
-            }
+            let sent = match op {
+                SCENE.. => set_scene((op - SCENE) as usize + i),
+                PLACE.. => {
+                    b.placement[(op - PLACE) as usize] = i;
+                    Ok(())
+                }
+                _ => visor::submit(op, i as u64, 0, values[i]),
+            };
+            s.menu.note = sent.err().map(String::from);
         } else if a & (UP | LEFT | DOWN | RIGHT) != 0 {
             let len = values.len();
             b.choice = Some((i + if a & (UP | LEFT) != 0 { len - 1 } else { 1 }) % len);
@@ -389,12 +427,11 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         Action::Model(m) => b.confirm = Some(m),
         Action::Option(op, _) => {
-            b.choice = Some(if op >= 100 {
-                b.placement[(op - 100) as usize]
-            } else if op == 20 {
-                12
-            } else {
-                0
+            b.choice = Some(match op {
+                SCENE.. => 0,
+                PLACE.. => b.placement[(op - PLACE) as usize],
+                20 => 12,
+                _ => 0,
             })
         }
         Action::Drive => {
@@ -432,6 +469,8 @@ pub(super) fn show(s: &State) {
             Shelf::Groups(_) => "Spawn / props",
             Shelf::Models(_, name) => name,
             Shelf::Saved => "Spawn / favorites",
+            Shelf::Trips => "Spawn / Leonida road trips",
+            Shelf::Trip(i) => TRIPS[i].name,
         },
     };
     let help = if let Some(m) = b.confirm {

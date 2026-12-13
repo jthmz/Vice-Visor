@@ -21,6 +21,7 @@
 | **Spawn your ride** | Stand on foot with open ground ahead. Choose **Spawn → Vehicles → Sports & supercars → Banshee**. Press Enter or A again to confirm. |
 | **Make it yours** | **Vehicle** offers paint, tint, lighting, acceleration, wash and repair from the driver's seat. |
 | **Set the scene** | **World** offers six weather choices, automatic weather, a clock and a shortcut to traffic controls. **Player** has movement rates and appearance cleanup. |
+| **Tour Leonida** | **Spawn → Leonida road trips** has a shelf for each of the state's six regions. **Set the scene** changes the clock and weather together, then pick a ride that suits it. Try **Leonida Keys** for golden hour and a Manana. |
 | **Pin a favorite** | Use **F / Y** on a model for Spawn favorites or a Performance setting for **Home → Favorites**. |
 | **Use spare RAM** | **F10 → R** jumps to RAM assist. Press Enter, choose **auto** with the arrows and press Enter again. The limit adjusts as other apps come and go. |
 | **Watch it work** | **F9** shows the live cache, reuse speed, game memory, PC RAM and VRAM budget. Press again for detail, then once more to hide. |
@@ -35,6 +36,8 @@ The optional timer accepts saved places from Kerosene and WorldSmith. All four H
 ## Common questions
 
 **How do I spawn a car?** In a clear area, stand on foot and press **F10 → Spawn → Vehicles**. Pick a category and model, then confirm. [See all 72 models](crates/larp-hle/src/settings/menu/spawn/catalog.rs) or [troubleshoot a disconnected plugin](docs/spawn.md).
+
+**What is a Leonida road trip?** A shortcut for dressing wherever you already are. Each of the six regions pairs one time-and-weather scene with five to seven models from the same catalog. [See the six trips](docs/spawn.md#leonida-road-trips). Nothing moves you there, so drive over first.
 
 **Can I use just the FPS counter?** Yes. Build the runner and press **F9** for FPS, frame time and memory. You can skip the spawner, benchmarks and RAM Assist.
 

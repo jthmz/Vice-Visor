@@ -18,7 +18,14 @@ fn all_positions_and_option_ranges_fit() {
             }
         }
     }
-    for page in SPAWN..=PLAYER {
+    let shelves = [Shelf::Main, Shelf::Trips]
+        .into_iter()
+        .chain((0..TRIPS.len()).map(Shelf::Trip));
+    let pages = shelves
+        .map(|shelf| (SPAWN, shelf))
+        .chain((RIDE..=PLAYER).map(|page| (page, Shelf::Main)));
+    for (page, shelf) in pages {
+        b.shelf = shelf;
         for row in items(&b, page) {
             assert!(row.name.len() <= 31);
             assert!(row.value.len() <= 25);
@@ -33,6 +40,8 @@ fn all_positions_and_option_ranges_fit() {
                     20 => 24,
                     21 => 7,
                     31 => 4,
+                    SCENE if page == WORLD => TRIPS.len(),
+                    SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),
                 };
                 assert_eq!(values.len(), n);
@@ -138,6 +147,24 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);
+    // Favorites back to the main list, then the last row: Leonida road trips.
+    keys(&[BACK, DOWN, DOWN, DOWN, DOWN, CONFIRM, CONFIRM, CONFIRM, CONFIRM]);
+    let trip = &TRIPS[0];
+    let clock = poll();
+    assert_eq!((clock.op, clock.value, clock.flags), (20, trip.hour, 0));
+    assert_eq!(poll().id, 0);
+    // The weather follows only once the game confirms the clock.
+    let weather = visor::poll(1, clock.id, 1);
+    assert_eq!((weather.op, weather.value), (21, trip.weather));
+    assert_ne!(weather.id, clock.id);
+    assert_eq!(visor::poll(1, weather.id, 1).id, 0);
+    assert_eq!(visor::status(), format!("Sent to game / {}", trip.scene));
+    keys(&[DOWN, CONFIRM, CONFIRM]);
+    let r = poll();
+    assert_eq!((r.value, r.flags), (trip.models().next().unwrap().key, 21));
+    ack(r, 1);
+    keys(&[BACK, BACK]);
+    assert_eq!(state().as_ref().unwrap().menu.cursor[SPAWN], 7);
     press(TOGGLE);
     load(ini.clone());
     keys(&[TOGGLE, DOWN, DOWN, DOWN, CONFIRM, PIN]);
