@@ -1,0 +1,396 @@
+//! Illustrated vehicle classes. Paint is a swatch, never sampled from a
+//! player's files. Local coordinates are translated as one piece.
+use super::{Canvas, Color, Style, Subject, blend};
+const INK: Color = [7, 10, 24];
+const STEEL: Color = [106, 124, 157];
+const GLOW: Color = [240, 251, 255];
+const LAMP: Color = [255, 68, 124];
+
+struct Profile<'a> {
+    c: &'a Canvas,
+    offset: i32,
+    body: Color,
+    light: Color,
+    mid: Color,
+    dark: Color,
+    accent: Option<Color>,
+    glass: Color,
+    spokes: u8,
+}
+
+pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
+    let body = s.paint.unwrap_or(s.p.accent);
+    let car = Profile {
+        c,
+        accent: s.accent,
+        glass: s.glass.unwrap_or(STEEL),
+        spokes: s.spokes,
+        offset: [-11, -6, -3, -1, 0][s.frame as usize],
+        body,
+        light: blend(body, GLOW, 0.55),
+        mid: blend(body, INK, 0.38),
+        dark: blend(body, INK, 0.73),
+    };
+    let halo = s.glow.unwrap_or_else(|| blend(body, s.dusk, 0.38));
+    for i in 0..6 {
+        c.oval(
+            777,
+            290,
+            130 - 13 * i,
+            10 - i,
+            blend(
+                INK,
+                halo,
+                (i as f32 + 1.) / if s.glow.is_some() { 8. } else { 14. },
+            ),
+        );
+    }
+    if let Some(glow) = s.glow {
+        c.tile(721 + car.offset, 282, 113, 3, 1, blend(glow, GLOW, 0.3));
+    }
+    match subject {
+        Subject::Moto => car.motorcycle(false),
+        Subject::Cycle => car.motorcycle(true),
+        Subject::Utility => car.utility(),
+        Subject::Classic => car.coupe(true),
+        _ => car.coupe(false),
+    }
+}
+impl Profile<'_> {
+    fn shape<const N: usize>(&self, points: [(i32, i32); N], color: Color) {
+        self.c
+            .poly(points.map(|(u, v)| (u + self.offset, v)), color);
+    }
+    fn line(&self, x: i32, y: i32, u: i32, v: i32, w: i32, color: Color) {
+        self.c
+            .stroke((x + self.offset, y), (u + self.offset, v), w, color);
+    }
+    fn wheel(&self, x: i32, y: i32, r: i32, cycle: bool) {
+        let x = x + self.offset;
+        for (radius, color) in [(r + 1, self.dark), (r, INK), (r - 5, STEEL), (r - 7, INK)] {
+            self.c.oval(x, y, radius, radius, color);
+        }
+        for i in 0..self.spokes {
+            let angle = i as f32 * std::f32::consts::TAU / f32::from(self.spokes);
+            let pos = |a: f32, r: i32| {
+                (
+                    x + (a.sin() * r as f32).round() as i32,
+                    y + (a.cos() * r as f32).round() as i32,
+                )
+            };
+            self.c.poly(
+                [
+                    pos(angle, 3),
+                    pos(angle + 0.27, r - 6),
+                    pos(angle + 0.43, r - 6),
+                    pos(angle + 0.27, 3),
+                ],
+                if cycle { STEEL } else { GLOW },
+            );
+        }
+        self.c.oval(x, y, 4, 4, STEEL);
+        self.c.oval(x, y, 2, 2, self.body);
+    }
+
+    fn coupe(&self, classic: bool) {
+        let (light, body, mid, dark) = (self.light, self.body, self.mid, self.dark);
+        if classic {
+            self.shape(
+                [
+                    (653, 243),
+                    (696, 239),
+                    (726, 212),
+                    (773, 211),
+                    (809, 237),
+                    (890, 242),
+                    (899, 250),
+                    (899, 276),
+                    (649, 276),
+                    (649, 253),
+                ],
+                body,
+            );
+            self.shape([(705, 238), (729, 215), (739, 215), (736, 237)], INK);
+            self.shape([(741, 237), (744, 215), (771, 215), (799, 236)], INK);
+            self.shape([(743, 232), (746, 216), (767, 216), (783, 228)], self.glass);
+            self.shape([(651, 245), (896, 242), (899, 248), (656, 250)], light);
+            self.shape([(651, 251), (898, 247), (899, 264), (649, 270)], mid);
+            self.shape([(645, 265), (899, 261), (899, 274), (651, 275)], dark);
+            self.line(648, 260, 899, 256, 2, INK);
+            self.line(721, 224, 728, 218, 2, GLOW);
+            self.line(649, 252, 663, 252, 4, LAMP);
+            self.line(885, 247, 900, 247, 5, GLOW);
+            self.line(722, 266, 829, 264, 3, STEEL);
+        } else {
+            self.shape(
+                [
+                    (646, 244),
+                    (690, 235),
+                    (724, 217),
+                    (777, 215),
+                    (828, 237),
+                    (881, 244),
+                    (903, 256),
+                    (908, 276),
+                    (648, 276),
+                    (642, 258),
+                ],
+                body,
+            );
+            self.shape(
+                [
+                    (647, 244),
+                    (685, 235),
+                    (723, 216),
+                    (777, 214),
+                    (829, 236),
+                    (877, 242),
+                    (886, 247),
+                    (824, 240),
+                    (776, 218),
+                    (725, 220),
+                    (688, 240),
+                ],
+                light,
+            );
+            self.shape([(692, 238), (726, 220), (776, 219), (817, 237)], INK);
+            self.shape([(711, 234), (729, 221), (754, 221), (739, 234)], self.glass);
+            self.shape(
+                [(753, 234), (761, 221), (775, 221), (807, 235)],
+                blend(self.glass, INK, 0.46),
+            );
+            self.shape([(748, 238), (756, 218), (760, 218), (756, 238)], body);
+            self.shape([(770, 220), (776, 220), (818, 237), (808, 237)], self.glass);
+            self.shape(
+                [
+                    (647, 245),
+                    (681, 240),
+                    (733, 248),
+                    (829, 240),
+                    (881, 244),
+                    (899, 255),
+                    (829, 251),
+                    (716, 260),
+                    (644, 254),
+                ],
+                light,
+            );
+            self.shape(
+                [
+                    (643, 252),
+                    (702, 246),
+                    (743, 256),
+                    (815, 246),
+                    (865, 246),
+                    (902, 256),
+                    (907, 276),
+                    (649, 276),
+                ],
+                mid,
+            );
+            self.shape(
+                [
+                    (666, 265),
+                    (690, 250),
+                    (727, 255),
+                    (812, 248),
+                    (773, 265),
+                    (710, 272),
+                ],
+                body,
+            );
+            self.shape(
+                [
+                    (706, 251),
+                    (736, 255),
+                    (804, 250),
+                    (756, 263),
+                    (709, 269),
+                    (733, 258),
+                ],
+                dark,
+            );
+            self.shape(
+                [
+                    (658, 272),
+                    (744, 267),
+                    (783, 261),
+                    (827, 247),
+                    (814, 266),
+                    (894, 267),
+                    (899, 277),
+                    (651, 277),
+                ],
+                dark,
+            );
+            self.shape(
+                [(707, 271), (771, 266), (803, 258), (792, 269), (710, 275)],
+                INK,
+            );
+            self.shape([(775, 268), (801, 263), (817, 252), (815, 268)], light);
+            self.shape(
+                [(870, 263), (884, 260), (904, 263), (907, 272), (875, 272)],
+                INK,
+            );
+            self.shape([(874, 247), (889, 248), (900, 255), (883, 254)], INK);
+            self.shape([(881, 249), (892, 250), (899, 254), (886, 253)], GLOW);
+            self.shape([(649, 245), (671, 246), (663, 253), (642, 252)], INK);
+            self.line(644, 249, 663, 249, 3, LAMP);
+            self.line(707, 243, 720, 243, 2, dark);
+            self.line(802, 238, 797, 233, 3, INK);
+            self.line(791, 233, 802, 233, 4, body);
+            self.line(664, 241, 655, 230, 3, INK);
+            self.line(640, 230, 684, 230, 4, body);
+            self.line(641, 228, 681, 228, 1, light);
+            self.line(655, 276, 906, 276, 3, INK);
+            self.line(710, 278, 833, 278, 1, light);
+            self.line(895, 276, 911, 276, 3, light);
+        }
+        if let Some(stripe) = self.accent {
+            self.shape(
+                [
+                    (646, 244),
+                    (686, 244),
+                    (760, 248),
+                    (883, 244),
+                    (897, 249),
+                    (774, 252),
+                    (690, 248),
+                    (646, 249),
+                ],
+                stripe,
+            );
+            self.line(717, 271, 817, 268, 3, stripe);
+        }
+        for x in [687, 854] {
+            self.wheel(x, 271, 22, false);
+        }
+    }
+
+    fn utility(&self) {
+        let (light, body, mid, dark) = (self.light, self.body, self.mid, self.dark);
+        self.shape(
+            [
+                (653, 227),
+                (724, 227),
+                (724, 204),
+                (788, 204),
+                (818, 227),
+                (885, 231),
+                (895, 244),
+                (895, 269),
+                (653, 269),
+            ],
+            body,
+        );
+        self.shape([(728, 208), (747, 208), (747, 226), (728, 226)], INK);
+        self.shape([(753, 208), (786, 208), (809, 226), (753, 226)], INK);
+        self.shape([(755, 211), (783, 211), (796, 222), (755, 218)], self.glass);
+        self.line(653, 228, 818, 228, 3, light);
+        self.line(818, 228, 884, 232, 3, light);
+        self.shape([(653, 243), (895, 239), (895, 271), (653, 271)], mid);
+        self.shape(
+            [(651, 252), (732, 253), (895, 250), (895, 271), (651, 271)],
+            dark,
+        );
+        self.line(723, 228, 723, 256, 2, dark);
+        self.line(754, 234, 762, 234, 2, INK);
+        self.line(731, 265, 808, 265, 4, STEEL);
+        self.line(652, 233, 652, 246, 6, LAMP);
+        self.line(880, 235, 891, 237, 5, GLOW);
+        if let Some(stripe) = self.accent {
+            self.line(656, 244, 894, 240, 5, stripe);
+        }
+        for x in [690, 849] {
+            self.wheel(x, 267, 27, false);
+        }
+    }
+
+    fn motorcycle(&self, bicycle: bool) {
+        let (light, body, mid, dark) = (self.light, self.body, self.mid, self.dark);
+        self.wheel(703, 264, 30, true);
+        self.wheel(846, 264, 30, true);
+        self.line(703, 264, 770, 266, 6, dark);
+        self.line(703, 264, 747, 223, 4, body);
+        self.line(747, 223, 770, 266, 5, body);
+        self.line(770, 266, 817, 213, 5, body);
+        self.line(747, 223, 817, 213, 4, light);
+        self.line(813, 204, 846, 264, 6, light);
+        self.line(801, 202, 816, 205, 4, INK);
+        self.line(812, 201, 796, 192, 2, INK);
+        self.line(795, 191, 802, 191, 5, body);
+        if bicycle {
+            self.line(742, 221, 735, 208, 4, INK);
+            self.line(722, 208, 749, 208, 5, INK);
+            self.line(761, 256, 779, 276, 3, STEEL);
+            self.line(778, 276, 786, 276, 4, STEEL);
+            return;
+        }
+        self.shape(
+            [
+                (684, 209),
+                (729, 215),
+                (760, 220),
+                (784, 202),
+                (817, 208),
+                (831, 196),
+                (848, 219),
+                (806, 245),
+                (790, 272),
+                (747, 269),
+                (730, 232),
+                (703, 225),
+            ],
+            body,
+        );
+        self.shape(
+            [
+                (683, 207),
+                (705, 203),
+                (738, 216),
+                (760, 216),
+                (787, 201),
+                (802, 202),
+                (770, 225),
+                (719, 221),
+            ],
+            INK,
+        );
+        self.shape([(710, 218), (758, 224), (747, 242), (732, 231)], dark);
+        self.shape(
+            [(774, 219), (787, 205), (802, 204), (821, 213), (801, 211)],
+            light,
+        );
+        self.shape([(828, 198), (815, 186), (831, 191), (846, 211)], INK);
+        self.shape(
+            [
+                (735, 234),
+                (789, 225),
+                (775, 239),
+                (820, 226),
+                (785, 266),
+                (747, 266),
+            ],
+            mid,
+        );
+        self.shape(
+            [(792, 229), (834, 221), (812, 245), (797, 262), (759, 265)],
+            light,
+        );
+        self.shape([(774, 255), (799, 236), (807, 234), (795, 245)], dark);
+        self.shape([(733, 249), (772, 254), (756, 272), (722, 255)], INK);
+        self.shape(
+            [(696, 243), (760, 260), (764, 266), (719, 261), (686, 249)],
+            STEEL,
+        );
+        self.line(684, 245, 703, 250, 5, GLOW);
+        self.line(691, 211, 700, 215, 4, LAMP);
+        self.line(831, 212, 845, 216, 4, GLOW);
+        if let Some(stripe) = self.accent {
+            self.line(784, 216, 820, 221, 5, stripe);
+            self.line(767, 259, 800, 243, 4, stripe);
+        }
+        self.line(816, 235, 832, 231, 5, body);
+        self.line(830, 231, 851, 232, 5, body);
+    }
+}

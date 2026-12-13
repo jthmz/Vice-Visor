@@ -14,6 +14,7 @@ const MAX_RECORD: usize = 16 * MIB;
 const ENTRY_LIMIT: usize = 65536;
 const BATCH: usize = 64;
 const MAX_FILES: usize = 125 * GIB;
+const SMART: u8 = 6;
 
 // Out-of-range sentinel registers the callbacks even for an initial Off.
 // Its low byte reads as Off until the first configure call.
@@ -99,10 +100,11 @@ fn hint() -> Option<String> {
     }
     if automatic(value) {
         let gib = limit_for(value) / GIB;
+        let name = if value == SMART { "Smart" } else { "Auto" };
         return Some(if gib == 0 {
-            "Auto waiting for RAM".into()
+            format!("{name} waiting for RAM")
         } else {
-            format!("Auto {gib} GiB files")
+            format!("{name} {gib} GiB files")
         });
     }
     let (at, reads, hits, returned) = (*BASELINE.lock().unwrap_or_else(|e| e.into_inner()))?;
@@ -123,13 +125,14 @@ fn selected() -> u8 {
 }
 
 fn automatic(value: u8) -> bool {
-    matches!(value, 4 | 5)
+    matches!(value, 4 | 5 | SMART)
 }
 
 fn preset(value: u8) -> (u8, usize) {
     match value {
         1 | 2 => (value, 0),
         4 | 5 => (1 + (value & 1), MAX_FILES),
+        SMART => (1, MAX_FILES),
         16 | 17 | 32 | 33 | 64 | 65 | 128 | 129 => {
             (1 + (value & 1), (usize::from(value & !1) - 3) * GIB)
         }
@@ -179,6 +182,9 @@ pub(crate) fn status() -> String {
     }
     let cap = limit_for(value) / MIB;
     if cap == 0 {
+        if value == SMART {
+            return "Smart waiting for memory. Base cache active.".into();
+        }
         if automatic(value) {
             return "Auto waiting for memory. Base cache active.".into();
         }
@@ -187,7 +193,9 @@ pub(crate) fn status() -> String {
     let used = USED.load(Relaxed) / MIB;
     let reused = REUSED.load(Relaxed) >> 20;
     let rate = HITS.load(Relaxed).saturating_mul(100) / READS.load(Relaxed).max(1);
-    let label = if automatic(value) {
+    let label = if value == SMART {
+        "Smart files"
+    } else if automatic(value) {
         "Auto files"
     } else {
         "Files"
@@ -384,6 +392,52 @@ pub(super) fn key(r: &Request) -> Option<Key> {
 
 type Bytes = Arc<Vec<u8>>;
 
+// Only Smart uses this second-touch filter, and only when admitting a
+// completed read would displace another entry. Keep exact identities, never
+// file handles, buffers or addresses. A collision only forgets a prediction.
+const HISTORY: usize = 512;
+
+#[derive(Default)]
+struct Admission {
+    slots: Vec<Option<Key>>,
+    epoch: u64,
+    cold: u8,
+}
+
+fn lane_hash(key: Key) -> u64 {
+    (key.offset ^ key.generation).wrapping_mul(0x9e3779b97f4a7c15)
+}
+
+impl Admission {
+    fn allow(&mut self, key: Key, epoch: u64) -> bool {
+        if self.slots.is_empty() {
+            if self.slots.try_reserve_exact(HISTORY).is_err() {
+                return true; // Fall back to ordinary Auto admission.
+            }
+            self.slots.resize(HISTORY, None);
+        }
+        if self.epoch != epoch {
+            self.epoch = epoch;
+            self.slots.fill(None);
+            self.cold = 0;
+        }
+        // The top bits select the lane. Use the next bits within it.
+        let shift = 64 - LANES.ilog2() - HISTORY.ilog2();
+        let slot = &mut self.slots[(lane_hash(key) >> shift) as usize & (HISTORY - 1)];
+        if *slot == Some(key) {
+            *slot = None;
+            return true;
+        }
+        // Give new scenery some space even when the stream never repeats.
+        self.cold = self.cold.wrapping_add(1);
+        if self.cold.is_multiple_of(8) {
+            return true;
+        }
+        *slot = Some(key);
+        false
+    }
+}
+
 #[derive(Default)]
 struct Lane {
     used: usize,
@@ -391,6 +445,7 @@ struct Lane {
     items: HashMap<Key, (Bytes, bool)>,
     recent: std::collections::HashSet<Key>,
     epoch: u64,
+    admission: Admission,
 }
 
 impl Lane {
@@ -413,6 +468,9 @@ impl Lane {
     // Bounded work even when many recently used small records precede a
     // large request. Skip the insertion if making room would stall a worker.
     fn trim(&mut self, target: usize, adding: bool, retired: &mut Vec<Bytes>) {
+        if !adding && !self.admission.slots.is_empty() {
+            self.admission = Admission::default();
+        }
         for _ in 0..BATCH {
             if self.used <= target && (!adding || self.items.len() < ENTRY_LIMIT) {
                 break;
@@ -440,9 +498,22 @@ impl Lane {
         }
     }
 
-    fn insert(&mut self, key: Key, value: &Bytes, cap: usize, retired: &mut Vec<Bytes>) {
+    fn insert(
+        &mut self,
+        key: Key,
+        value: &Bytes,
+        cap: usize,
+        smart: Option<u64>,
+        retired: &mut Vec<Bytes>,
+    ) {
         let cost = value.capacity();
         if cost == 0 || cost > cap || self.used > cap || self.items.contains_key(&key) {
+            return;
+        }
+        if let Some(epoch) = smart
+            && (self.used > cap - cost || self.items.len() == ENTRY_LIMIT)
+            && !self.admission.allow(key, epoch)
+        {
             return;
         }
         self.trim(cap - cost, true, retired);
@@ -461,7 +532,7 @@ impl Lane {
 }
 
 fn lane(key: Key) -> &'static Mutex<Lane> {
-    let n = (key.offset ^ key.generation).wrapping_mul(0x9e3779b97f4a7c15);
+    let n = lane_hash(key);
     &BANK.get_or_init(|| std::array::from_fn(|_| Mutex::default()))
         [(n >> (64 - LANES.ilog2())) as usize]
 }
@@ -484,7 +555,9 @@ pub(super) fn put(key: Key, bytes: Bytes) {
     let mut retired = Vec::new();
     let mut slot = lane(key).lock().unwrap_or_else(|e| e.into_inner());
     let before = slot.used;
-    slot.insert(key, &bytes, limit() / LANES, &mut retired);
+    let value = selected();
+    let smart = (value == SMART).then(|| GENERATION.load(Relaxed));
+    slot.insert(key, &bytes, limit_for(value) / LANES, smart, &mut retired);
     if slot.used >= before {
         USED.fetch_add(slot.used - before, Relaxed);
     } else {
@@ -550,7 +623,8 @@ mod tests {
     fn presets_share_the_same_reserve_and_honor_host_limits() {
         assert_eq!(preset(4), (1, MAX_FILES));
         assert_eq!(preset(5), (2, MAX_FILES));
-        assert!(automatic(4) && automatic(5));
+        assert_eq!(preset(SMART), (1, MAX_FILES));
+        assert!(automatic(4) && automatic(5) && automatic(SMART));
         for gib in [16u8, 32, 64, 128] {
             assert!(!automatic(gib) && !automatic(gib + 1));
             let extra = (gib as usize - 3) * GIB;
@@ -632,12 +706,13 @@ mod tests {
                 record(n),
                 &Arc::new(vec![n as u8; 4096]),
                 8192,
+                None,
                 &mut retired,
             );
         }
         assert_eq!(bank.used, 8192);
         let held = bank.get(record(1)).unwrap();
-        bank.insert(record(3), &Arc::new(vec![3; 4096]), 8192, &mut retired);
+        bank.insert(record(3), &Arc::new(vec![3; 4096]), 8192, None, &mut retired);
         assert!(bank.recent.contains(&record(2)));
         assert!(bank.get(record(2)).is_none());
         assert!(!bank.recent.contains(&record(2)));
@@ -647,6 +722,79 @@ mod tests {
         assert_eq!(bank.used, 0);
         assert!(bank.items.is_empty() && bank.queue.is_empty());
         assert_eq!(held.as_slice(), &[1; 4096]);
+    }
+
+    #[test]
+    fn smart_reuses_a_loop_without_retaining_every_passing_block() {
+        fn drive(smart: Option<u64>, capacity: usize, reverse: bool) -> [usize; 4] {
+            let mut lane = Lane::default();
+            let mut hits = [0; 4];
+            let cap = capacity * 4096;
+            for (lap, count) in hits.iter_mut().enumerate() {
+                for i in 0..20 {
+                    let n = if reverse && lap % 2 == 1 { 19 - i } else { i };
+                    let key = record(n);
+                    if let Some(data) = lane.get(key) {
+                        assert_eq!(data.as_slice(), &[n as u8; 4096]);
+                        *count += 1;
+                    } else {
+                        let data = Arc::new(vec![n as u8; 4096]);
+                        lane.insert(key, &data, cap, smart, &mut Vec::new());
+                    }
+                    assert!(lane.used <= cap);
+                }
+            }
+            if capacity >= 20 || smart.is_none() {
+                assert!(lane.admission.slots.is_empty());
+            }
+            hits
+        }
+        let smart = drive(Some(1), 13, false);
+        let auto = drive(None, 13, false);
+        println!("Four 20-block laps, capacity 13. Auto {auto:?}, Smart {smart:?}");
+        assert_eq!(auto, [0; 4]);
+        assert_eq!(smart, [0, 13, 12, 5]);
+        for policy in [None, Some(1)] {
+            assert_eq!(drive(policy, 20, false), [0, 20, 20, 20]);
+        }
+        // On a U-turn ordinary Auto already holds the last 13 consecutive blocks.
+        assert_eq!(drive(None, 13, true)[1], 13);
+        assert_eq!(drive(Some(1), 13, true)[1], 6);
+    }
+
+    #[test]
+    fn smart_history_is_bounded_and_respects_file_preset_and_pressure_changes() {
+        let mut lane = Lane::default();
+        let mut retired = Vec::new();
+        let data = Arc::new(vec![1; 4096]);
+        let mut offer = |bank: &mut Lane, key, epoch| {
+            bank.insert(key, &data, 4096, Some(epoch), &mut retired);
+        };
+        offer(&mut lane, record(0), 1);
+        assert!(lane.admission.slots.is_empty());
+        for n in 1..8 {
+            offer(&mut lane, record(n), 1);
+            assert!(lane.items.contains_key(&record(0)));
+        }
+        offer(&mut lane, record(8), 1);
+        assert!(lane.items.contains_key(&record(8)));
+        offer(&mut lane, record(9), 1);
+        offer(&mut lane, record(9), 2);
+        assert!(lane.items.contains_key(&record(8)));
+        let reopened = Key { generation: 2, ..record(9) };
+        offer(&mut lane, reopened, 2);
+        assert!(lane.items.contains_key(&record(8)));
+        offer(&mut lane, reopened, 2);
+        assert!(lane.items.contains_key(&reopened));
+        assert!(lane.get(record(9)).is_none());
+        for n in 10..5000 {
+            offer(&mut lane, record(n), 2);
+            assert_eq!(lane.used, 4096);
+        }
+        assert_eq!(lane.admission.slots.len(), HISTORY);
+        lane.trim(0, false, &mut retired);
+        assert_eq!(lane.used, 0);
+        assert!(lane.items.is_empty() && lane.admission.slots.is_empty());
     }
 
     fn wait_for(ok: impl Fn() -> bool) {
@@ -684,7 +832,7 @@ mod tests {
                             continue;
                         }
                     }
-                    slot.insert(key, &data, cap, &mut Vec::new());
+                    slot.insert(key, &data, cap, None, &mut Vec::new());
                     assert!(slot.used <= cap);
                 }
             }
@@ -957,6 +1105,10 @@ mod tests {
         assert!(status().starts_with("Auto"));
         configure(5);
         assert_eq!(archive_stats().preset, 5);
+        configure(SMART);
+        assert_eq!(archive_stats().preset, SMART);
+        assert!(hint().is_some_and(|msg| msg.starts_with("Smart")));
+        assert!(status().starts_with("Smart"));
         configure(0);
         wait_for(|| USED.load(Relaxed) == 0);
         let disabled = archive_stats();

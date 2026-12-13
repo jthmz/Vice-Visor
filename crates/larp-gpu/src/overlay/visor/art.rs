@@ -1,66 +1,84 @@
-//! Small original illustrations, in logical pixels. The horizon sits
-//! behind the wordmark and dissolves into the two edges of the header.
-use super::{Canvas, Color, blend, palette};
+//! Original vector artwork for F10. Nothing is loaded from the game.
+use super::icons::{self, Icon};
+use super::{Canvas, Color, Style, Subject, blend};
+
+const INK: Color = [10, 12, 34];
 
 fn palm(c: &Canvas, x: i32, y: i32, lean: i32, ink: Color) {
     let b = x + lean;
-    c.poly([(x, y), (x + 3, y), (b + 4, 85), (b - 3, 85)], ink);
+    c.poly([(x, y), (x + 2, y), (b + 4, 86), (b - 3, 86)], ink);
     for d in [-1, 1] {
-        let pts = |a: i32, h: i32| (x + d * a, y + h);
+        let p = |a: i32, h: i32| (x + d * a, y + h);
         c.poly(
             [
-                pts(0, 0),
-                pts(9, -9),
-                pts(22, -9),
-                pts(32, -2),
-                pts(20, -5),
-                pts(17, -3),
-                pts(17, -5),
-                pts(11, -3),
-                pts(7, -3),
+                p(0, 0),
+                p(9, -9),
+                p(22, -9),
+                p(32, -2),
+                p(20, -5),
+                p(17, -3),
+                p(17, -5),
+                p(11, -3),
+                p(7, -3),
             ],
             ink,
         );
         c.poly(
             [
-                pts(0, 0),
-                pts(13, -1),
-                pts(24, 5),
-                pts(31, 16),
-                pts(21, 8),
-                pts(22, 12),
-                pts(16, 7),
-                pts(15, 10),
-                pts(10, 5),
+                p(0, 0),
+                p(13, -1),
+                p(24, 5),
+                p(31, 16),
+                p(21, 8),
+                p(22, 12),
+                p(16, 7),
+                p(15, 10),
+                p(10, 5),
             ],
             ink,
         );
         c.poly(
             [
-                pts(0, 0),
-                pts(8, 3),
-                pts(14, 14),
-                pts(14, 26),
-                pts(9, 15),
-                pts(9, 19),
-                pts(5, 9),
+                p(0, 0),
+                p(8, 3),
+                p(14, 14),
+                p(14, 26),
+                p(9, 15),
+                p(9, 19),
+                p(5, 9),
             ],
             ink,
         );
-        c.poly([pts(0, 0), pts(1, -10), pts(14, -19), pts(5, -8)], ink);
+        c.poly([p(0, 0), p(1, -10), p(14, -19), p(5, -8)], ink);
     }
 }
 
-pub(super) fn banner(c: &mut Canvas) {
-    let p = palette();
+fn glint(c: &Canvas, x: i32, y: i32, color: Color) {
+    c.poly(
+        [
+            (x - 4, y),
+            (x - 1, y - 1),
+            (x, y - 5),
+            (x + 1, y - 1),
+            (x + 4, y),
+            (x + 1, y + 1),
+            (x, y + 5),
+            (x - 1, y + 1),
+        ],
+        color,
+    );
+}
+
+pub(super) fn banner(c: &Canvas, s: Style) {
+    let p = s.p;
     let ink = [12, 16, 38];
-    let sky = [46, 37, 100];
+    let sky = blend(s.sky, ink, 0.26);
     c.rect(0, 0, 952, 86, ink);
     for i in 0..43 {
         let tint = if i < 32 {
-            blend(sky, [236, 99, 145], (i as f32 / 32.).powi(2))
+            blend(sky, blend(s.dusk, sky, 0.07), (i as f32 / 32.).powi(2))
         } else {
-            blend([73, 53, 130], ink, (i - 32) as f32 / 11.)
+            blend(s.sky, ink, (i - 32) as f32 / 11.)
         };
         c.rect(209, i * 2, 534, 2, tint);
     }
@@ -84,7 +102,7 @@ pub(super) fn banner(c: &mut Canvas) {
             43 + i,
             2 * radius,
             1,
-            blend([255, 225, 144], [255, 88, 126], (i + 32) as f32 / 56.),
+            blend(s.sun, s.dusk, (i + 32) as f32 / 56.),
         );
     }
     for i in 0..7 {
@@ -93,7 +111,7 @@ pub(super) fn banner(c: &mut Canvas) {
             66 + i * 3,
             41 - i * 4,
             1,
-            [224, 112, 163],
+            blend(s.dusk, s.sun, 0.17),
         );
     }
     for (i, h) in [
@@ -130,7 +148,7 @@ pub(super) fn banner(c: &mut Canvas) {
     for i in 0..90 {
         for y in 0..11 {
             let t = (i as f32 / 90.).powi(2);
-            let color = blend(ink, blend(sky, [158, 76, 135], y as f32 / 11.), t);
+            let color = blend(ink, blend(sky, blend(s.dusk, sky, 0.47), y as f32 / 11.), t);
             c.rect(209 + i * 2, y * 8, 2, 8.min(86 - y * 8), color);
             c.rect(741 - i * 2, y * 8, 2, 8.min(86 - y * 8), color);
         }
@@ -142,12 +160,12 @@ pub(super) fn banner(c: &mut Canvas) {
     }
     for i in 0..7 {
         let dx = i * 7;
-        let tint = blend([239, 101, 153], ink, 0.18 + i as f32 / 9.);
+        let tint = blend(s.dusk, ink, 0.18 + i as f32 / 9.);
         c.rect(433 - dx, 68 + i * 2, 21 + i * 2, 1, tint);
         c.rect(522 + dx, 68 + i * 2, 18 + i * 2, 1, tint);
     }
     // Twin angled V's.
-    for (x, color) in [(23, [78, 237, 196]), (44, [255, 131, 154])] {
+    for (x, color) in [(23, s.wordmark()), (44, [255, 131, 154])] {
         c.poly(
             [
                 (x, 28),
@@ -163,177 +181,159 @@ pub(super) fn banner(c: &mut Canvas) {
     }
 }
 
-/// A generic coupe for the vehicle category. The menu never loads model
-/// data or textures to show this illustration.
-fn coupe(c: &Canvas) {
-    let p = palette();
-    let dark = p.bg;
-    let light = p.accent;
-    let mid = blend(dark, light, 0.55);
-    for j in 0..4 {
-        c.rect(645 + 6 * j, 392 + 6 * j, 265 - 12 * j, 1, p.surface_hover);
-    }
-    c.tile(665, 391, 226, 4, 2, dark);
-    c.poly(
-        [
-            (666, 361),
-            (702, 355),
-            (733, 340),
-            (788, 339),
-            (833, 357),
-            (872, 363),
-            (887, 372),
-            (888, 384),
-            (879, 387),
-            (677, 387),
-            (664, 380),
-        ],
-        mid,
-    );
-    c.poly(
-        [
-            (666, 361),
-            (702, 355),
-            (733, 340),
-            (788, 339),
-            (833, 357),
-            (872, 363),
-            (887, 372),
-            (813, 366),
-            (737, 377),
-            (705, 365),
-            (666, 367),
-        ],
-        light,
-    );
-    c.poly([(704, 358), (737, 343), (754, 343), (754, 357)], dark);
-    c.poly([(760, 343), (787, 343), (823, 357), (757, 357)], dark);
-    c.poly([(732, 374), (810, 367), (787, 378), (722, 383)], dark);
-    c.rect(658, 356, 33, 4, light);
-    c.rect(667, 365, 15, 5, [255, 117, 149]);
-    c.poly([(866, 366), (880, 367), (887, 373), (874, 372)], p.fg);
-    for x in [703, 848] {
-        for (r, col) in [
-            (17, dark),
-            (12, p.fg_muted),
-            (10, p.surface),
-            (5, p.fg),
-            (3, mid),
-        ] {
-            c.tile(x - r, 381 - r, 2 * r, 2 * r, r, col);
-        }
-    }
-}
-
-fn glint(c: &Canvas, x: i32, y: i32, color: Color) {
-    c.poly(
-        [
-            (x - 5, y),
-            (x - 1, y - 1),
-            (x, y - 6),
-            (x + 1, y - 1),
-            (x + 5, y),
-            (x + 1, y + 1),
-            (x, y + 6),
-            (x - 1, y + 1),
-        ],
-        color,
-    );
-}
-
-/// Keep the accent and foreground from the player's theme. The soft
-/// highlights and the angled end caps leave the label area uncluttered.
-pub(super) fn selection(c: &Canvas, y: i32, ht: i32) {
-    let p = palette();
-    c.tile(18, y, 586, ht, 6, p.accent);
-    let edge = blend(p.accent, p.fg, 0.28);
+/// Bright active band with a specular wipe only during focus changes.
+pub(super) fn selection(c: &Canvas, s: Style, y: i32, ht: i32) {
+    let p = s.p;
+    let edge = blend(p.accent, p.fg, 0.30);
+    c.tile(18, y, 586, ht, 7, p.accent);
+    c.tile(574, y, 30, ht, 7, edge);
     for i in 0..72 {
-        let x = 25 + i * 8;
-        c.rect(x, y, 8, ht, blend(p.accent, edge, (i as f32 / 72.).powi(2)));
+        let t = i as f32 / 71.;
+        let col = blend(p.accent, edge, t * t);
+        let wave = (1. - ((i - [-8, 17, 44, 69, 86][s.frame as usize]) as f32 / 10.).abs()).max(0.);
+        c.rect(25 + i * 8, y, 8, ht, blend(col, p.fg, 0.37 * wave));
     }
-    c.tile(596, y, 8, ht, 5, edge);
-    for (x, d) in [(18, 1), (604, -1)] {
-        c.tile(
-            x.min(x + d * 7),
-            y + 4,
-            7,
-            ht - 8,
-            2,
-            if d == 1 { p.accent } else { edge },
+    c.rect(26, y, 569, 1, blend(p.accent, p.fg, 0.48));
+}
+
+/// Illustration built from geometry, never a capture of a game model.
+pub(super) fn scene(c: &Canvas, s: Style, subject: Subject) {
+    use Subject::*;
+    // Frame the model on an illuminated floor with a receding grid.
+    let edge = blend(INK, s.sky, 0.34);
+    let haze = blend(s.sky, s.dusk, 0.56);
+    c.tile(620, 146, 314, 178, 12, edge);
+    for i in 0..95 {
+        let t = i as f32 / 94.;
+        let tint = blend(edge, haze, t * t);
+        c.rect(620, 158 + i, 314, 1, tint);
+    }
+    for i in 0..30 {
+        c.rect(
+            631 + i * 197 % 291,
+            153 + i * 59 % 70,
+            1 + i % 2,
+            1,
+            [204, 195, 245],
         );
     }
-    c.rect(27, y, 567, 1, blend(p.accent, p.fg, 0.45));
+    for i in 0..4 {
+        let y = 167 + 14 * i;
+        c.poly(
+            [(818 + i * 13, y), (908, y), (886, y + 2)],
+            blend(edge, s.dusk, 0.16 + 0.07 * i as f32),
+        );
+    }
+    for dy in -45i32..45 {
+        if dy > 0 && dy % 7 < 2 {
+            continue;
+        }
+        let r = ((45 * 45 - dy * dy) as f32).sqrt().round() as i32;
+        c.rect(
+            819 - r,
+            204 + dy,
+            r * 2,
+            1,
+            blend(s.sun, s.dusk, (dy + 45) as f32 / 90.),
+        );
+    }
+    for i in 0..44 {
+        let x = 620 + 7 * i;
+        let h = 7 + i * 19 % 22 + (i - 21i32).abs() / 2;
+        let color = blend(INK, s.sky, 0.6);
+        c.rect(x, 251 - h, 8, h + 2, color);
+        c.rect(x + 2, 248 - h, 4, 3, color);
+        c.rect(x + 2, 254 - h, 3, 2, blend(color, s.dusk, 0.57));
+    }
+    c.rect(620, 251, 314, 3, blend(s.dusk, s.sun, 0.18));
+    c.rect(620, 254, 314, 58, INK);
+    c.tile(620, 292, 314, 32, 12, INK);
+    for i in -5..=5 {
+        let end = 777 + i * 28;
+        c.poly(
+            [
+                (777 + i * 11, 254),
+                (778 + i * 11, 254),
+                (end + 2, 323),
+                (end, 323),
+            ],
+            edge,
+        );
+    }
+    for y in [257, 263, 272, 284, 301, 321] {
+        c.rect(625, y, 304, 1, edge);
+    }
+    match subject {
+        Coupe | Classic | Utility | Moto | Cycle => super::motors::draw(c, s, subject),
+        Sky => {}
+        Animal => wildlife(c, s),
+        Local | Props | Star | Map | None => {
+            let icon = match subject {
+                Local => Icon::Person,
+                Props => Icon::Box,
+                Star => Icon::Star,
+                _ => Icon::Place,
+            };
+            c.oval(777, 236, 49, 49, INK);
+            c.oval(777, 236, 46, 46, blend(edge, INK, 0.55));
+            icons::draw(c, icon, 777, 236, 3, s.sun, blend(edge, INK, 0.55));
+        }
+    }
+    glint(c, 681, 178, s.sun);
+    glint(c, 887, 201, blend(s.sun, s.dusk, 0.32));
 }
 
-pub(super) fn category(c: &Canvas, label: &str) {
-    let p = palette();
-    let pink = [255, 133, 157];
-    let teal = p.accent;
-    match label {
-        "Vehicles" => {
-            for i in 0..11 {
-                let width = 46 - (i - 6i32).pow(2);
-                c.rect(
-                    784 - width,
-                    327 + i * 5,
-                    width * 2,
-                    3,
-                    blend([255, 192, 130], pink, i as f32 / 10.),
-                );
-            }
-            coupe(c);
-            glint(c, 693, 343, teal);
-            glint(c, 856, 348, pink);
-        }
-        "Civilian NPCs" => {
-            for (x, y, col) in [(738, 359, pink), (816, 359, p.ok), (777, 343, teal)] {
-                c.tile(x - 16, y - 16, 32, 32, 16, col);
-                c.tile(x - 32, y + 20, 64, 42, 20, col);
-                c.rect(x - 32, y + 42, 64, 20, p.bg_elevated);
-            }
-        }
-        "Props" => {
-            for (x, y, ink) in [(742, 370, p.ok), (804, 370, pink), (773, 338, teal)] {
-                c.poly([(x, y - 13), (x + 27, y), (x, y + 13), (x - 27, y)], ink);
-                c.poly(
-                    [
-                        (x - 27, y + 2),
-                        (x - 1, y + 15),
-                        (x - 1, y + 45),
-                        (x - 27, y + 32),
-                    ],
-                    blend(ink, p.bg, 0.32),
-                );
-                c.poly(
-                    [
-                        (x + 27, y + 2),
-                        (x + 1, y + 15),
-                        (x + 1, y + 45),
-                        (x + 27, y + 32),
-                    ],
-                    blend(ink, p.bg, 0.6),
-                );
-            }
-        }
-        "Spawn favorites" => {
-            c.poly(
-                [
-                    (777, 326),
-                    (789, 353),
-                    (819, 355),
-                    (797, 376),
-                    (803, 405),
-                    (777, 390),
-                    (751, 405),
-                    (757, 376),
-                    (735, 355),
-                    (765, 353),
-                ],
-                [255, 193, 105],
-            );
-            glint(c, 721, 344, pink);
-            glint(c, 832, 371, teal);
-        }
-        _ => {}
+fn wildlife(c: &Canvas, s: Style) {
+    // An alligator crossing a sliver of moonlit water.
+    for i in 0..9 {
+        c.rect(
+            642 + 17 * i,
+            269 + 3 * i,
+            50 + 12 * (i % 3),
+            1,
+            blend(s.sky, s.dusk, i as f32 / 9.),
+        );
+    }
+    c.poly(
+        [
+            (628, 261),
+            (664, 249),
+            (702, 239),
+            (736, 231),
+            (754, 227),
+            (761, 218),
+            (773, 215),
+            (784, 225),
+            (837, 240),
+            (867, 239),
+            (883, 232),
+            (892, 231),
+            (911, 239),
+            (917, 248),
+            (905, 252),
+            (885, 258),
+            (829, 254),
+            (806, 257),
+            (792, 268),
+            (652, 268),
+        ],
+        INK,
+    );
+    for i in 0..6 {
+        let x = 654 + i * 14;
+        let y = 254 - i * 4;
+        c.poly([(x, y), (x + 4, y - 6), (x + 16, y)], INK);
+    }
+    c.poly([(784, 228), (836, 241), (868, 240), (830, 244)], s.dusk);
+    c.poly([(760, 226), (778, 227), (774, 231), (768, 232)], s.sun);
+    c.rect(770, 226, 2, 5, INK);
+    c.oval(891, 238, 3, 2, s.dusk);
+    c.poly(
+        [(795, 247), (838, 252), (906, 250), (870, 256), (826, 254)],
+        s.dusk,
+    );
+    for i in 0..8 {
+        let x = 833 + i * 8;
+        c.poly([(x, 251), (x + 4, 251), (x + 1, 255)], s.sun);
     }
 }

@@ -1,5 +1,6 @@
 //! Story-mode menus. Only confirmed items from the built-in catalog can spawn.
 mod catalog;
+pub(super) mod garage;
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -32,12 +33,16 @@ pub(super) struct Browser {
     confirm: Option<Model>,
     choice: Option<usize>,
     placement: [usize; 3],
+    garage: garage::Garage,
 }
 
 impl Browser {
     pub(super) fn load(ini: &Path) -> Self {
         let file = ini.with_file_name("ram-assist").join("spawn-favorites.txt");
-        let mut b = Browser::default();
+        let mut b = Browser {
+            garage: garage::Garage::load(ini),
+            ..Browser::default()
+        };
         if file.metadata().is_ok_and(|m| m.len() > 16 * 1024) {
             b.locked = true;
             return b;
@@ -59,9 +64,14 @@ impl Browser {
         b
     }
 
+    pub(super) fn busy(&self) -> bool {
+        self.confirm.is_some() || self.choice.is_some() || self.garage.editing()
+    }
+
     pub(super) fn cancel(&mut self) {
         self.confirm = None;
         self.choice = None;
+        self.garage.cancel();
     }
 
     fn toggle(&mut self, ini: &Path, m: Model) -> &'static str {
@@ -131,6 +141,7 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 #[derive(Clone, Copy)]
 enum Action {
     Open(Shelf),
+    Movies,
     Model(Model),
     Option(u32, &'static [&'static str]),
     Drive,
@@ -171,61 +182,25 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
     };
     match page {
         RIDE => {
-            return vec![
-                choice(
-                    "Primary paint",
-                    12,
-                    &[
-                        "Harbor Grey",
-                        "Mahogany",
-                        "Yellow Bird",
-                        "Pistachio Green",
-                        "Dark Blue",
-                        "Harbor Blue",
-                        "Pure Violet",
-                        "Pink",
-                    ],
-                    "Choose a paint finish for the vehicle you are driving. The game can save changes to owned vehicles.",
-                ),
-                choice(
-                    "Window tint",
-                    15,
-                    &[
-                        "Light Smoke",
-                        "Medium Smoke",
-                        "Deep Smoke",
-                        "Dark Smoke",
-                        "Cyan",
-                        "Purple",
-                    ],
-                    "Apply tint to the current vehicle. Some vehicles do not support every part.",
-                ),
-                choice(
-                    "Acceleration",
-                    13,
-                    &["Normal 1x", "Sport 2x", "Quick 5x"],
-                    "Adjust the current vehicle's power while driving. Pick Normal to reset. The boost ends when you leave.",
-                ),
-                choice(
-                    "Headlights",
-                    14,
-                    &["Normal", "On"],
-                    "Return to normal lighting or keep the headlights on.",
-                ),
-                choice(
-                    "Repair",
-                    10,
-                    &["Repair vehicle"],
-                    "Repair the vehicle in the driver's seat.",
-                ),
-                choice(
-                    "Wash",
-                    11,
-                    &["Wash vehicle"],
-                    "Remove exterior dirt from your vehicle.",
-                ),
-                drive,
-            ];
+            let mut list = Vec::new();
+            for i in [0, 7, 1, 2, 3, 4, 5, 6] {
+                let (name, op, options) = garage::FIELDS[i];
+                list.push(choice(name, op, options, garage::TIPS[i]));
+            }
+            list.push(choice(
+                "Repair",
+                10,
+                &["Repair vehicle"],
+                "Repair the vehicle in the driver's seat.",
+            ));
+            list.push(choice(
+                "Wash",
+                11,
+                &["Wash vehicle"],
+                "Remove exterior dirt from your vehicle.",
+            ));
+            list.push(drive);
+            return list;
         }
         WORLD => {
             return vec![
@@ -266,9 +241,19 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
     let mut rows = Vec::new();
     match b.shelf {
         Shelf::Main => {
-            for (kind, name) in [(1, "Vehicles"), (2, "Civilian NPCs"), (3, "Props")] {
-                rows.push(Item{name,value:format!("{} models",MODELS.iter().filter(|m|m.kind==kind).count()),help:"Choose a category, then a model. Confirm once more to spawn. Stand on foot in a clear, level area.",action:Action::Open(Shelf::Groups(kind))});
+            for (kind, name) in [
+                (1, "Vehicles"),
+                (2, "Civilian NPCs"),
+                (3, "Props"),
+                (4, "Wildlife"),
+            ] {
+                rows.push(Item{name,value:format!("{} models",MODELS.iter().filter(|m|m.kind==kind).count()),help:match kind {
+                    1=>"Choose a vehicle, then confirm placement. Press V on a model to customize it in the Garage.",
+                    4=>"Pick a predator or other animal. Use open space and check the distance first. The game controls its behavior.",
+                    _=>"Choose a category and model. Stand on foot in a clear area and confirm placement."
+                },action:Action::Open(Shelf::Groups(kind))});
             }
+            rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
             rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use F or controller Y on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
             for (i,(name,options,help)) in [
                 ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
@@ -324,7 +309,11 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 if b.shelf != Shelf::Saved && b.shelf != Shelf::Models(m.kind, m.group) {
                     continue;
                 }
-                rows.push(Item{name:m.name,value:m.group.into(),help:"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite.",action:Action::Model(m)});
+                rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
+                    1=>"Review placement with Enter or A. V opens this vehicle in the Garage studio. F or Y saves a favorite.",
+                    4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
+                    _=>"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite."
+                },action:Action::Model(m)});
             }
             if rows.is_empty() {
                 rows.push(Item {
@@ -357,6 +346,10 @@ fn back(s: &mut State) {
 
 pub(super) fn act(s: &mut State, a: u32) {
     let page = s.menu.page;
+    if page == GARAGE {
+        garage::act(s, a);
+        return;
+    }
     let b = &mut s.menu.spawn;
     let at = s.menu.cursor[page];
     let list = items(b, page);
@@ -368,9 +361,14 @@ pub(super) fn act(s: &mut State, a: u32) {
     if let Some(m) = b.confirm {
         b.confirm = None;
         if a & BACK == 0 && a & CONFIRM != 0 {
-            s.menu.note = visor::submit(m.kind, m.key, b.flags(m), m.name)
-                .err()
-                .map(String::from);
+            s.menu.note = visor::submit(
+                if m.kind == 4 { 2 } else { m.kind },
+                m.key,
+                b.flags(m),
+                m.name,
+            )
+            .err()
+            .map(String::from);
         }
         return;
     }
@@ -402,6 +400,13 @@ pub(super) fn act(s: &mut State, a: u32) {
         back(s);
         return;
     }
+    if a & STUDIO_KEY != 0
+        && let Action::Model(m) = row.action
+        && m.kind == 1
+    {
+        garage::draft(s, m);
+        return;
+    }
     if a & PIN != 0 {
         if let Action::Model(m) = row.action {
             s.menu.note = Some(b.toggle(&s.path, m).into());
@@ -426,6 +431,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             jump(s, shelf, 0);
         }
         Action::Model(m) => b.confirm = Some(m),
+        Action::Movies => garage::movies(s),
         Action::Option(op, _) => {
             b.choice = Some(match op {
                 SCENE.. => 0,
@@ -449,23 +455,28 @@ pub(super) fn keys(b: &Browser) -> &'static str {
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
     } else {
-        "Enter/A select   F/Y pin   Esc/B back   Left/Right page   S/X Spawn   R RAM assist"
+        "Enter/A select   F/Y pin   Esc/B back   G Garage   Q Recall   S/X Spawn   R RAM"
     }
 }
 
 pub(super) fn show(s: &State) {
     let page = s.menu.page;
+    if page == GARAGE {
+        garage::show(s);
+        return;
+    }
     let b = &s.menu.spawn;
     let list = items(b, page);
     let at = s.menu.cursor[page];
     let title = match page {
-        RIDE => "Vehicle / driver's seat",
+        RIDE => "Vehicle / Live studio",
         WORLD => "World / time and streets",
         PLAYER => "Player / current character",
         _ => match b.shelf {
             Shelf::Main => "Spawn / offline story mode",
             Shelf::Groups(1) => "Spawn / vehicles",
             Shelf::Groups(2) => "Spawn / civilians",
+            Shelf::Groups(4) => "Spawn / Wildlife",
             Shelf::Groups(_) => "Spawn / props",
             Shelf::Models(_, name) => name,
             Shelf::Saved => "Spawn / favorites",

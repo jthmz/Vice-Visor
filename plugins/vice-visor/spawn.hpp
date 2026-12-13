@@ -7,7 +7,7 @@ struct Request {
 };
 static_assert(sizeof(Request) == 24 && offsetof(Request, flags) == 16);
 
-int create(const Request& r, Ped p) {
+int create(const Request& r, Ped p, Entity* spawned = nullptr) {
     // Low bits choose forward / left / right. Bits 2-3 select spacing.
     const unsigned side = r.flags & 3;
     const unsigned space = (r.flags >> 2) & 3;
@@ -32,6 +32,7 @@ int create(const Request& r, Ped p) {
         default: return 5;
     }
     if (!accepted || !out.valid() || !ENTITY::DOES_ENTITY_EXIST(out)) return 2;
+    if (spawned) *spawned = out;
     // A spawn can yield across game frames. Recheck before taking the seat.
     if (enter) {
         if (local_player() != p || !PED::IS_PED_ON_FOOT(p) ||

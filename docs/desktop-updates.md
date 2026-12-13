@@ -4,6 +4,8 @@ The optional Windows shortcut starts your configured offline game. It checks the
 
 ## Install the shortcut
 
+For the Windows setup with a configured game and ViceHook, the [one-click installer](install.md) can install the runner, plugin and shortcut together. The manual shortcut option below is for an existing Vice Visor installation.
+
 Use the [Vice Visor build](../README.md#build-this-fork) with the [story plugin](spawn.md#install-the-story-plugin) already installed. This shortcut targets the standard **Americas Launcher** layout on Windows x64. Configure the game path in Americas Launcher first. Check that its `sources\vodka\target\release` folder contains your custom `vodka.exe`, `mods\ViceVisor.asi` and `mods\ViceHook.dll`. Any existing private runner or plugin changes should be backed up before opting in.
 
 Open PowerShell in the Vice Visor checkout and run

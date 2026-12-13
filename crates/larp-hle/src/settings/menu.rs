@@ -55,11 +55,15 @@ const CONTROLS_PAGE: usize = 2;
 const DRIVE: usize = 3;
 const ROUTES: usize = 4;
 const SPAWN: usize = 5;
-const RIDE: usize = 6;
-const WORLD: usize = 7;
-const PLAYER: usize = 8;
-const QUICK: usize = 9;
-const PAGE_COUNT: usize = 10;
+const GARAGE: usize = 6;
+const RIDE: usize = 7;
+const WORLD: usize = 8;
+const PLAYER: usize = 9;
+const QUICK: usize = 10;
+const PAGE_COUNT: usize = 11;
+pub const GARAGE_KEY: u32 = 0x1_0000;
+pub const RECALL_KEY: u32 = 0x2_0000;
+pub const STUDIO_KEY: u32 = 0x4_0000;
 pub const PIN: u32 = 0x400;
 pub const QUICK_KEY: u32 = 0x800;
 pub const ROUTE_KEY: u32 = 0x1000;
@@ -151,6 +155,8 @@ pub(super) struct Menu {
     routes: routes::Routes,
     spawn: spawn::Browser,
     last_tick: Option<Instant>,
+    sweep: Option<Instant>,
+    frame: u8,
     previous_streets: Option<[Pick; 2]>,
     drive_return: Option<(usize, usize)>,
 }
@@ -209,6 +215,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         return false;
     };
 
+    let captured = spawn::garage::capture(s);
     // While listening for a rebind, capture the next keyboard key or Mouse1..Mouse5 click.
     if s.menu.open
         && let Some(mut rb) = s.menu.rebind
@@ -291,6 +298,8 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         } else {
             s.menu.open = true;
             s.menu.swallow = false;
+            s.menu.sweep = Some(Instant::now());
+            s.menu.frame = 0;
             show(s);
         }
         return true;
@@ -317,10 +326,24 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         _ => {}
     }
     if act != 0 {
+        let prior = (s.menu.page,s.menu.cursor[s.menu.page]);
         act_on(s, act);
+        if prior != (s.menu.page,s.menu.cursor[s.menu.page]) {
+            s.menu.sweep = Some(now);
+            s.menu.frame = 0;
+        }
         if s.menu.open {
             show(s);
         }
+    } else if captured {
+        show(s);
+    } else if let Some(start) = s.menu.sweep
+        && let frame = (now.saturating_duration_since(start).as_millis()/45).min(4) as u8
+        && frame != s.menu.frame
+    {
+        s.menu.frame=frame;
+        if frame == 4 {s.menu.sweep=None;}
+        show(s);
     } else if fov::mouse(s) {
         if s.menu.edit.is_none() { drive::return_to_drive(s); }
         show(s);
@@ -681,7 +704,7 @@ fn extra_panel(
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Dim)]));
     rows.push(row(Band::Plain, vec![span(1, s.menu.note.as_deref().unwrap_or(""), Tone::Later)]));
     rows.push(rule());
-    let keys = if (SPAWN..=PLAYER).contains(&page) {
+    let keys = if page == GARAGE {spawn::garage::keys(&s.menu.spawn)} else if (SPAWN..=PLAYER).contains(&page) {
         spawn::keys(&s.menu.spawn)
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter save   B/Esc cancel"
@@ -689,12 +712,21 @@ fn extra_panel(
         "Up/Down move   Left/Right page   Enter select   Home Favorites   S Spawn"
     };
     rows.push(row(Band::Plain, vec![span(1, keys, Tone::Dim)]));
+    spawn::garage::decorate(s, &mut rows[1].spans);
     overlay::show(Panel { columns: COLUMNS, rows });
 }
 
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     s.menu.note = None;
+    if s.menu.edit.is_none() && act & GARAGE_KEY != 0 {
+        spawn::garage::home(s);
+        return;
+    }
+    if s.menu.edit.is_none() && act & RECALL_KEY != 0 {
+        if !s.menu.spawn.busy() {spawn::garage::recall(s);}
+        return;
+    }
     if s.menu.edit.is_none() && act & RAM_KEY != 0 {
         if let Some(row) = on_page(s, 0).iter().position(|&o| s.opts[o].def.target == Target::RamAssist) {
             s.menu.spawn.cancel();
@@ -892,7 +924,7 @@ fn when_text(when: When) -> (&'static str, Tone) {
 fn title_bar(page: usize) -> Row {
     let mut title = Vec::with_capacity(PAGE_COUNT);
     let mut column = 0;
-    let labels = ["Performance", "Untested", "Controls", "Drive", "Benchmark", "Spawn", "Vehicle", "World", "Player", "Favorites"];
+    let labels = ["Performance", "Labs", "Controls", "Drive", "Benchmark", "Spawn", "Garage", "Vehicle", "World", "Player", "Favorites"];
     for offset in 0..PAGE_COUNT {
         let i = (SPAWN + offset) % PAGE_COUNT;
         let name = labels[i];
@@ -1071,6 +1103,7 @@ fn show_controls(s: &State) {
         "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+    spawn::garage::decorate(s, &mut rows[1].spans);
     overlay::show(Panel { columns: COLUMNS, rows });
 }
 
@@ -1100,7 +1133,7 @@ fn show(s: &mut State) {
     let mut rows = Vec::new();
     rows.push(title_bar(page));
     let about_page = match page {
-        QUICK if list.is_empty() => "Use F or pad Y on a Performance or Untested row.",
+        QUICK if list.is_empty() => "Use F or pad Y on a Performance or Labs row.",
         QUICK => "Pinned settings. F or pad Y removes the selected pin.",
         0 => "Performance and picture settings",
         _ => "Untested on this host. F or pad Y pins a setting.",
@@ -1230,6 +1263,7 @@ fn show(s: &mut State) {
         "Up/Down move   Left/Right page   A/Enter edit   F/Y pin   R RAM assist   Esc close"
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+    spawn::garage::decorate(s, &mut rows[1].spans);
     overlay::show(Panel {
         columns: COLUMNS,
         rows,

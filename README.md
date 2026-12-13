@@ -4,7 +4,15 @@
 
 **Vice Visor** is an unofficial **Grand Theft Auto VI** (GTA 6) offline story mode trainer and performance monitor by [Joe Martin](https://github.com/jthmz). Built on VODKA for Windows x64, it brings a vehicle, NPC and prop spawner to **F10** and a live FPS, RAM and VRAM overlay to **F9**.
 
-**Pick a car, paint it and take the long way home.** Choose from 48 vehicles, 12 civilian NPCs and 12 props. Set direction and distance, review placement and confirm. Save favorites for next time.
+**Find your ride.** Press **F10 → Movie cars** for a silver and blue Elegy, open **Vehicles → Motorcycles** for 17 bikes or try **Wildlife** for alligators and panthers. The [spawn catalog](docs/catalog.md) has 205 vehicles, 16 animals, 12 civilian NPCs and 12 props.
+
+**[Install on Windows](docs/install.md)** · [Latest stable release](https://github.com/jthmz/Vice-Visor/releases/latest) · [Personal Garage](docs/garage.md) · [Experimental Smart cache](docs/smart-cache.md)
+
+![The Vice Visor Garage with a silver and blue Skyline-inspired Elegy and 11 other movie builds](docs/visor-movies.png)
+
+*The Garage renderer shows an original class illustration with your chosen finishes. Movie-inspired builds use existing game models and parts. The screenshot comes from an offline test.*
+
+**Build a car before you spawn it.** Highlight a vehicle in Spawn and press **V** to try two-tone paint, tint, underglow and rims. Save up to **32 builds** and recall the last spawn with **Q** while F10 is open. **G** takes you straight to the Garage. Choose **Visor theme** to preview Coast, Sunset, Lagoon or Midnight.
 
 **[Build on Windows](#build-this-fork)** · [Install the spawner](docs/spawn.md#install-the-story-plugin) · [Show FPS and VRAM](docs/vice-visor.md#how-to-show-fps-ram-and-vram-in-game) · [Set up Auto](docs/ram-assist-explained.md#how-auto-chooses-a-limit) · [Desktop shortcut and updates](docs/desktop-updates.md)
 
@@ -19,7 +27,7 @@
 | Try this | In the game |
 | --- | --- |
 | **Spawn your ride** | Stand on foot with open ground ahead. Choose **Spawn → Vehicles → Sports & supercars → Banshee**. Press Enter or A again to confirm. |
-| **Make it yours** | **Vehicle** offers paint, tint, lighting, acceleration, wash and repair from the driver's seat. |
+| **Make it yours** | Use **Vehicle** to customize the car you are driving. Choose **G → Save current vehicle** to save the supported parts. |
 | **Set the scene** | **World** offers six weather choices, automatic weather, a clock and a shortcut to traffic controls. **Player** has movement rates and appearance cleanup. |
 | **Tour Leonida** | **Spawn → Leonida road trips** has a shelf for each of the state's six regions. **Set the scene** changes the clock and weather together, then pick a ride that suits it. Try **Leonida Keys** for golden hour and a Manana. |
 | **Pin a favorite** | Use **F / Y** on a model for Spawn favorites or a Performance setting for **Home → Favorites**. |
@@ -35,7 +43,9 @@ The optional timer accepts saved places from Kerosene and WorldSmith. All four H
 
 ## Common questions
 
-**How do I spawn a car?** In a clear area, stand on foot and press **F10 → Spawn → Vehicles**. Pick a category and model, then confirm. [See all 72 models](crates/larp-hle/src/settings/menu/spawn/catalog.rs) or [troubleshoot a disconnected plugin](docs/spawn.md).
+**How do I spawn a car?** In a clear area, stand on foot and press **F10 → Spawn → Vehicles**. Pick a category and model, then confirm. [See all 245 models](crates/larp-hle/src/settings/menu/spawn/catalog.rs) or [troubleshoot a disconnected plugin](docs/spawn.md).
+
+**How do I get the Skyline look?** Open **F10 → Spawn → Movie cars → Skyline / Silver Rush**. It pairs the Elegy with Harbor Grey, Harbor Blue, underglow and racing rims. [See all 12 designs](docs/garage.md#movie-cars-and-night-rides).
 
 **What is a Leonida road trip?** A shortcut for dressing wherever you already are. Each of the six regions pairs one time-and-weather scene with five to seven models from the same catalog. [See the six trips](docs/spawn.md#leonida-road-trips). Nothing moves you there, so drive over first.
 
@@ -60,7 +70,7 @@ That's the bet behind this project. **The second lap is where it gets interestin
 
 [**Read the plain-English guide**](docs/ram-assist-explained.md) to follow a hotel sign from the SSD to your screen. Then download [**The second lap**](tools/second-lap.html) and open the HTML file in a browser. Move the slider, change the preset and try turning around. The little colored strips show which requests the cache could answer in a simplified model.
 
-One surprising result came from testing the actual cache logic with a made-up route. With room for 13 of 20 pieces, driving the same loop again gave **zero hits**. Turning around gave **13 hits**. A different rule for keeping new pieces helped on the loop and hurt after changing neighborhoods. [See the results on both routes](docs/ram-assist-research.md#the-route-order-experiment). The experiment stays in the guide for now.
+One surprising result came from testing the actual cache logic with a made-up route. With room for 13 of 20 pieces, driving the same loop again gave **zero hits**. Turning around gave **13 hits**. A different rule for keeping new pieces helped on the loop and hurt after changing neighborhoods. [See the results on both routes](docs/ram-assist-research.md#the-route-order-experiment). You can now try [Smart cache](docs/smart-cache.md) under **F10 → R**. Its results depend on the route. Auto stays available.
 
 ## How much RAM should I give it?
 
