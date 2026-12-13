@@ -94,7 +94,7 @@ impl<'a> Menu<'a> {
     fn draw(&self, c: &mut Canvas, h: i32) {
         let style = Style::new(self);
         let p = style.p;
-        // Depth behind the lists: a lit floor and two pools of colored light.
+        // Depth behind the lists: a floor lit from the top.
         c.fill(
             0,
             131,
@@ -104,8 +104,6 @@ impl<'a> Menu<'a> {
             blend(p.bg, p.accent, 0.05),
             blend(p.bg, [0, 0, 0], 0.28),
         );
-        c.glow(690, 300, 170, 80, 40, 250, style.dusk, 0.085);
-        c.glow(40, 330, 260, 60, 30, 230, p.accent, 0.045);
         art::banner(c, style);
         c.glow(96, 31, 172, 22, 11, 24, style.wordmark(), 0.15);
         c.text("VICE", 92, 13, 77, 58, 31, 900, [248, 250, 255], LEFT);

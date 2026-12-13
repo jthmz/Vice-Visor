@@ -85,6 +85,17 @@ impl Style {
                 p = night([15, 14, 36], [190, 164, 255]);
                 ([39, 32, 94], [123, 93, 236], [244, 196, 255])
             }
+            // Black, white and one strong yellow, for readers who need more
+            // contrast than the neon looks give.
+            "contrast" => {
+                p = night([0, 0, 0], [255, 221, 0]);
+                p.fg = [255, 255, 255];
+                p.fg_muted = [232, 232, 232];
+                p.fg_subtle = [200, 200, 200];
+                p.border = [150, 150, 150];
+                p.border_strong = [255, 255, 255];
+                ([18, 18, 18], [0, 229, 255], [255, 255, 255])
+            }
             _ => ([72, 40, 136], [255, 101, 150], [255, 221, 126]),
         };
         Self {

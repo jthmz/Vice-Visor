@@ -3,7 +3,7 @@
 use super::*;
 
 const MAX: usize = 32;
-const THEMES: &[&str] = &["Coast", "Sunset", "Lagoon", "Midnight"];
+const THEMES: &[&str] = &["Coast", "Sunset", "Lagoon", "Midnight", "Contrast"];
 const PAINT: &[&str] = &[
     "Harbor Grey",
     "Mahogany",
@@ -160,9 +160,9 @@ impl Special {
 // Original two-tone designs using the game's catalog, without movie decals.
 #[rustfmt::skip]
 pub(super) const FILMS:&[Special]=&[
-    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"A Fast & Furious tribute. Harbor Grey with deep Met Blue on an Elegy, blue underglow and race rims."),
+    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"A street-racing tribute. Harbor Grey with deep Met Blue on an Elegy, blue underglow and race rims."),
     Special("Supra / Solar Flare","penumbraff",[3,2,2,4,6],"Gold and mahogany with green neon. A street-racing tribute on the Penumbra FF."),
-    Special("Charger / Midnight Run","gauntlet5",[5,1,4,2,4],"Deep navy muscle with smoke glass and white neon, inspired by the Fast & Furious Charger."),
+    Special("Charger / Midnight Run","gauntlet5",[5,1,4,2,4],"Deep navy muscle with smoke glass and white neon, in the spirit of a quarter-mile legend."),
     Special("Tokyo / Drift Signal","futo",[7,8,6,3,3],"Violet and pink for a midnight drift through the city."),
     Special("Eclipse / Lime Wire","penumbra",[4,5,2,4,7],"A green street coupe with navy accents and green neon."),
     Special("Eleanor / Steel Shadow","dominatorclassic",[1,5,3,2,1],"Silver-grey with dark blue trim and six-spoke rims."),
@@ -597,7 +597,7 @@ pub(super) fn show(s: &State) {
                 0=>"Save the catalog vehicle you are driving and its supported parts. For a new build, pick Movie cars or press V on a vehicle in Spawn.",
                 1=>"Edit your last successful spawn. Press Q in F10 to recall it directly while on foot.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
-                3=>"Choose Coast, Sunset, Lagoon or Midnight. Preview with the arrows, then confirm to keep it.",
+                3=>"Choose Coast, Sunset, Lagoon, Midnight or high-contrast Contrast. Preview with the arrows, then confirm to keep it.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
             }.into();
         }

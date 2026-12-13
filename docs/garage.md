@@ -62,6 +62,6 @@ These original combinations use models already present in the game. The movie na
 
 Press **G** while F10 is open. Select a numbered slot to edit it, spawn it or remove it. **Save changes** updates the selected slot. Removing a build requires a second confirmation and leaves the live vehicle alone. The Garage and chosen **Visor theme** are saved next to the title settings in `ram-assist/garage.txt`. Copy this file with the game closed to back it up. If another program changes it while the game is open, reload before editing again.
 
-**Coast** keeps the original mint, navy and sunset look. Try **Sunset**, **Lagoon** or **Midnight** under **Garage → Visor theme**. Browse to see the colors change, then confirm to save.
+**Coast** keeps the original mint, navy and sunset look. Try **Sunset**, **Lagoon** or **Midnight** under **Garage → Visor theme**. **Contrast** uses black, white and one strong yellow if the neon looks are hard to read. Browse to see the colors change, then confirm to save.
 
 [Install on Windows](install.md) · [Spawn and controls](spawn.md) · [Animals and motorcycles](catalog.md) · [Live performance](vice-visor.md)

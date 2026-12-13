@@ -21,92 +21,178 @@ struct Shape {
 }
 
 impl Shape {
+    fn radius(self) -> f32 {
+        self.r.min(self.w / 2.).min(self.h / 2.).max(0.)
+    }
+
     /// Distance from a point to the edge. Negative inside.
     fn distance(self, px: f32, py: f32) -> f32 {
-        let r = self.r.min(self.w / 2.).min(self.h / 2.);
+        let r = self.radius();
         let qx = (px - (self.x + self.w / 2.)).abs() - (self.w / 2. - r);
         let qy = (py - (self.y + self.h / 2.)).abs() - (self.h / 2. - r);
-        qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - r
+        if qx > 0. && qy > 0. {
+            qx.hypot(qy) - r
+        } else {
+            qx.max(qy) - r
+        }
+    }
+
+    /// The columns of the row centered on `cy` that lie a pixel or more
+    /// inside the box. Empty when the row has none.
+    fn core(self, cy: f32) -> (i32, i32) {
+        let depth = (cy - self.y).min(self.y + self.h - cy);
+        if depth < 1. {
+            return (0, 0);
+        }
+        let r = self.radius();
+        // Inside a rounded corner the row starts further in.
+        let lift = (r - depth).max(0.);
+        let inset = r - (r * r - lift * lift).max(0.).sqrt() + 1.;
+        (
+            (self.x + inset).ceil() as i32,
+            (self.x + self.w - inset).floor() as i32,
+        )
     }
 }
 
-fn mix(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
+fn unpack(pixel: u32) -> [u32; 3] {
+    [(pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255]
+}
+
+fn pack([r, g, b]: [u32; 3]) -> u32 {
+    (r.min(255) << 16) | (g.min(255) << 8) | b.min(255)
+}
+
+/// `amount` of `color` over the pixel, in 256ths.
+fn over(pixel: &mut u32, color: [u32; 3], amount: u32) {
+    let old = unpack(*pixel);
+    *pixel = pack([0, 1, 2].map(|i| (old[i] * (256 - amount) + color[i] * amount + 128) >> 8));
+}
+
+/// `amount` of `color` added to the pixel, in 256ths. Stops at white.
+fn add(pixel: &mut u32, color: Color, amount: u32) {
+    let old = unpack(*pixel);
+    *pixel = pack([0, 1, 2].map(|i| old[i] + ((u32::from(color[i]) * amount + 128) >> 8)));
+}
+
+/// Keeps `amount` of the pixel's light, in 256ths.
+fn dim(pixel: &mut u32, amount: u32) {
+    *pixel = pack(unpack(*pixel).map(|v| (v * amount + 128) >> 8));
+}
+
+fn part(t: f32) -> u32 {
+    (t.clamp(0., 1.) * 256.).round() as u32
+}
+
+fn blend(a: Color, b: Color, t: f32) -> [u32; 3] {
+    [0, 1, 2].map(|i| {
+        let (a, b) = (f32::from(a[i]), f32::from(b[i]));
+        (a + (b - a) * t.clamp(0., 1.)).round() as u32
+    })
 }
 
 impl Bits<'_> {
-    /// Visit the pixels of a box grown by `reach`, clipped to the canvas.
-    fn each(&mut self, s: Shape, reach: f32, mut paint: impl FnMut(f32, f32, &mut [f32; 3])) {
+    /// Visit a box grown by `reach`, clipped to the canvas. A row's solid
+    /// middle goes to `core` as one run. Each remaining pixel goes to `edge`
+    /// with its distance from the box, so the menu's large flat areas cost
+    /// no per-pixel geometry.
+    fn scan(
+        &mut self,
+        s: Shape,
+        reach: f32,
+        mut core: impl FnMut(&mut [u32], f32),
+        mut edge: impl FnMut(&mut u32, f32, f32, f32),
+    ) {
         let x0 = ((s.x - reach).floor() as i32).max(0);
         let x1 = ((s.x + s.w + reach).ceil() as i32).min(self.width);
         let y0 = ((s.y - reach).floor() as i32).max(0);
         let y1 = ((s.y + s.h + reach).ceil() as i32).min(self.height);
+        if x0 >= x1 {
+            return;
+        }
         for y in y0..y1 {
+            let cy = y as f32 + 0.5;
             let row = (y * self.width) as usize;
-            for x in x0..x1 {
-                let at = row + x as usize;
-                let [b, g, r, _] = self.data[at].to_le_bytes();
-                let mut rgb = [f32::from(r), f32::from(g), f32::from(b)];
-                paint(x as f32 + 0.5, y as f32 + 0.5, &mut rgb);
-                let [r, g, b] = rgb.map(|v| v.round().clamp(0., 255.) as u8);
-                self.data[at] = u32::from_le_bytes([b, g, r, 0]);
+            let row = &mut self.data[row + x0 as usize..row + x1 as usize];
+            let (a, b) = s.core(cy);
+            let (a, b) = (a.clamp(x0, x1), b.clamp(x0, x1));
+            let (a, b) = if a < b { (a, b) } else { (x1, x1) };
+            let (left, rest) = row.split_at_mut((a - x0) as usize);
+            let (middle, right) = rest.split_at_mut((b - a) as usize);
+            for (pixels, start) in [(left, x0), (right, b)] {
+                for (pixel, x) in pixels.iter_mut().zip(start..) {
+                    let cx = x as f32 + 0.5;
+                    edge(pixel, s.distance(cx, cy), cx, cy);
+                }
+            }
+            if !middle.is_empty() {
+                core(middle, cy);
             }
         }
     }
 
     /// A rounded box shaded from `top` to `bottom`, with soft edges.
     fn fill(&mut self, s: Shape, top: Color, bottom: Color) {
-        self.each(s, 1., |x, y, rgb| {
-            let cover = (0.5 - s.distance(x, y)).clamp(0., 1.);
-            if cover > 0. {
-                let t = ((y - s.y) / s.h.max(1.)).clamp(0., 1.);
-                for i in 0..3 {
-                    let color = mix(f32::from(top[i]), f32::from(bottom[i]), t);
-                    rgb[i] = mix(rgb[i], color, cover);
+        let at = |y: f32| blend(top, bottom, (y - s.y) / s.h.max(1.));
+        self.scan(
+            s,
+            1.,
+            |run, y| run.fill(pack(at(y))),
+            |pixel, d, _, y| {
+                let cover = part(0.5 - d);
+                if cover > 0 {
+                    over(pixel, at(y), cover);
                 }
-            }
-        });
+            },
+        );
     }
 
     /// A thin outline running from `left` to `right`.
     fn ring(&mut self, s: Shape, thick: f32, left: Color, right: Color) {
-        self.each(s, 1., |x, y, rgb| {
-            let cover = (thick / 2. + 0.5 - (s.distance(x, y) + thick / 2.).abs()).clamp(0., 1.);
-            if cover > 0. {
-                let t = ((x - s.x) / s.w.max(1.)).clamp(0., 1.);
-                for i in 0..3 {
-                    let color = mix(f32::from(left[i]), f32::from(right[i]), t);
-                    rgb[i] = mix(rgb[i], color, cover);
+        self.scan(
+            s,
+            1.,
+            |_, _| {},
+            |pixel, d, x, _| {
+                let cover = part(thick / 2. + 0.5 - (d + thick / 2.).abs());
+                if cover > 0 {
+                    over(pixel, blend(left, right, (x - s.x) / s.w.max(1.)), cover);
                 }
-            }
-        });
+            },
+        );
     }
 
     /// Light spilling out of a box. Added to what is there, so it never
     /// darkens text or artwork drawn before it.
     fn glow(&mut self, s: Shape, reach: f32, color: Color, strength: f32) {
-        self.each(s, reach, |x, y, rgb| {
-            let d = s.distance(x, y).max(0.);
-            if d < reach {
-                let fall = (1. - d / reach).powi(2) * strength;
-                for i in 0..3 {
-                    rgb[i] += f32::from(color[i]) * fall;
+        let full = (strength.max(0.) * 256.).round() as u32;
+        self.scan(
+            s,
+            reach,
+            |run, _| run.iter_mut().for_each(|pixel| add(pixel, color, full)),
+            |pixel, d, _, _| {
+                let near = 1. - d.max(0.) / reach;
+                if near > 0. {
+                    add(pixel, color, (near * near * strength.max(0.) * 256.).round() as u32);
                 }
-            }
-        });
+            },
+        );
     }
 
     /// A soft shadow around a box, darkest at its edge.
     fn shade(&mut self, s: Shape, reach: f32, strength: f32) {
-        self.each(s, reach, |x, y, rgb| {
-            let d = s.distance(x, y).max(0.);
-            if d < reach {
-                let keep = 1. - (1. - d / reach).powi(2) * strength;
-                for v in rgb {
-                    *v *= keep;
+        let full = part(1. - strength);
+        self.scan(
+            s,
+            reach,
+            |run, _| run.iter_mut().for_each(|pixel| dim(pixel, full)),
+            |pixel, d, _, _| {
+                let near = 1. - d.max(0.) / reach;
+                if near > 0. {
+                    dim(pixel, part(1. - near * near * strength));
                 }
-            }
-        });
+            },
+        );
     }
 }
 
