@@ -33,6 +33,7 @@ pub(super) struct Browser {
     locked: bool,
     confirm: Option<Model>,
     choice: Option<usize>,
+    lead_edit: Option<LeadFile>,
     placement: [usize; 3],
     garage: garage::Garage,
 }
@@ -72,6 +73,7 @@ impl Browser {
     pub(super) fn cancel(&mut self) {
         self.confirm = None;
         self.choice = None;
+        self.lead_edit = None;
         self.garage.cancel();
     }
 
@@ -135,7 +137,8 @@ const PLACE: u32 = 100;
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
 const NOW: u32 = 400;
-const LEAD_MISSING: &str = "Mandy Love has not run from the mods folder. See docs/spawn.md.";
+const LEAD_MISSING: &str = "Check native mods, mandy-love.asi and protagonist-swap.ini.";
+const LEAD_CHANGED: &str = "Mandy Love settings changed. Reopen the choice to try again.";
 
 #[cfg(windows)]
 fn local_hour() -> u64 {
@@ -154,22 +157,28 @@ fn local_hour() -> u64 {
     12
 }
 
-fn lead_file() -> Option<(std::path::PathBuf, String)> {
-    let path = lead::find(&lead::folders())?;
+type LeadFile = (std::path::PathBuf, String);
+
+fn lead_file() -> Option<LeadFile> {
+    let path = lead::path()?;
     let text = read_settings(&path).ok()??;
-    Some((path, text))
+    (text.len() <= lead::LIMIT).then_some((path, text))
 }
 
-// Edit the latest text and refuse to replace a change the mod made meanwhile.
-fn set_lead(row: usize, pick: usize) -> &'static str {
-    let Some((path, text)) = lead_file() else {
-        return LEAD_MISSING;
+// Confirm the same file and values the player saw when opening the choice.
+// save() checks the contents again immediately before replacing the file.
+fn set_lead(original: Option<LeadFile>, row: usize, pick: usize) -> &'static str {
+    let Some((path, text)) = original.filter(|file| lead_file().as_ref() == Some(file)) else {
+        return LEAD_CHANGED;
     };
     let Some((next, note)) = lead::choose(&text, row, pick) else {
         return "Unknown choice.";
     };
     if next == text {
         return "Already set.";
+    }
+    if next.len() > lead::LIMIT {
+        return "Mandy Love settings would exceed 64 KiB. Nothing saved.";
     }
     match save(&path, Some(&text), &next) {
         Ok(()) => note,
@@ -454,7 +463,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         } else if a & CONFIRM != 0 {
             b.choice = None;
             if (LEAD..NOW).contains(&op) {
-                s.menu.note = Some(set_lead((op - LEAD) as usize, i).into());
+                s.menu.note = Some(set_lead(b.lead_edit.take(), (op - LEAD) as usize, i).into());
                 return;
             }
             let sent = match op {
@@ -510,7 +519,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::Model(m) => b.confirm = Some(m),
         Action::Movies => garage::movies(s),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
-            Some((_, text)) => b.choice = Some(lead::parse(&text).picks[(op - LEAD) as usize]),
+            Some(file) => {
+                b.choice = Some(lead::parse(&file.1).picks[(op - LEAD) as usize]);
+                b.lead_edit = Some(file);
+            }
             None => s.menu.note = Some(LEAD_MISSING.into()),
         },
         Action::Option(op, _) => {

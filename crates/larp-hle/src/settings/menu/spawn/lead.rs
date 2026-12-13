@@ -4,10 +4,10 @@
 //! file every second. This module only edits three documented lines of that
 //! file. No game call, no code from the mod and no model data live here.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(super) const FILE: &str = "protagonist-swap.ini";
-const LIMIT: u64 = 64 * 1024;
+pub(super) const LIMIT: usize = 64 * 1024;
 
 pub(super) const PLAY: &[&str] = &["Lucia", "Mandy"];
 pub(super) const LOOKS: &[&str] = &[
@@ -58,9 +58,12 @@ pub(super) fn set(text: &str, key: &str, value: &str) -> String {
     let mut found = false;
     for line in text.split_inclusive('\n') {
         let body = line.trim_end_matches(['\r', '\n']);
-        if entry(body).is_some_and(|(k, _)| k == key) {
+        // Both outfit spellings participate in last-line-wins parsing.
+        if let Some((k, _)) = entry(body)
+            && (k == key || (key == "lucia_look" && k == "look"))
+        {
             found = true;
-            out.push_str(key);
+            out.push_str(&k);
             out.push_str(" = ");
             out.push_str(value);
             if let Some(at) = body.find(';') {
@@ -103,7 +106,7 @@ pub(super) fn choose(text: &str, row: usize, pick: usize) -> Option<(String, &'s
 
 /// Where the mod keeps its file: `LARP_MODS_DIR` when set, then `mods`
 /// beside the executable, the same order the mod loader uses.
-pub(super) fn folders() -> Vec<PathBuf> {
+pub(super) fn path() -> Option<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
         dirs.push(PathBuf::from(dir));
@@ -115,21 +118,21 @@ pub(super) fn folders() -> Vec<PathBuf> {
     {
         dirs.push(dir);
     }
-    dirs
+    find(&dirs, std::env::var("LARP_NO_MODS").ok().as_deref())
 }
 
-/// The first settings file of a plausible size. The mod writes it at its
-/// first start, so a missing file means the mod has not run from here.
-pub(super) fn find(folders: &[PathBuf]) -> Option<PathBuf> {
-    folders
+/// The loader skips duplicate plugin names. Never fall back to an unrelated
+/// swap config if the first copy of Mandy Love has no usable settings yet.
+fn find(folders: &[PathBuf], no_mods: Option<&str>) -> Option<PathBuf> {
+    if no_mods.is_some_and(|v| v.trim() == "1") {
+        return None;
+    }
+    let dir = folders
         .iter()
-        .map(|dir| dir.join(FILE))
-        .find(|file| usable(file))
-}
-
-fn usable(file: &Path) -> bool {
-    file.metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
+        .find(|dir| dir.join("mandy-love.asi").is_file())?;
+    let file = dir.join(FILE);
+    let meta = file.symlink_metadata().ok()?;
+    (meta.is_file() && meta.len() <= LIMIT as u64).then_some(file)
 }
 
 #[cfg(test)]
@@ -184,17 +187,38 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_first_folder_that_holds_the_file() {
+    fn outfit_aliases_agree_in_either_order() {
+        for text in [
+            "look = 7\n",
+            "lucia_look = 0\nlook = 7\n",
+            "look = 7\nlucia_look = 0\n",
+        ] {
+            let (next, _) = choose(text, 1, 4).unwrap();
+            assert_eq!(next, text.replace(['7', '0'], "4"));
+            assert_eq!(parse(&next).picks[1], 4);
+        }
+    }
+
+    #[test]
+    fn selects_the_first_plugin_before_looking_for_its_settings() {
         let root = std::env::temp_dir().join(format!("visor-lead-{}", std::process::id()));
         let (a, b) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
         let dirs = [a.clone(), b.clone()];
-        assert_eq!(find(&dirs), None);
+        assert_eq!(find(&dirs, None), None);
+        std::fs::write(a.join(FILE), WRITTEN).unwrap();
+        assert_eq!(find(&dirs, None), None); // Orphaned INI.
+        std::fs::write(b.join("mandy-love.asi"), []).unwrap();
         std::fs::write(b.join(FILE), WRITTEN).unwrap();
-        assert_eq!(find(&dirs), Some(b.join(FILE)));
-        std::fs::write(a.join(FILE), vec![b' '; LIMIT as usize + 1]).unwrap();
-        assert_eq!(find(&dirs), Some(b.join(FILE)));
+        assert_eq!(find(&dirs, None), Some(b.join(FILE)));
+        assert_eq!(find(&dirs, Some(" 1 ")), None);
+        std::fs::write(a.join("mandy-love.asi"), []).unwrap();
+        assert_eq!(find(&dirs, Some("0")), Some(a.join(FILE)));
+        std::fs::write(a.join(FILE), vec![b' '; LIMIT + 1]).unwrap();
+        assert_eq!(find(&dirs, None), None);
+        std::fs::remove_file(a.join(FILE)).unwrap();
+        assert_eq!(find(&dirs, None), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

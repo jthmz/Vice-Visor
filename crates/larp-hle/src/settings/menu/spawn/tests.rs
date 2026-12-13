@@ -58,14 +58,19 @@ fn all_positions_and_option_ranges_fit() {
 #[test]
 fn offline_menu_to_plugin_and_back() {
     const CHILD: &str = "LARP_TEST_VICE_VISOR_MENU";
-    if std::env::var_os(CHILD).is_none() {
+    let parent = std::env::var(CHILD).ok().map(|id| id.parse::<u32>().unwrap());
+    let id = parent.unwrap_or_else(std::process::id);
+    let root = std::env::temp_dir().join(format!("visor-menu-{id}"));
+    if parent.is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 std::thread::current().name().unwrap(),
                 "--nocapture",
             ])
-            .env(CHILD, "1")
+            .env(CHILD, id.to_string())
+            .env("LARP_MODS_DIR", &root)
+            .env_remove("LARP_NO_MODS")
             .output()
             .unwrap();
         assert!(
@@ -77,7 +82,6 @@ fn offline_menu_to_plugin_and_back() {
         );
         return;
     }
-    let root = std::env::temp_dir().join(format!("visor-menu-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let ini = root.join("settings.ini");
     fs::write(&ini, "[picture]\n; unchanged\n").unwrap();
@@ -148,6 +152,35 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
     ack(poll(), 30);
+    // Only the child's isolated mod folder may receive these edits.
+    let plugin = root.join("mandy-love.asi");
+    let swap = root.join(lead::FILE);
+    let before = "mod = off\nlucia = mandy\n";
+    fs::write(&plugin, []).unwrap();
+    fs::write(&swap, before).unwrap();
+    assert_eq!(lead::path().as_ref(), Some(&swap));
+    // An identical INI in another directory is still a different file.
+    let other = root.join("other").join(lead::FILE);
+    assert_eq!(set_lead(Some((other, before.into())), 0, 1), LEAD_CHANGED);
+    keys(&[DOWN, DOWN, CONFIRM, RIGHT, BACK]);
+    assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
+    assert_eq!(fs::read_to_string(&swap).unwrap(), before);
+    keys(&[CONFIRM, RIGHT]);
+    let changed = format!("{before}; external change\n");
+    fs::write(&swap, &changed).unwrap();
+    press(CONFIRM);
+    assert_eq!(state().as_ref().unwrap().menu.note.as_deref(), Some(LEAD_CHANGED));
+    assert_eq!(fs::read_to_string(&swap).unwrap(), changed);
+    keys(&[CONFIRM, RIGHT]);
+    fs::remove_file(&swap).unwrap();
+    press(CONFIRM);
+    assert!(!swap.exists());
+    fs::write(&swap, before).unwrap();
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), before.replace("off", "on"));
+    fs::remove_file(swap).unwrap();
+    fs::remove_file(plugin).unwrap();
+    keys(&[UP, UP]);
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);

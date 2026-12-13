@@ -90,7 +90,9 @@ Vice Visor does not swap characters itself. It gives you an in-game switch for [
 
 The mod rereads its file every second, so a choice applies without a restart. **After switching character or wardrobe, save your game and load that save once.** The mod's author asks for this so the game's wardrobe follows the change. Before removing the mod for good, follow the removal steps in its README, which start with switching back to Lucia here.
 
-**Not installed** on a row means no `protagonist-swap.ini` was found in `LARP_MODS_DIR` or in `mods` beside the executable. These rows do not need the story plugin or ViceHook. Vice Visor edits only those lines and leaves the rest of the file, comments included, as it was. It refuses to save if the file changed while you were choosing.
+**Not installed** means Vice Visor couldn't find a usable Mandy Love setup. Check that native mods are enabled (`LARP_NO_MODS=1` disables them). Vice Visor looks for `mandy-love.asi` in `LARP_MODS_DIR` first, then in `mods` beside `vodka.exe`. Only the first copy counts. Its own folder must contain a readable `protagonist-swap.ini` file of 64 KiB or less. These rows work without the story plugin or ViceHook.
+
+Vice Visor preserves comments and unrelated settings. If your file uses the older `look` spelling for `lucia_look`, the outfit choice updates both spellings wherever they appear. If the file moves or changes while you're choosing, open the row again to review the latest settings before saving.
 
 Mandy Love's own notes say its VODKA install path is supported but that in-game behavior on VODKA had not been confirmed when this was written. I have not tried it in the game either. Its known issues are those of the mod, so report them there with `protagonist-swap.log`. Do not run it together with the full Protagonist Swap Mod or another character editor that changes the same things.
 

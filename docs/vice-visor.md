@@ -10,7 +10,9 @@ Press **F9** to see FPS, memory use and file reuse while playing Grand Theft Aut
 
 Starting with the overlay hidden, press **F9** once for the compact display, twice for diagnostics and a third time to hide it. You can leave the stopwatch off. Detailed F9 adds a short suggestion after readings settle for at least two seconds. Treat it as a clue. A full VRAM budget alone cannot tell you whether the graphics processor is busy.
 
-**New in 0.2.0** · [Personal Garage and Movie cars](garage.md) · [Motorcycles and wildlife](catalog.md) · [Smart cache](smart-cache.md)
+**New in 0.3.0** · [Leonida road trips and scenes](spawn.md#leonida-road-trips) · [Sightings board](#chase-what-everyone-is-posting) · [Optional Mandy Love settings](spawn.md#play-as-mandy-in-place-of-lucia)
+
+**Garage update · 0.2.0** · [Personal Garage and Movie cars](garage.md) · [Motorcycles and wildlife](catalog.md) · [Smart cache](smart-cache.md)
 
 | What you want to check | Where to look |
 | --- | --- |
