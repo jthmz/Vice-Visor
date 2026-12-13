@@ -50,7 +50,11 @@ struct Scene {
     bool ground_found = false;
     float ground = 0.f;
     unsigned probes = 0;
+    unsigned kept = 0;
 } scene;
+// Outlives a scene, like the plugin's own list of held peds.
+unsigned released = 0;
+Entity last_released{};
 
 Ped local_player() { return scene.player; }
 void check_spawned_ped(Entity e) {
@@ -64,7 +68,17 @@ Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Ped p, Vector3 local) {
     return {scene.origin.x + local.y, scene.origin.y - local.x, scene.origin.z, 0};
 }
 float GET_ENTITY_HEADING(Ped p) { CHECK(p == joe); return scene.heading; }
-BOOL DOES_ENTITY_EXIST(Entity e) { CHECK(e == scene.output); return scene.exists; }
+BOOL DOES_ENTITY_EXIST(Entity e) { return e == scene.output ? scene.exists : e.valid(); }
+void SET_ENTITY_AS_MISSION_ENTITY(Entity e, BOOL owned, BOOL grab) {
+    check_spawned_ped(e);
+    CHECK(owned == TRUE && grab == TRUE && !scene.show_calls);
+    ++scene.kept;
+}
+void SET_ENTITY_AS_NO_LONGER_NEEDED(Any ref) {
+    last_released = *reinterpret_cast<Entity*>(ref);
+    CHECK(last_released.valid() && last_released != scene.player);
+    ++released;
+}
 void SET_ENTITY_VISIBLE(Entity e, BOOL enabled) {
     check_spawned_ped(e);
     CHECK(enabled == TRUE);
@@ -148,7 +162,9 @@ BOOL spawnObject(uint64_t m, Vector3 at, Object* out) {
 
 #include "../spawn.hpp"
 
+constexpr float half_turn = 3.14159265f;
 int run(uint32_t op, uint64_t model, uint32_t flags = 0) {
+    kept_peds = {};
     return create(Request{1, op, model, flags, 0}, joe);
 }
 
@@ -170,16 +186,50 @@ void placement() {
 void people_and_props() {
     scene = {};
     CHECK(run(2, walker) == 1 && scene.kind == 2 && !scene.seats);
-    CHECK(scene.rotation == 90 && scene.position.x == 52);
+    // Radians. A ped turns half a circle to face the player.
+    CHECK(scene.rotation == 270 + half_turn && scene.position.x == 52);
+    CHECK(scene.kept == 1 && !released);
     CHECK(scene.visible && scene.show_calls == 1 && scene.waits == 1);
     CHECK(scene.visibility_checks && scene.readiness_checks);
     scene = {};
     scene.heading = 0;
-    CHECK(run(2, walker, 5) == 1 && scene.rotation == 180 && scene.position.y == -12);
+    CHECK(run(2, walker, 5) == 1 && scene.rotation == half_turn && scene.position.y == -12);
     scene = {};
     CHECK(run(3, prop, 10) == 1 && scene.kind == 3 && !scene.seats);
     CHECK(scene.position.x == 47 && scene.position.y == -32 && scene.position.z == 4);
-    CHECK(!scene.show_calls && !scene.waits);
+    CHECK(!scene.show_calls && !scene.waits && !scene.kept);
+    scene = {};
+    CHECK(run(1, car) == 1 && !scene.kept);
+}
+
+// Only the newest eight spawned peds stay held. The ninth hands back the first.
+void held_peds() {
+    kept_peds = {};
+    released = 0;
+    const Request request{1, 2, animal, 0, 0};
+    for (uint64_t n = 0; n < 10; ++n) {
+        scene = {};
+        scene.output = Entity{10 + n, 1};
+        CHECK(create(request, joe) == 1 && scene.kept == 1);
+        CHECK(released == (n < 8 ? 0 : n - 7));
+        if (n >= 8) CHECK(last_released == (Entity{10 + n - 8, 1}));
+    }
+    // A handle that is already held is not registered or released twice.
+    scene = {};
+    scene.output = Entity{19, 1};
+    CHECK(create(request, joe) == 1 && !scene.kept && released == 2);
+    // A former ped that became the player is never handed back.
+    kept_peds = {};
+    released = 0;
+    scene = {};
+    scene.kind = 2;
+    for (uint64_t n = 0; n < 9; ++n) {
+        scene.output = n ? Entity{30 + n, 1} : replacement;
+        if (n == 8) scene.player = replacement;
+        kept_peds.keep(scene.output, scene.player);
+    }
+    CHECK(scene.kept == 9 && !released);
+    kept_peds = {};
 }
 
 void wildlife_visibility() {
@@ -323,11 +373,12 @@ void driver_seat() {
 int main() {
     placement();
     people_and_props();
+    held_peds();
     wildlife_visibility();
     nearby_terrain();
     protected_ped_handles();
     invalid_requests();
     rejected_spawns();
     driver_seat();
-    std::puts("Vice Visor offline spawns: 8 groups passed, including wildlife visibility and all 9 placements.");
+    std::puts("Vice Visor offline spawns: 9 groups passed, including wildlife visibility and all 9 placements.");
 }

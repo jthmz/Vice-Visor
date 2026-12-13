@@ -91,6 +91,7 @@ pub(super) fn banner(c: &Canvas, s: Style) {
             [233, 209, 254],
         );
     }
+    c.glow(457, 11, 64, 64, 32, 30, blend(s.sun, s.dusk, 0.6), 0.22);
     // A striped setting sun and its reflection.
     for i in -32i32..24 {
         if i > 1 && (i + 1) % 6 < 2 {
@@ -181,19 +182,77 @@ pub(super) fn banner(c: &Canvas, s: Style) {
     }
 }
 
+/// A lit neon tube: a thin line from `left` to `right` and its halo.
+pub(super) fn beam(c: &Canvas, x: i32, y: i32, w: i32, left: Color, right: Color) {
+    c.glow(x, y, w, 2, 1, 9, blend(left, right, 0.5), 0.42);
+    c.ring(x, y, w, 2, 1, left, right);
+}
+
+/// A raised surface: a soft shadow below, lit from above.
+pub(super) fn card(c: &Canvas, s: Style, x: i32, y: i32, w: i32, h: i32, r: i32, base: Color) {
+    let p = s.p;
+    c.shade(x, y + 2, w, h, r, 5, 0.34);
+    c.fill(
+        x,
+        y,
+        w,
+        h,
+        r,
+        blend(base, p.fg, 0.07),
+        blend(base, p.bg, 0.38),
+    );
+    c.rect(x + r, y, w - 2 * r, 1, blend(base, p.fg, 0.13));
+}
+
+/// A key cap with a darker lip under it.
+pub(super) fn cap(c: &Canvas, s: Style, x: i32, y: i32, w: i32, h: i32, base: Color) {
+    let p = s.p;
+    c.fill(
+        x,
+        y + 3,
+        w,
+        h,
+        6,
+        blend(base, p.bg, 0.72),
+        blend(base, p.bg, 0.72),
+    );
+    c.fill(
+        x,
+        y,
+        w,
+        h,
+        6,
+        blend(base, p.fg, 0.16),
+        blend(base, p.bg, 0.18),
+    );
+    c.rect(x + 6, y, w - 12, 1, blend(base, p.fg, 0.30));
+}
+
+/// The tab or row in focus: a glowing, glossy bar in the theme's accent.
+pub(super) fn lit(c: &Canvas, s: Style, x: i32, y: i32, w: i32, h: i32, r: i32) -> (Color, Color) {
+    let p = s.p;
+    let (top, bottom) = (blend(p.accent, p.fg, 0.40), blend(p.accent, p.bg, 0.14));
+    c.shade(x, y + 3, w, h, r, 7, 0.45);
+    c.glow(x, y, w, h, r, 15, p.accent, 0.36);
+    c.fill(x, y, w, h, r, top, bottom);
+    c.rect(x + r, y, w - 2 * r, 1, blend(p.accent, p.fg, 0.72));
+    (top, bottom)
+}
+
 /// Bright active band with a specular wipe only during focus changes.
 pub(super) fn selection(c: &Canvas, s: Style, y: i32, ht: i32) {
     let p = s.p;
-    let edge = blend(p.accent, p.fg, 0.30);
-    c.tile(18, y, 586, ht, 7, p.accent);
-    c.tile(574, y, 30, ht, 7, edge);
+    let (top, bottom) = lit(c, s, 18, y, 586, ht, 7);
     for i in 0..72 {
-        let t = i as f32 / 71.;
-        let col = blend(p.accent, edge, t * t);
         let wave = (1. - ((i - [-8, 17, 44, 69, 86][s.frame as usize]) as f32 / 10.).abs()).max(0.);
-        c.rect(25 + i * 8, y, 8, ht, blend(col, p.fg, 0.37 * wave));
+        if wave > 0. {
+            let lift = |color| blend(color, p.fg, 0.42 * wave);
+            c.fill(25 + i * 8, y + 1, 8, ht - 2, 0, lift(top), lift(bottom));
+        }
     }
-    c.rect(26, y, 569, 1, blend(p.accent, p.fg, 0.48));
+    // A second tube in the theme's dusk color marks the cursor.
+    c.glow(19, y + 5, 4, ht - 10, 2, 9, s.dusk, 0.6);
+    c.fill(19, y + 5, 4, ht - 10, 2, blend(s.dusk, p.fg, 0.35), s.dusk);
 }
 
 /// Illustration built from geometry, never a capture of a game model.
@@ -224,6 +283,7 @@ pub(super) fn scene(c: &Canvas, s: Style, subject: Subject) {
             blend(edge, s.dusk, 0.16 + 0.07 * i as f32),
         );
     }
+    c.glow(774, 159, 90, 90, 45, 34, blend(s.sun, s.dusk, 0.55), 0.26);
     for dy in -45i32..45 {
         if dy > 0 && dy % 7 < 2 {
             continue;
@@ -248,6 +308,8 @@ pub(super) fn scene(c: &Canvas, s: Style, subject: Subject) {
     c.rect(620, 251, 314, 3, blend(s.dusk, s.sun, 0.18));
     c.rect(620, 254, 314, 58, INK);
     c.tile(620, 292, 314, 32, 12, INK);
+    // A neon floor: the grid brightens toward the viewer.
+    let wire = blend(INK, s.dusk, 0.5);
     for i in -5..=5 {
         let end = 777 + i * 28;
         c.poly(
@@ -257,12 +319,13 @@ pub(super) fn scene(c: &Canvas, s: Style, subject: Subject) {
                 (end + 2, 323),
                 (end, 323),
             ],
-            edge,
+            blend(INK, wire, 0.62),
         );
     }
-    for y in [257, 263, 272, 284, 301, 321] {
-        c.rect(625, y, 304, 1, edge);
+    for (i, y) in [257, 263, 272, 284, 301, 321].into_iter().enumerate() {
+        c.rect(625, y, 304, 1, blend(INK, wire, 0.36 + 0.11 * i as f32));
     }
+    c.glow(620, 251, 314, 3, 1, 16, s.dusk, 0.34);
     match subject {
         Coupe | Classic | Utility | Moto | Cycle => super::motors::draw(c, s, subject),
         Sky => {}

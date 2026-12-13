@@ -45,7 +45,7 @@ These original combinations use models already present in the game. The movie na
 
 | Collection | In-game model | Finish |
 | --- | --- | --- |
-| Skyline / Silver Rush | Elegy | Harbor Grey with blue trim and underglow |
+| Skyline / Silver Rush | Elegy | Harbor Grey with Met Blue trim and blue underglow |
 | Supra / Solar Flare | Penumbra FF | Gold, mahogany and green neon |
 | Charger / Midnight Run | Gauntlet Custom (1969) | Navy muscle, grey accent and white lights |
 | Tokyo / Drift Signal | Futo | Violet and hot pink |

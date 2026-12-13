@@ -53,6 +53,8 @@ For troubleshooting, find the **wildlife** and **ped model** lines with the same
 
 On a slope, Vice Visor checks for nearby ground at the chosen spot to keep small animals above the terrain. If the game cannot find the surface or reports a height difference of 4 meters or more, the original position is kept. Flat open ground works best.
 
+A new animal or civilian turns to face you. Vice Visor asks the game to keep your eight most recent ones in the world. When you spawn a ninth, the oldest returns to the game's normal cleanup.
+
 ### Shuffle a civilian look
 
 Open **Spawn → Civilian NPCs**, choose a group, then **Shuffle look**. You see a preset name before you commit. Back out and roll again for another look, or press Enter or A to place that civilian. The game supplies the entire appearance. This leaves your player alone and gives no separate control over hair or makeup.

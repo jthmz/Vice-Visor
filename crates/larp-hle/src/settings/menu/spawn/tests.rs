@@ -33,7 +33,8 @@ fn all_positions_and_option_ranges_fit() {
             if let Action::Option(op, values) = row.action {
                 let n = match op {
                     10 | 11 => 1,
-                    12 | 17 | 19 => 8,
+                    12 | 19 => 9,
+                    17 => 8,
                     16 => 4,
                     33..=37 => 1,
                     38 => SET_NAMES.len(),
@@ -386,7 +387,7 @@ fn offline_menu_to_plugin_and_back() {
     let car = poll();
     let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
     assert_eq!(car.value, elegy.key);
-    assert_eq!(car.reserved, 0x62307121);
+    assert_eq!(car.reserved, 0x92307121);
     ack(car, 1);
     press(RECALL_KEY);
     let repeated = poll();
@@ -397,7 +398,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(repeated, 1);
     keys(&[DOWN, CONFIRM]);
     let two = fs::read_to_string(&garage_path).unwrap();
-    assert!(two.contains("elegy 62307121") && two.contains("banshee"));
+    assert!(two.contains("elegy 92307121") && two.contains("banshee"));
     keys(&[
         GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ]);
@@ -468,7 +469,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[CONFIRM, CONFIRM]); // Cannot stack a second wave.
     assert_eq!(poll().id, 0);
     press(DOWN);
-    assert_eq!(storm::status(), "1 live / 1 queued");
+    assert_eq!(storm::status("Idle"), "1 live / 1 queued");
     #[cfg(debug_assertions)]
     overlay::preview_menu("storm-live");
     press(CONFIRM);

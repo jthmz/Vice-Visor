@@ -265,7 +265,7 @@ These four performance tools run locally. Download the raw file or open it from 
 
 *Concept art from the Vice Visor workshop. The menus below show the actual interface with a simulated story plugin.*
 
-Once you're happy with the drive, give yourself a reason to take the long way home. Press **F10 → G → Movie cars**. Start with **Skyline / Silver Rush**, the silver and blue Elegy with Harbor Grey paint, Harbor Blue trim and underglow.
+Once you're happy with the drive, give yourself a reason to take the long way home. Press **F10 → G → Movie cars**. Start with **Skyline / Silver Rush**, the silver and blue Elegy with Harbor Grey paint, deep Met Blue trim and blue underglow.
 
 ![F10 Movie cars showing the silver and blue Elegy and the collection of 12 builds](docs/visor-movies.png)
 

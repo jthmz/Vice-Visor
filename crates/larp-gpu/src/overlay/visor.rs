@@ -2,6 +2,7 @@
 //! Layout is in logical pixels, independent of the game's back buffer.
 mod art;
 mod canvas;
+mod glow;
 mod icons;
 mod motors;
 mod style;
@@ -93,17 +94,38 @@ impl<'a> Menu<'a> {
     fn draw(&self, c: &mut Canvas, h: i32) {
         let style = Style::new(self);
         let p = style.p;
-        c.rect(0, 0, 952, h, p.bg);
+        // Depth behind the lists: a lit floor and two pools of colored light.
+        c.fill(
+            0,
+            131,
+            952,
+            h - 131,
+            0,
+            blend(p.bg, p.accent, 0.05),
+            blend(p.bg, [0, 0, 0], 0.28),
+        );
+        c.glow(690, 300, 170, 80, 40, 250, style.dusk, 0.085);
+        c.glow(40, 330, 260, 60, 30, 230, p.accent, 0.045);
         art::banner(c, style);
+        c.glow(96, 31, 172, 22, 11, 24, style.wordmark(), 0.15);
         c.text("VICE", 92, 13, 77, 58, 31, 900, [248, 250, 255], LEFT);
         c.text("VISOR", 168, 13, 108, 58, 31, 900, style.wordmark(), LEFT);
         for (x, key, label) in [(698, "F9", "Live stats"), (842, "F10", "Close")] {
-            c.tile(x, 29, 42, 28, 6, [46, 50, 84]);
-            c.text(key, x, 29, 42, 28, 15, 700, [234, 238, 255], CENTER);
+            art::cap(c, style, x, 28, 42, 27, [58, 62, 104]);
+            c.text(key, x, 28, 42, 27, 15, 700, [234, 238, 255], CENTER);
             c.text(label, x + 51, 29, 86, 28, 16, 600, [223, 229, 248], LEFT);
         }
-        c.rect(0, 86, 952, 45, p.bg_elevated);
+        c.fill(
+            0,
+            86,
+            952,
+            45,
+            0,
+            blend(p.bg_elevated, p.fg, 0.04),
+            blend(p.bg_elevated, p.bg, 0.5),
+        );
         c.rect(0, 130, 952, 1, p.border);
+        art::beam(c, 0, 85, 952, style.wordmark(), style.dusk);
         let widths: Vec<_> = self
             .tabs
             .iter()
@@ -116,7 +138,7 @@ impl<'a> Menu<'a> {
             let width = w + allot(i + 1) - allot(i);
             let active = tab.tone == Tone::Value;
             if active {
-                c.tile(x + 3, 93, width - 6, 31, 7, p.accent);
+                art::lit(c, style, x + 3, 93, width - 6, 31, 7);
             }
             c.text(
                 &tab.text,
@@ -189,11 +211,21 @@ impl<'a> Menu<'a> {
         } else {
             color
         };
-        c.tile(21, footer - 27, 16, 16, 8, blend(p.bg, dot, 0.19));
+        c.glow(25, footer - 23, 8, 8, 4, 9, dot, 0.5);
         c.tile(25, footer - 23, 8, 8, 4, dot);
         c.text(&status, 46, footer - 37, 888, 36, 15, 600, color, LEFT);
-        c.rect(0, footer, 952, 54, p.bg_elevated);
-        keys(c, style, self.keys, footer + 12);
+        c.fill(
+            0,
+            footer,
+            952,
+            54,
+            0,
+            blend(p.bg_elevated, p.fg, 0.03),
+            blend(p.bg_elevated, p.bg, 0.6),
+        );
+        keys(c, style, self.keys, footer + 11);
+        // One thin neon frame holds the whole menu together.
+        c.ring(1, 1, 950, h - 2, 0, style.wordmark(), style.dusk);
     }
 
     fn item(&self, c: &mut Canvas, style: Style, row: &Row, y: i32, step: i32, index: usize) {
@@ -206,7 +238,7 @@ impl<'a> Menu<'a> {
         if active {
             art::selection(c, style, y, ht);
         } else if large || index % 2 == 0 {
-            c.tile(18, y, 586, ht, 6, p.bg_elevated);
+            art::card(c, style, 18, y, 586, ht, 6, p.bg_elevated);
         }
         let fg = if active { p.bg } else { p.fg };
         let muted = if active {
@@ -391,8 +423,19 @@ impl<'a> Menu<'a> {
                 .map(first)
                 .collect::<Vec<_>>()
                 .join(" ");
-            c.tile(620, 146, 314, 391, 12, p.bg_elevated);
+            c.glow(
+                620,
+                146,
+                314,
+                391,
+                12,
+                20,
+                blend(p.accent, style.dusk, 0.5),
+                0.13,
+            );
+            art::card(c, style, 620, 146, 314, 391, 12, p.bg_elevated);
             art::scene(c, style, subject);
+            c.ring(620, 146, 314, 391, 12, style.wordmark(), style.dusk);
             let title_size = (16..=24)
                 .rev()
                 .find(|&size| c.measure(label, size, 700) <= 276)
@@ -414,7 +457,11 @@ impl<'a> Menu<'a> {
             // The selected row already gives the action. A build can use
             // this space for the three settings sent by the Garage instead.
             let spec = |column| {
-                self.intro.spans.iter().find(|s| s.column == column).map(|s| s.text.as_str())
+                self.intro
+                    .spans
+                    .iter()
+                    .find(|s| s.column == column)
+                    .map(|s| s.text.as_str())
             };
             if let (Some(power), Some(rims), Some(lamps)) = (spec(80), spec(81), spec(82)) {
                 for (x, w, key, setting) in [
@@ -422,14 +469,17 @@ impl<'a> Menu<'a> {
                     (705, 142, "RIMS", rims),
                     (851, 67, "LIGHTS", lamps),
                 ] {
-                    c.tile(x, 479, w, 46, 7, p.surface);
+                    art::card(c, style, x, 479, w, 46, 7, p.surface);
                     c.text(key, x, 481, w, 16, 11, 700, p.fg_muted, CENTER);
-                    let size = (12..=16).rev().find(|&n| c.measure(setting, n, 700) <= w - 6).unwrap_or(12);
+                    let size = (12..=16)
+                        .rev()
+                        .find(|&n| c.measure(setting, n, 700) <= w - 6)
+                        .unwrap_or(12);
                     c.text(setting, x, 496, w, 26, size, 700, p.accent, CENTER);
                 }
                 return;
             }
-            c.tile(636, 481, 282, 40, 7, p.surface);
+            art::card(c, style, 636, 481, 282, 40, 7, p.surface);
             let col = if action.ends_with('?') {
                 p.warn
             } else {
@@ -452,9 +502,22 @@ impl<'a> Menu<'a> {
             c.text(value, 905 - w, 481, w, 40, size, 600, p.fg, RIGHT);
             return;
         }
-        c.tile(624, 150, 308, 387, 10, p.bg_elevated);
+        c.glow(
+            624,
+            150,
+            308,
+            387,
+            10,
+            20,
+            blend(p.accent, style.dusk, 0.5),
+            0.13,
+        );
+        art::card(c, style, 624, 150, 308, 387, 10, p.bg_elevated);
+        c.ring(624, 150, 308, 387, 10, style.wordmark(), style.dusk);
+        c.glow(643, 170, 32, 4, 2, 8, p.accent, 0.5);
         c.tile(643, 170, 32, 4, 2, p.accent);
-        c.tile(680, 170, 10, 4, 2, [255, 133, 157]);
+        c.glow(680, 170, 10, 4, 2, 8, style.dusk, 0.5);
+        c.tile(680, 170, 10, 4, 2, style.dusk);
         let active = self.rows.iter().find(|r| selected(r));
         let label = active
             .map(|r| first(r).trim_start_matches("* "))
@@ -516,7 +579,7 @@ impl<'a> Menu<'a> {
                     cap as f64 / GIB
                 )
             };
-            c.tile(642, 404, 272, 114, 8, p.surface);
+            art::card(c, style, 642, 404, 272, 114, 8, p.surface);
             c.text("FILE CACHE", 657, 413, 140, 22, 13, 700, p.accent, LEFT);
             c.text(
                 "F9   Live stats",
@@ -564,7 +627,7 @@ impl<'a> Menu<'a> {
                     .iter()
                     .find(|s| s.column == 60)
                     .map_or("", |s| s.text.as_str());
-                c.tile(642, 430, 272, 88, 8, p.surface);
+                art::card(c, style, 642, 430, 272, 88, 8, p.surface);
                 c.text(
                     &tag.to_ascii_uppercase(),
                     658,
@@ -608,8 +671,8 @@ fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
         let gap = (free / slots).clamp(4, 20);
         let mut x = 23;
         for (&(key, desc), (w, text)) in groups.iter().zip(widths) {
-            c.tile(x, y, w, 30, 6, p.surface_hover);
-            c.text(key, x, y, w, 30, font - 1, 700, p.fg, CENTER);
+            art::cap(c, style, x, y, w, 29, p.surface_hover);
+            c.text(key, x, y, w, 29, font - 1, 700, p.fg, CENTER);
             c.text(desc, x + w + 8, y, text, 30, font, 600, p.fg_muted, LEFT);
             x += w + text + 8 + gap;
         }
