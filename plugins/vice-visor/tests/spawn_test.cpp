@@ -14,7 +14,7 @@
 
 namespace {
 using BOOL = int;
-constexpr BOOL FALSE = 0;
+constexpr BOOL FALSE = 0, TRUE = 1;
 struct Entity {
     uint64_t id = 0, generation = 0;
     bool valid() const { return id != 0 || generation != 0; }
@@ -28,19 +28,28 @@ struct Vector3 { float x, y, z, w; };
 
 // Synthetic keys intentionally share the same low 32 bits.
 constexpr uint64_t car = 0x100000001ULL, walker = 0x200000001ULL, prop = 0x300000001ULL;
+constexpr uint64_t animal = 0x400000001ULL;
 constexpr Ped joe{1, 1}, replacement{1, 2};
 constexpr Entity created{2, 1};
 struct Scene {
     Ped player = joe, after_spawn = joe, after_wait = joe, driver{};
+    Entity output = created;
     Vehicle current{};
     bool on_foot = true, still_on_foot = true, accept = true, exists = true;
     bool empty_output = false, allow_seat = true;
     unsigned calls = 0, seats = 0, waits = 0, kind = 0;
+    bool visible = false;
+    unsigned show_on_call = 1, ready_frame = 1, disappear_frame = 0;
+    unsigned show_calls = 0, visibility_checks = 0, readiness_checks = 0;
     Vector3 origin{47, -20, 4, 0}, position{};
     float heading = 270, rotation = 0;
 } scene;
 
 Ped local_player() { return scene.player; }
+void check_spawned_ped(Entity e) {
+    CHECK(scene.kind == 2 && scene.accept && scene.exists && !scene.empty_output);
+    CHECK(e.valid() && e == scene.output && e != joe && e != scene.player);
+}
 namespace ENTITY {
 Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Ped p, Vector3 local) {
     CHECK(p == joe && local.z == 0 && local.w == 0);
@@ -48,10 +57,27 @@ Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Ped p, Vector3 local) {
     return {scene.origin.x + local.y, scene.origin.y - local.x, scene.origin.z, 0};
 }
 float GET_ENTITY_HEADING(Ped p) { CHECK(p == joe); return scene.heading; }
-bool DOES_ENTITY_EXIST(Entity e) { CHECK(e == created); return scene.exists; }
+bool DOES_ENTITY_EXIST(Entity e) { CHECK(e == scene.output); return scene.exists; }
+void SET_ENTITY_VISIBLE(Entity e, BOOL enabled) {
+    check_spawned_ped(e);
+    CHECK(enabled == TRUE);
+    if (++scene.show_calls == scene.show_on_call) scene.visible = true;
+}
+BOOL IS_ENTITY_VISIBLE(Entity e) {
+    check_spawned_ped(e);
+    CHECK(scene.waits > 0);
+    ++scene.visibility_checks;
+    return scene.visible;
+}
 }
 namespace PED {
 bool IS_PED_ON_FOOT(Ped p) { CHECK(p == scene.player); return scene.on_foot; }
+BOOL IS_PED_READY_TO_RENDER(Ped p) {
+    check_spawned_ped(p);
+    CHECK(scene.waits > 0);
+    ++scene.readiness_checks;
+    return scene.waits >= scene.ready_frame;
+}
 void SET_PED_INTO_VEHICLE(Ped p, Vehicle v, int seat) {
     CHECK(p == scene.player && p == joe && scene.on_foot && !scene.driver.valid());
     CHECK(v == created && scene.kind == 1 && seat == -1);
@@ -70,8 +96,14 @@ Ped GET_PED_IN_VEHICLE_SEAT(Vehicle v, int seat) {
 }
 }
 void scriptWait(unsigned ms) {
-    CHECK(ms == 0 && scene.seats == 1);
+    CHECK(ms == 0);
+    if (scene.kind == 2) {
+        CHECK(!scene.seats && scene.show_calls > 0 && scene.waits < 30);
+    } else {
+        CHECK(scene.kind == 1 && scene.seats == 1);
+    }
     ++scene.waits;
+    if (scene.waits == scene.disappear_frame) scene.exists = false;
     scene.player = scene.after_wait;
 }
 
@@ -83,9 +115,9 @@ BOOL spawn(unsigned kind, uint64_t model, Vector3 at, float angle, Entity* out) 
     scene.rotation = angle;
     scene.player = scene.after_spawn;
     scene.on_foot = scene.still_on_foot;
-    if (!scene.empty_output) *out = created;
+    if (!scene.empty_output) *out = scene.output;
     const uint64_t keys[] = {0, car, walker, prop};
-    return scene.accept && keys[kind] == model;
+    return scene.accept && (keys[kind] == model || (kind == 2 && model == animal));
 }
 BOOL spawnVehicle(uint64_t m, Vector3 at, float angle, Vehicle* out) {
     return spawn(1, m, at, angle, out);
@@ -113,7 +145,7 @@ void placement() {
             CHECK(scene.position.x == 47 + (side == 0 ? d : 0));
             CHECK(scene.position.y == -20 + (side == 1 ? d : side == 2 ? -d : 0));
             CHECK(scene.position.z == 4 && scene.rotation == 270);
-            CHECK(scene.kind == 1 && scene.seats == 0 && scene.waits == 0);
+            CHECK(scene.kind == 1 && !scene.seats && !scene.waits && !scene.show_calls);
         }
     }
 }
@@ -122,12 +154,74 @@ void people_and_props() {
     scene = {};
     CHECK(run(2, walker) == 1 && scene.kind == 2 && !scene.seats);
     CHECK(scene.rotation == 90 && scene.position.x == 52);
+    CHECK(scene.visible && scene.show_calls == 1 && scene.waits == 1);
+    CHECK(scene.visibility_checks && scene.readiness_checks);
     scene = {};
     scene.heading = 0;
     CHECK(run(2, walker, 5) == 1 && scene.rotation == 180 && scene.position.y == -12);
     scene = {};
     CHECK(run(3, prop, 10) == 1 && scene.kind == 3 && !scene.seats);
     CHECK(scene.position.x == 47 && scene.position.y == -32 && scene.position.z == 4);
+    CHECK(!scene.show_calls && !scene.waits);
+}
+
+void wildlife_visibility() {
+    // Wildlife and civilians share op 2. The mock rejects any second spawn.
+    scene = {};
+    scene.ready_frame = 5;
+    CHECK(run(2, animal) == 1 && scene.waits == 5 && scene.visible);
+    CHECK(scene.show_calls == 1 && scene.readiness_checks > 1);
+    scene = {};
+    scene.show_on_call = 3;
+    CHECK(run(2, animal) == 1 && scene.show_calls == 3 && scene.visible);
+    CHECK(scene.visibility_checks >= 3 && scene.readiness_checks);
+    scene = {};
+    scene.ready_frame = 30;
+    CHECK(run(2, animal) == 1 && scene.waits == 30);
+    scene = {};
+    scene.show_on_call = 0; // No visibility request takes effect.
+    PedVisibility report{};
+    Entity out{};
+    const Request request{1, 2, animal, 0, 0};
+    CHECK(create(request, joe, &out, &report) == 11 && !out.valid());
+    CHECK(report.frames == 30 && !report.visible && report.ready);
+    CHECK(scene.waits == 30 && !scene.visible);
+    CHECK(scene.show_calls > 1 && scene.visibility_checks);
+    scene = {};
+    scene.ready_frame = 31;
+    CHECK(create(request, joe, &out, &report) == 11 && !out.valid());
+    CHECK(report.frames == 30 && report.visible && !report.ready);
+    CHECK(scene.waits == 30 && scene.visible);
+    CHECK(scene.readiness_checks > 1);
+    scene = {};
+    scene.ready_frame = 4;
+    scene.disappear_frame = 2;
+    CHECK(run(2, animal) == 2 && scene.waits == 2 && !scene.exists);
+}
+
+void protected_ped_handles() {
+    scene = {};
+    scene.empty_output = true;
+    CHECK(run(2, animal) == 2 && !scene.show_calls && !scene.waits);
+    scene = {};
+    scene.exists = false;
+    CHECK(run(2, animal) == 2 && !scene.show_calls && !scene.waits);
+    scene = {};
+    scene.accept = false;
+    CHECK(run(2, animal) == 2 && !scene.show_calls && !scene.waits);
+    scene = {};
+    scene.output = joe;
+    scene.after_spawn = replacement; // Original player, even after a switch.
+    CHECK(run(2, animal) == 2 && !scene.show_calls && !scene.waits);
+    scene = {};
+    scene.output = replacement;
+    scene.after_spawn = replacement; // Current player after the yielding spawn.
+    CHECK(run(2, animal) == 7 && !scene.show_calls && !scene.waits);
+    scene = {};
+    scene.after_wait = replacement;
+    scene.show_on_call = 0;
+    CHECK(run(2, animal) == 7 && scene.show_calls == 1 && scene.waits == 1);
+    CHECK(!scene.visibility_checks && !scene.readiness_checks);
 }
 
 void invalid_requests() {
@@ -192,8 +286,10 @@ void driver_seat() {
 int main() {
     placement();
     people_and_props();
+    wildlife_visibility();
+    protected_ped_handles();
     invalid_requests();
     rejected_spawns();
     driver_seat();
-    std::puts("Vice Visor offline spawns: 5 groups passed, all 9 placement combinations covered.");
+    std::puts("Vice Visor offline spawns: 7 groups passed, including wildlife visibility and all 9 placements.");
 }

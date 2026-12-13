@@ -7,7 +7,35 @@ struct Request {
 };
 static_assert(sizeof(Request) == 24 && offsetof(Request, flags) == 16);
 
-int create(const Request& r, Ped p, Entity* spawned = nullptr) {
+struct PedVisibility {
+    unsigned frames = 0;
+    bool visible = false;
+    bool ready = false;
+};
+
+// Async creation can return a valid ped with its visibility flag still off.
+// Only show the new handle. Wait on the script fiber, never the F10 thread.
+// Visible means enabled for drawing, independent of the current camera angle.
+int show_spawned_ped(Ped ped, Ped player, PedVisibility& check) {
+    if (ped == player) return 2;
+    if (local_player() != player) return 7;
+    ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
+    constexpr unsigned frame_limit = 30;
+    for (unsigned frame = 1; frame <= frame_limit; ++frame) {
+        scriptWait(0);
+        check.frames = frame;
+        if (!ENTITY::DOES_ENTITY_EXIST(ped)) return 2;
+        if (local_player() != player) return 7;
+        check.visible = ENTITY::IS_ENTITY_VISIBLE(ped) != FALSE;
+        check.ready = PED::IS_PED_READY_TO_RENDER(ped) != FALSE;
+        if (check.visible && check.ready) return 1;
+        // Streaming can clear visibility again. Never submit a second spawn.
+        if (!check.visible && frame < frame_limit) ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
+    }
+    return 11;
+}
+
+int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* visibility = nullptr) {
     // Low bits choose forward / left / right. Bits 2-3 select spacing.
     const unsigned side = r.flags & 3;
     const unsigned space = (r.flags >> 2) & 3;
@@ -32,6 +60,11 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr) {
         default: return 5;
     }
     if (!accepted || !out.valid() || !ENTITY::DOES_ENTITY_EXIST(out)) return 2;
+    if (r.op == 2) {
+        PedVisibility local{};
+        const int result = show_spawned_ped(out, p, visibility ? *visibility : local);
+        if (result != 1) return result;
+    }
     if (spawned) *spawned = out;
     // A spawn can yield across game frames. Recheck before taking the seat.
     if (enter) {

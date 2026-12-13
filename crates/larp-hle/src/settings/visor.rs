@@ -124,6 +124,7 @@ impl Link {
                     1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
                     9 => "Spawned. Some options did not apply. Power needs the driver seat.".into(),
                     10 => "Could not read vehicle parts. Try another ride.".into(),
+                    11 if p.request.op == 2 => "Visibility unconfirmed. Check the area before spawning again.".into(),
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
                     1 => format!("Sent to game / {}", p.label),
                     3 => "Get into a vehicle first.".into(),
@@ -298,6 +299,25 @@ mod tests {
         );
         assert!(l.work.is_none());
     }
+    #[test]
+    fn hidden_ped_is_not_reported_as_spawned_or_retried() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        link.exchange(1, 0, 0, now);
+        let request = Request { op: 2, value: u64::MAX, ..Request::default() };
+        link.submit(request, None, "Alligator", now).unwrap();
+        let id = link.exchange(1, 0, 0, now).id;
+        assert_ne!(id, 0);
+        assert_eq!(link.exchange(1, id, 11, now).id, 0);
+        assert!(link.message.starts_with("Visibility unconfirmed"));
+        assert!(link.work.is_none());
+        assert_eq!(link.exchange(1, 0, 0, now).id, 0);
+        link.submit(request, None, "Alligator", now).unwrap();
+        let next = link.exchange(1, 0, 0, now).id;
+        link.exchange(1, next, 1, now);
+        assert_eq!(link.message, "Spawned Alligator");
+    }
+
     #[test]
     fn unavailable_and_busy_sessions_never_replay_work() {
         let mut l = Link::default();

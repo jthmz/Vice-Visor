@@ -34,6 +34,14 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 
 **Wildlife** uses the story plugin’s ped spawn request. Start on foot with a clear area. Animal behavior, loading and placement depend on the scene. [See the wildlife list](catalog.md).
 
+### What if I hear the animal but can't see it?
+
+Earlier versions could report a successful spawn as soon as the game created an animal or civilian, even if it was hidden. As of 0.3.1, Vice Visor asks the game to show the new character and checks its visibility flag and model readiness for up to 30 frames. The change applies to new spawns after restarting the game.
+
+If F10 says **Visibility unconfirmed**, check the area before spawning again. The game can finish loading the model later. The plugin never retries by creating a second animal. **Spawned** means both checks passed. A moving animal can still be behind you, underwater or out of sight.
+
+For a repeatable test, stand on level dry ground and face open space. Choose **Ahead**, then spawn one American black bear. For troubleshooting, look for the matching **ped model** line in `mods\ViceHook.log` beside the runner. It records a model key, how many frames the plugin waited, and the last visibility and readiness readings. A zero frame count means it never reached the first check. Share only that line if needed.
+
 An NPC is a person controlled by the game. A prop is an object you place in the scene. Picking a person adds a civilian and leaves your character alone. The [full catalog](../crates/larp-hle/src/settings/menu/spawn/catalog.rs) lists model names and keys.
 
 Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A star marks saved models. The list is kept beside your settings in `ram-assist/spawn-favorites.txt`. You can browse and pin even if the plugin is missing. **Placement** offers ahead, left or right. **Distance** offers 5, 8 or 12 meters. These choices last for the session.

@@ -39,7 +39,15 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls) {
     }
     if (r.op >= 1 && r.op <= 3) {
         Entity out{};
-        const int result = create(r, p, &out);
+        PedVisibility check{};
+        const int result = create(r, p, &out, &check);
+        if (r.op == 2) {
+            char info[160]{};
+            std::snprintf(info, sizeof(info),
+                "Vice Visor / request %u / ped model %016llX / frames %u / visible %d / ready %d / result %d",
+                r.id, static_cast<unsigned long long>(r.value), check.frames, check.visible, check.ready, result);
+            logLine(info);
+        }
         if (r.reserved && (result == 1 || result == 8)) {
             if (local_player() != p || !controls.restore(p, out, r.reserved)) return 9;
         }
