@@ -1,6 +1,6 @@
 # Animal Storm
 
-A cat and a Chihuahua arrive at the checkout. A raccoon and an opossum wander into the next aisle. In **F10 → Spawn → Wildlife**, you can pick an animal, roll a surprise or start one short wave. These are offline story controls for the matching Vice Visor preview runner and plugin. The game controls each animal's behavior and may decline a spawn. In-game behavior still needs verification.
+Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. In **F10 → Spawn → Wildlife**, you can pick an animal, roll a surprise or start one short wave. These are offline story controls for the matching Vice Visor preview runner and plugin. The game controls each animal's behavior and may decline a spawn. In-game behavior still needs verification.
 
 ## Try a shop floor
 

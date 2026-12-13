@@ -46,9 +46,9 @@ pub(super) fn shuffle(last: Option<Model>) -> Option<Model> {
     wild.clone().nth(shuffled(wild.count(), previous)?).copied()
 }
 
-pub(super) fn status() -> String {
+pub(super) fn status(idle: &str) -> String {
     match visor::scene() {
-        Some((_, 0, 0)) => "Ready".into(),
+        Some((_, 0, 0)) => idle.into(),
         Some((_, live, pending)) => format!("{live} live / {pending} queued"),
         None => "Waiting".into(),
     }
@@ -82,7 +82,7 @@ impl Plan {
 
     pub(super) fn rows(&self) -> Vec<Item> {
         let mut start = choice("Start Animal Storm", START, &["Start this wave"], "");
-        start.value = format!("{} / {} s", 2 + self.size * 2, 15 << self.timer);
+        start.value = format!("{} / {} s", SIZES[self.size], 15 << self.timer);
         let option = |name, op, values: &'static [&'static str], help| {
             let mut row = choice(name, op, values, help);
             row.value = values[self.pick(op)].into();
@@ -92,7 +92,7 @@ impl Plan {
             start,
             Item {
                 name: "Stop & clear",
-                value: status(),
+                value: status("Idle"),
                 help: "Stop queued spawns and remove only this wave's animals. Use it again if any remain. Single animals stay in the world.",
                 action: Action::StopStorm,
             },

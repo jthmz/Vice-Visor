@@ -403,7 +403,9 @@ mod tests {
             assert!(bikes.clone().any(|m| m.code == code), "{code}");
         }
         for m in MODELS {
-            let animal = ["crr_", "crm_", "crb_"].iter().any(|prefix| m.code.starts_with(prefix));
+            let animal = ["crr_", "crm_", "crb_"]
+                .iter()
+                .any(|&prefix| m.code.starts_with(prefix));
             assert_eq!(animal, m.kind == 4, "{}", m.code);
         }
         for group in [

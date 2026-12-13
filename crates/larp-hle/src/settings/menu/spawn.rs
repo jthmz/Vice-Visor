@@ -490,7 +490,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 });
                 rows.push(Item {
                     name: "Animal Storm",
-                    value: storm::status(),
+                    value: storm::status("6 mixes"),
                     help: "Bring a timed group of animals into the scene. Try Checkout crew on a clear shop floor. Stop & clear ends the wave.",
                     action: Action::Open(Shelf::Storm),
                 });
@@ -690,6 +690,8 @@ pub(super) fn keys(b: &Browser) -> &'static str {
         "Enter/A spawn     Esc/B cancel     F10 close"
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
+    } else if b.shelf == Shelf::Storm {
+        "Up/Down move   Enter/A select   Esc/B back   G Garage   S/X Spawn   R RAM"
     } else {
         "Enter/A select   F/Y pin   Esc/B back   G Garage   Q Recall   S/X Spawn   R RAM"
     }
@@ -733,7 +735,8 @@ pub(super) fn show(s: &State) {
             m.name, SIDE[side], DISTANCE[dist], after
         )
     } else if page == SPAWN && b.shelf == Shelf::Storm {
-        list.get(at).map_or_else(String::new, |row| b.storm.help(row, b.choice))
+        list.get(at)
+            .map_or_else(String::new, |row| b.storm.help(row, b.choice))
     } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
         set_preview(i)
     } else {

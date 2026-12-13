@@ -2,6 +2,22 @@ use super::*;
 use crate::settings::load;
 use std::fs;
 
+// Debug rasterization of a neon panel can exceed the story heartbeat window.
+// The test has no script thread, so relay a fresh sample after writing a BMP.
+#[cfg(debug_assertions)]
+pub(super) fn preview(name: &str) {
+    let protection = visor::god_mode();
+    let scene = visor::scene();
+    overlay::preview_menu(name);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    if let Some(on) = protection {
+        visor::publish_protection(on as u32);
+    }
+    if let Some((bays, live, pending)) = scene {
+        visor::publish_scene(bays, live, pending);
+    }
+}
+
 #[test]
 fn all_positions_and_option_ranges_fit() {
     let mut b = Browser::default();
@@ -192,9 +208,9 @@ fn offline_menu_to_plugin_and_back() {
     #[cfg(debug_assertions)]
     if std::env::var_os("VICE_VISOR_PREVIEW").is_some() {
         keys(&[BACK, BACK]);
-        overlay::preview_menu("f10");
+        preview("f10");
         keys(&[CONFIRM, CONFIRM, CONFIRM]);
-        overlay::preview_menu("f10-review");
+        preview("f10-review");
         press(BACK);
         poll();
     }
@@ -242,7 +258,7 @@ fn offline_menu_to_plugin_and_back() {
         if enabled {
             state().as_mut().unwrap().menu.last_tick = None;
             input(0, false);
-            overlay::preview_menu("player");
+            preview("player");
         }
         press(CONFIRM);
         let req = poll();
@@ -259,7 +275,7 @@ fn offline_menu_to_plugin_and_back() {
     press(CONFIRM);
     assert_eq!(poll().id, 0);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("refill");
+    preview("refill");
     press(CONFIRM);
     let refill = poll();
     assert_eq!((refill.value, refill.flags, refill.reserved), (0, 0, 0));
@@ -275,7 +291,7 @@ fn offline_menu_to_plugin_and_back() {
         assert_eq!(page(), PLAYER);
         assert_eq!(poll().id, 0);
         #[cfg(debug_assertions)]
-        overlay::preview_menu(&format!("loadout-{i}"));
+        preview(&format!("loadout-{i}"));
         press(CONFIRM);
         let request = poll();
         assert_eq!((request.value, request.flags, request.reserved), (i as u64, 0, 0));
@@ -374,13 +390,13 @@ fn offline_menu_to_plugin_and_back() {
     // Open the street cinema collection, edit the Skyline-inspired preset.
     keys(&[UP, UP, CONFIRM]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("movies");
+    preview("movies");
     press(CONFIRM);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("garage");
+    preview("garage");
     keys(&[DOWN, DOWN, CONFIRM, RIGHT]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("paint");
+    preview("paint");
     keys(&[BACK, UP, UP, CONFIRM, RECALL_KEY]);
     assert_eq!(poll().id, 0);
     press(CONFIRM);
@@ -410,7 +426,7 @@ fn offline_menu_to_plugin_and_back() {
     );
     press(UP);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("collection");
+    preview("collection");
     // Deleting requires explicit confirmation and must survive cancellation.
     keys(&[CONFIRM, UP, CONFIRM, BACK]);
     assert!(fs::read_to_string(&garage_path).unwrap().contains("elegy"));
@@ -418,7 +434,7 @@ fn offline_menu_to_plugin_and_back() {
     assert!(!fs::read_to_string(&garage_path).unwrap().contains("elegy"));
     keys(&[SPAWN_KEY, DOWN, DOWN, DOWN, CONFIRM, CONFIRM, CONFIRM]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("wildlife");
+    preview("wildlife");
     let mut group = None;
     let mut tested = 0;
     for animal in MODELS.iter().filter(|m| m.kind == 4) {
@@ -458,7 +474,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[DOWN, CONFIRM]);
     assert!(state().as_ref().unwrap().menu.spawn.shelf == Shelf::Storm);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("storm");
+    preview("storm");
     keys(&[CONFIRM, BACK]);
     assert_eq!(poll().id, 0);
     keys(&[CONFIRM, CONFIRM]);
@@ -471,7 +487,7 @@ fn offline_menu_to_plugin_and_back() {
     press(DOWN);
     assert_eq!(storm::status("Idle"), "1 live / 1 queued");
     #[cfg(debug_assertions)]
-    overlay::preview_menu("storm-live");
+    preview("storm-live");
     press(CONFIRM);
     let stop = poll();
     assert_eq!((stop.value, stop.flags, stop.reserved), (0, 0, 0));
@@ -489,7 +505,7 @@ fn offline_menu_to_plugin_and_back() {
     press(CONFIRM);
     assert_eq!(poll().id, 0);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("storm-birds");
+    preview("storm-birds");
     press(CONFIRM);
     let birds = poll();
     assert_eq!((birds.value, birds.flags, birds.reserved), (2, 2 | 4 | 8, 0));
@@ -518,7 +534,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(civilian, 2);
     keys(&[BACK, BACK, UP, CONFIRM, DOWN, CONFIRM]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("motorcycles");
+    preview("motorcycles");
     keys(&[STUDIO_KEY, CONFIRM, CONFIRM]);
     let bike = poll();
     assert_eq!(

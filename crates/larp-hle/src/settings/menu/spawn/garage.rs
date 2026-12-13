@@ -774,17 +774,21 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
     scene(0);
     keys(&[TOGGLE, GARAGE_KEY]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("midnight-home");
+    super::tests::preview("midnight-home");
+    keys(&[DOWN, CONFIRM]);
+    #[cfg(debug_assertions)]
+    super::tests::preview("dream-neon");
+    keys(&[BACK, UP]);
     press(CONFIRM);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("midnight");
+    super::tests::preview("midnight");
     press(CONFIRM);
     let draft = snapshot();
     assert_eq!(draft, CUSTOMS[0].build().unwrap());
     keys(&[DOWN; FINISH]);
     keys(&[CONFIRM, RIGHT]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("midnight-kit");
+    super::tests::preview("midnight-kit");
     assert_ne!(snapshot(), draft);
     press(BACK);
     assert_eq!(snapshot(), draft);
@@ -802,7 +806,7 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
     keys(&[UP; 4]);
     scene(0);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("dream");
+    super::tests::preview("dream");
     keys(&[CONFIRM, BACK]);
     assert_eq!(poll().id, 0);
     keys(&[CONFIRM, CONFIRM]);
@@ -817,7 +821,7 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
     assert_eq!(r.id, 0);
     press(DOWN);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("dream-live");
+    super::tests::preview("dream-live");
     press(CONFIRM);
     assert!(!state().as_ref().unwrap().menu.spawn.garage.editing());
     keys(&[UP, UP, UP, CONFIRM, CONFIRM]);
