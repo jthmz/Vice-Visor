@@ -35,7 +35,8 @@ fn all_positions_and_option_ranges_fit() {
                     10 | 11 => 1,
                     12 | 17 | 19 => 8,
                     16 => 4,
-                    33..=36 => 1,
+                    33..=37 => 1,
+                    38 => SET_NAMES.len(),
                     13 | 30 | 100 | 101 => 3,
                     14 | 102 => 2,
                     15 => 6,
@@ -51,6 +52,26 @@ fn all_positions_and_option_ranges_fit() {
                 assert_eq!(values.len(), n);
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
+        }
+    }
+}
+
+#[test]
+fn inventory_choices_match_the_story_plugin_in_order() {
+    let source = include_str!("../../../../../../plugins/vice-visor/loadouts.hpp");
+    let (_, table) = source.split_once("player_sets[][3] = {").unwrap();
+    let (table, _) = table.split_once("};").unwrap();
+    let sets: Vec<_> = table.lines().filter_map(|row| row.split_once("// ")).collect();
+    assert_eq!(sets.len(), SET_NAMES.len());
+    let mut keys = std::collections::HashSet::new();
+    for (i, (ids, label)) in sets.iter().enumerate() {
+        assert_eq!(*label, format!("{} | {}", SET_NAMES[i], SET_CONTENTS[i]));
+        assert!(wrap(&set_preview(i), 74).len() <= 3);
+        let items: Vec<_> = ids.trim().strip_prefix('{').unwrap().strip_suffix("},").unwrap().split(", ").collect();
+        assert_eq!(items.len(), 3);
+        for item in items {
+            let id = u32::from_str_radix(item.strip_prefix("0x").unwrap(), 16).unwrap();
+            assert!(id != 0 && keys.insert(id));
         }
     }
 }
@@ -232,6 +253,34 @@ fn offline_menu_to_plugin_and_back() {
         keys(&[DOWN, CONFIRM, CONFIRM]);
         ack(poll(), op);
     }
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("refill");
+    press(CONFIRM);
+    let refill = poll();
+    assert_eq!((refill.value, refill.flags, refill.reserved), (0, 0, 0));
+    ack(refill, 37);
+    assert!(visor::status().contains("accepted"));
+    keys(&[DOWN, CONFIRM, LEFT]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(SET_NAMES.len() - 1));
+    press(BACK);
+    assert_eq!(poll().id, 0);
+    for (i, name) in SET_NAMES.iter().enumerate() {
+        press(CONFIRM);
+        keys(&vec![RIGHT; i]);
+        assert_eq!(page(), PLAYER);
+        assert_eq!(poll().id, 0);
+        #[cfg(debug_assertions)]
+        overlay::preview_menu(&format!("loadout-{i}"));
+        press(CONFIRM);
+        let request = poll();
+        assert_eq!((request.value, request.flags, request.reserved), (i as u64, 0, 0));
+        ack(request, 38);
+        assert_eq!(visor::status(), format!("{name} / All 3 items confirmed."));
+    }
     // Only the child's isolated mod folder may receive these edits.
     let plugin = root.join("mandy-love.asi");
     let swap = root.join(lead::FILE);
@@ -267,7 +316,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[UP, UP, UP]);
     fs::remove_file(swap).unwrap();
     fs::remove_file(plugin).unwrap();
-    keys(&[UP, UP, UP, UP, UP, UP, UP]);
+    keys(&[UP; 9]);
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);

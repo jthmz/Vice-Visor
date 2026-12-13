@@ -148,6 +148,23 @@ impl Browser {
 const SIDE: &[&str] = &["Ahead", "Left", "Right"];
 const DISTANCE: &[&str] = &["5 m", "8 m", "12 m"];
 const SEAT: &[&str] = &["Stay on foot", "Enter vehicle"];
+const SET_NAMES: &[&str] = &["Neon Strip", "Bayfront", "Dust County", "Beach Day"];
+const SET_CONTENTS: [&str; SET_NAMES.len()] = [
+    "Duke 1922, Vom Feuer VF5, Girardi Verro",
+    "Klose K17, AdB PD-90, Wortham W-14",
+    "Hawk & Little Morgan, Mason & Keen Longshot, Fortune & Son Laird 350",
+    "Volleyball, Wheee Disc, Tennis Racket",
+];
+
+fn set_preview(pick: usize) -> String {
+    format!(
+        "Set {} of {} / {}. Adds only missing items. Your inventory may carry into a save.",
+        pick + 1,
+        SET_NAMES.len(),
+        SET_CONTENTS[pick],
+    )
+}
+
 const HOURS: &[&str] = &[
     "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00",
     "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
@@ -382,6 +399,14 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     "Restore full health and refill any equipped armor."),
                 choice("Drop health kit", 36, &["Place health kit"],
                     "Place a first-aid cross 3 m ahead. Walk over it on foot when hurt. One kit at a time, for two minutes."),
+                Item {
+                    name: "Refill ammo",
+                    value: "Current weapon".into(),
+                    help: "Select a weapon in the game first. Confirm to request one refill for that selection. The game decides how much it can take.",
+                    action: Action::Option(37, &["Refill once"]),
+                },
+                choice("Weapon sets", 38, SET_NAMES,
+                    "Preview a three-item set with Enter or A. Use Left or Right to browse. Confirm again to add missing items to this character."),
             ]
             .into_iter()
             .chain(lead_rows())
@@ -677,6 +702,8 @@ pub(super) fn show(s: &State) {
             "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press Enter or A to confirm.",
             m.name, SIDE[side], DISTANCE[dist], after
         )
+    } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        set_preview(i)
     } else {
         list.get(at).map_or("", |r| r.help).into()
     };

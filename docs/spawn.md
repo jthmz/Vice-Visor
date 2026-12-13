@@ -112,6 +112,18 @@ Open **F10 → Player** with a playable character in offline story mode. Press *
 | **Refill both** | Restores health and refills any equipped armor. Without a vest, you still get the health refill. |
 | **Drop health kit** | Stand on foot facing an open spot. A mint cross marks the kit 3 meters ahead. Walk over it when injured. It lasts up to two minutes. Dropping a new kit replaces the last one. |
 
+## Ammo and weapon sets
+
+Open **F10 → Player** in offline story mode. Both actions need a matching runner and story plugin. Try them on a separate save first. Inventory changes may persist when you save. These controls have been tested offline with simulated game responses.
+
+**Refill ammo** requests one refill for your current in-game selection. Choose the item in the game first, open the row, then confirm **Refill once**. The game decides how much to add. A full or unsupported selection can decline the request.
+
+**Weapon sets** opens a preview. Use **Left / Right** or the D-pad to browse **Neon Strip**, **Bayfront**, **Dust County** and **Beach Day**. The last one is a sports bonus. Check all three items in the preview, then confirm with **Enter / A** or cancel with **Esc / B**.
+
+Vice Visor requests only the items you’re missing. It keeps your other items and checks the inventory again when the game finishes. If a set is partial or interrupted, check your inventory before retrying. The plugin stops if your character changes.
+
+The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identifiers from the [ViceHook 0.9.0 catalog](https://github.com/0x000NULL/vicehook/blob/v0.9.0/menu/weaponlist.h) under the [MIT license](../third-party/vicehook/LICENSE).
+
 ## Play as Mandy in place of Lucia
 
 Vice Visor does not swap characters itself. It gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0 mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia: in play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.

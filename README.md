@@ -312,7 +312,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 | **G** · **Q** | Open Garage or immediately repeat the last vehicle spawn while browsing. Get out and check the space before using Q. |
 | **Vehicle** | Repair, wash or customize the vehicle you're driving. An owned car may keep changes. |
 | **World** | Set the hour and weather or choose a Leonida scene. |
-| **Player** | Toggle [God Mode](docs/spawn.md#god-mode-health-and-armor) for this character, restore health, refill equipped armor or drop a health kit. |
+| **Player** | Toggle [God Mode](docs/spawn.md#god-mode-health-and-armor), restore health or armor, drop a health kit, [refill ammo or preview four weapon sets](docs/spawn.md#ammo-and-weapon-sets). |
 | **End** | Open Benchmark for the optional stopwatch. |
 
 ### Leonida after dark

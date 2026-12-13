@@ -134,6 +134,15 @@ impl Link {
                     15 => "Health restored. No armor equipped.".into(),
                     1 if p.request.op == 32 => "God Mode updated for this character.".into(),
                     1 if p.request.op == 36 => "Health kit placed. Walk over the cross when hurt.".into(),
+                    1 if p.request.op == 37 => "Game accepted the current ammo refill.".into(),
+                    1 if p.request.op == 38 => format!("{} / All 3 items confirmed.", p.label),
+                    2 if matches!(p.request.op, 37 | 38) => "Update ViceVisor.asi to match this build.".into(),
+                    7 if p.request.op == 38 => "Set interrupted. Check your inventory before retrying.".into(),
+                    18 if p.request.op == 37 => "No refill. Check the selection or whether ammo is full.".into(),
+                    19 if p.request.op == 38 => format!("{} / All 3 items already owned.", p.label),
+                    20 if p.request.op == 38 => format!("{} / Partial set. Check your inventory.", p.label),
+                    21 if p.request.op == 38 => format!("{} / No items confirmed. Check your inventory.", p.label),
+                    22 if matches!(p.request.op, 37 | 38) => "Inventory action unavailable on this game build.".into(),
                     10 => "Could not read vehicle parts. Try another ride.".into(),
                     16 if p.request.op == 2 => "Animal model unavailable on this game build.".into(),
                     17 if p.request.op == 2 => "Animal model still loading. No spawn was sent.".into(),
@@ -300,6 +309,30 @@ pub(super) fn status() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inventory_reports_only_confirmed_results() {
+        let now = Instant::now();
+        let mut l = Link::default();
+        l.exchange(1, 0, 0, now);
+        for (op, result, message) in [
+            (37, 18, "No refill"),
+            (37, 22, "unavailable"),
+            (38, 19, "already owned"),
+            (38, 20, "Partial set"),
+            (38, 21, "No items confirmed"),
+            (38, 7, "interrupted"),
+            (38, 22, "unavailable"),
+            (38, 2, "Update ViceVisor.asi"),
+        ] {
+            l.submit(Request { op, ..Request::default() }, None, "Neon Strip", now).unwrap();
+            let request = l.exchange(1, 0, 0, now);
+            assert_ne!(request.id, 0);
+            assert_eq!(l.exchange(1, request.id, result, now).id, 0);
+            assert!(l.message.contains(message), "{}", l.message);
+            assert!(l.work.is_none());
+        }
+    }
+
     #[test]
     fn only_fresh_requests_once_and_matched_replies() {
         assert_eq!(std::mem::size_of::<Request>(), 24);
