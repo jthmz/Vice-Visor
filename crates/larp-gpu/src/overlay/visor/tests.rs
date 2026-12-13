@@ -212,7 +212,7 @@ fn garage_stage_draws_packed_finish_finite_animation_and_three_bays() {
     let mut panel = example("Garage", "Sports & supercars", "Coast");
     let meta = |column, text: &str, tone| Span { column, text: text.to_owned(), tone };
     panel.rows[1].spans.extend([
-        meta(78, "5", Tone::Dim),
+        meta(78, "4", Tone::Dim),
         meta(80, "5x", Tone::Dim),
         meta(81, "Race Sport", Tone::Dim),
         meta(82, "On", Tone::Dim),
@@ -228,8 +228,10 @@ fn garage_stage_draws_packed_finish_finite_animation_and_three_bays() {
         panel.rows[1].spans.iter_mut().find(|s| s.column == col).unwrap().text = value.into();
     };
     set(&mut panel, 78, "244");
+    assert_eq!(studio.pixels, image(&panel).pixels);
+    set(&mut panel, 78, "1");
     assert_ne!(studio.pixels, image(&panel).pixels);
-    set(&mut panel, 78, "5");
+    set(&mut panel, 78, "4");
     set(&mut panel, 85, "0");
     assert_ne!(studio.pixels, image(&panel).pixels);
     set(&mut panel, 83, "dream");

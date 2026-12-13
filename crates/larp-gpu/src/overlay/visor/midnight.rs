@@ -30,7 +30,9 @@ impl<'a> Meta<'a> {
     }
 
     fn phase(&self) -> i32 {
-        i32::from(self.text(78).parse::<u8>().unwrap_or(4).saturating_sub(5))
+        // Share the menu's selection sweep. A stationary showroom remains
+        // eligible for the unchanged-panel cache after its fourth frame.
+        i32::from(self.text(78).parse::<u8>().unwrap_or(4).min(4)) * 2
     }
 
     fn bay(&self) -> Option<u16> {

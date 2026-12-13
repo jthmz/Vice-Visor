@@ -350,13 +350,9 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     } else if ((s.menu.page == ROUTES && s.menu.routes.is_running())
         || (SPAWN..=PLAYER).contains(&s.menu.page)
         || matches!(s.menu.page, 0 | QUICK | DRIVE))
-        && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(
-            if s.menu.page == GARAGE { 125 } else { 250 }))
+        && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250))
     {
         s.menu.last_tick = Some(now);
-        if s.menu.page == GARAGE && s.menu.sweep.is_none() {
-            s.menu.frame = if s.menu.frame >= 244 { 5 } else { s.menu.frame + 1 };
-        }
         show(s);
     }
     true
