@@ -1,5 +1,6 @@
 //! A private, top-down memory bitmap. Native font smoothing is applied at
 //! the output's actual scale. No window, screen DC, or font installation.
+use super::glow::Bits;
 use super::{Color, Look, Picture};
 use std::{
     mem::size_of,
@@ -105,6 +106,28 @@ impl Canvas {
 
     fn px(&self, x: i32) -> i32 {
         (x as f32 * self.look.scale).round() as i32
+    }
+
+    /// Device pixels per logical pixel, supersampling included.
+    pub(super) fn scale(&self) -> f32 {
+        self.look.scale
+    }
+
+    /// The picture's own pixels, for effects GDI cannot draw.
+    #[allow(clippy::mut_from_ref)]
+    pub(super) fn bits(&self) -> Bits<'_> {
+        // SAFETY: the DIB holds width * height pixels for the canvas's whole
+        // life. GDI is flushed first, the canvas never leaves its thread, and
+        // each effect drops this borrow before the next draw.
+        let data = unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.data.as_ptr(), (self.width * self.height) as usize)
+        };
+        Bits {
+            data,
+            width: self.width as i32,
+            height: self.height as i32,
+        }
     }
 
     pub fn rect(&self, x: i32, y: i32, w: i32, h: i32, color: Color) {
