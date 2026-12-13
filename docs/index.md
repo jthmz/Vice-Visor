@@ -24,10 +24,12 @@ Vice Visor is a free, open source performance toolkit and offline story mode tra
 | **[FPS and stutter guide](gta-6-fps-larp-vodka-americas-launcher.md)** | Start from the symptom: GPU busy, drops in traffic, over VRAM budget, a flat 30 or 40 FPS, DLSS, FSR and XeSS. |
 | **[Auto RAM Assist](ram-assist-explained.md)** | Keeps repeated file reads in spare system RAM. Explains what it can help and why RAM cannot become VRAM. |
 | **[Vehicle spawner](spawn.md)** | Spawn cars, motorcycles, wildlife, civilian NPCs and props in offline story mode. Weather, clock, God Mode and road trips. |
-| **[Spawn list](catalog.md)** | 269 models across 205 vehicles including 17 motorcycles, 16 animals, 36 civilian NPCs and 12 props. |
+| **[Spawn list](catalog.md)** | The preview includes 285 models across 205 vehicles (17 motorcycles), 32 animals, 36 civilian NPCs and 12 props. |
 | **[Garage](garage.md)** | Paint, tint, underglow, rims, acceleration and headlights. 12 movie-inspired builds and 32 saved builds of your own. |
 
 ## See it
+
+**Development preview** · [Midnight Customs and Dream Garage](midnight.md) include 12 custom builds and three display bays. [Animal Storm](animal-storm.md) can stage one timed wildlife wave. Both need the matching preview runner and story plugin. The stable download above may have a different feature set.
 
 | F9 · Find the hitch | F10 · Garage |
 | :---: | :---: |

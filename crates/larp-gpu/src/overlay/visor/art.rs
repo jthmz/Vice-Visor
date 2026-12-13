@@ -165,21 +165,75 @@ pub(super) fn banner(c: &Canvas, s: Style) {
         c.rect(433 - dx, 68 + i * 2, 21 + i * 2, 1, tint);
         c.rect(522 + dx, 68 + i * 2, 18 + i * 2, 1, tint);
     }
-    // Twin angled V's.
-    for (x, color) in [(23, s.wordmark()), (44, [255, 131, 154])] {
-        c.poly(
-            [
-                (x, 28),
-                (x + 9, 28),
-                (x + 14, 47),
-                (x + 26, 28),
-                (x + 36, 28),
-                (x + 16, 59),
-                (x + 9, 59),
-            ],
-            color,
-        );
+    helmet(c);
+}
+
+/// A pearl racing shell with a single wraparound lens. The badge has its
+/// own lighting so that the glass reads as cyan under every F10 theme.
+fn helmet(c: &Canvas) {
+    let ice = [245, 253, 255];
+    let pearl = [188, 210, 235];
+    let steel = [87, 112, 158];
+    let navy = [11, 21, 44];
+    let cyan = [40, 238, 255];
+    let rose = [255, 113, 178];
+
+    c.glow(30, 21, 38, 39, 16, 19, [62, 154, 255], 0.20);
+    c.glow(67, 34, 5, 19, 2, 13, rose, 0.18);
+    // The dome, temple hinges and lower jaw share an unbroken silhouette.
+    c.poly(
+        [
+            (23, 36), (27, 25), (36, 17), (44, 14), (56, 14), (64, 17),
+            (73, 25), (77, 36), (77, 48), (73, 57), (61, 68), (50, 71),
+            (39, 68), (27, 57), (23, 48),
+        ],
+        steel,
+    );
+    c.poly(
+        [
+            (23, 36), (27, 25), (36, 17), (44, 14), (56, 14), (64, 17),
+            (73, 25), (77, 36), (61, 30), (39, 30),
+        ],
+        pearl,
+    );
+    c.poly([(27, 25), (36, 17), (44, 14), (56, 14), (65, 18), (51, 18)], ice);
+    c.poly([(31, 29), (44, 18), (56, 18), (66, 28), (50, 25)], ice);
+    c.poly([(50, 25), (56, 18), (66, 28)], [217, 228, 249]);
+    c.poly([(64, 17), (73, 25), (77, 36), (69, 30)], [146, 157, 202]);
+
+    // Recessed graphite faceplate, broad at the brow and cut into a V.
+    c.poly(
+        [
+            (24, 35), (33, 29), (50, 27), (67, 29), (76, 35), (74, 50),
+            (62, 60), (50, 67), (38, 60), (26, 50),
+        ],
+        navy,
+    );
+    c.poly([(28, 34), (35, 30), (50, 28), (65, 30), (72, 34), (50, 31)], steel);
+    for (side, edge, shell) in [(-1, cyan, ice), (1, rose, pearl)] {
+        let p = |dx, y| (50 + side * dx, y);
+        c.poly([p(27, 36), p(26, 49), p(23, 57), p(22, 53), p(25, 38)], edge);
+        c.poly([p(24, 46), p(22, 56), p(10, 66), p(14, 56)], shell);
+        c.poly([p(24, 46), p(14, 56), p(8, 57), p(14, 51)], ice);
+        c.poly([p(20, 53), p(17, 59), p(13, 62), p(16, 56)], navy);
     }
+    c.poly([(38, 60), (50, 64), (62, 60), (58, 67), (50, 70), (42, 67)], ice);
+    c.poly([(50, 64), (62, 60), (58, 67), (50, 70)], pearl);
+    c.poly([(43, 55), (50, 57), (57, 55), (50, 60)], steel);
+
+    // A cyan ribbon runs through the glass, catching pink on the far bevel.
+    c.glow(31, 38, 38, 4, 2, 10, cyan, 0.34);
+    c.poly(
+        [
+            (27, 37), (37, 34), (63, 34), (73, 37), (69, 44), (60, 48),
+            (40, 48), (31, 44),
+        ],
+        [17, 134, 194],
+    );
+    c.poly([(27, 37), (37, 35), (63, 35), (73, 37), (62, 44), (38, 44)], cyan);
+    c.poly([(31, 38), (41, 36), (61, 36), (68, 38), (58, 41), (42, 41)], ice);
+    c.poly([(63, 35), (73, 37), (69, 44), (62, 45), (68, 38)], rose);
+    c.poly([(65, 36), (73, 37), (67, 39)], [255, 222, 245]);
 }
 
 /// A lit neon tube: a thin line from `left` to `right` and its halo.

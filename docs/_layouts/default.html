@@ -15,6 +15,7 @@ header{border-bottom:2px solid;border-image:linear-gradient(90deg,var(--mint),va
 .bar{max-width:980px;margin:auto;padding:14px 20px;display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
 .brand{font-weight:900;font-style:italic;font-size:22px;text-decoration:none;color:#fff;letter-spacing:.5px}
 .brand b{color:var(--mint)}
+.brand img{width:40px;height:40px;vertical-align:middle;margin-right:8px}
 nav{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px}
 nav a{color:var(--dim);text-decoration:none}nav a:hover{color:var(--mint)}
 .get{margin-left:auto;background:var(--mint);color:#06281f;font-weight:700;padding:7px 14px;border-radius:8px;text-decoration:none;box-shadow:0 0 18px #4eedc455}
@@ -33,7 +34,7 @@ footer div{max-width:860px;margin:auto;padding:22px 20px}
 </head>
 <body>
 <header><div class="bar">
-<a class="brand" href="{{ '/' | relative_url }}">VICE<b>VISOR</b></a>
+<a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/vice-visor-helmet.svg' | relative_url }}" alt="" width="40" height="40">VICE<b>VISOR</b></a>
 <nav aria-label="Guides">
 <a href="{{ '/gta-6-fps-stutter-fix/' | relative_url }}">FPS and stutter</a>
 <a href="{{ '/gta-6-fps-counter-overlay/' | relative_url }}">F9 overlay</a>

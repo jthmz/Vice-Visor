@@ -67,8 +67,20 @@ defaults:
     values:
       permalink: /gta-6-spawn-list/
       description: >-
-        The Vice Visor spawn list for GTA 6 story mode: 269 models across 205 vehicles,
-        17 motorcycles, 16 animals, 36 civilian NPCs and 12 props.
+        The Vice Visor story mode preview includes 285 models across 205 vehicles
+        including 17 motorcycles, 32 animals, 36 civilian NPCs and 12 props.
+  - scope: { path: "midnight.md" }
+    values:
+      image: /midnight/dream-neon.png
+      description: >-
+        Design a car in Midnight Customs, save three builds to Dream Garage
+        and set up a photo shoot in the offline Vice Visor preview.
+  - scope: { path: "animal-storm.md" }
+    values:
+      image: /midnight/storm.png
+      description: >-
+        Pick one of six wildlife mixes, set a short timer and clear the wave
+        with Animal Storm in the offline Vice Visor preview.
   - scope: { path: "garage.md" }
     values:
       permalink: /gta-6-garage-car-customization/

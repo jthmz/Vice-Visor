@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Vice Visor racing helmet">
+  <defs>
+    <linearGradient id="trim" x2="1" y2=".35">
+      <stop stop-color="#47ffe0"/><stop offset=".35" stop-color="#e3fbff"/><stop offset=".62" stop-color="#94baff"/><stop offset="1" stop-color="#fc79c0"/>
+    </linearGradient>
+    <linearGradient id="cap" x1=".2" y1="0" x2=".7" y2="1">
+      <stop stop-color="#fff"/><stop offset=".37" stop-color="#c1d4ee"/><stop offset=".77" stop-color="#798abc"/><stop offset="1" stop-color="#464f81"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2="0">
+      <stop stop-color="#12b6ff"/><stop offset=".18" stop-color="#29ffeb"/><stop offset=".52" stop-color="#93fff3"/><stop offset=".73" stop-color="#3ae8ff"/><stop offset=".87" stop-color="#a987ff"/><stop offset="1" stop-color="#ff4994"/>
+    </linearGradient>
+    <linearGradient id="jaw" x1="0" y1="0" x2=".45" y2="1">
+      <stop stop-color="#394677"/><stop offset=".54" stop-color="#151c3c"/><stop offset="1" stop-color="#070c21"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#00fff2" stop-opacity=".7"/><stop offset="1" stop-color="#00acf7" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- Chrome perimeter and recessed lower shell. -->
+  <path fill="#080b20" stroke="url(#trim)" stroke-width="6" stroke-linejoin="round"
+    d="M128 10 175 16 209 38 230 73 231 91 244 103 237 153 222 166 208 200 159 235 128 246 97 235 48 200 34 166 19 153 12 103 25 91 26 73 47 38 81 16Z"/>
+  <path fill="url(#jaw)" d="M31 96H225L214 165 200 195 154 229 128 238 102 229 56 195 42 165Z"/>
+  <path fill="#29e4d5" d="m18 106 9-9 7 55-9-7z"/>
+  <path fill="#ef558f" d="m238 106-9-9-7 55 9-7z"/>
+  <!-- Faceted crown with a split ridge and twin vents. -->
+  <path fill="url(#cap)" d="m32 90 2-16 19-31 31-20 44-6 44 6 31 20 19 31 2 16-46-10H78Z"/>
+  <path fill="#f3fcff" d="m35 77 18-34 31-20 44-6 36 5-55 6-34 13z"/>
+  <path fill="#6c7ca3" d="m33 88 40-42-10 23 34 10-26 1z"/>
+  <path fill="#555784" d="m223 88-40-42 10 23-34 10 26 1z"/>
+  <path fill="#ff96ba" d="m174 24 29 19 19 31 1 12-27-38z"/>
+  <path fill="#f8ffff" d="m83 33 25 26h40l25-26-18 33h-54z"/>
+  <path fill="#394573" d="m77 42 26 29 16 4H91zM179 42l-26 29-16 4h28z"/>
+  <path fill="#111a38" d="m54 66 12-11-6 15-17 9zm148 0-12-11 6 15 17 9z"/>
+  <path fill="#ecfaff" d="M34 89 75 77H181L222 89 179 83H77Z"/>
+  <!-- Continuous panoramic shield, with a single lit optical bar. -->
+  <path fill="#05091e" d="m30 97 45-11h106l45 11-13 48-51 20H94l-51-20z"/>
+  <path fill="#17214b" d="m36 101 40-10h104l40 10-8 38-53 16H97l-53-16z"/>
+  <ellipse cx="128" cy="118" rx="102" ry="39" fill="url(#light)"/>
+  <path fill="url(#glass)" d="M39 106 78 99H178L217 106 207 129 151 139H105L49 129Z"/>
+  <path fill="#f7ffff" d="M42 107 84 102H172L212 107 151 111H105Z"/>
+  <path fill="#111436" opacity=".32" d="m49 124 61 8h36l61-8-1 5-55 10h-46l-55-10z"/>
+  <path fill="#fff" opacity=".72" d="M75 106h16l-23 21-11-2zm22 0h5l-24 23-4-1z"/>
+  <path fill="#fff" d="m104 119 16-3 8-6 8 6 16 3-17 2-7 7-7-7z"/>
+  <!-- Intakes, cheek plates and the lower V. -->
+  <path fill="url(#trim)" d="M43 152 88 168 109 213 65 188ZM213 152 168 168 147 213 191 188Z"/>
+  <path fill="#7685b8" d="m49 161 32 15 19 29-34-18zm158 0-32 15-19 29 34-18z"/>
+  <path fill="#151937" d="m51 165 26 14 8 13-20-9zm154 0-26 14-8 13 20-9z"/>
+  <path fill="#3bf1d7" d="m61 192 44 26 23 12-24-5z"/>
+  <path fill="#ff699b" d="m195 192-44 26-23 12 24-5z"/>
+  <path fill="#080c23" d="M96 166 128 157 160 166 142 215 128 224 114 215Z"/>
+  <path fill="url(#trim)" d="M101 166 116 170 128 193 140 170 155 166 133 209 123 209Z"/>
+  <path fill="#455279" d="M119 166 128 163 137 166 128 182Z"/>
+</svg>

@@ -1,5 +1,7 @@
 # Vice Visor · GTA 6 FPS tweaks for LARP, VODKA and Americas Launcher
 
+<img align="right" width="110" height="110" alt="Vice Visor silver racing helmet with a luminous blue visor" src="docs/vice-visor-icon.png">
+
 **Why does GTA 6 still stutter when the counter says 60 FPS?** Press <kbd>F9</kbd> twice to see the slow frames. Open <kbd>F10</kbd> to test a fix on the street where it happens.
 
 **[FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)** · **[Install on Windows](docs/install.md)** · [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Garage](#after-hours-in-the-garage)
