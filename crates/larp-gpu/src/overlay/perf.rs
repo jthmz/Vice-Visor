@@ -20,6 +20,21 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+// Asset reads run on storage workers. Count a miss at lookup, not when
+// decoding finishes. Consecutive present boundaries define one graph bar.
+static FILE_MISSES: AtomicU64 = AtomicU64::new(0);
+static CACHE_EPOCH: AtomicU64 = AtomicU64::new(0);
+static CACHE_HINT: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+
+pub fn archive_preset_changed(hint: fn() -> Option<String>) {
+    let _ = CACHE_HINT.set(hint);
+    CACHE_EPOCH.fetch_add(1, Ordering::Release);
+}
+
+pub fn archive_miss() {
+    FILE_MISSES.fetch_add(1, Ordering::Relaxed);
+}
+
 /// The panel's size: off, simple (FPS, frame time, 1% low), or full.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
@@ -364,6 +379,9 @@ mod sampler {
         last: Instant,
         /// The last frames' times, milliseconds, oldest first.
         times: VecDeque<f32>,
+        cache_epoch: u64,
+        last_miss_count: u64,
+        file_misses: VecDeque<u64>,
         /// The times of the last [`LOWS_OVER_MS`] of frames, oldest first,
         /// and their sum.
         minute: VecDeque<f32>,
@@ -379,6 +397,9 @@ mod sampler {
                 toggles,
                 last: now,
                 times: VecDeque::with_capacity(GRAPH + 1),
+                cache_epoch: super::CACHE_EPOCH.load(Ordering::Acquire),
+                last_miss_count: super::FILE_MISSES.load(Ordering::Relaxed),
+                file_misses: VecDeque::with_capacity(GRAPH + 1),
                 minute: VecDeque::new(),
                 minute_ms: 0.0,
                 refreshed: None,
@@ -392,6 +413,19 @@ mod sampler {
             self.refreshed = Some(self.last.checked_sub(REFRESH).unwrap_or(self.last));
         }
 
+        fn note_misses(&mut self, epoch: u64, total: u64) {
+            if self.cache_epoch != epoch {
+                self.file_misses.clear();
+                self.cache_epoch = epoch;
+            } else {
+                self.file_misses.push_back(total.saturating_sub(self.last_miss_count));
+                if self.file_misses.len() > GRAPH {
+                    self.file_misses.pop_front();
+                }
+            }
+            self.last_miss_count = total;
+        }
+
         /// Copies into previously used buffers when the worker has returned them.
         fn copy_from(&mut self, from: &Self) {
             self.toggles = from.toggles;
@@ -399,6 +433,9 @@ mod sampler {
             self.minute_ms = from.minute_ms;
             self.refreshed = from.refreshed;
             self.times.clone_from(&from.times);
+            self.cache_epoch = from.cache_epoch;
+            self.last_miss_count = from.last_miss_count;
+            self.file_misses.clone_from(&from.file_misses);
             self.minute.clone_from(&from.minute);
             self.presents.clone_from(&from.presents);
         }
@@ -552,6 +589,7 @@ mod sampler {
         if s.refreshed.is_some() {
             let ms = now.duration_since(s.last).as_secs_f32() * 1000.0;
             s.times.push_back(ms);
+            s.note_misses(super::CACHE_EPOCH.load(Ordering::Acquire), super::FILE_MISSES.load(Ordering::Relaxed));
             if s.times.len() > GRAPH {
                 s.times.pop_front();
             }
@@ -703,6 +741,27 @@ mod sampler {
     }
 
     impl Sampler {
+        fn archive_rows(&self, rows: &mut Vec<Row>, median: f32, hint: String) {
+            // Both graphs are right-aligned and have identical frame spacing.
+            let peak = self.file_misses.iter().copied().max().unwrap_or(0).max(1);
+            let mut spikes = 0;
+            let mut together = 0;
+            let mut bars = Vec::with_capacity(GRAPH);
+            let skip = self.times.len().saturating_sub(self.file_misses.len());
+            for (&ms, &miss) in self.times.iter().skip(skip).zip(&self.file_misses) {
+                let spike = ms > 1.5 * median;
+                spikes += usize::from(spike);
+                together += usize::from(spike && miss > 0);
+                let h = if miss == 0 { 0 } else { (255.0 * miss as f64 / peak as f64).max(8.0) as u8 };
+                bars.push((h, if spike { Tone::Fixed } else { Tone::Rgb([96, 211, 192]) }));
+            }
+            let total = self.file_misses.iter().sum::<u64>().min(999_999_999);
+            rows.push(line("File misses", format!("{total} / {}f", bars.len()), Tone::Value));
+            rows.push(Row { band: Band::Bars(bars), spans: Vec::new() });
+            rows.push(line("Spikes with misses", format!("{together} of {spikes}"), Tone::Value));
+            rows.push(line("RAM assist", hint, Tone::Now));
+        }
+
         fn panel(&self) -> Panel {
             // The title's frames: the last second's rate, large, and its
             // frame time; after the rate, in brackets, what the swap chain
@@ -776,6 +835,9 @@ mod sampler {
                 band: Band::Bars(bars),
                 spans: Vec::new(),
             });
+            if let Some(hint) = super::CACHE_HINT.get().and_then(|f| f()) {
+                self.archive_rows(&mut rows, median, hint);
+            }
             // The last minute's frames: the slowest hundredth and the
             // slowest thousandth of them, each as the mean of those
             // frames' times (at least one frame), and the longest.
@@ -865,6 +927,31 @@ mod sampler {
     mod tests {
         use super::*;
         use crate::framewarp::OverlayStats;
+
+        #[test]
+        fn file_graph_aligns_spikes_and_resets_after_a_preset_change() {
+            let mut s = Sampler::new(Size::Full as u32, Instant::now());
+            s.note_misses(101, 50);
+            s.note_misses(102, 50);
+            s.times.extend([90.0, 16.0, 40.0, 38.0, 17.0]);
+            for n in [50, 55, 55, 56] { s.note_misses(102, n); }
+            let mut copy = Sampler::new(0, Instant::now());
+            copy.copy_from(&s);
+            let mut rows = vec![];
+            copy.archive_rows(&mut rows, 17.0, "Try 128 GiB".into());
+            assert_eq!(rows[0].spans[1].text, "6 / 4f");
+            let Band::Bars(bars) = &rows[1].band else { panic!("missing histogram") };
+            assert_eq!(bars[1], (255, Tone::Fixed));
+            assert_eq!(bars[2].0, 0);
+            assert_eq!(rows[2].spans[1].text, "1 of 2");
+            for row in rows.iter().filter(|r| !r.spans.is_empty()) {
+                assert!(row.spans[0].text.len() < row.spans[1].column as usize);
+            }
+            for n in 57..300 { s.note_misses(102, n); }
+            assert_eq!(s.file_misses.len(), GRAPH);
+            s.note_misses(103, 400);
+            assert!(s.file_misses.is_empty());
+        }
 
         #[test]
         fn vram_rows_distinguish_target_from_dxgi_budget() {

@@ -22,6 +22,73 @@ static HITS: AtomicU64 = AtomicU64::new(0);
 static READS: AtomicU64 = AtomicU64::new(0);
 static BANK: OnceLock<[Mutex<Lane>; LANES]> = OnceLock::new();
 
+// Track recent capacity evictions by identity only. Seeing one again
+// provides stronger evidence for more space than occupancy alone.
+static RETURNED: AtomicU64 = AtomicU64::new(0);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+static BASELINE: Mutex<Option<(std::time::Instant, u64, u64, u64)>> = Mutex::new(None);
+
+fn recommendation(
+    preset: usize,
+    used: usize,
+    cap: usize,
+    free: usize,
+    reads: u64,
+    hits: u64,
+    returned: u64,
+    seconds: u64,
+) -> String {
+    if cap < preset {
+        return "Host RAM limited".into();
+    }
+    if seconds < 30 || reads < 256 {
+        return "Sampling...".into();
+    }
+    let current = preset / GIB + 3;
+    let next = current * 2;
+    let lower = current / 2;
+    // Do not extrapolate a capacity gain from first-time reads.
+    if used >= preset * 9 / 10 && returned >= 16 && returned >= reads / 50 && next <= 128 {
+        if free >= (16 + current) * GIB {
+            return format!("Try {next} GiB");
+        }
+        return "Keep RAM free".into();
+    }
+    if seconds >= 120
+        && lower >= 16
+        && returned == 0
+        && hits >= 32
+        && used < (lower - 3) * GIB * 3 / 4
+    {
+        return format!("Try {lower} GiB");
+    }
+    if hits == 0 && returned == 0 {
+        return "No reuse yet".into();
+    }
+    format!("Keep {current} GiB")
+}
+
+fn hint() -> Option<String> {
+    let requested = REQUESTED.load(Relaxed);
+    if requested == 0 {
+        return None;
+    }
+    if !larp_gpu::cardmem::ram_cache_active() {
+        return Some("Paused".into());
+    }
+    let (at, reads, hits, returned) = (*BASELINE.lock().unwrap_or_else(|e| e.into_inner()))?;
+    Some(recommendation(
+        requested,
+        USED.load(Relaxed),
+        limit(),
+        available().unwrap_or(0),
+        READS.load(Relaxed).saturating_sub(reads),
+        HITS.load(Relaxed).saturating_sub(hits),
+        RETURNED.load(Relaxed).saturating_sub(returned),
+        at.elapsed().as_secs(),
+    ))
+}
+
 fn preset(value: u8) -> (u8, usize) {
     match value {
         1 | 2 => (value, 0),
@@ -34,10 +101,20 @@ fn preset(value: u8) -> (u8, usize) {
 
 pub(crate) fn configure(value: u8) {
     let (mode, bytes) = preset(value);
+    static PRESET: AtomicUsize = AtomicUsize::new(0);
     larp_gpu::cardmem::ask_ram_assist(mode);
-    if REQUESTED.swap(bytes, Relaxed) == bytes {
+    if PRESET.swap(value as usize, Relaxed) == value as usize {
         return;
     }
+    REQUESTED.store(bytes, Relaxed);
+    GENERATION.fetch_add(1, Relaxed);
+    *BASELINE.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+        std::time::Instant::now(),
+        READS.load(Relaxed),
+        HITS.load(Relaxed),
+        RETURNED.load(Relaxed),
+    ));
+    larp_gpu::overlay::perf::archive_preset_changed(hint);
     tracing::info!(archive_gib = bytes / GIB, "RAM assist archive cache");
     if bytes != 0 {
         static STARTED: OnceLock<bool> = OnceLock::new();
@@ -208,11 +285,23 @@ struct Lane {
     used: usize,
     queue: VecDeque<Key>,
     items: HashMap<Key, (Bytes, bool)>,
+    recent: std::collections::HashSet<Key>,
+    epoch: u64,
 }
 
 impl Lane {
     fn get(&mut self, key: Key) -> Option<Bytes> {
-        let (data, hot) = self.items.get_mut(&key)?;
+        let epoch = GENERATION.load(Relaxed);
+        if self.epoch != epoch {
+            self.recent.clear();
+            self.epoch = epoch;
+        }
+        let Some((data, hot)) = self.items.get_mut(&key) else {
+            if self.recent.remove(&key) {
+                RETURNED.fetch_add(1, Relaxed);
+            }
+            return None;
+        };
         *hot = true;
         Some(data.clone())
     }
@@ -235,6 +324,12 @@ impl Lane {
                 continue;
             }
             if let Some((bytes, _)) = self.items.remove(&key) {
+                if adding && self.used > target {
+                    if self.recent.len() >= 1024 {
+                        self.recent.clear();
+                    }
+                    self.recent.insert(key);
+                }
                 self.used -= bytes.capacity();
                 retired.push(bytes);
             }
@@ -254,6 +349,7 @@ impl Lane {
         {
             return;
         }
+        self.recent.remove(&key);
         self.items.insert(key, (value.clone(), false));
         self.queue.push_back(key);
         self.used += cost;
@@ -268,7 +364,11 @@ fn lane(key: Key) -> &'static Mutex<Lane> {
 
 pub(super) fn lookup(key: Key) -> Option<Bytes> {
     READS.fetch_add(1, Relaxed);
-    lane(key).lock().unwrap_or_else(|e| e.into_inner()).get(key)
+    let result = lane(key).lock().unwrap_or_else(|e| e.into_inner()).get(key);
+    if result.is_none() {
+        larp_gpu::overlay::perf::archive_miss();
+    }
+    result
 }
 
 pub(super) fn reused(bytes: usize) {
@@ -314,6 +414,35 @@ mod tests {
     }
 
     #[test]
+    fn advice_uses_repeat_misses_and_spare_memory() {
+        let check = |size: usize, fill: usize, free: usize, hits, returned, sec| {
+            recommendation(
+                (size - 3) * GIB,
+                fill * GIB,
+                (size - 3) * GIB,
+                free * GIB,
+                1000,
+                hits,
+                returned,
+                sec,
+            )
+        };
+        assert_eq!(check(16, 13, 400, 0, 0, 15), "Sampling...");
+        assert_eq!(check(16, 13, 400, 0, 0, 90), "No reuse yet");
+        assert_eq!(check(16, 13, 400, 65, 0, 90), "Keep 16 GiB");
+        assert_eq!(check(16, 13, 400, 65, 40, 90), "Try 32 GiB");
+        assert_eq!(check(64, 60, 60, 65, 40, 90), "Keep RAM free");
+        assert_eq!(check(64, 60, 400, 65, 40, 90), "Try 128 GiB");
+        assert_eq!(check(128, 125, 400, 65, 40, 90), "Keep 128 GiB");
+        assert_eq!(check(128, 4, 400, 65, 0, 180), "Try 64 GiB");
+        assert_eq!(check(64, 4, 400, 65, 0, 90), "Keep 64 GiB");
+        assert_eq!(
+            recommendation(29 * GIB, GIB, 3 * GIB, 15 * GIB, 1000, 100, 100, 150),
+            "Host RAM limited"
+        );
+    }
+
+    #[test]
     fn presets_share_the_same_reserve_and_honor_host_limits() {
         for gib in [16u8, 32, 64, 128] {
             let extra = (gib as usize - 3) * GIB;
@@ -346,7 +475,9 @@ mod tests {
         assert_eq!(bank.used, 8192);
         let held = bank.get(record(1)).unwrap();
         bank.insert(record(3), &Arc::new(vec![3; 4096]), 8192, &mut retired);
+        assert!(bank.recent.contains(&record(2)));
         assert!(bank.get(record(2)).is_none());
+        assert!(!bank.recent.contains(&record(2)));
         assert_eq!(bank.used, 8192);
         bank.trim(0, false, &mut retired);
         drop(retired);

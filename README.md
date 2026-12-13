@@ -49,6 +49,22 @@ In this example there's still 5 GiB of space. Moving to 128 GiB wouldn't help th
 
 **What has actually been tested?** The automated stress test retained 4 GiB across 1,024 synthetic blocks, sampled every 4 KiB page on readback and verified the retained payload counter returned to zero after switching off. Tests also exercise the menu, cache eviction and failed reads. A full 128 GiB fill and gameplay FPS gains remain unverified. If you publish a comparison, include both laps, frame times, hit rate and cache occupancy.
 
+## Did the game hitch when the cache missed?
+
+Press **F9 twice** from the hidden state to open the full overlay with a 16–128 GiB preset selected. Look for two graphs. The top graph shows frame times. The lower graph shows file cache misses during the same frame intervals. Both scroll right to left and hold up to 120 frames.
+
+```text
+File misses          27 / 120f
+Spikes with misses      2 of 5
+RAM assist          Try 32 GiB
+```
+
+In this example, five frames took more than 1.5 times the recent median. Two of those frames also saw a cache miss. That coincidence is a clue. Storage is asynchronous, so a miss can affect a later frame, and unrelated work can stall a frame too.
+
+The last line is a suggestion. It never changes your settings. After at least 30 seconds and 256 eligible reads, the advisor looks for **blocks that were evicted and then requested again**. It suggests moving up one size only when the file cache is at least 90% full, those repeat misses are frequent and Windows reports enough headroom. A busy first visit alone won't earn an upgrade.
+
+After two minutes of light use with successful hits and no detected repeat misses, the advisor can suggest a smaller preset. It keeps only a bounded sample of recent evictions. Treat the advice as a reason to try a comparison, and let frame times decide.
+
 ## Build this fork
 
 Use Windows x64, rustup, Visual Studio C++ Build Tools, the Windows SDK and the DirectX Shader Compiler. The repository pins the Rust toolchain.
@@ -79,7 +95,7 @@ Manual `LARP_ARENA_KEEP` and `LARP_INFLATE_CACHE_MB` settings retain priority. A
 <summary><strong>Run the automated tests</strong></summary>
 
 ```powershell
-cargo test --locked --lib -p larp-game -p larp-gpu -p larp-hle -- ram_assist settings:: cardmem:: pager:: modules::dstorage:: shadow::host_ram_floor ownedslab::
+cargo test --locked --lib -p larp-game -p larp-gpu -p larp-hle -- ram_assist settings:: cardmem:: pager:: modules::dstorage:: shadow::host_ram_floor ownedslab:: overlay::
 ```
 
 To repeat the optional 4 GiB test on a host with at least 64 GiB of available RAM and commit headroom, run the following in a fresh PowerShell session. Look for the `4 GiB retained` line to confirm the large allocation ran.
