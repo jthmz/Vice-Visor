@@ -1,8 +1,21 @@
-![VODKA RAM Assist by Joe Martin — Give the second lap a head start](ram-assist.svg)
+![Vice Visor by Joe Martin — Give the second lap a head start](vice-visor.svg)
 
-# VODKA RAM Assist
+# Vice Visor
 
-**A high-memory VODKA fork by [Joe Martin](https://github.com/jthmz)** · [Build](#build-this-fork) · [Choose a preset](#how-much-ram-should-i-give-it) · [Test it](#the-two-lap-test) · [Lab](#put-two-laps-side-by-side) · [Research](docs/ram-assist-research.md) · [Upstream documentation](UPSTREAM.md)
+**A VODKA community fork by [Joe Martin](https://github.com/jthmz)** · [Build](#build-this-fork) · [Choose a preset](#how-much-ram-should-i-give-it) · [Test it](#the-two-lap-test) · [Lab](#put-two-laps-side-by-side) · [Research](docs/ram-assist-research.md) · [Upstream documentation](UPSTREAM.md)
+
+**Drive the same block twice. Find out what your spare RAM bought you.** Vice Visor puts favorite settings, traffic controls and a stopwatch in VODKA's F10 menu. Its RAM Assist cache keeps recently unpacked game data in system memory for the drive back.
+
+| Try this | In the game |
+| --- | --- |
+| **Build your own menu** | **F10 → Home** opens Quick. Press **F** or controller **Y** on a Picture or Untested option to pin it. |
+| **Change the streets** | **F10 → Drive → Street profile** switches between Quiet, Light, Normal and Rush hour. Restore your earlier settings before exiting. |
+| **Time a route** | **F10 → End → Start run**. Close the menu, drive, then reopen it to mark a split and finish. No files required. |
+| **Check a hitch** | **F9 twice** from hidden shows frame times and cache misses with a 16–128 GiB preset. |
+
+[**Your first drive**](docs/vice-visor.md) · [**Offline route planner**](tools/route-planner.html) · [**Compare timed runs**](tools/ram-assist-lab.html) · [**Try the cache simulator**](tools/second-lap.html)
+
+Bring saved places from Kerosene or WorldSmith, or name your own checkpoints. The timer uses manual button presses and counts pauses. All three HTML tools run locally. Download the raw files or open them from your clone.
 
 ## What do you do with 512 GB of RAM after work?
 
@@ -76,7 +89,7 @@ After two minutes of light use with successful hits and no detected repeat misse
 **[RAM Assist Lab](tools/ram-assist-lab.html)** is a single offline HTML file. Download the raw file from GitHub and open it in a browser, or open it directly from your clone. Try **Load demo** for a synthetic example. There's no server, account or package installation.
 
 1. Save a copy of `game.log` after each run. AmericasLauncher users can look in `%LOCALAPPDATA%\AmericasLauncher\logs`.
-2. Open the baseline in **A** and the comparison in **B**. Choose the same stretch in both. Compare the median, P95, P99 or longest interval alongside sampled VRAM use, file occupancy and reuse.
+2. Open the baseline in **A** and the comparison in **B**. Choose the same stretch in both. For timed runs, select a completed route on each side. You can open the same log twice to compare laps. The table shows each leg, elapsed times and the difference at the finish. Compare the median, P95, P99 or longest interval alongside sampled VRAM use, file occupancy and reuse.
 3. Changed settings while driving? Load that log in **A** alone, choose **Split A at last change** and switch between adjacent periods. Use this for exploration. A later stretch can benefit from a warm cache or simply be an easier scene.
 4. **Export timing CSV** for relative times and frame statistics. Raw paths and log lines stay out of the export. Keep the original logs private.
 
@@ -89,13 +102,13 @@ The Lab summarizes the timing windows VODKA prints. Its P99 row is the median of
 Use Windows x64, rustup, Visual Studio C++ Build Tools, the Windows SDK and the DirectX Shader Compiler. The repository pins the Rust toolchain.
 
 ```powershell
-git clone https://github.com/jthmz/VODKA-RAM-Assist.git
-Set-Location VODKA-RAM-Assist
+git clone https://github.com/jthmz/Vice-Visor.git
+Set-Location Vice-Visor
 cargo build --locked --release -p larp --bin vodka
 .\target\release\vodka.exe config
 ```
 
-Use the runtime setup in the [original VODKA guide](UPSTREAM.md#quick-start) with your own game files. **Launch the executable you built here.** Installing a stock upstream release can replace the RAM Assist build.
+Use the runtime setup in the [original VODKA guide](UPSTREAM.md#quick-start) with your own game files. **Launch the executable you built here.** Installing a stock upstream release can replace the Vice Visor build. The executable keeps its original `vodka.exe` name so existing launchers, settings and saves keep their usual paths.
 
 <details>
 <summary><strong>Under the hood · What gets cached, and when does it let go?</strong></summary>
@@ -113,12 +126,12 @@ Manual `LARP_ARENA_KEEP` and `LARP_INFLATE_CACHE_MB` settings retain priority. A
 <details>
 <summary><strong>Run the automated tests</strong></summary>
 
-With Node.js and the Rust build tools installed, run `./scripts/check-ram-assist.ps1`. Add `-LabOnly` for the offline report checks alone. The optional `-Stress` flag requires sufficient physical RAM and commit headroom and verifies that the 4 GiB allocation actually ran.
+With Node.js and the Rust build tools installed, run `./scripts/check-ram-assist.ps1`. Add `-LabOnly` for the Lab, route planner and teaching model checks alone. The optional `-Stress` flag requires sufficient physical RAM and commit headroom and verifies that the 4 GiB allocation actually ran.
 
 For Rust-only checks, use the following command.
 
 ```powershell
-cargo test --locked --lib -p larp-game -p larp-gpu -p larp-hle -- ram_assist settings:: cardmem:: pager:: modules::dstorage:: shadow::host_ram_floor ownedslab:: overlay::
+cargo test --locked --lib -p larp-game -p larp-gpu -p larp-hle -- ram_assist settings:: cardmem:: pager:: modules::dstorage:: shadow::host_ram_floor ownedslab:: overlay:: population:: gameinput::tests::
 ```
 
 To repeat the optional 4 GiB test on a host with at least 64 GiB of available RAM and commit headroom, run the following in a fresh PowerShell session. Look for the `4 GiB retained` line to confirm the large allocation ran.
@@ -136,6 +149,8 @@ try {
 
 ## Credits
 
-**Joe Martin ([@jthmz](https://github.com/jthmz))** created the RAM Assist fork and its high-memory presets. **skuza** and the [VODKA contributors](https://github.com/skuza-oss/vodka) built the compatibility layer this work extends. See the [original credits](UPSTREAM.md) and [GPL license](LICENSE).
+**Joe Martin ([@jthmz](https://github.com/jthmz))** created Vice Visor and its high-memory presets. **skuza** and the [VODKA contributors](https://github.com/skuza-oss/vodka) built the compatibility layer this work extends. See the [original credits](UPSTREAM.md) and [GPL license](LICENSE).
+
+Saved-place support follows the formats used by [Kerosene by ACDevkit](https://github.com/ACDevkit/Kerosene) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) ([attribution notice](third-party/worldsmith/NOTICE.md)). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu layout. Vice Visor uses VODKA's own settings and input system. This repository includes no trainer code, art or DLLs.
 
 Based on [VODKA v0.7.0](https://github.com/skuza-oss/vodka/tree/ad61e45734ef790fe2de3f16e425eb566e48fc2d). This fork also fixes two local HLSL names that conflict with the DXC `matrix` type. No game files, personal settings, saves or proprietary runtime binaries are included.

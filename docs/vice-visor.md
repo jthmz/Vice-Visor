@@ -1,0 +1,75 @@
+# Vice Visor · Your first drive
+
+**By [Joe Martin](https://github.com/jthmz)** · [Home](../README.md) · [Route planner](../tools/route-planner.html) · [RAM Assist Lab](../tools/ram-assist-lab.html) · [How the cache works](ram-assist-explained.md)
+
+Pick two landmarks you can recognize at speed. A bridge and a pier will do. Drive from the bridge to the pier, turn around, and come back. If a corner feels smoother on the way back, you now have a way to find that part of the drive in your performance log.
+
+## Start a timer without making any files
+
+1. Stop at the bridge. Press **F10**, then **End** for **Routes**. Highlight **Start run** and press **Enter**. Close the panel with **F10**.
+2. At the pier, press **F10** again. With no saved points, the cursor is on **Mark free split**. Press **Enter**, close the panel and drive back. A split is the time you passed a landmark, measured from the start.
+3. Back at the bridge, select **Finish run** and press **Enter**. If you took 50 seconds to reach the pier and finished in 1 minute 45 seconds, the return trip took 55 seconds.
+4. Start again to record another run. **Reset timer** clears the on-screen times and leaves your files alone. Finish a run before resetting if you want a complete interval in the Lab.
+
+This is a **manual stopwatch**. Menus and pauses count. Vice Visor waits for you to mark each point. It does not detect your position, move your character or spawn a vehicle. A slow button press can outweigh a small difference between laps. Use the frame-time data when judging smoothness.
+
+## Make F10 yours
+
+Use **Left / Right** to switch pages while browsing, **Up / Down** to choose a row and **Enter** to edit or confirm. **Esc** backs out. On a controller use the shoulder buttons for pages, the D-pad to move, **A** to confirm and **B** to back out.
+
+| With F10 open | What it does |
+| --- | --- |
+| **Home** | Opens **Quick**. You can also go left from Picture. |
+| **F** or controller **Y** | Pins or unpins the highlighted setting on Picture, Untested or Quick. A star marks a favorite. |
+| **End** | Opens **Routes**. |
+| **Drive** | Brings street density, keyboard driving, vehicle auto-centering, view options, draw distance and RAM Assist together. |
+
+Quick starts with RAM Assist, frame rate, first-person view, traffic, crowds and draw distance. Pinning adds a shortcut. The value stays the same until you edit it. Each game keeps its own list in `ram-assist/favorites.txt` beside `settings.ini`. To recover the starter list, close the game and move that file to a backup folder.
+
+## Change the streets
+
+Open **Drive → Street profile**. Press **Enter**, use the arrows to preview, then press **Enter** again to save both values together. The panel also shows your current vehicle seat when available.
+
+| Profile | Traffic | Crowds | Try it for |
+| --- | ---: | ---: | --- |
+| Quiet | 10% | 25% | Learning a route |
+| Light | 50% | 50% | Repeating a turn with fewer interruptions |
+| Normal | 100% | 100% | A baseline drive |
+| Rush hour | 125% | 125% | Seeing how a busy street affects frame times |
+
+The percentages adjust how densely the game tries to populate the area. Cars already in view can stay there. On a supported build, drive a few blocks to see new arrivals. The menu warns you if live changes are unavailable. An environment override can lock the controls.
+
+**Restore** appears after the first profile change. It brings back both density settings from before that change, even if you tried several profiles. Restore before quitting if you want those earlier values back. The chosen settings persist, while the restore point lasts only for this session.
+
+## Give the stops names
+
+Open [Route planner](../tools/route-planner.html) from your local copy. On GitHub, download the raw HTML file first. It works offline. Add coordinates you know, or import one or more files below. Order the stops, check the sketch and export **checkpoints.txt**. The sketch connects points with straight lines. It cannot show roads or tell you which turn to take.
+
+Find the game's `settings.ini`, usually under `%LOCALAPPDATA%\larp\data\<title-id>\`. Create a folder named `ram-assist` beside it if needed. Put your exported file there. **F10 → Routes → Reload checkpoints** reads the list. Start a run and press **Enter** on each row as you reach that landmark. The highlight advances to the next stop and finally to **Finish run**.
+
+### Already have saved places?
+
+You can also put copies of these files directly in `ram-assist`. Keep the originals in their own folders. Vice Visor reads the three files in table order, so avoid leaving two copies of the same route in this folder.
+
+| File in `ram-assist` | Accepted rows | Limit |
+| --- | --- | ---: |
+| `checkpoints.txt` | Planner export, for example `Pier\|120\|-32\|5\|0` | 64 points |
+| `bookmarks.txt` | Kerosene format `name\|x\|y\|z\|heading`, last field optional, in radians | 64 points |
+| `worldsmith.txt` | Copy of WorldSmith's `settings.txt`. Reads `slot1` through `slot10` in numeric order, for example `slot2=120,-32,5,0,1,0` | 10 slots |
+
+The example coordinates are made up. A heading describes which direction you face. The timer doesn't use it. WorldSmith rows require X, Y and Z. Heading and the vehicle and camera flags can follow. The planner defaults to zero for uncertain WorldSmith headings. Choose degrees or radians only if you know the source units. Direct imports display the original number.
+
+Use ordinary UTF-8 text files up to **64 KiB each**. Keep names short so they fit the panel. The menu reports skipped rows and unreadable files. If nothing appears, check for a hidden second `.txt` extension and confirm you're in the same title folder as the active settings file. Finish or reset before reloading.
+
+## See where time went
+
+1. Keep a copy of `game.log` before launching again. In AmericasLauncher, check `%LOCALAPPDATA%\AmericasLauncher\logs`. Keep raw logs private. The route events omit names and coordinates, but other entries can contain local paths.
+2. Open the [Lab](../tools/ram-assist-lab.html). Pick the same log twice if both runs were recorded in one session. Otherwise open one log per side. Choose a completed route for **A** and **B**. **Load demo** is a safe way to practice.
+3. Compare the same sequence of stops. A positive **B − A** finish time means B took longer. A split can be slower because you hit traffic. Look at the frame times alongside it. A long frame is the brief freeze you feel even when the rest of a lap is smooth.
+4. The game reports frame statistics in windows of several seconds. The Lab leaves out the first window if it overlaps the start. Very short routes can have stopwatch results and no usable frame windows. Drive a longer loop if that happens.
+
+To test spare RAM, keep the street profile, camera, save and route fixed. Restart between cache sizes, drive each lap twice and compare second laps. Then try reversing the route. The last street you loaded is now the first one you revisit. [Why that matters](ram-assist-research.md#the-route-order-experiment).
+
+## Where these ideas came from
+
+Vice Visor implements the controls in VODKA's own menu. It ships without trainer DLLs, loaders or game files. The [Kerosene bookmarks format by ACDevkit](https://github.com/ACDevkit/Kerosene/blob/9bdbe083cf141b024b1a0d1a8f1f73c627dfc84e/src/bookmarks.cpp) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) informed the saved-place readers. See the [WorldSmith attribution notice](../third-party/worldsmith/NOTICE.md). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu organization. No trainer source code or artwork is included.

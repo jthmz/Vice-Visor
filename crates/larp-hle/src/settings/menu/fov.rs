@@ -56,6 +56,10 @@ pub(super) struct Slider {
 }
 
 impl Slider {
+    pub(super) fn matches(&self, row: usize, option: usize) -> bool {
+        self.row == row && self.option == option
+    }
+
     pub(super) fn new(row: usize, option: usize) -> Self {
         // A press that predates the row becoming visible cannot start a drag.
         Self {

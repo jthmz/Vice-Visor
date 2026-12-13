@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>RAM Assist Lab · VODKA</title>
+<title>RAM Assist Lab · Vice Visor</title>
 <style>
 :root{color-scheme:dark;--bg:#0a1419;--card:#101f26;--rule:#284048;--ink:#edf7f6;--muted:#a3bac0;--mint:#72e5c4;--amber:#ffab6b;--mono:Consolas,'Courier New',monospace}
 
@@ -30,7 +30,13 @@ input[type=number]{width:85px}
 input[type=checkbox]{accent-color:var(--mint);width:17px;height:17px;vertical-align:middle}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:23px 0 14px}
 .source,.card{border:1px solid var(--rule);border-radius:13px;background:var(--card);padding:18px 21px}
-.source{border-left:4px solid currentColor;flex-wrap:nowrap}
+.source{border-left:4px solid currentColor;display:grid;grid-template-columns:minmax(0,1fr) auto}
+.route{grid-column:1/-1;display:grid;gap:5px;font-size:13px}
+.route select{width:100%;min-width:0}
+#timers{margin:0 0 14px}
+#timers .tablebox{max-height:260px}
+#timers th{background:var(--card);position:sticky;top:0}
+#timers p{font-size:13px;margin-top:10px}
 .a{color:var(--mint)}
 .b{color:var(--amber)}
 .source strong{font-size:17px}
@@ -75,14 +81,20 @@ svg{font-variant-numeric:tabular-nums}
 #insight:empty{display:none}
 </style></head>
 <body><main>
-<header><div class="brand"><i class="bars"></i>VODKA <b>/ RAM Assist Lab</b></div><div class="actions"><button id="demo">Load demo</button><button id="clear">Clear</button><button class="primary" id="save">Export timing CSV</button></div></header>
+<header><div class="brand"><i class="bars"></i>Vice Visor <b>/ RAM Assist Lab</b></div><div class="actions"><button id="demo">Load demo</button><button id="clear">Clear</button><button class="primary" id="save">Export timing CSV</button></div></header>
 <div class="line"><h1>Run comparison</h1><span class="pill a" id="state">Offline</span></div>
 <p>Drop a VODKA game.log on each run. Your files stay in this browser tab.</p>
 <div class="cols">
-<section class="source a" id="slot0"><div><strong>A &nbsp; Baseline</strong><p id="label0">Choose a log to start</p></div><input hidden type="file" id="file0" accept=".log,.txt"><button id="pick0">Open A</button></section>
-<section class="source b" id="slot1"><div><strong>B &nbsp; Comparison</strong><p id="label1">Add a second run</p></div><input hidden type="file" id="file1" accept=".log,.txt"><button id="pick1">Open B</button></section>
+<section class="source a" id="slot0"><div><strong>A &nbsp; Baseline</strong><p id="label0">Choose a log to start</p></div><input hidden type="file" id="file0" accept=".log,.txt"><button id="pick0">Open A</button>
+<label class="route" id="routeBox0" hidden>Run A selection<select id="route0"></select></label></section>
+<section class="source b" id="slot1"><div><strong>B &nbsp; Comparison</strong><p id="label1">Add a second run</p></div><input hidden type="file" id="file1" accept=".log,.txt"><button id="pick1">Open B</button>
+<label class="route" id="routeBox1" hidden>Run B selection<select id="route1"></select></label></section>
 </div>
 <p id="error" role="alert"></p>
+<section id="timers" class="card" hidden>
+<div class="line"><h2>Route times</h2><span class="tag">Minutes · seconds · milliseconds</span></div>
+<div class="tablebox"><table><thead><tr><th>Marker</th><th class="a">A leg</th><th class="a">A elapsed</th><th class="b">B leg</th><th class="b">B elapsed</th><th>B − A elapsed</th></tr></thead><tbody id="splits"></tbody></table></div>
+<p id="routeNote"></p></section>
 <div class="filters">
 <label><input id="play" type="checkbox" checked> 500+ draws per frame</label>
 <label>Skip <input type="number" id="skip" value="0" min="0" max="86400" step="5"> sec</label>
@@ -99,14 +111,16 @@ svg{font-variant-numeric:tabular-nums}
 <details open><summary>How to read this report</summary>
 <p>Each point is one VODKA timing window, usually about five seconds. Lower frame times are better. The summary uses the median of each window statistic. A median of window P99s cannot recover the P99 of every frame in a session.</p>
 <p>Timing comes from the application’s present intervals. The graph does not measure display latency. The draw filter is a rough way to exclude loading screens. Time starts at the first matching window. Gaps may contain excluded samples.</p>
+<p>When a log contains completed routes, choose one under A or B. Open the same log on both sides to compare two routes in one session. Route time starts at the start marker. A leg is the time since the previous marker. The first timing window after the start is excluded because it may include earlier frames. The filters affect the chart, timing table and CSV. Route times always cover the entire marked drive.</p>
 <p>File hit rate and reuse need at least two archive counter samples within a stable selection. VRAM values are sampled peaks. A dash means the log does not support the calculation. Suggestions use sampled values. The 75% Guard and 90% occupancy checks are prompts for testing. They never change a setting. Compare the same route and settings across repeated runs. A single comparison cannot establish cause.</p></details>
-<footer>VODKA RAM Assist · Joe Martin &nbsp; / &nbsp; Local analysis only. CSV contains numeric timing data and A/B labels.</footer>
+<footer>Vice Visor · Joe Martin &nbsp; / &nbsp; Local analysis only. CSV contains numeric timing data and A/B labels.</footer>
 </main>
 <script id="logic">
 'use strict';
 // Keep only numbers. Exclude source paths, timestamps, user names and raw log lines.
 function parseLog(raw) {
-  const frames = [], memory = [], cache = [], changes = [];
+  const frames = [], memory = [], cache = [], changes = [], routes = [];
+  let timer = null;
   let time = 0, start = null, pending = null, width = 0, height = 0, generation = 0;
   function number(row, field) {
     const v = new RegExp('(?:^|\\s)' + field + '=(\\d+)(?:\\s|$)').exec(row);
@@ -121,6 +135,29 @@ function parseLog(raw) {
     if (!Number.isFinite(at)) continue;
     if (start === null) start = at;
     time = Math.round((at-start)/10)/100;
+    const marker = /\bRAM assist route (start|split|finish|reset)\b/.exec(line);
+    if(marker) {
+      // Only complete pairs survive. A reset cancels an open timer without
+      // discarding earlier completed routes. Never retain checkpoint names.
+      const action=marker[1], elapsed=number(line,'elapsed_ms'), count=number(line,'splits');
+      if(action==='reset') timer=null;
+      else if(action==='start') {
+        timer=elapsed===0 && count===0 ? {start:time,first:frames.length,points:[]} : null;
+      } else if(timer) {
+        const leg=number(line,'split_ms'), checkpoint=number(line,'checkpoint')??0;
+        const last=timer.points[timer.points.length-1]?.elapsed??0;
+        const expected=timer.points.length+Number(action==='split');
+        if(count!==expected || leg===null || elapsed===null || elapsed<last || leg>elapsed || time<timer.start) {
+          timer=null;
+        } else if(action==='split') {
+          timer.points.push({elapsed,leg,checkpoint});
+        } else {
+          routes.push({...timer,end:time,after:frames.length,elapsed,leg});
+          timer=null;
+        }
+      }
+      continue;
+    }
     if (line.includes('swap chain: presenting to a window')) {
       width=number(line,'width')||0; height=number(line,'height')||0;
     }
@@ -152,7 +189,7 @@ function parseLog(raw) {
   }
   if (!frames.length) throw Error('No VODKA timing windows found. Choose a game.log with frame statistics.');
   if ([frames,cache,memory].some(rows=>rows.some((row,i)=>i && row.time<rows[i-1].time)) || changes.some((v,i)=>i && v<changes[i-1])) throw Error('The log contains overlapping sessions. Use a single run.');
-  return {frames,memory,cache,changes,width,height,generation};
+  return {frames,memory,cache,changes,width,height,generation,routes};
 }
 function medianOf(values) {
   const a=values.filter(Number.isFinite).sort((a,b)=>a-b), i=a.length>>1;
@@ -161,11 +198,15 @@ function medianOf(values) {
 function maxOf(rows, field) {
   return rows.reduce((a,p)=>Number.isFinite(p[field])?Math.max(a??-Infinity,p[field]):a,null);
 }
-function summarize(run, play, skip, length) {
+function summarize(run, play, skip, length, route=null) {
   if(!run) return null;
-  const base=run.frames.filter(f=>!play || f.draws>=500);
+  // Drop the first window after the start before the draw-count filter.
+  // Log order disambiguates a frame and marker with the same timestamp.
+  const source=route?run.frames.slice(route.first+1,route.after):run.frames;
+  const base=source.filter(f=>!play || f.draws>=500);
   if(!base.length) return null;
-  const from=base[0].time+skip, end=Math.min(base[base.length-1].time,from+(length||Infinity));
+  const from=(route?route.start:base[0].time)+skip;
+  const end=Math.min(route?route.end:base[base.length-1].time,from+(length||Infinity));
   const inside=r=>r.time>=from && r.time<=end;
   const frames=base.filter(inside);
   if(!frames.length) return null;
@@ -226,7 +267,7 @@ function segments(run) {
     while(ci<run.cache.length && run.cache[ci].time<upper.start) ci++;
     const frames=run.frames.slice(f,fi).filter(row=>row.time>lower);
     if(lower!==-Infinity) frames.shift();
-    if(frames.length) results.push({...run,frames,changes:[],
+    if(frames.length) results.push({...run,frames,changes:[],routes:[],
       memory:run.memory.slice(m,mi).filter(row=>row.time>lower),
       cache:run.cache.slice(c,ci).filter(row=>row.time>lower)});
     lower=upper.end;
@@ -242,7 +283,13 @@ function demoRun(b) {
     if(i%4===0) memory.push({time,used:12000+i*34,budget:22000,active:b,guard:0,level:0});
     if(b && i%6===0) cache.push({time,used:i*120,cap:13312,hits:i*30,reads:i*100,reused:i*32});
   }
-  return {frames,cache,memory,changes:[],width:2560,height:1440,generation:0};
+  const routes=[0,1].map(i=>{
+    const start=6+i*115, elapsed=104000+b*2300-i*1100, split=53000+b*400;
+    return {start,end:start+elapsed/1000,elapsed,leg:elapsed-split,
+      first:frames.filter(f=>f.time<start).length,after:frames.filter(f=>f.time<=start+elapsed/1000).length,
+      points:[{elapsed:split,leg:split,checkpoint:1}]};
+  });
+  return {frames,cache,memory,changes:[],width:2560,height:1440,generation:0,routes};
 }
 function guidance(a,b) {
   const r=b||a;
@@ -268,8 +315,48 @@ const embedded = null;
 const el=id=>document.getElementById(id);
 let runs=[null,null], summaries=[], original=null, parts=[], demo=false, snapshot=false;
 const versions=[0,0];
+const routeSources=[];
 function fmt(n,d=1,unit='') {
   return Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+unit:'—';
+}
+function clock(ms) {
+  if(!Number.isSafeInteger(ms)) return '—';
+  const n=Math.abs(ms);
+  return (ms<0?'−':'')+Math.floor(n/60000)+':'+String(Math.floor(n/1000)%60).padStart(2,'0')+'.'+String(n%1000).padStart(3,'0');
+}
+function chooseRoute(run,i) {
+  const input=el('route'+i), routes=run?.routes||[];
+  if(routeSources[i]!==run) {
+    routeSources[i]=run;
+    el('routeBox'+i).hidden=!routes.length;
+    input.innerHTML='<option value="0">Full run</option>'+routes.map((r,n)=>
+      '<option value="'+(n+1)+'">Route '+(n+1)+' · '+clock(r.elapsed)+' · '+r.points.length+' split'+(r.points.length===1?'':'s')+'</option>').join('');
+    input.value='0';
+  }
+  return routes[Number(input.value)-1]||null;
+}
+function routeTable(a,b) {
+  el('timers').hidden=!a&&!b;
+  if(!a && !b) {el('splits').innerHTML='';return;}
+  const rows=[];
+  function row(name,x,y,compare) {
+    const delta=x && y && compare?y.elapsed-x.elapsed:null;
+    const values=[clock(x?.leg),clock(x?.elapsed),clock(y?.leg),clock(y?.elapsed),(delta>0?'+':'')+clock(delta)];
+    rows.push('<tr><td>'+name+'</td>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>');
+  }
+  const count=Math.max(a?.points.length||0,b?.points.length||0);
+  let mismatch=false;
+  for(let i=0;i<count;i++) {
+    const x=a?.points[i],y=b?.points[i], same=x?.checkpoint===y?.checkpoint;
+    mismatch ||= !!a && !!b && !same;
+    const point=x?.checkpoint||y?.checkpoint;
+    const label=!point?'':!x||!y||same?' · Point '+point:' · A '+(x.checkpoint||'manual')+' / B '+(y.checkpoint||'manual');
+    row('Split '+(i+1)+label,x,y,same);
+  }
+  row('Finish',a,b,true);
+  el('splits').innerHTML=rows.join('');
+  el('routeNote').textContent='Each leg starts at the previous marker. Elapsed time starts at the beginning of the route. The filters below leave these times unchanged.'+
+    (mismatch?' The split counts or checkpoint numbers differ. Check the route before comparing finish times.':'');
 }
 function table() {
   const rows=[];
@@ -308,7 +395,7 @@ function chart() {
   el('cursor').textContent='';
   plot.onpointermove=null; plot.onpointerleave=null;
   if(!maxValue) {
-    plot.innerHTML='<p style="text-align:center;padding:62px 0">Open a log or load the synthetic demo to explore timing windows.</p>';
+    plot.innerHTML='<p style="text-align:center;padding:62px 0">'+(runs.some(Boolean)?'No timing windows in the current selection.':'Open a log or load the synthetic demo to explore timing windows.')+'</p>';
     return;
   }
   const top=Math.ceil(maxValue/4)*4, left=56, right=width-20;
@@ -351,7 +438,9 @@ function chart() {
 function render() {
   const skip=Math.min(86400,Math.max(0,Number(el('skip').value)||0));
   const play=el('play').checked;
-  summaries=runs.map(r=>summarize(r,play,skip,Number(el('range').value)));
+  const routes=runs.map(chooseRoute);
+  routeTable(...routes);
+  summaries=runs.map((r,i)=>summarize(r,play,skip,Number(el('range').value),routes[i]));
   for(let i=0;i<2;i++) {
     const r=summaries[i];
     el('label'+i).textContent=r?r.mode+' · '+r.samples+' windows · '+fmt(r.end-r.from,0,'s span'):
@@ -359,10 +448,14 @@ function render() {
   }
   el('state').textContent=demo?'Synthetic demo':snapshot?'Local snapshot':original?'Same session':'Offline';
   el('save').disabled=!summaries.some(Boolean);
-  el('split').disabled=!!runs[1] || !runs[0] || segments(runs[0]).length<2;
+  el('split').disabled=!!runs[1] || !!routes[0] || !runs[0] || segments(runs[0]).length<2;
   el('undo').hidden=!original;
   el('chooser').hidden=parts.length<3;
   const tips=runs.some(Boolean)?cautions(...summaries):[];
+  if(routes.some(Boolean)) {
+    tips.unshift('The first timing window after each route start is excluded.');
+    if(runs.every(Boolean) && !routes.every(Boolean)) tips.push('One side covers the full run. Select matching routes for a closer comparison.');
+  }
   if(original) tips.unshift('Same session. Scene changes and warm caches can affect both readings. The first timing window after each change is excluded.');
   if(demo) tips.unshift('Synthetic example only. These values are invented for exploring the controls.');
   if(runs.some((r,i)=>r && !summaries[i]) && summaries.some(Boolean)) tips.push('One run has no matching windows. Adjust the filters.');
@@ -406,6 +499,7 @@ async function read(i,file) {
 }
 for(let i=0;i<2;i++) {
   const slot=el('slot'+i), file=el('file'+i);
+  el('route'+i).onchange=render;
   el('pick'+i).onclick=()=>file.click();
   file.onchange=()=>{read(i,file.files[0]); file.value='';};
   slot.ondragover=e=>{e.preventDefault();slot.classList.add('drag');};

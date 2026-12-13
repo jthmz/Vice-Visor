@@ -1,6 +1,6 @@
 # RAM Assist in plain English
 
-**Joe Martin · VODKA RAM Assist** · [Back to the project](../README.md) · [Interactive example](../tools/second-lap.html) · [Measure a run](../tools/ram-assist-lab.html)
+**Joe Martin · Vice Visor** · [Back to the project](../README.md) · [Interactive example](../tools/second-lap.html) · [Measure a run](../tools/ram-assist-lab.html)
 
 ## The short answer
 

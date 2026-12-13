@@ -33,7 +33,7 @@ use larp_game::hooks::SettingsManager;
 use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
+    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PIN, PREV_PAGE, QUICK_KEY, RIGHT, ROUTE_KEY, TOGGLE, UP, input,
     input_with_keys,
 };
 
@@ -528,11 +528,12 @@ pub fn load(path: PathBuf) {
         };
         println!("resolution     the title's output size this run: {given}");
     }
+    let menu = menu::Menu::for_title(&path, &opts);
     *state() = Some(State {
         path,
         file,
         opts,
-        menu: menu::Menu::default(),
+        menu,
         manager: None,
         live: false,
         applied: false,

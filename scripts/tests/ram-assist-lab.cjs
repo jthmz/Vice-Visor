@@ -22,6 +22,46 @@ const splitLog=[frame(0),memory(1,false),frame(5),at(8,'RAM assist selection mod
   frame(10),frame(15),memory(16),frame(20),at(21,'RAM assist selection mode=2'),frame(25),frame(30),memory(31,true,2048),frame(35)].join('\n');
 const mixed=parseLog(splitLog);
 const parts=segments(mixed);
+const marker=(s,event,elapsed=0,leg=0,count=0,point=0)=>
+  at(s,'larp_hle::settings::menu::routes: RAM assist route '+event+' elapsed_ms='+elapsed+
+    ' split_ms='+leg+' splits='+count+' checkpoint='+point+' checkpoints=12');
+const timedLog=[
+  frame(0),cache(1,30,10,40),marker(2,'start'),memory(3),cache(4,40,15,48),
+  frame(5,40),frame(10,21),marker(11,'split',9123,9123,1,4)+' name=<b>private</b>',
+  frame(15,25),marker(16,'split',14123,5000,2),cache(18,60,20,52),
+  frame(20,22),marker(21,'finish',19023,4900,2),frame(25,42),
+  marker(26,'start'),marker(28,'reset'),marker(29,'finish',3000,3000),
+  marker(31,'start'),frame(35,40,5),frame(40,33),marker(41,'finish',10000,10000),
+  marker(42,'start'),frame(45)
+].join('\n');
+const timed=parseLog(timedLog), [first,second]=timed.routes;
+const segment=summarize(timed,true,0,0,first);
+function smokeRoutes() {
+  // Exercise both selects in the actual UI script without a browser or file upload.
+  const dom={};
+  for(const [,id] of page.matchAll(/ id="(\w+)"/g)) dom[id]={clientWidth:640,setAttribute(){}};
+  dom.play.checked=true;dom.skip.value='0';dom.range.value='0';dom.metric.value='p99';
+  const env=vm.createContext({document:{getElementById:id=>dom[id]},window:{addEventListener(){}},timed});
+  vm.runInContext(logic,env);
+  vm.runInContext(ui,env);
+  assert.ok(dom.routeBox0.hidden && dom.routeBox1.hidden && dom.timers.hidden);
+  vm.runInContext('runs=[timed,timed];render()',env);
+  assert.equal(dom.route0.value,'0');
+  assert.match(dom.route1.innerHTML,/Route 2/);
+  dom.route0.value='1';dom.route0.onchange();
+  dom.route1.value='2';dom.route1.onchange();
+  assert.ok(!dom.timers.hidden);
+  assert.match(dom.splits.innerHTML,/Point 4/);
+  assert.match(dom.splits.innerHTML,/0:19\.023/);
+  assert.match(dom.splits.innerHTML,/−0:09\.023/);
+  assert.match(dom.routeNote.textContent,/differ/);
+  assert.doesNotMatch(dom.splits.innerHTML,/private/);
+  assert.equal(vm.runInContext('summaries.map(r=>r.samples).join(",")',env),'3,1');
+  dom.route0.value='0';dom.route0.onchange();
+  assert.equal(vm.runInContext('summaries[1].p99',env),33);
+  dom.clear.onclick();
+  assert.ok(dom.routeBox0.hidden && dom.timers.hidden);
+}
 const checks=[
   ['public page starts empty',()=>assert.match(ui,/const embedded = null;/)],
   ['no network calls',()=>assert.doesNotMatch(page,/fetch\(|XMLHttpRequest|sendBeacon|https?:\/\/|localStorage/)],
@@ -38,6 +78,19 @@ const checks=[
   ['peak DXGI usage',()=>assert.equal(result.budgetPct,50)],
   ['mode changes invalidate aggregate',()=>assert.equal(summarize(mixed,true,0,0).mode,'Changed')],
   ['paired menu events, crossing windows removed',()=>assert.equal(parts.map(r=>r.frames.length).join(','),'2,2,2')],
+  ['unmarked logs have no route selector',()=>assert.equal(run.routes.length,0)],
+  ['reset and unfinished routes ignored',()=>assert.equal(timed.routes.length,2)],
+  ['checkpoint numbers only',()=>assert.equal(first.points.map(p=>p.checkpoint).join(','),'4,0')],
+  ['marker string privacy',()=>assert.doesNotMatch(JSON.stringify(timed),/private|name=|<b>/)],
+  ['manual split duration',()=>assert.equal(first.points[1].leg,5000)],
+  ['first crossing window excluded',()=>assert.equal(segment.frames.map(f=>f.time).join(','),'10,15,20')],
+  ['draw filter after crossing exclusion',()=>assert.equal(summarize(timed,true,0,0,second).p99,33)],
+  ['filter relative to route start',()=>assert.equal(summarize(timed,true,8,1,first).p99,21)],
+  ['route memory range',()=>assert.equal(segment.hit,25)],
+  ['CSV relative to start marker',()=>assert.match(exportRows([segment,null]),/\r\nA,8\.00,/)],
+  ['missing split cannot form a complete run',()=>assert.equal(parseLog([frame(0),marker(1,'start'),marker(3,'finish',2000,1000,1)].join('\n')).routes.length,0)],
+  ['incomplete timing coverage leaves timer intact',()=>{const short=parseLog([frame(0),marker(1,'start'),frame(2),marker(3,'finish',2000,2000)].join('\n'));assert.equal(short.routes.length,1);assert.equal(summarize(short,false,0,0,short.routes[0]),null);}],
+  ['independent A and B timed selections',smokeRoutes],
   ['guard active',()=>assert.equal(summarize(parts[2],true,0,0).mode,'Cache + guard')],
   ['different output and generation warnings',()=>assert.match(cautions(result,summarize(demoRun(0),true,0,0)).join(' '),/sizes differ.*only one/)],
   ['invalid log',()=>assert.throws(()=>parseLog('invalid'),/No VODKA/)],

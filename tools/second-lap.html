@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>The second lap · VODKA RAM Assist</title>
+<title>The second lap · Vice Visor</title>
 <style>
 :root{color-scheme:dark;--bg:#081419;--panel:#10232a;--rule:#2e474e;--body:#b6cbd0;--ink:#f6f8f0;--mint:#66e5bc;--peach:#ffb373;--mono:Consolas,monospace}
 *{box-sizing:border-box}
@@ -55,7 +55,7 @@ footer{margin-top:22px}
 @media(max-width:680px){main{padding:18px 14px}.grid,.compare{grid-template-columns:1fr}article,section{padding:16px}label,select{width:100%}header{gap:5px}.controls{gap:12px}}
 </style></head>
 <body><main>
-<header><div><i></i>VODKA <b>/ RAM Assist</b></div><span>Joe Martin · Interactive guide</span></header>
+<header><div><i></i>Vice Visor <b>/ RAM Assist</b></div><span>Joe Martin · Interactive guide</span></header>
 <h1>The second lap.</h1>
 <p class="intro">You’ve got 512 GB of RAM and a 24 GB graphics card. You drive past the same hotel twice. What can all that spare memory actually do on the way back?</p>
 <div class="grid">
@@ -96,7 +96,7 @@ footer{margin-top:22px}
 <details><summary>What do Guard, F9 and F10 do?</summary><p>F10 → Picture → RAM assist chooses the preset. Start with plain 16 GiB. Guard can leave some new copies in main memory earlier when video memory gets crowded. Reading across the connection to the graphics card can take longer, so try Guard separately.</p><p>From the hidden state, press F9 twice. Watch for slow frames and file misses. The suggestion offers a size to test. You decide whether to change it.</p></details>
 <details><summary>What does a 99th percentile mean?</summary><p>Imagine sorting 100 frame times from fastest to slowest. P99 is near the slow end. A few very slow frames can feel like little freezes even when most frames are fast. The Lab summarizes P99 values from short periods. It cannot reconstruct every frame from those summaries.</p></details>
 <details><summary>What has the model left out?</summary><p>Each step represents 64 equal 16 MiB blocks, one per cache group. The model tracks one representative group with the same second-chance rule and 64-step search limit. A reused item gets one extra turn before removal. The experimental rule counts misses separately within that group.</p><p>Real reads vary in size, order, timing and distribution. A reopened file gets a new identity. The game might keep the hotel itself and never ask for it twice. The model assumes a stable memory ceiling, sequential completed requests, no competing work and no failures. It excludes the base pools, disk speed and GPU timing.</p></details>
-<footer>VODKA RAM Assist · Joe Martin &nbsp; / &nbsp; Offline teaching model</footer>
+<footer>Vice Visor · Joe Martin &nbsp; / &nbsp; Offline teaching model</footer>
 </main>
 <script id="model">
 'use strict';

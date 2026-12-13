@@ -5,7 +5,10 @@
 //! until everything is let go after it closes, the title is given no pad
 //! or keyboard input. Drawn by `larp_gpu::overlay`.
 
+mod drive;
 mod fov;
+mod quick;
+mod routes;
 
 use std::time::{Duration, Instant};
 
@@ -48,7 +51,13 @@ const EFFECT_ROWS: usize = 2;
 
 const PAGES: [Page; 2] = [Page::Picture, Page::Untested];
 const CONTROLS_PAGE: usize = 2;
-const PAGE_COUNT: usize = 3;
+const DRIVE: usize = 3;
+const ROUTES: usize = 4;
+const QUICK: usize = 5;
+const PAGE_COUNT: usize = 6;
+pub const PIN: u32 = 0x400;
+pub const QUICK_KEY: u32 = 0x800;
+pub const ROUTE_KEY: u32 = 0x1000;
 
 const AIM_SENS_STEPS: &[f32] = &[
     0.0004, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0018, 0.0022, 0.0026, 0.0030, 0.0040, 0.0050,
@@ -130,11 +139,19 @@ pub(super) struct Menu {
     swallow: bool,
     /// A line for the next panel (status / feedback note).
     note: Option<String>,
+    pins: quick::Pins,
+    routes: routes::Routes,
+    last_tick: Option<Instant>,
+    previous_streets: Option<[Pick; 2]>,
+    drive_return: Option<(usize, usize)>,
 }
 
 /// The options of settings page `page`, by index into the state's: not one given
 /// at the launch alone.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
+    if page == QUICK {
+        return s.menu.pins.items.clone();
+    }
     (0..s.opts.len())
         .filter(|&i| s.opts[i].def.page == PAGES[page] && !s.opts[i].def.at_launch() && !s.opts[i].def.ini_only())
         .collect()
@@ -296,13 +313,20 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             show(s);
         }
     } else if fov::mouse(s) {
+        if s.menu.edit.is_none() { drive::return_to_drive(s); }
         show(s);
+    } else if s.menu.page == ROUTES && s.menu.routes.is_running()
+        && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250))
+    {
+        s.menu.last_tick = Some(now);
+        show_routes(s);
     }
     true
 }
 
 fn close(s: &mut State) {
     fov::cancel(s);
+    drive::return_to_drive(s);
     s.menu.slider = None;
     mnk::set_capturing_rebind(false);
     s.menu.open = false;
@@ -528,7 +552,160 @@ fn act_on_controls(s: &mut State, act: u32) {
     }
 }
 
+/// Keep existing Page numbers stable. The new panels reuse the stored cursor
+/// and only consume shortcuts while the settings menu is visible.
+impl Menu {
+    pub(super) fn for_title(path: &std::path::Path, opts: &[super::Opt]) -> Self {
+        let mut menu = Self { pins: quick::Pins::load(path, opts), ..Self::default() };
+        menu.routes.reload(path);
+        menu
+    }
+}
+
+fn scroll(s: &mut State) {
+    let page = s.menu.page;
+    let at = s.menu.cursor[page];
+    let top = &mut s.menu.top[page];
+    if at < *top {
+        *top = at;
+    } else if at >= *top + VISIBLE {
+        *top = at + 1 - VISIBLE;
+    }
+}
+
+fn navigate(s: &mut State, act: u32, len: usize) -> bool {
+    let page = s.menu.page;
+    let at = s.menu.cursor[page];
+    if act & UP != 0 && len != 0 {
+        s.menu.cursor[page] = (at + len - 1) % len;
+    } else if act & DOWN != 0 && len != 0 {
+        s.menu.cursor[page] = (at + 1) % len;
+    } else if act & (LEFT | PREV_PAGE) != 0 {
+        s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
+    } else if act & (RIGHT | NEXT_PAGE) != 0 {
+        s.menu.page = (page + 1) % PAGE_COUNT;
+    } else if act & BACK != 0 {
+        close(s);
+    } else {
+        return false;
+    }
+    scroll(s);
+    true
+}
+
+fn route_action(s: &mut State, act: u32) {
+    let len = s.menu.routes.len();
+    if navigate(s, act, len + 1) || act & CONFIRM == 0 { return; }
+    let index = s.menu.cursor[ROUTES];
+    let msg = if index == len {
+        let result = s.menu.routes.reload(&s.path);
+        if !s.menu.routes.is_running() {
+            s.menu.cursor[ROUTES] = 0;
+            s.menu.top[ROUTES] = 0;
+        }
+        result
+    } else {
+        let result = s.menu.routes.activate(index);
+        if index == 0 && s.menu.routes.is_running() {
+            s.menu.cursor[ROUTES] = if len > 4 { 4 } else { 1 };
+        } else if index >= 4 && s.menu.routes.is_running() {
+            s.menu.cursor[ROUTES] = if index + 1 < len { index + 1 } else { 2 };
+        }
+        scroll(s);
+        result
+    };
+    s.menu.note = Some(msg);
+}
+
+fn show_routes(s: &State) {
+    let r = &s.menu.routes;
+    let at = s.menu.cursor[ROUTES];
+    let top = s.menu.top[ROUTES];
+    let caption = if r.is_running() {
+        format!("Recording    /    {}    /    {}", r.value(0), r.value(1))
+    } else {
+        format!("Route timer    /    {} checkpoints", r.len() - 4)
+    };
+    let items = (top..=r.len()).map(|n| {
+        if n == r.len() {
+            ("Reload checkpoints".to_owned(), "ram-assist folder".to_owned(), "read")
+        } else {
+            (r.label(n), r.value(n), if n < 4 { "timer" } else { "split" })
+        }
+    });
+    let help = if at == r.len() {
+        "Read checkpoints.txt, bookmarks.txt and worldsmith.txt beside settings.ini in the ram-assist folder. Clears completed times.".into()
+    } else { r.info(at) };
+    extra_panel(s, &caption, r.len() + 1, items, &help, "Location formats    /    worldsmith by worldsmithh + Kerosene by ACDevkit");
+}
+
+fn extra_panel(
+    s: &State, intro: &str, len: usize,
+    mut items: impl Iterator<Item=(String, String, &'static str)>, help: &str, status: &str,
+) {
+    let page = s.menu.page;
+    let at = s.menu.cursor[page];
+    let mut rows = vec![
+        title_bar(page),
+        row(Band::Plain, vec![span(1, intro, Tone::Dim), span(66, format!("{}/{}", at + 1, len), Tone::Dim)]),
+        rule(),
+    ];
+    for slot in 0..VISIBLE {
+        let Some((label, value, action)) = items.next() else {
+            rows.push(row(Band::Plain, Vec::new()));
+            continue;
+        };
+        let selected = s.menu.top[page] + slot == at;
+        rows.push(row(if selected { Band::Selected } else { Band::Plain }, vec![
+            span(LABEL_AT, label, if selected { Tone::Heading } else { Tone::Text }),
+            span(VALUE_AT, value.chars().take(25).collect::<String>(), Tone::Value),
+            span(WHEN_AT, action, Tone::Now),
+        ]));
+    }
+    rows.push(rule());
+    let mut lines = wrap(help, usize::from(COLUMNS-2));
+    lines.resize(3, String::new());
+    for line in lines { rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)])); }
+    rows.push(row(Band::Plain, vec![span(1, status, Tone::Dim)]));
+    rows.push(row(Band::Plain, vec![span(1, s.menu.note.as_deref().unwrap_or(""), Tone::Later)]));
+    rows.push(rule());
+    let keys = if s.menu.edit.is_some() {
+        "Left/Right choose   A/Enter save   B/Esc cancel"
+    } else {
+        "Up/Down move   Left/Right page   Enter select   Home Quick   Esc close"
+    };
+    rows.push(row(Band::Plain, vec![span(1, keys, Tone::Dim)]));
+    overlay::show(Panel { columns: COLUMNS, rows });
+}
+
 fn act_on(s: &mut State, act: u32) {
+    let page = s.menu.page;
+    s.menu.note = None;
+    if s.menu.edit.is_none() && act & (QUICK_KEY | ROUTE_KEY) != 0 {
+        s.menu.page = if act & QUICK_KEY != 0 { QUICK } else { ROUTES };
+        return;
+    }
+    if page == ROUTES {
+        route_action(s, act);
+        return;
+    }
+    if page == DRIVE {
+        drive::act(s, act);
+        return;
+    }
+    if s.menu.edit.is_none() && page != CONTROLS_PAGE && act & PIN != 0 {
+        if let Some(&o) = on_page(s, page).get(s.menu.cursor[page]) {
+            quick::toggle(s, o);
+        }
+        return;
+    }
+    act_on_standard(s, act);
+    if s.menu.edit.is_none() {
+        drive::return_to_drive(s);
+    }
+}
+
+fn act_on_standard(s: &mut State, act: u32) {
     let page = s.menu.page;
     if page == CONTROLS_PAGE {
         act_on_controls(s, act);
@@ -536,7 +713,10 @@ fn act_on(s: &mut State, act: u32) {
     }
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
-    let Some(&o) = list.get(at) else { return };
+    let Some(&o) = list.get(at) else {
+        navigate(s, act, 0);
+        return;
+    };
     s.menu.note = None;
     if let Some(e) = s.menu.edit {
         let def = s.opts[o].def;
@@ -680,9 +860,10 @@ fn when_text(when: When) -> (&'static str, Tone) {
 }
 
 fn title_bar(page: usize) -> Row {
-    let mut title = vec![span(1, "Settings", Tone::Heading)];
-    let mut column = 42;
-    for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
+    let mut title = vec![span(1, "Vice Visor", Tone::Heading)];
+    let mut column = 17;
+    let labels = ["Picture", "Untested", "Controls", "Drive", "Routes", "Quick"];
+    for (i, name) in labels.iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         let text = if i == page {
             format!("[{name}]")
@@ -871,6 +1052,14 @@ fn show_controls(s: &State) {
 fn show(s: &mut State) {
     let page = s.menu.page;
     let mut previous = s.menu.slider.take();
+    if page == ROUTES {
+        show_routes(s);
+        return;
+    }
+    if page == DRIVE {
+        drive::show(s);
+        return;
+    }
     if page == CONTROLS_PAGE {
         show_controls(s);
         return;
@@ -880,15 +1069,17 @@ fn show(s: &mut State) {
     let top = s.menu.top[page];
     let mut rows = Vec::new();
     rows.push(title_bar(page));
-    let about_page = match PAGES[page] {
-        Page::Picture => "Read in the title's code.",
-        Page::Untested => "Read by the title; their effect on this host is not known.",
+    let about_page = match page {
+        QUICK if list.is_empty() => "No pins yet. Use F or pad Y on a Picture or Untested row.",
+        QUICK => "Pinned settings. F or pad Y removes the selected pin.",
+        0 => "Home Quick   End Routes   F or pad Y pins a setting",
+        _ => "Untested on this host. F or pad Y pins a setting.",
     };
     rows.push(row(
         Band::Plain,
         vec![
             span(1, about_page, Tone::Dim),
-            span(WHEN_AT + 6, format!("{}/{}", at + 1, list.len()), Tone::Dim),
+            span(WHEN_AT + 6, format!("{}/{}", (at + 1).min(list.len()), list.len()), Tone::Dim),
         ],
     ));
     rows.push(rule());
@@ -898,17 +1089,23 @@ fn show(s: &mut State) {
             continue;
         };
         let opt = &s.opts[o];
+        let pinned = s.menu.pins.items.contains(&o);
         let selected = top + slot == at;
         if opt.def.target == Target::FirstPersonFov {
             let edit = s.menu.edit.filter(|_| selected);
-            rows.push(fov::row(opt, selected, edit));
+            let mut slider = fov::row(opt, selected, edit);
+            if pinned { slider.spans.push(span(0, "*", Tone::Now)); }
+            rows.push(slider);
             if selected || s.menu.edit.is_none() {
-                s.menu.slider = Some(previous.take().unwrap_or_else(|| fov::Slider::new(top + slot, o)));
+                s.menu.slider = Some(previous.take()
+                    .filter(|slider| slider.matches(top + slot, o))
+                    .unwrap_or_else(|| fov::Slider::new(top + slot, o)));
             }
             continue;
         }
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
         let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
+        if pinned { spans.push(span(0, "*", Tone::Now)); }
         match (&opt.env, s.menu.edit.filter(|_| selected)) {
             (Some((text, _)), _) => {
                 spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
@@ -997,7 +1194,7 @@ fn show(s: &mut State) {
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter set   B/Esc cancel"
     } else {
-        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
+        "Up/Down move   Left/Right page   A/Enter edit   F/Y pin   Esc close"
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
     overlay::show(Panel {
@@ -1104,6 +1301,167 @@ mod tests {
             assert!(about.len() <= ABOUT_ROWS, "{key}: {about:?}");
             assert!(def.about.starts_with("Experimental"), "{key}");
             assert!(def.label.chars().count() < usize::from(VALUE_AT - LABEL_AT), "{key}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod integration {
+    use super::*;
+    use std::fs;
+
+    // This exercises the real F10 input path in a private process, without
+    // touching the player's menu, settings, controller bindings or save data.
+    #[test]
+    fn shortcuts_profiles_and_manual_route() {
+        const CHILD: &str = "LARP_TEST_MENU_ROUTES";
+        if std::env::var_os(CHILD).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    std::thread::current().name().unwrap(),
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env_remove("LARP_TRAFFIC_DENSITY")
+                .env_remove("LARP_CROWD_DENSITY")
+                .env_remove("LARP_FIRST_PERSON_FOV")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success()
+                    && String::from_utf8_lossy(&result.stdout).contains("1 passed;"),
+                "{}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vodka-quick-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let files = dir.join("ram-assist");
+        fs::create_dir(&files).unwrap();
+        let path = dir.join("settings.ini");
+        let pins = files.join("favorites.txt");
+        let points = files.join("checkpoints.txt");
+        let input_file = "Pier|10|20|30|0\nPark|0|20|10|1.2\n";
+        fs::write(&points, input_file).unwrap();
+        let original = "[picture]\n; preserve\ntraffic_density = 40%\ncrowd_density = default\n";
+        fs::write(&path, original).unwrap();
+        let press = |a| {
+            assert!(input(a, true));
+            input(0, false);
+        };
+        let page = || state().as_ref().unwrap().menu.page;
+        let page_at = || {
+            let guard = state();
+            let m = &guard.as_ref().unwrap().menu;
+            m.cursor[m.page]
+        };
+        crate::settings::load(path.clone());
+        assert!(!input(PIN | ROUTE_KEY | QUICK_KEY, true));
+        input(0, false);
+        press(TOGGLE);
+        assert_eq!(page(), 0);
+        press(QUICK_KEY);
+        assert_eq!(page(), QUICK);
+        assert!(!pins.exists());
+        press(PIN);
+        let text = fs::read_to_string(&pins).unwrap();
+        assert!(!text.contains("ram_assist"));
+        assert!(text.contains("first_person"));
+        press(BACK);
+        crate::settings::load(path.clone());
+        press(TOGGLE);
+        press(LEFT);
+        assert_eq!(page(), QUICK);
+        assert_eq!(state().as_ref().unwrap().menu.pins.items.len(), 5);
+        for _ in 0..5 {
+            press(PIN);
+        }
+        assert_eq!(fs::read_to_string(&pins).unwrap(), "");
+        press(RIGHT);
+        assert_eq!(page(), 0);
+        let row = {
+            let guard = state();
+            let s = guard.as_ref().unwrap();
+            on_page(s, 0)
+                .iter()
+                .position(|&i| s.opts[i].def.key == "first_person_fov")
+                .unwrap()
+        };
+        for _ in 0..row {
+            press(DOWN);
+        }
+        press(PIN);
+        press(QUICK_KEY);
+        assert_eq!(page_at(), 0);
+        assert_eq!(fs::read_to_string(&pins).unwrap(), "first_person_fov\n");
+        press(CONFIRM);
+        press(RIGHT);
+        press(BACK);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        // Do not replace concurrent user edits to the favorite list.
+        fs::write(&pins, "frame_rate\n").unwrap();
+        press(PIN);
+        assert_eq!(fs::read_to_string(&pins).unwrap(), "frame_rate\n");
+        assert_eq!(state().as_ref().unwrap().menu.pins.items.len(), 1);
+        press(ROUTE_KEY);
+        assert_eq!(page(), ROUTES);
+        press(CONFIRM);
+        assert_eq!(page_at(), 4);
+        press(TOGGLE);
+        assert!(state().as_ref().unwrap().menu.routes.is_running());
+        press(TOGGLE);
+        press(CONFIRM);
+        assert_eq!(page_at(), 5);
+        press(CONFIRM);
+        assert_eq!(page_at(), 2);
+        press(CONFIRM);
+        assert!(!state().as_ref().unwrap().menu.routes.is_running());
+        assert_eq!(state().as_ref().unwrap().menu.routes.value(1), "2 splits");
+        assert_eq!(fs::read_to_string(&points).unwrap(), input_file);
+
+        press(LEFT);
+        assert_eq!(page(), DRIVE);
+        press(CONFIRM);
+        press(RIGHT);
+        press(BACK);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        press(CONFIRM);
+        press(LEFT);
+        press(CONFIRM);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("traffic_density = 50%") && saved.contains("crowd_density = 50%"));
+        assert!(saved.contains("; preserve"));
+        press(CONFIRM);
+        press(LEFT);
+        press(LEFT);
+        press(CONFIRM);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        // Shortcut goes through the original Picture editor, then returns.
+        press(DOWN);
+        press(CONFIRM);
+        assert_eq!(page(), 0);
+        press(BACK);
+        assert_eq!(page(), DRIVE);
+        assert_eq!(page_at(), 1);
+        press(BACK);
+        for f in [path, points, pins] {
+            fs::remove_file(f).unwrap();
+        }
+        fs::remove_dir(files).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn all_tab_names_fit() {
+        for page in 0..PAGE_COUNT {
+            let bar = title_bar(page);
+            assert_eq!(bar.spans.len(), PAGE_COUNT + 1);
+            for col in bar.spans {
+                assert!(usize::from(col.column) + col.text.len() <= usize::from(COLUMNS));
+            }
         }
     }
 }

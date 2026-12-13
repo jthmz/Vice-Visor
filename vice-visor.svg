@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="402" viewBox="0 0 1280 402" role="img" aria-labelledby="title">
-<title id="title">VODKA RAM Assist by Joe Martin. Four cache presets up to 128 GiB.</title>
+<title id="title">Vice Visor by Joe Martin. Driving, routes and RAM Assist for VODKA.</title>
 <defs>
   <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.2" fill="#355055"/></pattern>
   <linearGradient id="pcb" x1="0" x2="0.9" y1="0" y2="1"><stop stop-color="#133038"/><stop offset="1" stop-color="#07151b"/></linearGradient>
@@ -30,7 +30,7 @@
 <text x="114" y="65" fill="#aee9de">VODKA  /  COMMUNITY FORK</text>
 <text x="59" y="344" fill="#ebf3ec">BY JOE MARTIN</text>
 </g>
-<text x="51" y="184" font-family="Arial, Helvetica, sans-serif" font-weight="900" letter-spacing="-5" font-size="98" fill="#f0f8f0">RAM <tspan fill="#6de6c3">ASSIST</tspan></text>
+<text x="51" y="184" font-family="Arial, Helvetica, sans-serif" font-weight="900" letter-spacing="-5" font-size="101" fill="#f0f8f0">VICE <tspan fill="#6de6c3">VISOR</tspan></text>
 <text x="58" y="242" font-family="Arial, Helvetica, sans-serif" font-size="31" fill="#c4d7d9">Give the second lap a head start.</text>
 <path d="M58 291H589" stroke="#477577"/>
 <g transform="translate(778 46) skewX(-12)">

@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Route planner · Vice Visor</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1419;--card:#101f26;--rule:#284048;--ink:#edf7f6;--muted:#a3bac0;--mint:#72e5c4;--amber:#ffab6b;--mono:Consolas,'Courier New',monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(ellipse at 22% 0,#15323a,transparent 52%),var(--bg);color:var(--ink);font:15px/1.5 'Segoe UI',Arial,sans-serif}
+main{max-width:1200px;margin:auto;padding:26px 38px 48px}
+header,.line,.actions,.stats{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.line,.stats{justify-content:space-between}
+header{padding-bottom:21px;border-bottom:1px solid var(--rule)}
+.brand,.tag,th{font:600 12px/1.4 var(--mono);letter-spacing:1.6px;text-transform:uppercase}
+.brand{font-size:14px}
+.brand b,.mint{color:var(--mint)}
+.bars{display:inline-block;width:27px;height:17px;vertical-align:-3px;background:repeating-linear-gradient(90deg,var(--amber) 0 5px,transparent 5px 10px);margin-right:10px;transform:skewX(-14deg)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(34px,4vw,48px);line-height:1.15;letter-spacing:-1.7px;margin:25px 0 8px}
+h2{font-size:20px;letter-spacing:-.45px}
+p,.tag,th,footer{color:var(--muted)}
+small{color:var(--muted);font-size:13px}
+code{color:var(--ink);font:14px var(--mono);overflow-wrap:anywhere}
+button,select,input{font:600 14px 'Segoe UI',Arial;color:var(--ink);background:#152c34;border:1px solid #375561;border-radius:7px;padding:9px 13px}
+button,select{cursor:pointer}
+button:hover{background:#24444e}
+button:disabled{opacity:.48;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.primary,.primary:hover{background:var(--mint);color:#0d2523;border-color:var(--mint)}
+#drop{margin-top:20px;border:1px dashed #4b747d;padding:14px 18px;border-radius:10px;background:#102028}
+#drop.drag{border-color:var(--mint);background:#1a3c3b}
+#error{color:var(--amber)}
+#message{color:var(--mint)}
+#error:not(:empty),#message:not(:empty){margin-top:10px}
+.columns{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:16px}
+.card{min-width:0;background:var(--card);border:1px solid var(--rule);border-radius:13px;padding:18px 21px;margin-top:16px}
+figure{margin:13px 0;position:relative}
+svg{width:100%;display:block;border:1px solid var(--rule);border-radius:10px;background-color:#0a191f;background-image:linear-gradient(#21343b88 1px,transparent 1px),linear-gradient(90deg,#21343b88 1px,transparent 1px);background-size:28px 28px}
+svg text{font:600 14px var(--mono)}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:25px}
+#empty p{max-width:275px;background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.stats{font:14px var(--mono);color:var(--muted)}
+.stats b{color:var(--ink);font-size:16px}
+#preview{padding-bottom:13px}
+form{display:flex;flex-direction:column;gap:14px}
+.fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+label{display:grid;gap:5px;color:var(--muted);font-size:14px}
+input{min-width:0;width:100%;font-family:var(--mono);font-weight:400;padding:10px}
+form .actions{margin-top:auto}
+#editorHint{font-size:13px}
+#points{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:12px 9px;border-bottom:1px solid var(--rule)}
+td:first-child,th:first-child{padding-left:0}
+td:first-child{color:var(--mint);font:14px var(--mono)}
+td:nth-child(2){overflow-wrap:anywhere;max-width:240px;min-width:118px}
+td:nth-child(3){font:14px/1.6 var(--mono);color:var(--muted)}
+td:last-child,th:last-child{text-align:right;padding-right:0;white-space:nowrap}
+tbody button{padding:7px 9px;margin-left:5px}
+.selected{background:#203941}
+#noRows{padding:13px 0 0}
+details{border-top:1px solid var(--rule);margin-top:17px;padding-top:12px}
+summary{cursor:pointer;font-weight:600}
+details p{margin-top:9px;max-width:92ch}
+footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--rule);font-size:13px}
+@media(max-width:830px){
+  main{padding:18px 14px}
+  .columns{grid-template-columns:1fr;gap:0}
+  .card{padding:16px 13px}
+  #drop{padding:12px}
+  #empty p{font-size:13px;padding:10px}
+  thead{display:none}
+  tbody,tr,td{display:block}
+  tr{padding:10px 6px;border-top:1px solid var(--rule)}
+  tr:first-child{margin-top:10px}
+  td{border:0;padding:3px 0}
+  td:first-child,td:nth-child(2){display:inline}
+  td:first-child{padding-right:8px}
+  td:last-child{text-align:left}
+  tbody button{margin:3px 5px 0 0}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><i class="bars"></i>Vice Visor <b>/ RAM Assist</b></div>
+  <div class="actions"><span class="tag">Offline</span><button class="primary" id="save" disabled>Export checkpoints.txt</button></div>
+</header>
+<h1>Route planner</h1>
+<p>Choose landmarks for your next two laps. Follow them manually in <strong>F10 → Routes</strong>. No teleporting or trainer installation.</p>
+<section class="line" id="drop">
+  <div>
+    <strong>Drop a file to append checkpoints</strong>
+    <p>Kerosene <code>bookmarks.txt</code>, WorldSmith <code>settings.txt</code> or an existing <code>checkpoints.txt</code>.</p>
+  </div>
+  <input hidden id="file" type="file" accept=".txt,text/plain">
+  <div class="actions"><label>WorldSmith heading<select id="units"><option value="skip">Ignore</option><option value="degrees">Source in degrees</option><option value="radians">Source in radians</option></select></label><button id="choose">Choose file</button></div>
+</section>
+<p role="alert" id="error"></p>
+<p role="status" id="message"></p>
+<div class="columns">
+  <section id="preview" class="card">
+    <div class="line"><h2>Route sketch</h2><span class="tag">+Y ↑ &nbsp; +X →</span></div>
+    <figure>
+      <svg id="sketch" viewBox="0 0 540 254" role="img" aria-label="XY route preview"></svg>
+      <div id="empty"><p>Add a point or import a file to see the route here.</p></div>
+    </figure>
+    <div class="stats"><span><b id="count">0</b> / 64 points</span><span><b id="length">0</b> XY units</span></div>
+    <small>Lines connect points in order. Distances ignore roads and elevation.</small>
+  </section>
+  <form class="card" id="editor" novalidate>
+    <div class="line"><h2 id="title">Add a checkpoint</h2><span class="tag" id="order"></span></div>
+    <label>Name<input required id="name" autocomplete="off" placeholder="Bridge entrance" maxlength="96"><small>Short names with basic Latin letters fit the F10 panel best.</small></label>
+    <div class="fieldset">
+      <label>X<input required id="x" type="text" inputmode="decimal" maxlength="40" placeholder="125.5"></label>
+      <label>Y<input required id="y" type="text" inputmode="decimal" maxlength="40" placeholder="-20"></label>
+      <label>Z<input required id="z" type="text" inputmode="decimal" maxlength="40" placeholder="7"></label>
+    </div>
+    <label>Heading in radians · optional<input id="heading" type="text" inputmode="decimal" maxlength="40" placeholder="0"></label>
+    <p id="editorHint">Use a decimal point and a minus sign for negative values. A blank heading becomes zero.</p>
+    <div class="actions">
+      <button id="submit" type="submit" class="primary">Add point</button>
+      <button id="cancel" type="button" hidden>Cancel edit</button>
+    </div>
+  </form>
+</div>
+<section class="card">
+  <div class="line"><h2>Checkpoint order</h2><div class="actions"><button id="undo" disabled>Undo</button><button id="clear" disabled>Clear route</button></div></div>
+  <div id="points">
+    <p id="noRows">Your saved points will appear here. Changes stay in this tab until you export.</p>
+    <table id="table" hidden>
+      <thead><tr><th>Stop</th><th>Name</th><th>X, Y, Z &nbsp; / &nbsp; Heading</th><th>Actions</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </div>
+</section>
+<section class="card">
+  <h2>Bring it into VODKA</h2>
+  <p>Export your route, then place <code>checkpoints.txt</code> in the <code>ram-assist</code> folder beside the title’s <code>settings.ini</code>. Create the folder if needed. Keep a copy of any previous route before replacing it.</p>
+  <p>Open <strong>F10 → Routes → Start run</strong>. Drive the route, then select each checkpoint as you reach it. Use <strong>Finish run</strong> at the end. Time spent in menus and pauses counts.</p>
+  <details>
+    <summary>File formats and limits</summary>
+    <p>Kerosene and planner files use <code>name|x|y|z|heading</code> per line. Heading is in radians. Missing headings default to zero. Export uses all five fields and UTF-8.</p>
+    <p>WorldSmith uses <code>slot1</code> through <code>slot10</code>. For example, <code>slot1=125.5,-20,7,90,0,0</code>. The last three fields are optional. WorldSmith heading units are unconfirmed. By default the planner sets them to zero. If you know the unit, choose it before import. Degrees are converted to radians. Vehicle and camera flags and all other settings are discarded.</p>
+    <p>Import one UTF-8 file at a time, up to 64 KiB and 512 bytes per line. The planner accepts up to 64 points. Names can use up to 96 UTF-8 bytes. Coordinates range from −1,000,000 to 1,000,000 on each axis. The maximum absolute heading is 3,600.</p>
+    <p>Use only one copy of a route in the game folder. If you already placed the original source files there, VODKA may list the same points twice.</p>
+  </details>
+</section>
+<footer>Vice Visor · Joe Martin &nbsp; / &nbsp; File formats from Kerosene by ACDevkit and worldsmith by worldsmithh. Files stay on this device.</footer>
+</main>
+<script id="logic">
+'use strict';
+const FILE_LIMIT = 64 * 1024;
+const POINT_LIMIT = 64;
+const encoder = new TextEncoder();
+const byteCount = value => encoder.encode(value).length;
+
+function numberInRange(value, label, limit) {
+  const text = String(value).trim();
+  const n = Number(text);
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?$/.test(text)
+      || !Number.isFinite(n) || Math.abs(n) > limit) {
+    throw Error(label + ' must be a number between −' + limit + ' and ' + limit + '.');
+  }
+  return n;
+}
+
+function checkpoint(label, x, y, z, heading = '0') {
+  const name = String(label).trim();
+  if (!name || byteCount(name) > 96 || /^[#;]/.test(name) || /[|=\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) {
+    throw Error('Use up to 96 UTF-8 bytes for the name. Avoid control characters, pipes, equals signs and leading comment symbols.');
+  }
+  return {
+    name,
+    x: numberInRange(x, 'X', 1000000),
+    y: numberInRange(y, 'Y', 1000000),
+    z: numberInRange(z, 'Z', 1000000),
+    heading: numberInRange(heading, 'Heading', 3600)
+  };
+}
+
+function parseFile(text, units = 'skip', settingsFile = false) {
+  if (byteCount(text) > FILE_LIMIT) throw Error('Choose a file up to 64 KiB.');
+  if (!['skip','degrees','radians'].includes(units)) throw Error('Unknown heading choice.');
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n?|\n/);
+  // Detect settings before reading any pipe-delimited records. Never export unrelated options.
+  const world = settingsFile || lines.some(line => /^\s*slot\d+\s*=/i.test(line));
+  const slots = new Map();
+  const points = [];
+  let skipped = 0;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || /^[#;]/.test(line)) continue;
+    if (world && !/^slot\d+\s*=/i.test(line)) continue;
+    if (byteCount(raw) > 512) { skipped++; continue; }
+    try {
+      if (world) {
+        const match = /^slot(10|[1-9])\s*=\s*(.+)$/i.exec(line);
+        if (!match || slots.has(Number(match[1]))) { skipped++; continue; }
+        const slot = Number(match[1]);
+        const values = match[2].split(',').map(s => s.trim());
+        if (values.length < 3 || values.length > 6) {
+          skipped++;
+          continue;
+        }
+        for (const flag of values.slice(4)) numberInRange(flag, 'Flag', 3.4028234663852886e38);
+        const rawHeading = numberInRange(values[3] ?? 0, 'Heading', 3600);
+        const angle = units === 'degrees' ? rawHeading * Math.PI / 180 : units === 'radians' ? rawHeading : 0;
+        slots.set(slot, checkpoint('Slot ' + slot, values[0], values[1], values[2], angle));
+      } else {
+        const fields = line.split('|');
+        if ((fields.length !== 4 && fields.length !== 5) || points.length >= POINT_LIMIT) {
+          skipped++;
+          continue;
+        }
+        points.push(checkpoint(...fields));
+      }
+    } catch { skipped++; }
+  }
+  if (world) for (let n = 1; n <= 10; n++) if (slots.has(n)) points.push(slots.get(n));
+  if (!points.length) throw Error('No valid checkpoints found. Check the file format and coordinate limits.');
+  return {points, skipped, world};
+}
+
+function serialize(points) {
+  if (!points.length || points.length > POINT_LIMIT) throw Error('A route needs 1 to 64 points.');
+  return points.map(point => {
+    const {name,x,y,z,heading} = checkpoint(point.name,point.x,point.y,point.z,point.heading);
+    return [name,x,y,z,heading].join('|');
+  }).join('\n') + '\n';
+}
+
+function project(points) {
+  if (!points.length) return {distance:0, dots:[]};
+  const xs = points.map(p => p.x), ys = points.map(p => p.y);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const dx = Math.max(...xs) - x0, dy = Math.max(...ys) - y0;
+  const scale = 1 / Math.max(dx / 480, dy / 194, 1e-12);
+  let distance = 0;
+  const dots = points.map(({x,y},i) => {
+    if (i) distance += Math.hypot(x - xs[i-1], y - ys[i-1]);
+    return {x:270 + (x - x0 - dx/2)*scale, y:127 - (y - y0 - dy/2)*scale};
+  });
+  return {distance, dots};
+}
+</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const fields = ['name','x','y','z','heading'];
+let route = [], editing = -1, importing = false;
+const past = [];
+
+function amount(n, word) {
+  return n + ' ' + word + (n === 1 ? '' : 's');
+}
+
+function notice(text, error = false) {
+  el('message').textContent = error ? '' : text;
+  el('error').textContent = error ? text : '';
+}
+
+function draw() {
+  const svg = el('sketch');
+  const {dots, distance} = project(route);
+  el('empty').hidden = dots.length > 0;
+  el('count').textContent = route.length;
+  el('length').textContent = distance.toLocaleString('en-US',{maximumFractionDigits:1});
+  svg.replaceChildren();
+  const add = (type,attrs) => {
+    const shape = document.createElementNS(svg.namespaceURI,type);
+    for (const [key,value] of Object.entries(attrs)) shape.setAttribute(key,value);
+    svg.append(shape);
+    return shape;
+  };
+  if (dots.length > 1) add('polyline',{
+    points:dots.map(p => p.x+','+p.y).join(' '),
+    stroke:'#72e5c4', 'stroke-width':2.6, 'stroke-linejoin':'round', fill:'none'
+  });
+  const marked = [];
+  // Label the active point and endpoints first, then keep as many other labels as fit.
+  for (const {x,y} of dots) add('circle',{cx:x,cy:y,r:4,fill:'#72e5c4',stroke:'#0a191f'});
+  for (const i of [editing,0,dots.length-1,...dots.keys()]) {
+    if (!dots[i]) continue;
+    const {x,y} = dots[i];
+    if (marked.some(p => Math.hypot(x-p.x,y-p.y) < 30)) continue;
+    marked.push(dots[i]);
+    const color = i === editing || i === dots.length-1 ? '#ffab6b' : '#72e5c4';
+    if (i === editing) add('circle',{cx:x,cy:y,r:18,stroke:color,fill:'none'});
+    add('circle',{cx:x,cy:y,r:14,fill:color,stroke:'#0a191f','stroke-width':2});
+    add('text',{x,y:y+5,fill:'#0a1419','text-anchor':'middle'}).textContent = i+1;
+  }
+}
+
+function updateControls() {
+  const locked = editing >= 0 || importing;
+  el('save').disabled = el('clear').disabled = locked || !route.length;
+  el('undo').disabled = locked || !past.length;
+  el('choose').disabled = el('units').disabled = locked;
+  el('submit').disabled = importing || (editing < 0 && route.length >= POINT_LIMIT);
+  el('cancel').hidden = editing < 0;
+  el('title').textContent = editing < 0 ? 'Add a checkpoint' : 'Edit checkpoint';
+  el('order').textContent = editing < 0
+    ? (route.length === POINT_LIMIT ? 'Route full' : 'Stop ' + (route.length+1))
+    : 'Stop ' + (editing+1);
+  el('submit').textContent = editing < 0 ? 'Add point' : 'Save changes';
+}
+
+function render() {
+  updateControls();
+  draw();
+  el('noRows').hidden = route.length > 0;
+  el('table').hidden = !route.length;
+  el('list').replaceChildren();
+  route.forEach((point,index) => {
+    const row = document.createElement('tr');
+    if (index === editing) row.className = 'selected';
+    const coords = [point.x,point.y,point.z].join(', ') + ' / ' + point.heading + ' rad';
+    for (const value of [String(index+1).padStart(2,'0'),point.name,coords]) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    const buttons = document.createElement('td');
+    function action(label,what,disabled,run) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.title = what + ' checkpoint ' + (index+1);
+      button.setAttribute('aria-label',button.title);
+      button.disabled = disabled || editing >= 0 || importing;
+      button.onclick = run;
+      buttons.append(button);
+    }
+    action('Edit','Edit',false,() => edit(index));
+    action('↑','Move up',!index,() => move(index,index-1));
+    action('↓','Move down',index === route.length-1,() => move(index,index+1));
+    action('Remove','Remove',false,() => commit(route.filter((_,i) => i !== index),'Point removed. Undo restores it.'));
+    row.append(buttons);
+    el('list').append(row);
+  });
+}
+
+function hasDraft() {
+  return fields.some(key => el(key).value.trim());
+}
+
+function edit(index) {
+  if (index >= 0 && hasDraft()) {
+    notice('Add or erase your current draft before editing a saved point.',true);
+    return;
+  }
+  editing = index;
+  for (const key of fields) el(key).value = index < 0 ? '' : route[index][key];
+  notice('');
+  render();
+  el('name').focus();
+}
+
+function commit(next,text) {
+  past.push(route);
+  if (past.length > 50) past.shift();
+  route = next;
+  notice(text);
+  render();
+}
+
+function move(from,to) {
+  const next = route.slice();
+  [next[from],next[to]] = [next[to],next[from]];
+  commit(next,'Moved checkpoint ' + (from+1) + ' to ' + (to+1) + '.');
+}
+
+el('editor').onsubmit = event => {
+  event.preventDefault();
+  if (el('submit').disabled) return;
+  let point;
+  try {
+    point = checkpoint(el('name').value,el('x').value,el('y').value,el('z').value,el('heading').value.trim() || '0');
+  } catch (error) { notice(error.message,true); return; }
+  const next = route.slice();
+  next[editing < 0 ? route.length : editing] = point;
+  const text = editing < 0 ? 'Checkpoint added.' : 'Checkpoint updated.';
+  editing = -1;
+  for (const key of fields) el(key).value = '';
+  commit(next,text);
+  el('name').focus();
+};
+el('cancel').onclick = () => edit(-1);
+el('clear').onclick = () => commit([],'Route cleared. Undo restores the points.');
+el('undo').onclick = () => {
+  route = past.pop();
+  notice('Last route change undone.');
+  render();
+};
+
+async function loadFile(file) {
+  if (!file || importing) return;
+  if (editing >= 0 || hasDraft()) { notice('Finish the current checkpoint before importing.',true); return; }
+  if (route.length >= POINT_LIMIT) { notice('Route full. Remove points before importing.',true); return; }
+  if (file.size > FILE_LIMIT) { notice('Choose a file up to 64 KiB.',true); return; }
+  importing = true;
+  render();
+  try {
+    const data = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    const units = el('units').value;
+    const parsed = parseFile(data,units,/^(settings|worldsmith)\.txt$/i.test(file.name));
+    const added = parsed.points.slice(0,POINT_LIMIT-route.length);
+    const skipped = parsed.skipped + parsed.points.length - added.length;
+    const headingNote = !parsed.world ? '' : units === 'skip' ? ' WorldSmith headings set to zero.'
+      : units === 'degrees' ? ' Degrees converted to radians.' : ' Headings read as radians.';
+    commit(route.concat(added),'Added ' + amount(added.length,'checkpoint') + '.' + headingNote
+      + (skipped ? ' Skipped ' + amount(skipped,'invalid, duplicate or excess row') + '.' : ''));
+  } catch (error) {
+    notice(error.name === 'Error' ? error.message : 'Could not read this file. Choose UTF-8 text.',true);
+  } finally {
+    importing = false;
+    render();
+  }
+}
+el('choose').onclick = () => el('file').click();
+el('file').onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  loadFile(file);
+};
+for (const event of ['dragover','drop']) window.addEventListener(event,e => e.preventDefault());
+el('drop').ondragover = () => el('drop').classList.add('drag');
+el('drop').ondragleave = () => el('drop').classList.remove('drag');
+el('drop').ondrop = event => {
+  el('drop').classList.remove('drag');
+  const files = event.dataTransfer.files;
+  if (files.length !== 1) { notice('Drop one file at a time.',true); return; }
+  loadFile(files[0]);
+};
+el('save').onclick = () => {
+  if (hasDraft()) { notice('Add or erase your current draft before export.',true); return; }
+  const file = new Blob([serialize(route)],{type:'text/plain;charset=utf-8'});
+  const link = document.createElement('a');
+  link.download = 'checkpoints.txt';
+  link.href = URL.createObjectURL(file);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),1500);
+  notice('Exported ' + amount(route.length,'checkpoint') + '. Place checkpoints.txt in the ram-assist folder.');
+};
+render();
+</script>
+</body>
+</html>

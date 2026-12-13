@@ -1,6 +1,6 @@
 # When will another 100 GiB help?
 
-**VODKA RAM Assist · Joe Martin** · [Project](../README.md) · [Offline Lab](../tools/ram-assist-lab.html)
+**Vice Visor · Joe Martin** · [Project](../README.md) · [Offline Lab](../tools/ram-assist-lab.html)
 
 A cache earns its space when the game asks for the same data again, the cache still has it, and skipping the original work helps a frame finish sooner. Each of those conditions can fail independently. This is how to tell which one failed.
 
