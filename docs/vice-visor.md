@@ -4,6 +4,8 @@ Press **F9** to see FPS, memory use and file reuse while playing Grand Theft Aut
 
 **By [Joe Martin](https://github.com/jthmz)** · [Home](../README.md) · [Route planner](../tools/route-planner.html) · [RAM Assist Lab](../tools/ram-assist-lab.html) · [How the cache works](ram-assist-explained.md)
 
+**Chasing a hitch?** [Start with the GTA 6 FPS tweaks guide](gta-6-fps-larp-vodka-americas-launcher.md) for frame caps, upscaling, traffic, VRAM pressure and locked launcher settings.
+
 ## How to show FPS, RAM and VRAM in game
 
 Starting with the overlay hidden, press **F9** once for the compact display, twice for diagnostics and a third time to hide it. You can leave the stopwatch off. Detailed F9 adds a short suggestion after readings settle for at least two seconds. Treat it as a clue. A full VRAM budget alone cannot tell you whether the graphics processor is busy.

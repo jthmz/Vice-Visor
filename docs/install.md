@@ -13,6 +13,8 @@ Vice Visor uses your existing **Windows x64 Americas Launcher** installation and
 
 This uses the .NET Framework 4 compiler built into supported Windows installations. No Rust, Visual Studio, Git or administrator rights are needed. The game stays closed throughout setup.
 
+**Once you see F9**, use the [GTA 6 FPS and stutter guide](gta-6-fps-larp-vodka-americas-launcher.md) to read your 1% low and test one setting at a time.
+
 ## What changes
 
 | Item | What setup does |
