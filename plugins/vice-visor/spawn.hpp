@@ -8,7 +8,8 @@ struct Request {
 static_assert(sizeof(Request) == 24 && offsetof(Request, flags) == 16);
 
 struct PedVisibility {
-    unsigned frames = 0;
+    unsigned checks = 0;
+    unsigned elapsed_ms = 0;
     bool visible = false;
     bool ready = false;
 };
@@ -20,17 +21,22 @@ int show_spawned_ped(Ped ped, Ped player, PedVisibility& check) {
     if (ped == player) return 2;
     if (local_player() != player) return 7;
     ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
-    constexpr unsigned frame_limit = 30;
-    for (unsigned frame = 1; frame <= frame_limit; ++frame) {
-        scriptWait(0);
-        check.frames = frame;
+    // A fixed frame count cuts the streaming window short on fast PCs.
+    // Check on the next frame, then at 50 ms intervals for up to two seconds.
+    const auto started = GetTickCount64();
+    constexpr unsigned max_checks = 41;
+    for (unsigned attempt = 1; attempt <= max_checks; ++attempt) {
+        scriptWait(attempt == 1 ? 0 : 50);
+        check.checks = attempt;
+        check.elapsed_ms = static_cast<unsigned>(GetTickCount64() - started);
         if (!ENTITY::DOES_ENTITY_EXIST(ped)) return 2;
         if (local_player() != player) return 7;
-        check.visible = ENTITY::IS_ENTITY_VISIBLE(ped) != FALSE;
-        check.ready = PED::IS_PED_READY_TO_RENDER(ped) != FALSE;
+        check.visible = (ENTITY::IS_ENTITY_VISIBLE(ped) & 0xff) != 0;
+        check.ready = (PED::IS_PED_READY_TO_RENDER(ped) & 0xff) != 0;
         if (check.visible && check.ready) return 1;
         // Streaming can clear visibility again. Never submit a second spawn.
-        if (!check.visible && frame < frame_limit) ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
+        if (check.elapsed_ms >= 2000 || attempt == max_checks) break;
+        if (!check.visible) ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
     }
     return 11;
 }
@@ -46,11 +52,22 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
     constexpr float metres[] = {5.f, 8.f, 12.f};
     const float d = metres[space];
     const Vector3 offset{side == 1 ? -d : side == 2 ? d : 0.f, side ? 0.f : d, 0.f, 0.f};
-    const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, offset);
+    Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, offset);
     const float heading = ENTITY::GET_ENTITY_HEADING(p);
     if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z) ||
         !std::isfinite(heading)) return 7;
 
+    // A horizontal offset on a rising trail can put a small animal underground.
+    // Correct only local height differences. Ignore distant roofs and failed probes.
+    if (r.op == 2) {
+        Vector3 probe = at;
+        probe.z += 4.f;
+        alignas(16) float height[4]{}, normal[4]{};
+        const BOOL hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+            probe, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal));
+        if ((hit & 0xff) && std::isfinite(height[0]) && std::fabs(height[0] - at.z) < 4.f)
+            at.z = height[0];
+    }
     Entity out{};
     BOOL accepted = FALSE;
     switch (r.op) {

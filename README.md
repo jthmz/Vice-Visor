@@ -75,7 +75,7 @@ This is why I'd keep the RAM setting steady for that first graphics test. If fra
 The easiest setup uses a working Americas Launcher installation, your own game files and **offline story build 1.0.2.1** for the story controls. Launch VODKA normally once. Close the game and back up your saves and any custom runner or plugin you want to keep.
 
 1. **Check ViceHook.** The complete installer requires [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) separately. Follow the [hash and folder instructions](docs/install.md#verify-vicehook-090) for `bin\ViceHook.dll`. You can skip its trainer.
-2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** asset. For [version 0.3.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.0), that's [Vice-Visor-0.3.0-source.zip](https://github.com/jthmz/Vice-Visor/releases/download/vice-visor-v0.3.0/Vice-Visor-0.3.0-source.zip).
+2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** asset. For version 0.3.1, choose **Vice-Visor-0.3.1-source.zip**.
 3. **Double-click Install Vice Visor.cmd** as the Windows user who set up Americas Launcher. Setup checks the game path and runtime, verifies the signed release manifest and both file hashes, backs up the previous pair and creates the shortcut.
 4. **Launch Vice Visor from your desktop.** Load story mode. Tap **F9** for readings and **F10** for the menu. Leave the timer alone unless you actually want to time something.
 
@@ -269,7 +269,11 @@ Once you're happy with the drive, give yourself a reason to take the long way ho
 
 ![F10 Movie cars showing the silver and blue Elegy and the collection of 12 builds](docs/visor-movies.png)
 
-**Make it yours.** Highlight a vehicle in Spawn and press **V** to open the studio. Try two-tone paint, tint, neon, rims, wheel sets and headlights. Save **32 personal builds** per game profile. To remember the supported parts on a car you're driving, choose **Garage → Save current vehicle**.
+**New in 0.3.1** · All 12 movie builds, including both motorcycles, start with **Acceleration → Quick 5x** and **Headlights → On**. Check **Power**, **Rims** and **Lights** in the F10 preview before you spawn. Leave the Elegy parked, hop in when you're ready and tap **F9**. The speed in **mph and km/h** comes from the game. **Power 5x** is the acceleration setting. [Compare the same car at 1x, 2x and 5x](docs/garage.md#how-to-check-your-acceleration-with-f9).
+
+**Missing tires on an old build?** [Spawn a fresh copy](docs/garage.md#why-did-my-tires-disappear). Vice Visor now keeps the vehicle's factory wheel positions and skips the old numbered wheel sets. You can still choose **Rims**.
+
+**Make it yours.** Highlight a vehicle in Spawn and press **V** to open the studio. Try two-tone paint, tint, neon and lights. Save **32 personal builds** per game profile. To remember the supported parts on a car you're driving, choose **Garage → Save current vehicle**.
 
 The 12 movie-inspired builds use models and parts already in the game. The studio draws a class illustration in the colors you chose. The real body shape, visible paint surfaces and available parts depend on the model. There are no replica decals or licensed car downloads.
 
@@ -287,13 +291,17 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 
 ## GTA 6 story mode menu and hotkeys
 
-**245 models** across **205 vehicles** including **17 motorcycles**, **16 animals**, **12 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or an alligator.
+**269 models** across **205 vehicles** including **17 motorcycles**, **16 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or an alligator.
+
+**Casting a street scene?** Open **F10 → Spawn → Civilian NPCs**. Try **Shuffle look** in [Women's looks or Men's looks](docs/catalog.md#civilian-npcs) for a pick from 24 new civilian models. Check the pick and placement before you confirm.
 
 | Motorcycles | Wildlife |
 | :---: | :---: |
 | ![Sunset theme in the F10 motorcycle catalog](docs/visor-motorcycles.png) | ![F10 wildlife placement preview for an alligator](docs/visor-wildlife.png) |
 
 **First spawn** · Stand on foot in a clear, level spot. Face the open space. Select **F10 → Spawn → Vehicles → Sports & supercars → Banshee**. Check the proposed placement and seat. Confirm once more to send the request. The character's direction can differ from the camera. The game can decline a model.
+
+**Hear an alligator but can't see it?** Version 0.3.1 checks that new wildlife and civilians are visible to the game and ready to draw. If you see **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again. A model can finish loading late.
 
 | While F10 is open | What happens |
 | --- | --- |
@@ -303,10 +311,11 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 | **S / X** · **V** | Open [Spawn](docs/spawn.md) or edit a highlighted vehicle in the studio. |
 | **G** · **Q** | Open Garage or immediately repeat the last vehicle spawn while browsing. Get out and check the space before using Q. |
 | **Vehicle** | Repair, wash or customize the vehicle you're driving. An owned car may keep changes. |
-| **World** · **Player** | Set the hour and weather, change movement rate or freshen up your character. |
+| **World** | Set the hour and weather or choose a Leonida scene. |
+| **Player** | Toggle [God Mode](docs/spawn.md#god-mode-health-and-armor) for this character, restore health, refill equipped armor or drop a health kit. |
 | **End** | Open Benchmark for the optional stopwatch. |
 
-### New in 0.3.0 · Leonida after dark
+### Leonida after dark
 
 Open **F10 → World → Leonida scene → Vice City neon** for a clear night at 10 PM. Or try the Keys just before sunset. Set the same scene before each drive to keep lighting and weather consistent when you compare frame times. The [desktop shortcut](docs/desktop-updates.md) updates the runner and story plugin together.
 

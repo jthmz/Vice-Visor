@@ -411,6 +411,24 @@ impl<'a> Menu<'a> {
             if !show_action {
                 return;
             }
+            // The selected row already gives the action. A build can use
+            // this space for the three settings sent by the Garage instead.
+            let spec = |column| {
+                self.intro.spans.iter().find(|s| s.column == column).map(|s| s.text.as_str())
+            };
+            if let (Some(power), Some(rims), Some(lamps)) = (spec(80), spec(81), spec(82)) {
+                for (x, w, key, setting) in [
+                    (636, 65, "POWER", power),
+                    (705, 142, "RIMS", rims),
+                    (851, 67, "LIGHTS", lamps),
+                ] {
+                    c.tile(x, 479, w, 46, 7, p.surface);
+                    c.text(key, x, 481, w, 16, 11, 700, p.fg_muted, CENTER);
+                    let size = (12..=16).rev().find(|&n| c.measure(setting, n, 700) <= w - 6).unwrap_or(12);
+                    c.text(setting, x, 496, w, 26, size, 700, p.accent, CENTER);
+                }
+                return;
+            }
             c.tile(636, 481, 282, 40, 7, p.surface);
             let col = if action.ends_with('?') {
                 p.warn

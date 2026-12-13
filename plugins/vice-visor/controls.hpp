@@ -17,9 +17,7 @@ struct Controls {
         {0x6B5C3311, 0x9A2FFC41, 0xCCB1EBDE, 0xDF912DC6},
         {0x4C414588, 0x57FC5D06, 0x59CD60A8, 0x7CFC26FD,
          0x43B5481D, 0xB2A8A80F, 0x568675D0, 0x7A98FF1A},
-        {0x1A4F9A66, 0x342B04DA, 0x82B967D4, 0x628D0D5F, 0x1B76F49F,
-         0x160C18A8, 0xCF70D000, 0xAF30ACC9, 0xF01C02BB, 0x1CE9C9CA,
-         0x3B2EEA52, 0xAC091E72, 0xF10AF009, 0x6AC1534C},
+        {}, // Legacy wheel positions can hide tires. Keep the original fitment.
         {}, {},
         {0xB0A8AB70, 0xFA3E35A5, 0xA999392E, 0x72F3A38B,
          0xCFB2612E, 0x011C9F39, 0x41439184, 0xE775A937}
@@ -36,6 +34,7 @@ struct Controls {
     // Only the current driver's car may be sampled. The caller reads the
     // 64-bit model key on the same script tick without yielding.
     int capture(Ped p, Vehicle& car, uint32_t& style) const {
+        if (!p.valid()) return 3;
         car = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
         if (!car.valid() || !ENTITY::DOES_ENTITY_EXIST(car)) return 3;
         if (!ENTITY::IS_ENTITY_A_VEHICLE(car) ||
@@ -45,9 +44,10 @@ struct Controls {
         if (count < 0 || count > 512) return 10;
         // The SDK can list a preset as its components. Retain successful
         // studio choices for this entity, preferring any identifiable part.
-        style = tracked_ == car ? look_ : 0;
-        style &= ~(15u << 20);
-        if (owner_ == p && ride_ == car) style |= (rate_ == 5.f ? 3u : 2u) << 20;
+        style = owner_ == p && tracked_ == car ? look_ : 0;
+        style &= ~(0xffu << 16); // Never save wheel positions or stale acceleration.
+        const unsigned boost = owner_ == p ? power_for(car) : 1;
+        if (boost > 1) set_slot(style, 5, boost == 5 ? 3 : 2);
         for (int i = 0; i < count; ++i)
             for (unsigned field = 0; field < 8; ++field)
                 for (unsigned j = 0; j < sizes[field]; ++j)
@@ -56,32 +56,33 @@ struct Controls {
     }
 
     // Restore only onto the new entity, never a car selected before a yield.
-    // Apply wheels before rims. Power requires taking the driver's seat.
+    // Keep field 4 valid for older saves, but never replay wheel positions.
     bool restore(Ped p, Vehicle car, uint32_t style) {
-        if (!valid_style(style) || !car.valid() || !ENTITY::DOES_ENTITY_EXIST(car) ||
-            !ENTITY::IS_ENTITY_A_VEHICLE(car)) return false;
+        select_player(p);
+        if (!p.valid() || !valid_style(style) || !live_vehicle(car)) return false;
         bool complete = true;
-        constexpr unsigned order[] = {0, 7, 1, 2, 4, 3, 6, 5};
+        constexpr unsigned order[] = {0, 7, 1, 2, 3, 6, 5};
         for (unsigned field : order) {
             const unsigned n = (style >> (4 * field)) & 15;
             if (!n) continue;
-            if (field == 5 && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p) {
-                if (n > 1) complete = false;
-                continue;
-            }
             if (!apply_field(p, car, field, n - 1)) complete = false;
         }
         return complete;
     }
 
-    bool active() const { return owner_.valid(); }
+    // Only a running override needs the script's per-frame wakeup.
+    bool active() const { return rate_ > 1.f; }
+    unsigned power_multiplier() const { return ride_.valid() ? static_cast<unsigned>(rate_) : 1u; }
+    unsigned armed_count() const { return count_; }
 
     // The menu sends a selection index. Acknowledging a void SDK operation
     // means it was issued. The game may still override it during a scene.
     int apply(uint32_t op, uint64_t value, Ped player) {
+        select_player(player);
         if (!player.valid()) return 2;
         switch (op) {
-        case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 18: case 19:
+        case 18: return 5; // Old live wheel-position command.
+        case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 19:
             return vehicle_action(op, value, player);
         case 20:
             if (value >= 24) return 5;
@@ -110,27 +111,38 @@ struct Controls {
     // Never carry a rate across a character, vehicle or session change.
     // An empty player means the caller has suspended all game operations.
     void tick(Ped player) {
-        if (!player.valid()) { tracked_ = {}; look_ = 0; }
-        if (!active()) return;
-        if (!player.valid() || player != owner_) {
-            forget();
-            return;
+        select_player(player);
+        if (!active() && !count_) return;
+        // Amortize parked-car cleanup. A selected ride is always checked now.
+        if (count_) {
+            if (scan_ >= count_) scan_ = 0;
+            const auto parked = powers_[scan_++].car;
+            if (parked != ride_ && !live_vehicle(parked)) discard_vehicle(parked);
         }
-        if (ride_.valid()) {
-            if (!ENTITY::DOES_ENTITY_EXIST(ride_)) {
-                forget();
+        if (active() && !ride_.valid()) {
+            if (PED::IS_PED_ON_FOOT(player)) {
+                write_rate(player, {}, rate_);
                 return;
             }
-            if (PED::GET_VEHICLE_PED_IS_USING(player, FALSE) != ride_ ||
-                VEHICLE::GET_PED_IN_VEHICLE_SEAT(ride_, -1) != player) {
-                reset();
-                return;
-            }
-        } else if (!PED::IS_PED_ON_FOOT(player)) {
             reset();
+        }
+        if (!count_ && !ride_.valid()) return;
+        const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        if (ride_.valid() && ride_ != car) reset();
+        const unsigned power = power_for(car);
+        if (power == 1) {
+            if (ride_.valid()) reset();
             return;
         }
-        write_rate(owner_, ride_, rate_);
+        if (!live_vehicle(car)) {
+            discard_vehicle(car);
+            return;
+        }
+        if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) {
+            if (ride_ == car) reset();
+            return;
+        }
+        set_rate(player, car, static_cast<float>(power));
     }
 
 private:
@@ -145,10 +157,16 @@ private:
         return -1;
     }
     bool apply_field(Ped p, Vehicle car, unsigned field, unsigned idx) {
-        constexpr float power[] = {1.f, 2.f, 5.f};
-        if (field >= 8 || idx >= sizes[field]) return false;
-        if (field == 5) set_rate(p, car, power[idx]);
-        else if (field == 6) VEHICLE::SET_VEHICLE_LIGHTS(car, idx == 0 ? 0 : 3);
+        if (field >= 8 || field == 4 || idx >= sizes[field]) return false;
+        if (field == 5) {
+            constexpr unsigned power[] = {1, 2, 5};
+            remember_power(car, power[idx]);
+            if (PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == car &&
+                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p)
+                set_rate(p, car, static_cast<float>(power[idx]));
+            return true;
+        }
+        if (field == 6) VEHICLE::SET_VEHICLE_LIGHTS(car, idx == 0 ? 0 : 3);
         else if (!addVehiclePart(car, parts[field][idx])) return false;
         if (tracked_ != car) { tracked_ = car; look_ = 0; }
         set_slot(look_, field, idx + 1);
@@ -158,8 +176,55 @@ private:
     Vehicle ride_{};
     float rate_ = 1.0f;
 
+    // Compare the complete opaque 16-byte handle. Never key power by model.
+    struct Boost { Vehicle car; unsigned power; };
+    static constexpr unsigned capacity = 12;
+    Boost powers_[capacity]{};
+    unsigned count_ = 0, scan_ = 0;
+
+    static bool live_vehicle(Vehicle car) {
+        return car.valid() && ENTITY::DOES_ENTITY_EXIST(car) && ENTITY::IS_ENTITY_A_VEHICLE(car);
+    }
+    void select_player(Ped player) {
+        if (owner_ == player) return;
+        owner_ = player;
+        forget();
+        count_ = scan_ = 0;
+        tracked_ = {};
+        look_ = 0;
+    }
+    unsigned power_for(Vehicle car) const {
+        for (unsigned i = 0; i < count_; ++i)
+            if (powers_[i].car == car) return powers_[i].power;
+        return 1;
+    }
+    void remove_power(Vehicle car) {
+        for (unsigned i = 0; i < count_; ++i) {
+            if (powers_[i].car != car) continue;
+            for (unsigned j = i + 1; j < count_; ++j) powers_[j - 1] = powers_[j];
+            --count_;
+            return;
+        }
+    }
+    void remember_power(Vehicle car, unsigned power) {
+        remove_power(car);
+        if (power == 1) return;
+        // Keep a driven car active if another build is placed beside it.
+        if (count_ == capacity) {
+            const unsigned oldest = powers_[0].car == ride_ ? 1 : 0;
+            remove_power(powers_[oldest].car);
+        }
+        powers_[count_++] = {car, power};
+    }
+    void discard_vehicle(Vehicle car) {
+        remove_power(car);
+        if (car == ride_) forget();
+        if (car == tracked_) {
+            tracked_ = {};
+            look_ = 0;
+        }
+    }
     void forget() {
-        owner_ = {};
         ride_ = {};
         rate_ = 1.0f;
     }
@@ -170,23 +235,19 @@ private:
     }
 
     void reset() {
-        write_rate(owner_, ride_, 1.0f);
+        if (!ride_.valid() || live_vehicle(ride_)) write_rate(owner_, ride_, 1.0f);
+        else discard_vehicle(ride_);
         forget();
     }
 
     void set_rate(Ped player, Vehicle ride, float rate) {
         // A command may arrive before the next per-frame validation.
-        if (active() && owner_ != player) forget();
-        if (active() && ride_ != ride) {
-            if (!ride_.valid() || ENTITY::DOES_ENTITY_EXIST(ride_)) reset();
-            else forget();
-        }
+        if (active() && ride_ != ride) reset();
         write_rate(player, ride, rate);
         if (rate == 1.0f) {
             forget();
             return;
         }
-        owner_ = player;
         ride_ = ride;
         rate_ = rate;
     }

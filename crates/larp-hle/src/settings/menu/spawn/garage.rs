@@ -67,14 +67,17 @@ pub(super) const FIELDS: &[(&str, u32, &[&str])] = &[
     ("Headlights", 14, &["Normal", "On"]),
     ("Accent paint", 19, PAINT),
 ];
-const ORDER: [usize; 8] = [0, 7, 1, 2, 3, 4, 5, 6];
+// Garage v1 still reads and preserves slot 4. It selects wheel positions,
+// which can make tires disappear. Never offer it or send it to the game.
+pub(super) const ORDER: [usize; 7] = [0, 7, 1, 2, 3, 5, 6];
+const REMOVE: usize = 2 + ORDER.len();
 pub(super) const TIPS: [&str; 8] = [
     "The illustration previews approximate colors. The actual finish depends on the vehicle and light.",
     "Choose a tint for compatible glass. Some vehicles have no tintable windows.",
     "Add a glow under the car. Some vehicles have no lighting kit.",
     "Choose a rim style for compatible wheels.",
-    "The game supplies 14 unnamed wheel sets. Compatibility varies by model.",
-    "Power needs the driver seat and ends when you exit. Pick Enter vehicle under Spawn to use it on recall.",
+    "Factory wheel positions are preserved.",
+    "Power kicks in when you drive this build. Pick Normal to clear the boost. Actual speed varies by vehicle.",
     "Use normal lighting or keep the headlights on.",
     "Secondary paint appears on models with a second paint surface.",
 ];
@@ -113,11 +116,22 @@ impl Build {
             self.part(0).into()
         }
     }
+    fn spawn_style(self) -> u32 {
+        self.style & !(15 << 16)
+    }
+    fn specs(self) -> [&'static str; 3] {
+        let power = match self.slot(5) {
+            2 => "2x",
+            3 => "5x",
+            _ => "1x",
+        };
+        [power, self.part(3), if self.slot(6) == 2 { "On" } else { "Auto" }]
+    }
     fn spawn(self, b: &Browser) -> Result<(), &'static str> {
         visor::vehicle(
             self.model.key,
             b.flags(self.model),
-            self.style,
+            self.spawn_style(),
             self.model.name,
         )
     }
@@ -135,6 +149,8 @@ impl Special {
         for (i, n) in [0, 7, 1, 2, 3].into_iter().zip(self.2) {
             b.set(i, n);
         }
+        b.set(5, 3); // Quick 5x, only active in the driver's seat.
+        b.set(6, 2); // Headlights on.
         Some(b)
     }
 }
@@ -362,7 +378,7 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
         && let Some(row) = items(b, SPAWN).get(at)
     {
         match row.action {
-            Action::Model(m) if m.kind == 1 => group = m.group,
+            Action::Model(m) if m.kind == 1 => ride = Some(Build { model: m, style: 0 }),
             Action::Open(Shelf::Models(1, name)) => group = name,
             Action::Movies => ride = FILMS[0].build(),
             _ => {}
@@ -382,6 +398,9 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
     }
     if let Some(build) = ride {
         group = build.model.group;
+        for (i, value) in build.specs().into_iter().enumerate() {
+            spans.push(span(80 + i as u16, value, Tone::Dim));
+        }
         if build.slot(0) > 0 {
             paint = Tone::Rgb(RGB[build.slot(0) - 1]);
         }
@@ -466,7 +485,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     let len = match view {
         View::Home => 4 + g.data.cars.len(),
         View::Movies => FILMS.len(),
-        View::Studio(_, slot) => 10 + usize::from(slot.is_some()),
+        View::Studio(_, slot) => REMOVE + usize::from(slot.is_some()),
     };
     if a & BACK != 0 {
         match view {
@@ -516,11 +535,11 @@ pub(super) fn act(s: &mut State, a: u32) {
                 }
                 Err(e) => s.menu.note = Some(e.into()),
             },
-            2..=9 => {
+            2..REMOVE => {
                 let field = ORDER[at - 2];
                 g.edit = Some(Edit::Part(field, ride.slot(field)));
             }
-            10 if index.is_some() => g.edit = Some(Edit::Delete),
+            REMOVE if index.is_some() => g.edit = Some(Edit::Delete),
             _ => {}
         },
     }
@@ -638,7 +657,7 @@ pub(super) fn show(s: &State) {
                 _=>match at{
                     0=>"Check placement and spawn this design. The picture previews your colors. The game supplies the vehicle.".into(),
                     1=>"Save this combination. The game chooses the remaining factory parts.".into(),
-                    10=>"Remove this design without touching a live vehicle.".into(),
+                    REMOVE=>"Remove this design without touching a live vehicle.".into(),
                     _=>TIPS[ORDER[at-2]].into()
                 }
             }
@@ -671,7 +690,14 @@ mod tests {
         let copy = Collection::decode(&c.encode()).unwrap();
         assert_eq!(copy.theme, 3);
         assert_eq!(copy.cars, c.cars);
-        assert_eq!(copy.cars[0].style, 0x60007121);
+        assert_eq!(copy.cars[0].style, 0x62307121);
+        assert_eq!(copy.cars[0].specs(), ["5x", "Race Sport", "On"]);
+        assert!(copy.cars.iter().all(|c| c.slot(5) == 3 && c.slot(6) == 2 && c.slot(4) == 0));
+        let old = Collection::decode("garage-v1 Coast\nelegy 600e7121\n").unwrap();
+        assert_eq!(old.cars[0].style, 0x600e7121);
+        assert_eq!(old.cars[0].spawn_style(), 0x60007121);
+        assert_eq!(old.cars[0].specs(), ["1x", "Race Sport", "Auto"]);
+        assert!(!ORDER.contains(&4));
         assert_eq!(
             FIELDS.iter().map(|x| x.2.len()).collect::<Vec<_>>(),
             [8, 6, 4, 8, 14, 3, 2, 8]

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdio>
 #include "controls.hpp"
+#include "vitals.hpp"
 
 namespace {
 Ped local_player() {
@@ -23,7 +24,25 @@ Poll poll = nullptr;
 using Snapshot = uint32_t (*)(uint32_t id, uint64_t key, uint32_t style);
 Snapshot snapshot = nullptr;
 
-int dispatch(const Request& r, Ped p, visor::Controls& controls) {
+// Optional return channel. Send only a current driver sample, never a
+// passenger's speed or an on-foot movement override.
+using Drive = void (*)(float mps, uint32_t power, uint32_t god);
+Drive drive = nullptr;
+void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals) {
+    if (!drive) return;
+    const uint32_t god = vitals.god_mode() ? 1u : 0u;
+    if (p.valid() && !PED::IS_PED_ON_FOOT(p)) {
+        const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+        if (car.valid() && ENTITY::DOES_ENTITY_EXIST(car) && ENTITY::IS_ENTITY_A_VEHICLE(car) &&
+            VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p) {
+            drive(ENTITY::GET_ENTITY_SPEED(car), controls.power_multiplier(), god);
+            return;
+        }
+    }
+    drive(0.f, 0, god);
+}
+
+int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals) {
     if (!p.valid()) return 7;
     if (r.reserved && (r.op != 1 || !visor::Controls::valid_style(r.reserved))) return 5;
     if (r.op == 40) {
@@ -44,8 +63,9 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls) {
         if (r.op == 2) {
             char info[160]{};
             std::snprintf(info, sizeof(info),
-                "Vice Visor / request %u / ped model %016llX / frames %u / visible %d / ready %d / result %d",
-                r.id, static_cast<unsigned long long>(r.value), check.frames, check.visible, check.ready, result);
+                "Vice Visor / request %u / ped model %016llX / checks %u / %u ms / visible %d / ready %d / result %d",
+                r.id, static_cast<unsigned long long>(r.value), check.checks, check.elapsed_ms,
+                check.visible, check.ready, result);
             logLine(info);
         }
         if (r.reserved && (result == 1 || result == 8)) {
@@ -53,12 +73,16 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls) {
         }
         return result;
     }
-    return r.flags ? 5 : controls.apply(r.op, r.value, p);
+    if (r.flags) return 5;
+    if (r.op >= 32 && r.op <= 36) return vitals.apply(r.op, r.value, p);
+    return controls.apply(r.op, r.value, p);
 }
 
 void story() {
     const bool supported = getHookVersion() == 0x000900 && getGameVersion() == 1794606036;
     visor::Controls controls;
+    visor::Vitals vitals;
+    ULONGLONG next_sample = 0;
     uint32_t done = 0;
     int result = 0;
     logLine(supported ? "Vice Visor / story controls connected" : "Vice Visor / unsupported runtime");
@@ -72,15 +96,21 @@ void story() {
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
         controls.tick(p);
+        vitals.tick(p);
+        const auto now = GetTickCount64();
+        if (r.id || now >= next_sample) {
+            report(p, controls, vitals);
+            next_sample = now + 50;
+        }
         if (r.id) {
             done = r.id;
-            result = dispatch(r, p, controls);
+            result = dispatch(r, p, controls, vitals);
+            if (r.op == 32) report(local_player(), controls, vitals);
             char status[100]{};
             std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
             logLine(status);
         }
-        // Per-frame updates only while an ongoing rate override needs them.
-        scriptWait((done || controls.active()) ? 0 : 60);
+        scriptWait((done || controls.active() || vitals.active()) ? 0 : 60);
     }
 }
 } // namespace
@@ -90,6 +120,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         const auto app = GetModuleHandleW(nullptr);
         poll = reinterpret_cast<Poll>(GetProcAddress(app, "ViceVisorPollV1"));
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
+        drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

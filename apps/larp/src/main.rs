@@ -36,6 +36,13 @@ pub extern "C" fn ViceVisorRideV1(id: u32, key: u64, style: u32) -> u32 {
     larp_hle::settings::visor::snapshot(id, key, style) as u32
 }
 
+/// Live story state, independent of the request queue. Zero power hides F9's driving row.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorDriveV1(speed_mps: f32, power: u32, god: u32) {
+    larp_gpu::overlay::perf::publish_drive(speed_mps, power);
+    larp_hle::settings::visor::publish_protection(god);
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

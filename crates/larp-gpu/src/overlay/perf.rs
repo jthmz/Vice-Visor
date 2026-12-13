@@ -21,6 +21,8 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+pub use sampler::drive::publish_drive;
+
 // Asset reads run on storage workers. Count a miss at lookup, not when
 // decoding finishes. Consecutive present boundaries define one graph bar.
 static FILE_MISSES: AtomicU64 = AtomicU64::new(0);
@@ -370,6 +372,7 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
 }
 
 mod sampler {
+    pub(super) mod drive;
     mod insights;
     mod readout;
     use readout::{History, Readout, section};
@@ -835,6 +838,9 @@ mod sampler {
                 Some([one, _, _]) => line("1% low", rate_and_time(one), Tone::Value),
                 None => line("1% low", "-", Tone::Dim),
             });
+            if let Some(row) = drive::row() {
+                rows.push(row);
+            }
             if !full {
                 data.rows(&mut rows, history, false);
                 return Panel { columns: COLUMNS, rows };

@@ -38,6 +38,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorPollV1");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorRideV1");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorDriveV1");
     }
     replacements();
     build_id();

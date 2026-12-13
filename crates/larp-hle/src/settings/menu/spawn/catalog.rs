@@ -262,6 +262,32 @@ pub(super) const MODELS: &[Model] = &[
     model(2, "At work", "Postal worker", "s_f_x_aa_postalworker_00", 0x937B_49E4_AFC2_3440),
     model(2, "At work", "Delivery driver", "s_m_x_aa_deliverydriverfood_00", 0x3938_8063_FAF8_7852),
 
+    model(2, "Women's looks", "Daywear (F)", "a_f_x_aa_localdaywear_casual_mixed_mid_00", 0x3D4B_2FC9_1417_85F8),
+    model(2, "Women's looks", "Hip-hop casual (F)", "a_f_x_aa_hiphop_casual_mixed_mid_00", 0xF019_A3A9_EAB9_C7A6),
+    model(2, "Women's looks", "Classic biker (F)", "a_f_x_aa_motorcycleclassic_casual_mixed_mid_00", 0x18D8_649A_7495_B197),
+    model(2, "Women's looks", "Trail hiker (F)", "a_f_x_aa_hiker_casual_mixed_mid_00", 0xDD02_DB0F_61E4_BB6F),
+    model(2, "Women's looks", "Night out (F)", "a_f_x_aa_tourist_nightlife_mixed_mid_00", 0xD4CB_29AF_7A2C_9401),
+    model(2, "Women's looks", "Hip-hop club (F)", "a_f_x_aa_hiphop_nightlife_mixed_mid_00", 0xD7BE_F0BF_9AED_C957),
+    model(2, "Women's looks", "Lounge night (F)", "a_f_x_aa_localrefined_nightlife_mixed_high_00", 0x2F49_4440_329F_BCE4),
+    model(2, "Women's looks", "Business formal (F)", "a_f_m_aa_corporate_formal_mixed_high_00", 0x05FE_32FB_3876_D61D),
+    model(2, "Women's looks", "Tennis (F)", "a_f_x_aa_activeweartennis_sport_mixed_mid_00", 0x63A2_CEF9_521D_27BA),
+    model(2, "Women's looks", "Yoga (F)", "a_f_x_aa_yoga_sport_mixed_mid_00", 0x2018_23EA_D37C_AABA),
+    model(2, "Women's looks", "Motocross racer (F)", "a_f_x_aa_motocrossrace_sport_mixed_mid_00", 0x4E57_18C6_C3FD_5F0A),
+    model(2, "Women's looks", "Mountain biker (F)", "a_f_x_aa_mountainbiker_sport_mixed_mid_00", 0x7A3E_D3A0_7493_3635),
+
+    model(2, "Men's looks", "Daywear (M)", "a_m_x_aa_localdaywear_casual_mixed_mid_00", 0x3B62_9271_B16A_085E),
+    model(2, "Men's looks", "Hip-hop casual (M)", "a_m_x_aa_hiphop_casual_mixed_mid_00", 0xCB49_7456_9032_93DE),
+    model(2, "Men's looks", "Classic biker (M)", "a_m_x_aa_motorcycleclassic_casual_mixed_mid_00", 0x3276_F5C8_FE1C_1571),
+    model(2, "Men's looks", "Trail hiker (M)", "a_m_x_aa_hiker_casual_mixed_mid_00", 0xB50E_CC15_B661_FDE5),
+    model(2, "Men's looks", "Night out (M)", "a_m_x_aa_tourist_nightlife_mixed_mid_00", 0x91D8_F38C_8213_4E06),
+    model(2, "Men's looks", "Hip-hop club (M)", "a_m_x_aa_hiphop_nightlife_mixed_mid_00", 0x5811_C765_9F82_FBAB),
+    model(2, "Men's looks", "Alt nightlife (M)", "a_m_x_aa_altfashion_nightlife_mixed_high_00", 0xA734_059C_D725_03F9),
+    model(2, "Men's looks", "Business formal (M)", "a_m_m_aa_corporate_formal_mixed_high_00", 0x37E4_6824_DE00_01A9),
+    model(2, "Men's looks", "Tennis (M)", "a_m_x_aa_activeweartennis_sport_mixed_mid_00", 0x6DE7_657E_99FE_7B11),
+    model(2, "Men's looks", "Yoga (M)", "a_m_x_aa_yoga_sport_mixed_mid_00", 0x91E1_6AFB_10DB_2C21),
+    model(2, "Men's looks", "Motocross racer (M)", "a_m_x_aa_motocrossrace_sport_mixed_mid_00", 0x7C0F_1FA2_4BC1_B66A),
+    model(2, "Men's looks", "Mountain biker (M)", "a_m_x_aa_mountainbiker_sport_mixed_mid_00", 0xF8DF_3FCD_B50F_EDCF),
+
     model(3, "Street furniture", "Street bench", "prop_am_bench_01a", 0x4492_D5E6_432E_8193),
     model(3, "Street furniture", "Garden bench", "prop_am_bench_garden_01a", 0x81DA_3C3E_DE4D_E7BB),
     model(3, "Street furniture", "Cardboard sign", "prop_am_sign_cardboard_01a", 0x9A64_ABED_46A8_A883),
@@ -333,7 +359,19 @@ mod tests {
                 previous = Some(group);
             }
         }
-        assert_eq!(counts, [205, 12, 12, 16]);
+        assert_eq!(counts, [205, 36, 12, 16]);
+    }
+
+    #[test]
+    fn civilian_looks_stay_in_their_own_groups() {
+        for (group, prefix) in [("Women's looks", "a_f_"), ("Men's looks", "a_m_")] {
+            let looks: Vec<_> = MODELS.iter().filter(|m| m.group == group).collect();
+            assert_eq!(looks.len(), 12);
+            assert!(looks.iter().all(|m| m.kind == 2 && m.code.starts_with(prefix)));
+            for style in ["_casual_", "_nightlife_", "_formal_", "_sport_"] {
+                assert!(looks.iter().any(|m| m.code.contains(style)), "{group}: {style}");
+            }
+        }
     }
 
     #[test]

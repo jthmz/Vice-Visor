@@ -28,7 +28,7 @@ constexpr Vehicle coupe{2, 1}, van{2, 2};
 struct Rate { Entity target; float multiplier; };
 struct Scene {
     Ped player = joe, driver = joe;
-    Vehicle ride{}, deleted{};
+    Vehicle ride{}, parked{}, deleted{};
     bool is_vehicle = true, allow_parts = true;
     int calls = 0, hour = -1, lights = -1;
     bool fixed = false, washed = false;
@@ -38,6 +38,7 @@ struct Scene {
     uint32_t part = 0;
     Hash weather = 0;
     std::vector<Rate> rates;
+    std::vector<uint32_t> parts;
 
     void check_player(Ped p) { ++calls; CHECK(p == player); }
     void check_car(Vehicle v) {
@@ -54,7 +55,7 @@ using fake::scene;
 
 namespace ENTITY {
 bool DOES_ENTITY_EXIST(Entity e) { ++scene.calls; return e.valid() && e != scene.deleted; }
-bool IS_ENTITY_A_VEHICLE(Entity e) { ++scene.calls; return scene.is_vehicle && scene.ride == e; }
+bool IS_ENTITY_A_VEHICLE(Entity e) { ++scene.calls; return scene.is_vehicle && e.valid() && e != scene.deleted; }
 }
 namespace PED {
 Vehicle GET_VEHICLE_PED_IS_USING(Ped p, bool last) {
@@ -86,7 +87,12 @@ void SET_VEHICLE_CHEAT_POWER_INCREASE(Vehicle v, float rate) {
 }
 }
 bool addVehiclePart(Vehicle v, uint32_t id) {
-    scene.check_car(v); scene.part = id; return scene.allow_parts;
+    if (v == scene.parked) CHECK(v.valid() && v != scene.deleted);
+    else scene.check_car(v);
+    CHECK(id != 0);
+    scene.parts.push_back(id);
+    scene.part = id;
+    return scene.allow_parts;
 }
 int getVehicleParts(Vehicle v, uint32_t* out, int cap) {
     scene.check_car(v); CHECK(cap > 0);
@@ -128,6 +134,10 @@ void reject_bad_commands() {
     CHECK(scene.calls == 0);
     for (uint32_t op = 10; op <= 19; ++op) {
         scene = {};
+        if (op == 18) {
+            CHECK(c.apply(op, 0, joe) == 5 && !scene.calls);
+            continue;
+        }
         CHECK(c.apply(op, 0, joe) == 3);
         scene.ride = scene.deleted = coupe;
         CHECK(c.apply(op, 0, joe) == 3);
@@ -154,10 +164,10 @@ void garage() {
     CHECK(!c.restore(joe, coupe, 0xFFFFFFFFu));
     for (int i = 0; i < 8; ++i) {
         CHECK(!Controls::valid_style((Controls::sizes[i]+1) << (4*i)));
-        CHECK(c.apply(Controls::ops[i], Controls::sizes[i]-1, joe) == 1);
+        CHECK(c.apply(Controls::ops[i], Controls::sizes[i]-1, joe) == (i == 4 ? 5 : 1));
     }
     scene.count = 1;
-    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x823E8468u);
+    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x82308468u);
     CHECK(c.restore(joe, car, style));
     CHECK(scene.lights == 3 && scene.part == 0x7A98FF1A);
     scene.last_rate(coupe, 5.f);
@@ -172,7 +182,148 @@ void garage() {
     scene.allow_parts = false;
     CHECK(!c.restore(joe, van, 0x300));
     scene.driver = other;
-    CHECK(!c.restore(joe, van, 0x200000));
+    CHECK(c.restore(joe, van, 0x200000));
+    scene.last_rate(coupe, 5.f);
+    c.tick(joe);
+    CHECK(!c.active());
+    scene.last_rate(coupe, 1.f);
+}
+
+void factory_wheel_positions() {
+    scene = {};
+    scene.ride = coupe;
+    Controls c;
+    constexpr uint32_t positions[] = {
+        0x1A4F9A66, 0x342B04DA, 0x82B967D4, 0x628D0D5F, 0x1B76F49F,
+        0x160C18A8, 0xCF70D000, 0xAF30ACC9, 0xF01C02BB, 0x1CE9C9CA,
+        0x3B2EEA52, 0xAC091E72, 0xF10AF009, 0x6AC1534C
+    };
+    for (unsigned i = 0; i < 14; ++i) {
+        CHECK(c.apply(18, i, joe) == 5);
+        const uint32_t legacy = (i + 1) << 16;
+        CHECK(Controls::valid_style(legacy) && c.restore(joe, coupe, legacy));
+        CHECK(scene.parts.empty());
+        scene.part = positions[i];
+        scene.count = 1;
+        Vehicle car{};
+        uint32_t style = 0;
+        CHECK(c.capture(joe, car, style) == 1 && style == 0);
+    }
+    CHECK(!c.restore(joe, coupe, 15u << 16));
+    // A saved position plus a rim and paint still applies both safe parts.
+    CHECK(c.restore(joe, coupe, 0x000E7001u));
+    CHECK(scene.parts.size() == 2 && scene.parts[0] == 0x1E999670u && scene.parts[1] == 0x568675D0u);
+    CHECK(c.apply(17, 7, joe) == 1 && scene.parts.back() == 0x7A98FF1Au);
+}
+
+void parked_power() {
+    scene = {};
+    Controls c;
+    scene.parked = coupe;
+    CHECK(c.restore(joe, coupe, 0x003E7001u));
+    CHECK(scene.parts.size() == 2 && scene.ride == Vehicle{});
+    CHECK(!c.active() && c.armed_count() == 1 && c.power_multiplier() == 1);
+    c.tick(joe);
+    scene.ride = van; // Same ID, different generation.
+    c.tick(joe);
+    scene.ride = coupe;
+    scene.driver = other;
+    c.tick(joe);
+    CHECK(scene.rates.empty() && !c.active());
+    scene.driver = joe;
+    c.tick(joe);
+    CHECK(c.active() && c.power_multiplier() == 5 && c.armed_count() == 1);
+    scene.last_rate(coupe, 5.f);
+    scene.ride = {};
+    c.tick(joe);
+    CHECK(!c.active() && c.power_multiplier() == 1 && c.armed_count() == 1);
+    scene.last_rate(coupe, 1.f);
+    // Movement on foot is separate. Entering the same car restores power.
+    CHECK(c.apply(30, 1, joe) == 1 && c.power_multiplier() == 1);
+    scene.ride = coupe;
+    c.tick(joe);
+    scene.last_rate(coupe, 5.f);
+    CHECK(c.apply(13, 1, joe) == 1 && c.power_multiplier() == 2 && c.armed_count() == 1);
+    scene.ride = {};
+    c.tick(joe);
+    scene.ride = coupe;
+    c.tick(joe);
+    scene.last_rate(coupe, 2.f);
+    Vehicle car{};
+    uint32_t style = 0;
+    CHECK(c.capture(joe, car, style) == 1 && style == 0x00207001u);
+    CHECK(c.apply(13, 0, joe) == 1 && !c.active() && !c.armed_count());
+    scene.last_rate(coupe, 1.f);
+    const auto before = scene.rates.size();
+    scene.ride = {};
+    c.tick(joe);
+    scene.ride = coupe;
+    c.tick(joe);
+    CHECK(scene.rates.size() == before);
+    CHECK(c.capture(joe, car, style) == 1 && style == 0x00007001u);
+    // A parked Normal preset also cancels any pending boost for that ride.
+    scene.ride = {};
+    CHECK(c.restore(joe, coupe, 0x00300000u) && c.armed_count() == 1);
+    CHECK(c.restore(joe, coupe, 0x00100000u) && !c.armed_count());
+    scene.ride = coupe;
+    c.tick(joe);
+    CHECK(!c.active() && scene.rates.size() == before);
+}
+
+void bound_power_to_live_rides() {
+    scene = {};
+    Controls c;
+    for (unsigned i = 1; i <= 13; ++i) {
+        CHECK(c.restore(joe, Vehicle{2, i}, 0x00300000u));
+        CHECK(c.armed_count() == (i < 12 ? i : 12));
+    }
+    scene.ride = coupe; // Oldest of 13 evicted.
+    c.tick(joe);
+    CHECK(!c.active() && scene.rates.empty());
+    scene.ride = van;
+    c.tick(joe);
+    scene.last_rate(van, 5.f);
+    scene.ride = {2, 13};
+    c.tick(joe);
+    CHECK(scene.rates.size() == 3 && scene.rates[1].target == van && scene.rates[1].multiplier == 1.f);
+    scene.last_rate(scene.ride, 5.f);
+    const auto before = scene.rates.size();
+    scene.deleted = scene.ride;
+    c.tick(joe);
+    CHECK(c.armed_count() == 11 && !c.active() && scene.rates.size() == before);
+    scene.ride = {};
+    scene.deleted = van;
+    for (unsigned i = 0; i < 12; ++i) c.tick(joe);
+    CHECK(c.armed_count() == 10);
+    scene.deleted = {};
+    scene.ride = van;
+    c.tick(joe);
+    CHECK(!c.active() && scene.rates.size() == before);
+    for (Ped next : {other, Ped{}}) {
+        CHECK(c.apply(13, 2, joe) == 1 && c.active());
+        const int calls = scene.calls;
+        c.tick(next);
+        c.tick(joe);
+        CHECK(!c.armed_count() && !c.active() && scene.calls == calls);
+    }
+    CHECK(c.apply(13, 2, joe) == 1);
+    scene.is_vehicle = false;
+    c.tick(joe);
+    CHECK(!c.active() && !c.armed_count());
+
+    // Additional parked builds must not evict the actively driven vehicle.
+    scene = {};
+    scene.ride = coupe;
+    CHECK(c.apply(13, 1, joe) == 1);
+    for (unsigned i = 2; i <= 13; ++i)
+        CHECK(c.restore(joe, Vehicle{2, i}, 0x00300000u));
+    c.tick(joe);
+    CHECK(c.armed_count() == 12 && c.power_multiplier() == 2);
+    scene.last_rate(coupe, 2.f);
+    scene.ride = van;
+    c.tick(joe);
+    CHECK(!c.active()); // Oldest parked vehicle was evicted.
+    scene.last_rate(coupe, 1.f);
 }
 void service_and_parts() {
     scene = {};
@@ -273,9 +424,12 @@ void reset_and_transitions() {
 int main() {
     reject_bad_commands();
     garage();
+    factory_wheel_positions();
+    parked_power();
+    bound_power_to_live_rides();
     service_and_parts();
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 6 groups passed, including Garage and Studio.");
+    std::puts("Vice Visor offline controls: 9 groups passed, including factory wheel positions and parked power.");
 }

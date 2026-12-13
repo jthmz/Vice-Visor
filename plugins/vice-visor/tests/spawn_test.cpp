@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <initializer_list>
 
 #define CHECK(expr) do { if (!(expr)) { \
     std::fprintf(stderr, "spawn_test.cpp line %d: %s\n", __LINE__, #expr); \
@@ -14,6 +15,7 @@
 
 namespace {
 using BOOL = int;
+using Any = uintptr_t;
 constexpr BOOL FALSE = 0, TRUE = 1;
 struct Entity {
     uint64_t id = 0, generation = 0;
@@ -38,11 +40,16 @@ struct Scene {
     bool on_foot = true, still_on_foot = true, accept = true, exists = true;
     bool empty_output = false, allow_seat = true;
     unsigned calls = 0, seats = 0, waits = 0, kind = 0;
+    uint64_t clock = 0;
+    unsigned extra_delay = 0;
     bool visible = false;
     unsigned show_on_call = 1, ready_frame = 1, disappear_frame = 0;
     unsigned show_calls = 0, visibility_checks = 0, readiness_checks = 0;
     Vector3 origin{47, -20, 4, 0}, position{};
     float heading = 270, rotation = 0;
+    bool ground_found = false;
+    float ground = 0.f;
+    unsigned probes = 0;
 } scene;
 
 Ped local_player() { return scene.player; }
@@ -67,7 +74,7 @@ BOOL IS_ENTITY_VISIBLE(Entity e) {
     check_spawned_ped(e);
     CHECK(scene.waits > 0);
     ++scene.visibility_checks;
-    return scene.visible;
+    return scene.visible ? 1 : 0x100; // High bytes need not be cleared.
 }
 }
 namespace PED {
@@ -76,7 +83,7 @@ BOOL IS_PED_READY_TO_RENDER(Ped p) {
     check_spawned_ped(p);
     CHECK(scene.waits > 0);
     ++scene.readiness_checks;
-    return scene.waits >= scene.ready_frame;
+    return scene.waits >= scene.ready_frame ? 1 : 0x100;
 }
 void SET_PED_INTO_VEHICLE(Ped p, Vehicle v, int seat) {
     CHECK(p == scene.player && p == joe && scene.on_foot && !scene.driver.valid());
@@ -89,16 +96,26 @@ Vehicle GET_VEHICLE_PED_IS_USING(Ped p, BOOL last) {
     return scene.current;
 }
 }
+namespace MISC {
+BOOL GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any height, Any normal) {
+    CHECK(at.z == scene.origin.z + 4.f && height && normal);
+    CHECK(++scene.probes == 1);
+    *reinterpret_cast<float*>(height) = scene.ground;
+    return scene.ground_found;
+}
+}
 namespace VEHICLE {
 Ped GET_PED_IN_VEHICLE_SEAT(Vehicle v, int seat) {
     CHECK(v == created && scene.kind == 1 && seat == -1);
     return scene.driver;
 }
 }
+uint64_t GetTickCount64() { return scene.clock; }
 void scriptWait(unsigned ms) {
-    CHECK(ms == 0);
+    CHECK(ms == (scene.kind == 2 && scene.waits ? 50 : 0));
+    scene.clock += ms + scene.extra_delay;
     if (scene.kind == 2) {
-        CHECK(!scene.seats && scene.show_calls > 0 && scene.waits < 30);
+        CHECK(!scene.seats && scene.show_calls > 0 && scene.waits < 41);
     } else {
         CHECK(scene.kind == 1 && scene.seats == 1);
     }
@@ -176,27 +193,47 @@ void wildlife_visibility() {
     CHECK(run(2, animal) == 1 && scene.show_calls == 3 && scene.visible);
     CHECK(scene.visibility_checks >= 3 && scene.readiness_checks);
     scene = {};
-    scene.ready_frame = 30;
-    CHECK(run(2, animal) == 1 && scene.waits == 30);
+    scene.ready_frame = 41;
+    CHECK(run(2, animal) == 1 && scene.waits == 41 && scene.clock == 2000);
+    scene = {};
+    scene.ready_frame = 25;
+    scene.extra_delay = 50; // Slow frames should not hold the script for four seconds.
+    CHECK(run(2, animal) == 11 && scene.waits == 21 && scene.clock == 2050);
     scene = {};
     scene.show_on_call = 0; // No visibility request takes effect.
     PedVisibility report{};
     Entity out{};
     const Request request{1, 2, animal, 0, 0};
     CHECK(create(request, joe, &out, &report) == 11 && !out.valid());
-    CHECK(report.frames == 30 && !report.visible && report.ready);
-    CHECK(scene.waits == 30 && !scene.visible);
+    CHECK(report.checks == 41 && report.elapsed_ms == 2000 && !report.visible && report.ready);
+    CHECK(scene.waits == 41 && !scene.visible);
     CHECK(scene.show_calls > 1 && scene.visibility_checks);
     scene = {};
-    scene.ready_frame = 31;
+    scene.ready_frame = 42;
     CHECK(create(request, joe, &out, &report) == 11 && !out.valid());
-    CHECK(report.frames == 30 && report.visible && !report.ready);
-    CHECK(scene.waits == 30 && scene.visible);
+    CHECK(report.checks == 41 && report.elapsed_ms == 2000 && report.visible && !report.ready);
+    CHECK(scene.waits == 41 && scene.visible);
     CHECK(scene.readiness_checks > 1);
     scene = {};
     scene.ready_frame = 4;
     scene.disappear_frame = 2;
     CHECK(run(2, animal) == 2 && scene.waits == 2 && !scene.exists);
+}
+
+void nearby_terrain() {
+    for (float z : {2.f, 6.f, 12.f, std::numeric_limits<float>::quiet_NaN()}) {
+        scene = {};
+        scene.ground_found = true;
+        scene.ground = z;
+        CHECK(run(2, animal) == 1 && scene.probes == 1);
+        CHECK(scene.position.z == (z == 2.f || z == 6.f ? z : scene.origin.z));
+    }
+    scene = {};
+    CHECK(run(2, animal) == 1 && scene.position.z == scene.origin.z);
+    scene = {};
+    CHECK(run(1, car) == 1 && !scene.probes);
+    scene = {};
+    CHECK(run(3, prop) == 1 && !scene.probes);
 }
 
 void protected_ped_handles() {
@@ -287,9 +324,10 @@ int main() {
     placement();
     people_and_props();
     wildlife_visibility();
+    nearby_terrain();
     protected_ped_handles();
     invalid_requests();
     rejected_spawns();
     driver_seat();
-    std::puts("Vice Visor offline spawns: 7 groups passed, including wildlife visibility and all 9 placements.");
+    std::puts("Vice Visor offline spawns: 8 groups passed, including wildlife visibility and all 9 placements.");
 }

@@ -36,9 +36,16 @@ struct Link {
     message: String,
     recent: Option<(u64, u32)>,
     captured: Option<(u64, u32)>,
+    protection: Option<(Instant, bool)>,
 }
 
 impl Link {
+    fn god_mode(&self, now: Instant) -> Option<bool> {
+        let (sent, enabled) = self.protection?;
+        (self.unavailable(now).is_none() && now.saturating_duration_since(sent) <= FRESH)
+            .then_some(enabled)
+    }
+
     fn expire(&mut self, now: Instant) {
         if let Some(p) = &self.work {
             let age = now.saturating_duration_since(p.since);
@@ -122,7 +129,11 @@ impl Link {
                 self.message = match result {
                     1 if p.request.op == 40 && p.sample.is_some() => "Vehicle scan complete.".into(),
                     1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
-                    9 => "Spawned. Some options did not apply. Power needs the driver seat.".into(),
+                    9 => "Spawned. Some parts could not be applied.".into(),
+                    14 => "No armor to refill. Equip a vest first.".into(),
+                    15 => "Health restored. No armor equipped.".into(),
+                    1 if p.request.op == 32 => "God Mode updated for this character.".into(),
+                    1 if p.request.op == 36 => "Health kit placed. Walk over the cross when hurt.".into(),
                     10 => "Could not read vehicle parts. Try another ride.".into(),
                     11 if p.request.op == 2 => "Visibility unconfirmed. Check the area before spawning again.".into(),
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
@@ -160,6 +171,24 @@ pub fn poll(state: u32, done: u32, result: i32) -> Request {
     LINK.lock()
         .unwrap_or_else(|e| e.into_inner())
         .exchange(state, done, result, Instant::now())
+}
+
+/// Called only by plugins that can report the live toggle.
+pub fn publish_protection(god: u32) {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.protection = (god <= 1).then(|| (Instant::now(), god == 1));
+}
+
+pub(super) fn god_mode() -> Option<bool> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).god_mode(Instant::now())
+}
+
+pub(super) fn toggle_god() -> Result<(), &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    let active = link.god_mode(now).ok_or("Waiting for Vice Visor 0.3.1 in story mode.")?;
+    let req = Request { op: 32, value: u64::from(!active), ..Request::default() };
+    link.submit(req, None, "God Mode", now)
 }
 
 /// No game pointers cross the ABI. Reject out-of-order or duplicate data.

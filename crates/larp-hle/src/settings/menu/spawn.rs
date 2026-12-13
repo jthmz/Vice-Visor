@@ -32,6 +32,7 @@ pub(super) struct Browser {
     previous: Option<String>,
     locked: bool,
     confirm: Option<Model>,
+    last_look: Option<Model>,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
     placement: [usize; 3],
@@ -196,6 +197,8 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 enum Action {
     Open(Shelf),
     Movies,
+    GodMode,
+    ShuffleCivilian,
     Model(Model),
     Option(u32, &'static [&'static str]),
     Drive,
@@ -242,7 +245,32 @@ fn lead_rows() -> Vec<Item> {
         item.value = now.map_or("Not installed", |picks| options[picks[row]]).into();
         item
     })
+    .chain([Item {
+        name: "Shuffle Mandy outfit",
+        value: if now.is_some() { "Random preset" } else { "Not installed" }.into(),
+        help: "Roll another preset and confirm to save. Needs Mandy Love with Her own outfit selected. Leaves your wardrobe settings alone.",
+        action: Action::Option(LEAD + 3, lead::LOOKS),
+    }])
     .collect()
+}
+
+// A new RandomState supplies a fresh per-call seed. A shuffle always
+// skips the last preview when at least two choices are available.
+fn shuffled(count: usize, previous: Option<usize>) -> Option<usize> {
+    use std::hash::{BuildHasher, RandomState};
+    if count < 2 {
+        return (count == 1).then_some(0);
+    }
+    let old = previous.filter(|&i| i < count);
+    let i = RandomState::new().hash_one(count) as usize % (count - usize::from(old.is_some()));
+    Some(i + usize::from(old.is_some_and(|n| i >= n)))
+}
+
+fn shuffle_civilian(shelf: Shelf, previous: Option<Model>) -> Option<Model> {
+    let Shelf::Models(2, group) = shelf else { return None };
+    let pool = MODELS.iter().filter(|m| m.kind == 2 && m.group == group);
+    let old = pool.clone().position(|m| Some(*m) == previous);
+    pool.clone().nth(shuffled(pool.count(), old)?).copied()
 }
 
 fn items(b: &Browser, page: usize) -> Vec<Item> {
@@ -255,7 +283,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
     match page {
         RIDE => {
             let mut list = Vec::new();
-            for i in [0, 7, 1, 2, 3, 4, 5, 6] {
+            for i in garage::ORDER {
                 let (name, op, options) = garage::FIELDS[i];
                 list.push(choice(name, op, options, garage::TIPS[i]));
             }
@@ -312,6 +340,24 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     &["Freshen up", "Remove dirt", "Dry off", "Clear stains"],
                     "Clean up the current character. Freshen up removes dirt, wetness and stains together. Your outfit is unchanged.",
                 ),
+                Item {
+                    name: "God Mode",
+                    value: match visor::god_mode() {
+                        Some(true) => "On",
+                        Some(false) => "Off",
+                        None => "Waiting",
+                    }.into(),
+                    help: "Press Enter or A to toggle damage protection. It turns off when you change characters or restart.",
+                    action: Action::GodMode,
+                },
+                choice("Restore health", 33, &["Restore health"],
+                    "Restore your current character to full health."),
+                choice("Restore armor", 34, &["Restore armor"],
+                    "Refill your equipped vest. Equip armor first."),
+                choice("Refill both", 35, &["Health and armor"],
+                    "Restore full health and refill any equipped armor."),
+                choice("Drop health kit", 36, &["Place health kit"],
+                    "Place a first-aid cross 3 m ahead. Walk over it on foot when hurt. One kit at a time, for two minutes."),
             ]
             .into_iter()
             .chain(lead_rows())
@@ -396,6 +442,14 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     _=>"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite."
                 },action:Action::Model(m)});
             }
+            if let Shelf::Models(2, _) = b.shelf {
+                rows.insert(0, Item {
+                    name: "Shuffle look",
+                    value: b.confirm.map_or("Random preset", |m| m.name).into(),
+                    help: "Preview one random civilian in this group. Enter or A confirms the spawn. Back out and pick again for a different look.",
+                    action: Action::ShuffleCivilian,
+                });
+            }
             if rows.is_empty() {
                 rows.push(Item {
                     name: "Browse models",
@@ -463,7 +517,8 @@ pub(super) fn act(s: &mut State, a: u32) {
         } else if a & CONFIRM != 0 {
             b.choice = None;
             if (LEAD..NOW).contains(&op) {
-                s.menu.note = Some(set_lead(b.lead_edit.take(), (op - LEAD) as usize, i).into());
+                let row = if op == LEAD + 3 { 1 } else { (op - LEAD) as usize };
+                s.menu.note = Some(set_lead(b.lead_edit.take(), row, i).into());
                 return;
             }
             let sent = match op {
@@ -517,10 +572,20 @@ pub(super) fn act(s: &mut State, a: u32) {
             jump(s, shelf, 0);
         }
         Action::Model(m) => b.confirm = Some(m),
+        Action::ShuffleCivilian => {
+            b.confirm = shuffle_civilian(b.shelf, b.last_look);
+            b.last_look = b.confirm;
+        }
         Action::Movies => garage::movies(s),
+        Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
             Some(file) => {
-                b.choice = Some(lead::parse(&file.1).picks[(op - LEAD) as usize]);
+                let picks = lead::parse(&file.1).picks;
+                b.choice = if op == LEAD + 3 {
+                    shuffled(lead::LOOKS.len(), Some(picks[1]))
+                } else {
+                    Some(picks[(op - LEAD) as usize])
+                };
                 b.lead_edit = Some(file);
             }
             None => s.menu.note = Some(LEAD_MISSING.into()),
@@ -613,6 +678,9 @@ pub(super) fn show(s: &State) {
                     value = format!("< {} >", options[b.choice.unwrap()]);
                     "confirm"
                 }
+                Action::GodMode => "toggle",
+                Action::ShuffleCivilian if b.confirm.is_some() => "SPAWN?",
+                Action::ShuffleCivilian => "roll",
                 Action::Option(..) => "choose",
                 _ => "open",
             };

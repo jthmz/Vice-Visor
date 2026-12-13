@@ -1,6 +1,6 @@
 # Vice Visor spawn catalog
 
-Open **F10 → Spawn** in offline story mode. Browse **245 models** across 205 vehicles, 16 animals, 12 civilian NPCs and 12 props. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
+Open **F10 → Spawn** in offline story mode. Browse **269 models** across 205 vehicles, 16 animals, 36 civilian NPCs and 12 props. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
 
 ## Find a motorcycle
 
@@ -30,6 +30,19 @@ The 17 motorcycles are Alvino V1, Avarus, Carbon RS, Cliffhanger (1972), Double-
 | Trucks & utility | 18 | Hauler, Mule, Caddy |
 
 If a large truck would land across a curb or in traffic, cancel and move to a wider spot. The direction follows your character. The game can decline a model or leave its driver's seat unavailable. Existing spawn favorites use stable model codes, so the bikes you pinned before this update still work in the new groups.
+
+## Civilian NPCs
+
+Open **F10 → Spawn → Civilian NPCs**. Pick a group, then select a model or choose **Shuffle look** for a surprise from that group. Review the name and placement before you confirm. Each pick spawns a new civilian with a complete look. The game supplies the hair, makeup and clothing. Your own character stays the same.
+
+| Group | Models | Looks to try |
+| --- | ---: | --- |
+| Locals & visitors | 6 | Cyclist, golfer, beach local, tourist, winter visitor, retiree |
+| At work | 6 | Barista, dock worker, bus driver, hotel valet, postal worker, delivery driver |
+| Women's looks | 12 | Daywear, Hip-hop casual, Classic biker, Trail hiker, Night out, Hip-hop club, Lounge night, Business formal, Tennis, Yoga, Motocross racer, Mountain biker |
+| Men's looks | 12 | Daywear, Hip-hop casual, Classic biker, Trail hiker, Night out, Hip-hop club, Alt nightlife, Business formal, Tennis, Yoga, Motocross racer, Mountain biker |
+
+The **(F)** and **(M)** labels keep similar names distinct in **Spawn favorites**. Press **F** or controller **Y** on a model to pin it.
 
 ## Wildlife
 

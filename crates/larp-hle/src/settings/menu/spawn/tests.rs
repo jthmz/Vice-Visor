@@ -35,7 +35,7 @@ fn all_positions_and_option_ranges_fit() {
                     10 | 11 => 1,
                     12 | 17 | 19 => 8,
                     16 => 4,
-                    18 => 14,
+                    33..=36 => 1,
                     13 | 30 | 100 | 101 => 3,
                     14 | 102 => 2,
                     15 => 6,
@@ -43,7 +43,7 @@ fn all_positions_and_option_ranges_fit() {
                     21 => 7,
                     31 => 4,
                     NOW => 1,
-                    LEAD.. => [2, 9, 2][(op - LEAD) as usize],
+                    LEAD.. => [2, 9, 2, 9][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),
@@ -52,6 +52,22 @@ fn all_positions_and_option_ranges_fit() {
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
         }
+    }
+}
+
+#[test]
+fn shuffle_only_uses_distinct_civilian_presets_from_this_group() {
+    assert_eq!(shuffled(0, None), None);
+    assert_eq!(shuffled(1, Some(0)), Some(0));
+    assert!(shuffle_civilian(Shelf::Models(4, "Wild cats"), None).is_none());
+    for &m in MODELS.iter().filter(|m| m.kind == 2) {
+        let other = shuffle_civilian(Shelf::Models(2, m.group), Some(m)).unwrap();
+        assert_eq!((other.kind, other.group), (2, m.group));
+        assert_ne!(other.key, m.key);
+    }
+    for current in 0..lead::LOOKS.len() {
+        let other = shuffled(lead::LOOKS.len(), Some(current)).unwrap();
+        assert!(other < lead::LOOKS.len() && other != current);
     }
 }
 
@@ -152,6 +168,27 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
     ack(poll(), 30);
+    keys(&[DOWN, DOWN, CONFIRM]);
+    assert_eq!(poll().id, 0); // No state from an older story plugin.
+    for enabled in [false, true] {
+        visor::publish_protection(u32::from(enabled));
+        assert_eq!(visor::god_mode(), Some(enabled));
+        #[cfg(debug_assertions)]
+        if enabled {
+            state().as_mut().unwrap().menu.last_tick = None;
+            input(0, false);
+            overlay::preview_menu("player");
+        }
+        press(CONFIRM);
+        let req = poll();
+        assert_eq!(req.value, u64::from(!enabled));
+        ack(req, 32);
+    }
+    visor::publish_protection(0);
+    for op in 33..=36 {
+        keys(&[DOWN, CONFIRM, CONFIRM]);
+        ack(poll(), op);
+    }
     // Only the child's isolated mod folder may receive these edits.
     let plugin = root.join("mandy-love.asi");
     let swap = root.join(lead::FILE);
@@ -162,7 +199,7 @@ fn offline_menu_to_plugin_and_back() {
     // An identical INI in another directory is still a different file.
     let other = root.join("other").join(lead::FILE);
     assert_eq!(set_lead(Some((other, before.into())), 0, 1), LEAD_CHANGED);
-    keys(&[DOWN, DOWN, CONFIRM, RIGHT, BACK]);
+    keys(&[DOWN, CONFIRM, RIGHT, BACK]);
     assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
     assert_eq!(fs::read_to_string(&swap).unwrap(), before);
     keys(&[CONFIRM, RIGHT]);
@@ -178,9 +215,16 @@ fn offline_menu_to_plugin_and_back() {
     fs::write(&swap, before).unwrap();
     keys(&[CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(fs::read_to_string(&swap).unwrap(), before.replace("off", "on"));
+    keys(&[DOWN, DOWN, DOWN, CONFIRM]);
+    let roll = state().as_ref().unwrap().menu.spawn.choice.unwrap();
+    assert_ne!(roll, 0);
+    press(CONFIRM);
+    let outfit = lead::parse(&fs::read_to_string(&swap).unwrap());
+    assert_eq!(outfit.picks[1], roll);
+    keys(&[UP, UP, UP]);
     fs::remove_file(swap).unwrap();
     fs::remove_file(plugin).unwrap();
-    keys(&[UP, UP]);
+    keys(&[UP, UP, UP, UP, UP, UP, UP]);
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);
@@ -249,7 +293,7 @@ fn offline_menu_to_plugin_and_back() {
     let car = poll();
     let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
     assert_eq!(car.value, elegy.key);
-    assert_eq!(car.reserved, 0x60007121);
+    assert_eq!(car.reserved, 0x62307121);
     ack(car, 1);
     press(RECALL_KEY);
     let repeated = poll();
@@ -260,7 +304,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(repeated, 1);
     keys(&[DOWN, CONFIRM]);
     let two = fs::read_to_string(&garage_path).unwrap();
-    assert!(two.contains("elegy 60007121") && two.contains("banshee"));
+    assert!(two.contains("elegy 62307121") && two.contains("banshee"));
     keys(&[
         GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ]);
@@ -281,15 +325,39 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[SPAWN_KEY, DOWN, DOWN, DOWN, CONFIRM, CONFIRM, CONFIRM]);
     #[cfg(debug_assertions)]
     overlay::preview_menu("wildlife");
+    let mut group = None;
+    let mut tested = 0;
+    for animal in MODELS.iter().filter(|m| m.kind == 4) {
+        if let Some(last) = group {
+            if last != animal.group {
+                keys(&[BACK, DOWN, CONFIRM]);
+            } else {
+                press(DOWN);
+            }
+            press(CONFIRM);
+        }
+        assert_eq!(poll().id, 0); // Review alone must never create an animal.
+        press(CONFIRM);
+        let r = poll();
+        assert_eq!(r.value, animal.key);
+        assert_eq!(r.flags & 16, 0);
+        ack(r, 2);
+        group = Some(animal.group);
+        tested += 1;
+    }
+    assert_eq!(tested, 16);
+    keys(&[BACK, BACK, UP, UP, CONFIRM, DOWN, DOWN, CONFIRM, CONFIRM]);
+    let first = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
+    keys(&[BACK, CONFIRM]);
+    let reroll = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
+    assert_eq!(first.group, reroll.group);
+    assert_ne!(first.key, reroll.key);
+    assert_eq!(poll().id, 0);
     press(CONFIRM);
-    let animal = poll();
-    assert_eq!(
-        animal.value,
-        MODELS.iter().find(|m| m.kind == 4).unwrap().key
-    );
-    assert_eq!(animal.flags & 16, 0);
-    ack(animal, 2);
-    keys(&[BACK, BACK, UP, UP, UP, CONFIRM, DOWN, CONFIRM]);
+    let civilian = poll();
+    assert_eq!(civilian.value, reroll.key);
+    ack(civilian, 2);
+    keys(&[BACK, BACK, UP, CONFIRM, DOWN, CONFIRM]);
     #[cfg(debug_assertions)]
     overlay::preview_menu("motorcycles");
     keys(&[STUDIO_KEY, CONFIRM, CONFIRM]);
