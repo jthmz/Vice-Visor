@@ -4,6 +4,11 @@ use super::*;
 mod midnight;
 use midnight::*;
 
+pub(super) fn custom(index: usize) -> Option<(Model, u32)> {
+    let build = CUSTOMS.get(index)?.build()?;
+    Some((build.model, build.spawn_style()))
+}
+
 const MAX: usize = 32;
 const THEMES: &[&str] = &["Coast", "Sunset", "Lagoon", "Midnight", "Carbon", "Ocean Drive"];
 const PAINT: &[&str] = &[

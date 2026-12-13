@@ -61,6 +61,8 @@ fn all_positions_and_option_ranges_fit() {
                     21 => 7,
                     31 => 4,
                     NOW => 1,
+                    sets::DIRECTOR | sets::WILDCARD => 6,
+                    sets::BUILDER => 4,
                     LEAD.. => [2, 9, 2, 9][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
@@ -246,6 +248,40 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), WORLD);
     ack(poll(), 21);
+    keys(&[DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT]);
+    #[cfg(debug_assertions)]
+    preview("director");
+    press(CONFIRM);
+    let hour = poll();
+    assert_eq!((hour.op, hour.value), (20, 18));
+    ack(visor::poll(1, hour.id, 1), 21);
+    keys(&[DOWN, CONFIRM]);
+    let previous = state().as_ref().unwrap().menu.spawn.choice.unwrap();
+    keys(&[BACK, CONFIRM]);
+    assert_ne!(state().as_ref().unwrap().menu.spawn.choice.unwrap(), previous);
+    #[cfg(debug_assertions)]
+    preview("wildcard");
+    press(CONFIRM);
+    let hour = poll();
+    assert_eq!(hour.op, 20);
+    let sky = visor::poll(1, hour.id, 1);
+    assert_eq!(sky.op, 21);
+    let car = visor::poll(1, sky.id, 1);
+    assert_ne!(car.reserved, 0);
+    assert_eq!(car.flags, 4);
+    ack(car, 1);
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]);
+    assert_eq!(poll().id, 0); // Not enough pinned props.
+    press(CONFIRM);
+    #[cfg(debug_assertions)]
+    preview("world-build");
+    press(CONFIRM);
+    let l = poll();
+    let f = visor::poll(1, l.id, 1);
+    let r = visor::poll(1, f.id, 1);
+    assert_eq!([l, f, r].map(|q| (q.op, q.flags)), [(3, 1), (3, 0), (3, 2)]);
+    ack(r, 3);
+    keys(&[DOWN, DOWN]); // Back to Weather.
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
     ack(poll(), 30);

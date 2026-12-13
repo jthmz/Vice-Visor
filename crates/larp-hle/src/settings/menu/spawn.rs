@@ -2,6 +2,7 @@
 mod catalog;
 pub(super) mod garage;
 mod lead;
+mod sets;
 mod storm;
 #[cfg(test)]
 mod tests;
@@ -36,6 +37,7 @@ pub(super) struct Browser {
     confirm: Option<Model>,
     last_look: Option<Model>,
     last_animal: Option<Model>,
+    last_shot: Option<usize>,
     storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
@@ -350,6 +352,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             return list;
         }
         WORLD => {
+            let [director, wildcard, builder] = sets::rows();
             return vec![
                 choice(
                     "Weather",
@@ -370,6 +373,9 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     "Set the game clock to the hour on this PC, so an evening session plays at dusk. The game clock keeps its own pace afterwards.",
                 ),
                 choice("Leonida scene", SCENE, &SCENES, SCENE_HELP),
+                director,
+                wildcard,
+                builder,
                 drive,
             ];
         }
@@ -593,6 +599,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 return;
             }
             let sent = match op {
+                sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
                 SCENE.. => set_scene((op - SCENE) as usize + i),
@@ -653,6 +660,10 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.last_animal = b.confirm;
         }
         Action::StopStorm => s.menu.note = storm::stop().err().map(String::from),
+        Action::Option(sets::WILDCARD, values) => {
+            b.last_shot = shuffled(values.len(), b.last_shot);
+            b.choice = b.last_shot;
+        }
         Action::Movies => garage::movies(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
@@ -737,6 +748,8 @@ pub(super) fn show(s: &State) {
     } else if page == SPAWN && b.shelf == Shelf::Storm {
         list.get(at)
             .map_or_else(String::new, |row| b.storm.help(row, b.choice))
+    } else if let (Some(Item { action: Action::Option(op @ sets::DIRECTOR..=sets::BUILDER, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        sets::help(b, *op, i)
     } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
         set_preview(i)
     } else {

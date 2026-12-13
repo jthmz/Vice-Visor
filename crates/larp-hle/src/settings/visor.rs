@@ -96,6 +96,9 @@ impl Link {
         if let Some(reason) = self.unavailable(now) {
             return Err(reason);
         }
+        if matches!(r.op, 41 | 42 | 50..=52) && self.scene(now).is_none() {
+            return Err("Waiting for the matching story plugin to report the scene.");
+        }
         self.next = self.next.wrapping_add(1).max(1);
         self.work = Some(Pending {
             request: Request { id: self.next, ..r },
@@ -226,8 +229,9 @@ pub(super) fn scene() -> Option<(u32, u32, u32)> {
 
 pub(super) fn display_locked() -> bool {
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
-    link.expire(Instant::now());
-    link.scene.is_some_and(|(_, mask, ..)| mask != 0)
+    let now = Instant::now();
+    link.expire(now);
+    link.scene(now).is_some_and(|(mask, ..)| mask != 0)
         || link.work.as_ref().is_some_and(|p| matches!(p.request.op, 41 | 42))
 }
 
@@ -350,6 +354,20 @@ pub(super) fn submit_pair(
     )
 }
 
+/// A story setup is limited to three ordinary actions, each acknowledged
+/// before the next is issued. No script or arbitrary command list is read.
+pub(super) fn submit_three(
+    [first, second, third]: [Request; 3],
+    label: &'static str,
+) -> Result<(), &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.submit(first, Some(second), label, Instant::now())?;
+    if let Some(work) = link.work.as_mut() {
+        work.then.push_back(third);
+    }
+    Ok(())
+}
+
 pub(super) fn status() -> String {
     let now = Instant::now();
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
@@ -370,6 +388,34 @@ pub(super) fn status() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn showroom_skips_occupied_stops_on_error_and_requires_current_reports() {
+        let mut link = Link::default();
+        let cars = [(1, 10), (2, 20), (3, 30)];
+        let now = Instant::now();
+        link.exchange(1, 0, 0, now);
+        assert!(showroom(&mut link, cars, now).is_err());
+        link.scene = Some((now, 0, 0, 0));
+        showroom(&mut link, cars, now).unwrap();
+        let left = link.exchange(1, 0, 0, now);
+        assert_eq!((left.op, left.value, left.flags, left.reserved), (41, 1, 0, 10));
+        let middle = link.exchange(1, left.id, 1, now);
+        assert_eq!(middle.flags, 1);
+        assert_eq!(link.exchange(1, middle.id, 24, now).id, 0);
+        assert_eq!(link.exchange(1, middle.id, 1, now).id, 0);
+        assert!(link.work.is_none());
+        link.scene = Some((now, 0b011, 0, 0));
+        showroom(&mut link, cars, now).unwrap();
+        let right = link.exchange(1, 0, 0, now);
+        assert_eq!((right.flags, right.value, right.reserved), (2, 3, 30));
+        assert_eq!(link.exchange(1, right.id, 1, now).id, 0);
+        let stale = now + FRESH + Duration::from_millis(1);
+        link.exchange(1, 0, 0, stale);
+        assert!(showroom(&mut link, cars, stale).is_err());
+        for op in [42, 50, 51, 52] {
+            assert!(link.submit(Request { op, ..Request::default() }, None, "Scene", stale).is_err());
+        }
+    }
     #[test]
     fn inventory_reports_only_confirmed_results() {
         let now = Instant::now();
