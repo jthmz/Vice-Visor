@@ -35,6 +35,53 @@ pub(super) fn money(n: u32) -> String {
 }
 
 impl Resident {
+    pub(super) fn home_hint(&self, loc: Location) -> String {
+        let i = self.current;
+        let Some(room) = self.homes[i] else {
+            return "Find a room you can enter again. Walk inside, open Homes and choose a price tier.".into();
+        };
+        let name = HOMES[i].0;
+        let Some(door) = self.doors[i] else {
+            return format!("{name} uses an old map pin. Walk into your new room and select Move to a new home for free.");
+        };
+        let tip = match loc {
+            None => "Waiting for your location. Your home and kitchen are saved.",
+            _ if self.at_home(i, loc) => {
+                "Cook for free or invite a friend. You can move for free and keep your kitchen."
+            }
+            Some((pos, mode, _)) if mode != 1 && near(pos, door) => {
+                "Get out and walk back into your room. You can move for free in Homes."
+            }
+            Some((pos, 1, None)) if near(pos, door) => {
+                "Waiting for the room to load. Stay inside on foot or check the story plugin."
+            }
+            Some((pos, 1, Some(false))) if range(pos, door) <= 5. && near(pos, door) => {
+                "You're by the door. Close F10 and walk inside. If it's locked, you can move for free."
+            }
+            Some((pos, 1, Some(true))) if near(pos, door) && (room[2] - pos[2]).abs() > 2.5 => {
+                "Check the floor of your saved room. You can move for free in Homes."
+            }
+            _ => "Follow the compass home and walk inside. You can move to another room for free.",
+        };
+        format!("{name} / {tip}")
+    }
+
+    fn savings_hint(&self, shortfall: u32) -> String {
+        // Estimate gross earnings at this job, including guaranteed raises only.
+        let mut shifts = 0;
+        let mut remaining = shortfall;
+        while remaining > 0 {
+            remaining = remaining.saturating_sub(self.shift_pay(self.shifts[self.work] + shifts));
+            shifts += 1;
+        }
+        let job = CAREERS[self.work].0;
+        let unit = if shifts == 1 { "shift" } else { "shifts" };
+        format!(
+            "{job} / About {shifts} {unit} to earn ${} more. Includes raises, before bonuses and spending.",
+            money(shortfall)
+        )
+    }
+
     pub(super) fn waiting_at_home(&self, loc: Location) -> bool {
         matches!(loc,Some((pos,1,None)) if self.doors.iter().zip(self.homes).any(|(door,room)|door.is_some() && room.is_some_and(|h| range(pos,h)<=12. && (pos[2]-h[2]).abs()<=2.5)))
     }
@@ -105,7 +152,7 @@ impl Resident {
         Ok(if moving {
             format!("Moved into {name}. Your kitchen and cash came with you.")
         } else {
-            format!("Welcome to {name}! You have ${} left.", self.cash)
+            format!("Welcome to {name}! You have ${} left.", money(self.cash))
         })
     }
 }
@@ -184,7 +231,20 @@ impl Life {
         }
     }
 
-    pub(super) fn status(&self, loc: Location) -> &'static str {
+    pub(super) fn status(&self, at: usize, loc: Location) -> &'static str {
+        let p = self.player();
+        if at < HOMES.len() && p.homes[at].is_some() {
+            if loc.is_none() {
+                return CONNECT;
+            }
+            return if at != p.current {
+                "Owned   /   Select to make this your home base."
+            } else if p.at_home(at, loc) {
+                "At home   /   Return to Life for free meals, rest and friends."
+            } else {
+                "Home base   /   Follow the compass or choose Move to a new home."
+            };
+        }
         match loc {
             None => CONNECT,
             Some((_, 1, None)) => SCAN,
@@ -239,9 +299,16 @@ impl Life {
             };
             format!("${} / {action}", money(price))
         };
-        let hint = if !relocate && price > p.cash {
-            "Finish shifts to cover the balance. Strong friendships and repeat jobs increase your pay."
-        } else if relocate && touring && !ready {
+        if !relocate && price > p.cash {
+            return Line(
+                label,
+                value,
+                tag,
+                p.savings_hint(price - p.cash),
+                Pick::View(i),
+            );
+        }
+        let hint = if relocate && touring && !ready {
             "The front door is marked. Close F10, walk inside, then return to this row to move your home for free."
         } else if relocate {
             "Transfer your base to another accessible interior for free. This replaces its address and keeps your kitchen upgrade."
@@ -263,9 +330,21 @@ impl Life {
                 continue;
             }
             let old = p.doors[i].is_none();
-            rows.push(Line(place,p.directions(i,loc),if old{"old pin"}else if i==p.current{"base"}else{"move in"},
-                if old{"An address from the first preview. Make it your base and choose Move to a new home to transfer it indoors for free."}
-                else{"Set this address as your base. Follow the heading to its entrance and walk back inside to use the home."}.into(),Pick::Do(Action::Home(i))));
+            let hint = if i == p.current {
+                p.home_hint(loc)
+            } else if old {
+                "Make this old pin your base, then select Move to a new home to transfer it indoors for free.".into()
+            } else {
+                "Make this your home base to see directions in Life. Your other addresses stay yours.".into()
+            };
+            let tag = if old {
+                "old pin"
+            } else if i == p.current {
+                "base"
+            } else {
+                "move in"
+            };
+            rows.push(Line(place, p.directions(i, loc), tag, hint, Pick::Do(Action::Home(i))));
         }
         if p.homes[p.current].is_some() {
             rows.push(self.listing(p.current, loc, true))

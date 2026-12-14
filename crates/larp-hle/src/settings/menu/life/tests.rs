@@ -95,6 +95,55 @@ fn life_every_career_and_compass() {
     }
     assert_eq!(towards([0.; 3], [0., 200., 0.]), "200 m N");
     assert_eq!(towards([0.; 3], [-150., 0., 0.]), "150 m W");
+    assert_eq!(towards([0.; 3], [1000., 0., 0.]), "1000 m E");
+    assert_eq!(towards([0.; 3], [-3079., 5455., 0.]), "6.3 km NW");
+}
+
+#[test]
+fn life_home_card_follows_the_owner_and_handles_missing_samples() {
+    let mut life = Life::default();
+    assert!(options(&life, None)[4].3.contains("Find a room"));
+    life.book.people[0].change(deed(0, 0.), foot(0.)).unwrap();
+    let here = &options(&life, foot(0.))[4];
+    assert_eq!(here.1, "At home");
+    assert!(here.3.contains("Sunset Courts") && here.3.contains("Cook for free"));
+    assert_eq!(here.3, life.listings(foot(0.))[0].3);
+    assert!(life.status(0, foot(0.)).starts_with("At home"));
+    let away = &options(&life, exterior(2400.))[4];
+    assert_eq!(away.1, "2.4 km W");
+    assert!(away.3.contains("compass") && away.3.contains("for free"));
+    assert_eq!(life.status(0, None), CONNECT);
+    assert!(options(&life, None)[4].3.contains("Waiting for your location"));
+    for (mode, site, tip) in [
+        (1, None, "room to load"),
+        (1, Some(false), "walk inside"),
+        (2, Some(true), "Get out"),
+    ] {
+        let loc = Some(([0., 35., 8.], mode, site));
+        let row = &options(&life, loc)[4];
+        assert_ne!(row.1, "At home");
+        assert!(row.3.contains(tip));
+    }
+    life.book.people[0].doors[0] = None;
+    assert!(options(&life, None)[4].3.contains("old map pin"));
+}
+
+#[test]
+fn life_savings_estimate_uses_earned_raises_and_ignores_social_bonus() {
+    let mut life = Life::default();
+    let p = &mut life.book.people[0];
+    p.cash = 250;
+    p.social = 100;
+    // Seven shifts earn $3,185, then the eighth covers the $3,350 shortfall.
+    let hint = &life.listings(None)[1].3;
+    assert!(hint.contains("8 shifts") && hint.contains("$3,350"));
+    life.book.people[0].work = 1;
+    life.book.people[0].shifts[1] = 6;
+    assert!(life.listings(None)[1].3.contains("4 shifts"));
+    life.book.people[0].cash = 2650;
+    assert!(life.listings(None)[1].3.contains("1 shift to earn $950"));
+    life.book.people[0].cash = 3600;
+    assert_eq!(life.listings(foot(0.))[1].1, "$3,600 / buy here");
 }
 #[test]
 fn life_save_roundtrip_and_invalid_input() {

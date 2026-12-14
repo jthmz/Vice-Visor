@@ -24,7 +24,9 @@ The launcher reads the last saved resident, day and balance from the Studio prof
 
 **Try a face edit.** In **F5 → Face**, freeze the pose, move a jaw control and compare the outline. **Ctrl+Z** undoes the change. The current preview runner supports [live refresh for 17 jaw, chin, cheek, nose and lip sliders](vice-life-research.md#face-edits-and-outfit-checks). An older Studio runner can keep showing the previous shape even with the new launcher.
 
-**Try a whole outfit.** Open **Look → Surprise me: everything** and give the preview a few seconds. Rotate the character before keeping the result. The [optional wardrobe build](vice-life-wardrobe.md) checks for overlapping slots and tries alternatives for missing random picks. Manually selected items stay under your control. Some layers can still obscure one another.
+**Try a whole outfit.** Open **Look → Surprise me: everything** and give the preview a few seconds. The [optional wardrobe build](vice-life-wardrobe.md) checks for overlapping slots and tries alternatives for missing random picks. Look at the bottom of the editor for the result. **13/14 matched** means the preview confirmed 13 requested pieces. Check the named item, choose another one by hand or use **Undo**. Rotate the character before keeping a look, since layers can still cover each other.
+
+**If the F5 preview looks empty or doubled**, close it and reopen it outdoors with clear space around your character. In a small motel room the full-body camera went behind a wall. The upper-body view brought the model back, but the original character could overlap it. Check your look before saving.
 
 Select **Resident** to choose a Lucia, Jason or Mandy profile. They have independent progress. Switching profiles leaves the current story character in place.
 
@@ -39,8 +41,6 @@ Select **Resident** to choose a Lucia, Jason or Mandy profile. They have indepen
 ### An optional portrait for your Life card
 
 ![The portrait editor with a full-length mirror and a face view](art/vice-life-portrait.png)
-
-**If the F5 preview looks empty or doubled**, close it and reopen it outdoors with clear space around your character. In a small motel room the full-body camera went behind a wall. The upper-body view brought the model back, but the original character could overlap it. Check your look before saving.
 
 Open **Portrait** to design the pixel art that appears in menus and home scenes. **Shuffle look** keeps your name and trait. Choose **Use portrait** to return to the creator and save the draft there. These illustrated details are separate from your 3D character.
 
@@ -84,6 +84,8 @@ Your trait changes the cost of each shift. **Energizer** spends 18 energy instea
 The plugin checks your position at the start and finish. Both check-ins must be on foot for courier and scout jobs, or in the driver's seat for driving jobs. Driving a loop back to your starting point won't earn the payout. No route or travel history is recorded.
 
 Each completed shift raises pay by $45 for that career, up to six raises. Three shifts earn that contact's friend badge. A Social score of 75 or more adds $80 per shift. A house party fills Social for $50. A $250 kitchen upgrade makes parties free and fills Food after sleeping at that address.
+
+**Saving for a bigger place?** Highlight a locked listing in **Homes**. Its card estimates how many shifts you need at your current job. If you have $250 left after buying Sunset Courts, you need another $3,350 for Marina Lofts. Starting as a foot courier, eight shifts cover that gap with regular raises. Bonuses can shorten the wait. Takeout and parties can extend it.
 
 ## Find your place
 

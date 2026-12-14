@@ -125,7 +125,12 @@ fn heading(here: Point, to: Point) -> String {
     let y = to[1] - here[1];
     let angle = x.atan2(y).to_degrees().rem_euclid(360.0);
     let heading = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][(angle / 45.).round() as usize % 8];
-    format!("{} m {heading}", range(here, to).ceil())
+    let metres = range(here, to);
+    if metres > 1000. {
+        format!("{:.1} km {heading}", metres / 1000.)
+    } else {
+        format!("{} m {heading}", metres.ceil())
+    }
 }
 
 impl Resident {
@@ -167,9 +172,11 @@ impl Resident {
             .ok_or("Save a little more first. Try a shift.")?;
         Ok(())
     }
+    fn shift_pay(&self, completed: u32) -> u32 {
+        CAREERS[self.work].3 + completed.min(6) * 45
+    }
     fn reward(&self) -> u32 {
-        let level = self.shifts[self.work].min(6);
-        CAREERS[self.work].3 + level * 45 + if self.social >= 75 { 80 } else { 0 }
+        self.shift_pay(self.shifts[self.work]) + if self.social >= 75 { 80 } else { 0 }
     }
     fn change(&mut self, action: Action, loc: Location) -> Result<String, &'static str> {
         let (job, mode, meters, _) = CAREERS[self.work];
@@ -622,7 +629,7 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                 v.push(Line("Start shift",format!("+\u{24}{} / {meters} m",p.reward()),"work",format!("Start {how}. Close F10, travel {meters} m from here, then reopen Life and finish {how}. Keep energy above 24 and food above 17."),Do(Shift)));
             }
             v.extend([
-                Line("Homes",p.directions(p.current,loc),"browse","Walk inside an accessible house to buy it. Move an old address indoors for free. Return on foot for meals, rest and friends.".into(),Go(Homes)),
+                Line("Homes",p.directions(p.current,loc),"browse",p.home_hint(loc),Go(Homes)),
                 Line("Sleep until morning",at_home.map_or("At home only",|i|HOMES[i].0).into(),"rest","Sleep at a home to start a new Life day with full energy and breakfast. The story clock stays the same.".into(),Do(Rest)),
                 Line("Grab a bite",if at_home.is_some(){"Home cooking / free"}else if p.waiting_at_home(loc){"Checking location"}else if p.cash>=25{"Takeout / $25"}else{"Free snack"}.into(),"eat","Get out on foot. Cook for free at any owned home or grab takeout elsewhere. A snack is free if cash is tight.".into(),Do(Eat)),
                 Line("Take a breather","+35 energy".into(),"free","Step out of the car and take a short break. A free way to recover even before your first home.".into(),Do(Break)),
@@ -923,8 +930,9 @@ pub(super) fn show(s: &State) {
             )
         } else {
             format!(
-                "Buy {name} here for ${price}? You will have ${} left in Life. Story money stays separate.",
-                p.cash.saturating_sub(price)
+                "Buy {name} here for ${}? You will have ${} left in Life. Story money stays separate.",
+                homes::money(price),
+                homes::money(p.cash.saturating_sub(price))
             )
         };
         review.as_str()
@@ -943,7 +951,7 @@ pub(super) fn show(s: &State) {
     } else if s.menu.note.is_some() {
         String::new()
     } else if l.page == PageLife::Homes {
-        l.status(loc).into()
+        l.status(at, loc).into()
     } else if loc.is_none() {
         CONNECT.into()
     } else if matches!(l.page, PageLife::Visitors | PageLife::Decor) {
