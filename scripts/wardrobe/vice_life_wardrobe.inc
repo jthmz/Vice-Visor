@@ -32,6 +32,12 @@ struct Roll {
     std::unordered_set<uint32_t> picked;
     std::vector<uint32_t> absent;
     double recheck = 0;
+    std::vector<Item> prior, verified;
+    uint32_t load = 0;
+    uint64_t source = 0;
+    uintptr_t actor = 0;
+    double opened = 0;
+    bool source_clothes = false;
     uint32_t generation = 0;
     size_t undo = 0;
     int sex = 0;
@@ -194,6 +200,11 @@ void compose()
     roll.doll = g_doll.h;
     roll.owner = g_doll.owner;
     roll.look = g_doll.look;
+    roll.load = g_load_over_gen;
+    roll.source = g_src_active;
+    roll.actor = g_doll.ptr;
+    roll.opened = g_subj.since;
+    roll.source_clothes = g_cfg.look_clothes;
     roll.pending = !roll.picked.empty() && g_doll.st == CcDoll::On;
     logf("vice wardrobe: checking %zu new picks, body %d, copy ready %d",
          roll.picked.size(), roll.sex, int(roll.pending));
@@ -205,6 +216,40 @@ bool same_preview()
         g_wd_gen == roll.generation && g_wd_copy_gen == g_wd_gen && roll.undo == g_cc_undo.size() &&
         g_doll.h == roll.doll && g_doll.owner == roll.owner && g_doll.look == roll.look &&
         wd_body_sex() == roll.sex && wd_cur().kinds == roll.planned && wd_cur().tattoo_off == roll.tattoo_off;
+}
+
+// Only Lucia's active F5 copy can temporarily own wardrobe writes. A new
+// identity, edit, save load, pending request or editor close wins immediately.
+bool owns_copy()
+{
+    return !roll.picked.empty() && g_subj.on && !g_subj.cross && g_subj.look_in &&
+        g_subj.who == PERSCHAR_LUCIA && g_subj.real_who == PERSCHAR_LUCIA &&
+        g_cc_who == PERSCHAR_LUCIA && g_who_played == PERSCHAR_LUCIA &&
+        g_doll.st == CcDoll::On && roll.actor && roll.actor == g_doll.ptr &&
+        g_subj.ptr == roll.actor && g_subj.owner == roll.owner && g_subj.h == roll.doll &&
+        roll.opened == g_subj.since && !g_pe.on && !g_load_screen && roll.load == g_load_over_gen &&
+        g_cfg.enabled && g_cfg.look_clothes == roll.source_clothes && g_stage == Stage::Ready &&
+        roll.source && g_src_active == roll.source && g_cfg.src_model == roll.source &&
+        g_bc_want.load() == -1 && !coll_valid(g_pending) && same_preview();
+}
+
+bool fitting()
+{
+    // Leave the original pending-request poll, release and timeout untouched.
+    return g_su_surp.on && g_su_surp.st == 3 && g_now - g_su_surp.done_at < 5.8 &&
+        g_now - g_su_surp.at < 7.6 && owns_copy();
+}
+
+bool preserve(const std::vector<Item>& actual)
+{
+    // Retain a successful result only while the ENTIRE collection is
+    // unchanged, including variants. Never force it back over another edit.
+    if (roll.verified.empty()) return false;
+    if (!owns_copy() || g_su_surp.on || !contains(actual, g_src_head) || actual != roll.verified) {
+        roll.verified.clear();
+        return false;
+    }
+    return true;
 }
 
 // Modmee's own copy validation can lag its first calm frame by 300 ms.
@@ -225,8 +270,13 @@ bool settling(const std::vector<Item>& actual, double now)
         if (roll.recheck)
             logf("vice wardrobe: readback changed, %zu missing -> %zu, waiting", roll.absent.size(), missing.size());
         roll.absent = std::move(missing);
+        roll.prior = actual;
         roll.recheck = now + 0.50;
         return true;
+    }
+    if (missing.empty() && actual == roll.prior && owns_copy()) {
+        roll.verified = actual;
+        logf("vice wardrobe: verified %zu pieces on Lucia's unchanged preview", actual.size());
     }
     if (roll.sex >= 1 && roll.sex <= 2) {
         for (const auto& [k, items] : roll.planned) {

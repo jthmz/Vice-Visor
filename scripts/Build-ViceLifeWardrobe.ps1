@@ -57,6 +57,10 @@ function Expand-WardrobeSource([string]$Archive, [string]$Folder, [string]$Allow
 Expand-WardrobeSource $editor 'modmee' '^(LICENSE|NOTICE[-a-zA-Z]*\.md|README\.md|source/(CMakeLists\.txt|src/[A-Za-z0-9_]+\.(cpp|h|hpp|inc)))$'
 Expand-WardrobeSource $vise 'VISE' '^(LICENSE|sdk/include/[A-Za-z0-9_]+\.(h|hpp))$'
 $creator = Join-Path $src 'creator.inc'
+$plugin = Join-Path $src 'plugin.cpp'
+if ((Get-FileHash -LiteralPath $plugin).Hash -ne '0F710C34F91B926F71655213568502AC8B435DFB8D1F69D4A7D024100D58882B') {
+    throw 'Unexpected look writer source. Refusing to modify the staged copy.'
+}
 if ((Get-FileHash -LiteralPath $creator).Hash -ne '1CEA13AA765DF828D1D737B5A6088D440F31E743341A3C6487B9CC336AB57A89') {
     throw 'Unexpected editor source. Refusing to modify the staged copy.'
 }
@@ -115,6 +119,19 @@ Update-WardrobeAnchor '    logf("creator: surprise done -' @'
     logf("creator: surprise done -
 '@
 [IO.File]::WriteAllText($creator, $code, [Text.UTF8Encoding]::new($false))
+$code = [IO.File]::ReadAllText($plugin)
+Update-WardrobeAnchor '    if (g_now < g_next && !coll_valid(g_pending))' @'
+    // Modified 2026-12-14 by Vice Visor contributors (GPL-3.0-or-later).
+    // Frame, shape and camera updates above stay live during a fitting.
+    if (!coll_valid(g_pending) && (g_now < g_next || vv_wardrobe::fitting()))
+'@
+Update-WardrobeAnchor '    const auto want = exact ? g_wd_exact.items : want_from(now);' @'
+    // A fresh look, a real game outfit or any change to the copy releases it.
+    const bool fitted = !exact && vv_wardrobe::preserve(now) &&
+        !full_reselect(who) && !game_layers(who) && story_ok(who, now);
+    const auto want = exact ? g_wd_exact.items : fitted ? now : want_from(now);
+'@
+[IO.File]::WriteAllText($plugin, $code, [Text.UTF8Encoding]::new($false))
 Write-Host "Prepared Modmee 0.31.21, VISE 0.5.2 headers, original notices and tests in $source"
 if ($PrepareOnly) { return }
 

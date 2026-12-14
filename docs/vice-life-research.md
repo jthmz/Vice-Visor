@@ -48,7 +48,9 @@ Older plugins can still send positions. Unknown, stale and vehicle samples canno
 
 **Purchase test, December 14, 2026.** In a separate Studio save, a temporary test plugin positioned Lucia on a loaded motel floor and logged the game’s room readings. The character, position and floor all identified the same indoor space. We used the ordinary **F10 → Life → Homes** menu to buy the **Sunset Courts** tier there. The review showed $1,200 and a $250 balance after payment. Confirmation changed the card from **For sale** to **Owned**, showed **At home** and made home cooking free. The dashboard read back the $250 balance after a restart.
 
-The test started inside. It did not establish whether the motel door will open from the street at every point in the story. Check a door both ways before making a room your base. The location shortcuts used in this test are absent from the regular plugin.
+We restored the original outdoor story save and restarted Studio with the regular Vice Visor plugin. **Continue Vice Life** showed the same balance. In F10 the property still read **Owned**. The Homes row gave the distance and compass direction back to the room, sleep was unavailable and meals switched from free cooking to $25 takeout.
+
+The purchase test started inside. It did not establish whether the motel door will open from the street at every point in the story. Check a door both ways before making a room your base. The location shortcuts used in this test are absent from the regular plugin.
 
 ## Install a local Studio
 

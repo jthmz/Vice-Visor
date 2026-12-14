@@ -15,7 +15,22 @@ struct Item {
 };
 struct WearSet { std::map<int, std::vector<Item>> kinds; std::vector<Item> tattoo_off; } set, next;
 struct Skip { bool has(uint32_t id) const { return id == 61; } } g_wd_copy_skip;
-struct Subject { bool on = true, cross = false, look_in = true; } g_subj;
+struct Subject {
+    bool on = true, cross = false, look_in = true;
+    uint32_t who = 1, real_who = 1, h = 1;
+    uintptr_t ptr = 3, owner = 2;
+    double since = 1;
+} g_subj;
+uint32_t g_who_played = 1, g_load_over_gen = 1, g_src_head = 99;
+uint64_t g_src_active = 2;
+struct Config { bool enabled = true, look_clothes = false; uint64_t src_model = 2; } g_cfg;
+struct Pe { bool on = false; } g_pe;
+struct Ask { int value = -1; int load() const { return value; } } g_bc_want;
+struct Surprise { bool on = true; int st = 3; double done_at = 1, at = 0; } g_su_surp;
+enum class Stage { Ready, WaitModel };
+Stage g_stage = Stage::Ready;
+double g_now = 2;
+bool g_load_screen = false;
 constexpr uint32_t PERSCHAR_LUCIA = 1;
 uint32_t g_cc_who = 1, g_pending = 0;
 bool coll_valid(uint32_t value) { return value != 0; }
@@ -23,6 +38,7 @@ struct CcDoll {
     enum { Off, On } st = On;
     uint32_t h = 1;
     uintptr_t owner = 2;
+    uintptr_t ptr = 3;
     uint64_t look = 3;
 } g_doll;
 struct Editor { bool open = true, cmp = false; } g_cc;
@@ -161,5 +177,19 @@ int main() {
     next.kinds = {{37,{{0x2803c610u}}}};
     compose_preview();
     assert(set.kinds[37][0].h == 72);
-    std::puts("PASS: kits, collisions, readback, failed fits, retry budget, manual/stale preview, writer ordering, prior successes, lost haircuts, separate dyes, unnamed nails");
+    g_subj.h = g_doll.h;
+    assert(fitting());
+    g_pending = 1; assert(!fitting()); g_pending = 0;
+    g_subj.cross = true; assert(!fitting()); g_subj.cross = false;
+    g_cc.open = false; assert(!fitting()); g_cc.open = true;
+    g_bc_want.value = 3; assert(!fitting()); g_bc_want.value = -1;
+    g_now = 7; assert(!fitting()); g_now = 2;
+    const std::vector<Item> fit = {{99},{72}};
+    assert(settling(fit, 1) && !settling(fit, 2));
+    g_su_surp.on = false;
+    assert(!fitting() && preserve(fit));
+    assert(!preserve({{99},{72,1}}) && !preserve(fit));
+    roll.verified = fit; ++g_load_over_gen;
+    assert(!preserve(fit));
+    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, copy ownership and release");
 }
