@@ -27,10 +27,10 @@ const SIZES: &[&str] = &["2 animals", "4 animals", "6 animals"];
 const RADII: &[&str] = &["Shop floor / 2.5 m", "Open air / 6 m"];
 const TIMES: &[&str] = &["15 seconds", "30 seconds", "60 seconds"];
 const SMALL: &[&str] = &[
-    "Domestic cat",
+    "American shorthair",
     "Chihuahua",
     "French bulldog",
-    "Dachshund",
+    "Maltese",
     "Eastern cottontail",
     "Nine-banded armadillo",
     "Northern raccoon",
@@ -101,13 +101,13 @@ impl Plan {
                 "Group size",
                 SIZE,
                 SIZES,
-                "Set the maximum number of animals in one wave. They arrive one at a time. Streaming delays can shorten the group.",
+                "A pair appears ahead, one on each side. Groups of four or six arrive one at a time around you. Some spots may be blocked.",
             ),
             option(
                 "Spawn radius",
                 RADIUS,
                 RADII,
-                "Shop floor keeps small animals at your height. Open air uses a wider ring. Leave clear space on every side.",
+                "Shop floor keeps small animals at your height. Open air gives them more room and follows the terrain.",
             ),
             option(
                 "Wave timer",
@@ -128,8 +128,9 @@ impl Plan {
     pub(super) fn help(&self, row: &Item, choice: Option<usize>) -> String {
         match row.action {
             Action::Option(START, _) => format!(
-                "{} / Up to {} / {} / {}. Stand on foot. Clear the ring first. Walls and shelves are not checked.",
+                "{} / Up to {} / {} / {}. Stand on foot. {} Walls and shelves are not checked.",
                 MIXES[self.mix], SIZES[self.size], RADII[self.radius], TIMES[self.timer],
+                if self.size == 0 { "Face a clear spot." } else { "Clear the ring first." },
             ),
             Action::Option(MIX, _) => {
                 let i = choice.unwrap_or(self.mix);

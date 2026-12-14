@@ -1,6 +1,8 @@
 # Animal Storm
 
-Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. In **F10 → Spawn → Wildlife**, you can pick an animal, roll a surprise or start one short wave. These are offline story controls for the matching Vice Visor preview runner and plugin. The game controls each animal's behavior and may decline a spawn. In-game behavior still needs verification.
+Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. In **F10 → Spawn → Wildlife**, you can pick an animal, roll a surprise or start one short wave. These are offline story controls for the matching Vice Visor preview runner and plugin.
+
+In an outdoor story test, the American shorthair and Chihuahua appeared together ahead of the player. The game also reported the Maltese and female Alpine goat ready to render and on camera in larger waves. These three replacement models stand in for the earlier generic cat, dachshund and male goat. Blocked spots can still reduce a wave. Shop interiors and the full range of mixes have yet to be checked in play.
 
 ## Try a shop floor
 
@@ -11,13 +13,13 @@ Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. 
 3. Start with **Checkout crew**, **2 animals**, **Shop floor** and **15 seconds**. To change a setting, open it with **Enter / A**, use **Left / Right** or the D-pad, then confirm. **Esc / B** cancels the edit.
 4. Select **Start Animal Storm**. Read the plan, then confirm again. Close F10 to watch. You can reopen the menu and use **Stop & clear** at any time.
 
-The game places animals one at a time around your starting point. For two animals, the first spot is ahead and the second is behind you. With four, the next three spots are right, behind and left. The plugin checks for nearby occupants, but a wall or display case can still block the view. **Shop floor** keeps the spawn at the height of your character’s feet. **Open air** tries to follow nearby terrain.
+Face the open area you want to watch. A pair starts ahead of your character, first on the left and then on the right. Waves of four or six start directly ahead and continue in a circle around your starting point. The plugin checks for nearby occupants, but a wall or display case can still block the view. **Shop floor** keeps the spawn at the height of your character’s feet. **Open air** tries to follow nearby terrain.
 
 ## Pick a mix
 
 | Animal mix | Spawn order | Available radius |
 | --- | --- | --- |
-| Checkout crew | Domestic cat, Chihuahua, French bulldog, dachshund | 2.5 m or 6 m |
+| Checkout crew | American shorthair, Chihuahua, French bulldog, Maltese | 2.5 m or 6 m |
 | Night shift | Eastern cottontail, nine-banded armadillo, northern raccoon, Virginia opossum | 2.5 m or 6 m |
 | Bird parade | Leghorn chicken, Pekin duck, Canada goose, American flamingo | 6 m |
 | Sunny side | Green iguana, white-headed capuchin, Alpine goat, white-tailed deer | 6 m |

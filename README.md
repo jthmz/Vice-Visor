@@ -307,7 +307,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Fo
 
 **285 models** across **205 vehicles** including **17 motorcycles**, **32 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or a flamingo.
 
-**Animal Storm** · Open **F10 → Spawn → Wildlife**, then press **Up** from the first group. Try **Checkout crew** on a clear shop floor for a cat and a Chihuahua, or take **Bird parade** outdoors. Review the mix and confirm one timed wave. **Stop & clear** ends it early. [See the six mixes, timer and cleanup controls](docs/animal-storm.md). This feature needs the matching preview runner and story plugin. In-game behavior is still unverified.
+**Animal Storm** · Open **F10 → Spawn → Wildlife**, then press **Up** from the first group. Try **Checkout crew** for a cat and a Chihuahua, or take **Bird parade** outdoors. Review the mix and confirm one timed wave. **Stop & clear** ends it early. [See the six mixes, timer and cleanup controls](docs/animal-storm.md). This feature needs the matching preview runner and story plugin. The pair appeared together in our outdoor test. Leave room around you for larger waves.
 
 **Casting a street scene?** Open **F10 → Spawn → Civilian NPCs**. Try **Shuffle look** in [Women's looks or Men's looks](docs/catalog.md#civilian-npcs) for a pick from 24 new civilian models. Check the pick and placement before you confirm.
 

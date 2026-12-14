@@ -52,6 +52,9 @@ const FAVORITES_LIMIT: usize = 16 * 1024;
 fn favorite_code(line: &str) -> &str {
     match line.trim() {
         "crm_bear_polar_m_00" => "crm_bear_polar_f_00",
+        "crm_cat_domestic_m_00" => "crm_cat_shorthairamerican_m_00",
+        "crm_dog_dachshund_m_00" => "crm_dog_maltese_m_00",
+        "crm_goat_alpine_m_00" => "crm_goat_alpine_f_00",
         code => code,
     }
 }
@@ -416,6 +419,12 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     value: "Current weapon".into(),
                     help: "Select a weapon in the game first. Confirm to request one refill for that selection. The game decides how much it can take.",
                     action: Action::Option(37, &["Refill once"]),
+                },
+                Item {
+                    name: "Refill all ammo",
+                    value: "Owned weapons".into(),
+                    help: "Fill each supported reserve to the game's limit. Shared ammo counts once. Your selection stays the same and no weapons are added.",
+                    action: Action::Option(39, &["Fill all reserves"]),
                 },
                 choice("Weapon sets", 38, SET_NAMES,
                     "Preview a three-item set with Enter or A. Use Left or Right to browse. Confirm again to add missing items to this character."),

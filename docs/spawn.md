@@ -26,7 +26,7 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
 | Vehicles | 205 | Sports cars, classics, pickups, 17 motorcycles and city cars |
-| Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and dachshund |
+| Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
@@ -118,7 +118,9 @@ Open **F10 → Player** with a playable character in offline story mode. Press *
 
 ## Ammo and weapon sets
 
-Open **F10 → Player** in offline story mode. Both actions need a matching runner and story plugin. Try them on a separate save first. Inventory changes may persist when you save. These controls have been tested offline with simulated game responses.
+Open **F10 → Player** in offline story mode. These actions need a matching runner and story plugin. Try them on a separate save first. Inventory changes may persist when you save. These controls have been tested offline with simulated game responses.
+
+**Refill all ammo** checks the items you already own in the supported in-game catalog. Confirm **Fill all reserves** to top up each shared reserve once. It keeps your selection and checks the counts afterward. An unsupported item or a reserve the game refuses to change can leave the refill incomplete.
 
 **Refill ammo** requests one refill for your current in-game selection. Choose the item in the game first, open the row, then confirm **Refill once**. The game decides how much to add. A full or unsupported selection can decline the request.
 
@@ -132,8 +134,18 @@ The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identi
 
 Vice Visor does not swap characters itself. It gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0 mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia: in play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.
 
-1. Install Mandy Love as its README describes: `mandy-love.asi` in `mods` beside `vodka.exe`, enabled on the launcher's **Mods** page with native mods on. Start the game once so the mod writes `protagonist-swap.ini` beside itself.
-2. Press **F10** and go to **Player**. Look for the Mandy choices.
+**Close VODKA and back up your saves first.** Mandy Love runs third-party native code on your PC. Use it only with Xbox build 1.0.2.1. Disable any other character swap mod before proceeding.
+
+From the Vice Visor source folder, run the [optional PowerShell helper](../scripts/Install-ViceVisorMandy.ps1). The first command checks the same location as the desktop shortcut without downloading anything. It chooses the private runtime when `%LOCALAPPDATA%\ViceVisor\runtime\vice-visor-local.txt` exists as a file and otherwise uses Americas Launcher. If the displayed path is correct and you want to install the plugin, run the second command.
+
+```powershell
+.\scripts\Install-ViceVisorMandy.ps1
+.\scripts\Install-ViceVisorMandy.ps1 -AcceptNativeMod
+```
+
+For another installation, add `-RunnerPath 'D:\VODKA\vodka.exe'` to both commands, using your actual path. The helper downloads only `mandy-love.asi` from [the pinned Mandy Love revision](https://github.com/UnrisenWeaver/mandy-love-vodka/tree/e72b195ef71d8f527fcd70b20117cdd44d3de22b). It checks SHA-256 before placing the file in `mods` beside `vodka.exe`. It leaves existing files, settings and saves alone. If it finds a conflicting swap file, check that mod's removal instructions before continuing.
+
+Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA once so the plugin creates `protagonist-swap.ini` beside itself. Open **F10 → Player → Play Lucia as** and select **Mandy**. To keep your original save, use a new slot when saving the change.
 
 | Row | Choices | What it changes in `protagonist-swap.ini` |
 | --- | --- | --- |
@@ -149,7 +161,7 @@ The mod rereads its file every second, so a choice applies without a restart. **
 
 Vice Visor preserves comments and unrelated settings. If your file uses the older `look` spelling for `lucia_look`, the outfit choice updates both spellings wherever they appear. If the file moves or changes while you're choosing, open the row again to review the latest settings before saving.
 
-Mandy Love's own notes say its VODKA install path is supported but that in-game behavior on VODKA had not been confirmed when this was written. I have not tried it in the game either. Its known issues are those of the mod, so report them there with `protagonist-swap.log`. Do not run it together with the full Protagonist Swap Mod or another character editor that changes the same things.
+The install check verifies the plugin file. To check the actual swap, load a scene as Lucia and look for Mandy. If the model stays the same, check `protagonist-swap.log` beside the plugin and consult [Mandy Love's notes](https://github.com/UnrisenWeaver/mandy-love-vodka). Avoid running the full Protagonist Swap Mod or another character editor alongside it.
 
 ## Install the story plugin
 

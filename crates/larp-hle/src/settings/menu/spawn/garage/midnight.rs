@@ -17,6 +17,8 @@ pub(super) const CUSTOMS: &[Special] = &[
     Special("Ice Machine", "thrax", [1,6,5,2,3], "Harbor Grey and blue on split rims. White light and cyan glass."),
     Special("Pink Noise", "nightblade2", [8,5,0,0,0], "Deep blue trim on pink paint. A cruiser that keeps its original motorcycle fittings."),
     Special("Blue Note", "fcr", [5,3,0,0,0], "Midnight blue and gold on a cafe bike with factory rims."),
+    Special("Manchez / Supermoto", "manchez", [5,3,0,0,0], "Navy and gold with Streamlines graphics, custom bars, dropped mirrors and a high guard. Factory tires."),
+    Special("Sanchez / Supermoto", "sanchez", [6,1,0,0,0], "Blue and silver with Signature graphics, padded bars, dropped mirrors and extended handguards. Factory tires."),
 ];
 
 // (Skyline and the other movie cars are available through individual bays.)
@@ -25,6 +27,7 @@ const SHOWS: &[(&str, [usize; 3])] = &[
     ("Ocean Drive", [3,4,5]),
     ("Burnout club", [6,2,8]),
     ("The night shift", [10,9,1]),
+    ("Supermoto club", [12,11,13]),
 ];
 const BAY: [&str; 3] = ["Left", "Center", "Right"];
 const CHANGE: &str = "Clear the parked display before editing this lineup.";
@@ -48,7 +51,7 @@ impl Build {
 
 pub(super) fn finish(mut ride: Build, i: usize) -> Build {
     for (slot, part) in [0, 7, 1, 2, 3].into_iter().zip(CUSTOMS[i].2) {
-        // Keep non-paint parts on bikes. The last two designs are color pairs.
+        // Keep non-paint parts on bikes. Bike finishes are color pairs.
         if matches!(slot, 0 | 7) || (part != 0 && !matches!(ride.model.group, "Motorcycles" | "Bicycles & scooters")) {
             ride.set(slot, part);
         }
@@ -281,7 +284,7 @@ impl Garage {
                     let c = cars[at-1];
                     format!("{} / {} / {}. Browse saved builds, Customs and movie cars. Confirm to keep this bay.", c.model.name, c.finish(), c.grade())
                 }
-                4 => "Preview four themed trios. Confirm to replace the three bays together.".into(),
+                4 => "Preview a lineup. Confirm to replace all three bays together.".into(),
                 5 => "Clear only empty display vehicles. Leave the cars before clearing them.".into(),
                 _ => "Return to the Garage. The display remains in place.".into(),
             },

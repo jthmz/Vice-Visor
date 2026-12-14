@@ -324,10 +324,10 @@ pub(super) const MODELS: &[Model] = &[
     model(4, "Snakes", "Eastern diamondback", "crr_snake_rattlediamondbackeastern_m_00", 0xDA41_6CD9_6220_4047),
     model(4, "Snakes", "Florida cottonmouth", "crr_snake_cottonmouthflorida_m_00", 0x00B0_08B1_5630_F9F8),
 
-    model(4, "Checkout crew", "Domestic cat", "crm_cat_domestic_m_00", 0x4E96_EEC0_08E8_4A97),
+    model(4, "Checkout crew", "American shorthair", "crm_cat_shorthairamerican_m_00", 0xE691_75F2_00B5_51C1),
     model(4, "Checkout crew", "Chihuahua", "crm_dog_chihuahua_m_00", 0x4CEF_56F7_4A60_D46A),
     model(4, "Checkout crew", "French bulldog", "crm_dog_bulldogfrench_m_00", 0xC968_E544_7A26_CB76),
-    model(4, "Checkout crew", "Dachshund", "crm_dog_dachshund_m_00", 0x5FA0_31C3_89DF_74AD),
+    model(4, "Checkout crew", "Maltese", "crm_dog_maltese_m_00", 0xEB46_F305_5CFC_D3B6),
 
     model(4, "Night shift", "Eastern cottontail", "crm_rabbit_cottontaileastern_m_00", 0x1140_7CE8_4A6C_4684),
     model(4, "Night shift", "Nine-banded armadillo", "crm_armadillo_ninebanded_m_00", 0xB2C7_7AE9_4D15_791C),
@@ -341,7 +341,7 @@ pub(super) const MODELS: &[Model] = &[
 
     model(4, "Sunny side", "Green iguana", "crr_iguana_green_m_00", 0xF5AF_AB9D_3DC3_D199),
     model(4, "Sunny side", "White-headed capuchin", "crm_monkey_capuchinwhiteheaded_m_00", 0xC24C_B529_9FDF_7046),
-    model(4, "Sunny side", "Alpine goat", "crm_goat_alpine_m_00", 0x00DA_84A5_90E3_0D7C),
+    model(4, "Sunny side", "Alpine goat", "crm_goat_alpine_f_00", 0xCAFD_9090_0985_BFF8),
     model(4, "Sunny side", "White-tailed deer", "crm_deer_whitetailed_m_00", 0x7527_005B_005C_813E),
 ];
 

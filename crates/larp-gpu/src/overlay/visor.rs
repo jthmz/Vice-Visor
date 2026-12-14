@@ -452,6 +452,27 @@ impl<'a> Menu<'a> {
                 art::scene(c, style, subject);
             }
             c.ring(620, 146, 314, 391, 12, style.wordmark(), style.dusk);
+            let spec = |column| {
+                self.intro
+                    .spans
+                    .iter()
+                    .find(|s| s.column == column)
+                    .map(|s| s.text.as_str())
+            };
+            // Keep the model silhouette unobstructed. Catalog badges sit in
+            // the sky, with the selected placement just below the name.
+            if let Some(class) = spec(96) {
+                for (label, right) in [(class, false), (spec(97).unwrap_or(""), true)] {
+                    if label.is_empty() {
+                        continue;
+                    }
+                    let label = if right { format!("KIT  /  {label}") } else { label.to_uppercase() };
+                    let width = (c.measure(&label, 12, 700) + 18).min(142);
+                    let x = if right { 922 - width } else { 632 };
+                    c.tile(x, 157, width, 24, 6, p.bg);
+                    c.text(&label, x, 157, width, 24, 12, 700, p.accent, CENTER);
+                }
+            }
             let title_size = (16..=24)
                 .rev()
                 .find(|&size| c.measure(label, size, 700) <= 276)
@@ -460,28 +481,29 @@ impl<'a> Menu<'a> {
             let about = about.trim();
             // The action and value also appear on the active row. Prefer
             // the complete instructions to repeating them in the sidebar.
+            let detail = spec(98).filter(|_| c.wrapped_height(about, 278, 14) <= 86);
+            let inset = if let Some(info) = detail {
+                let size = (12..=14).rev().find(|&n| c.measure(info, n, 600) <= 278).unwrap_or(12);
+                c.text(info, 638, 365, 278, 21, size, 600, p.accent, LEFT);
+                21
+            } else {
+                0
+            };
             let mut font = 16;
-            while font > 14 && c.wrapped_height(about, 278, font) > 107 {
+            while font > 14 && c.wrapped_height(about, 278, font) > 107 - inset {
                 font -= 1;
             }
-            let show_action = c.wrapped_height(about, 278, font) <= 107;
-            let room = if show_action { 107 } else { 156 };
-            c.text(about, 638, 370, 278, room, font, 400, p.fg_muted, WRAP);
+            let show_action = c.wrapped_height(about, 278, font) <= 107 - inset;
+            let room = if show_action { 107 - inset } else { 156 };
+            c.text(about, 638, 370 + inset, 278, room, font, 400, p.fg_muted, WRAP);
             if !show_action {
                 return;
             }
             // The selected row already gives the action. A build can use
             // this space for the three settings sent by the Garage instead.
-            let spec = |column| {
-                self.intro
-                    .spans
-                    .iter()
-                    .find(|s| s.column == column)
-                    .map(|s| s.text.as_str())
-            };
             if let (Some(power), Some(rims), Some(lamps)) = (spec(80), spec(81), spec(82)) {
                 for (x, w, key, setting) in [
-                    (636, 65, "POWER", power),
+                    (636, 65, "ACCEL", power),
                     (705, 142, "RIMS", rims),
                     (851, 67, "LIGHTS", lamps),
                 ] {

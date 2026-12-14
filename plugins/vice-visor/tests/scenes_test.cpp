@@ -35,7 +35,7 @@ struct Entry {
     uint64_t key = 0;
     Vector3 at{};
     bool car = false, occupied = false, protected_ped = false, mission = false;
-    bool visible = false, ready = true, held = false;
+    bool visible = false, ready = true, held = false, pending = false;
     int passengers = 0;
     float speed = 0, heading = 0;
 };
@@ -46,6 +46,7 @@ struct Game {
     unsigned ped_latency = 0;
     bool reject_ped = false;
     bool occupied = false, refuse_delete = false, restored = true, is_ped = true;
+    bool defer_vehicle_delete = false;
     unsigned spawns = 0, deletes = 0, probes = 0, releases = 0, restores = 0;
     unsigned waits = 0, requests = 0;
     Vector3 origin{10, 15, 6, 0};
@@ -73,14 +74,20 @@ struct Game {
         CHECK(copy != me && copy != joe);
         ++deletes;
         copy = {};
-        if (!refuse_delete) item.ref = {};
+        if (refuse_delete) return;
+        if (car && defer_vehicle_delete) item.pending = true;
+        else item.ref = {};
     }
 } game;
 
 // Native booleans may include stale high bytes.
 int flag(bool b) { return b ? 0x101 : 0x100; }
 uint64_t GetTickCount64() { return game.now; }
-void scriptWait(unsigned t) { ++game.waits; game.now += t ? t : 16; }
+void scriptWait(unsigned t) {
+    ++game.waits;
+    game.now += t ? t : 16;
+    for (auto& slot : game.slots) if (slot.pending && t >= 100) slot = {};
+}
 bool nativeExists(uint64_t id) { return game.unavailable != id; }
 void logLine(const char*) {}
 Ped local_player() { return game.me; }
@@ -118,8 +125,13 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3, Any height, Any) {
     *reinterpret_cast<float*>(height) = 5.f;
     return flag(true);
 }
-int IS_POSITION_OCCUPIED(Vector3, float radius, int, int cars, int peds, int, int, Ped p, int) {
+int IS_POSITION_OCCUPIED(Vector3 at, float radius, int, int cars, int peds, int, int, Ped p, int) {
     CHECK(radius > 0 && p == game.me && cars && peds);
+    // Simulate a parked coupe's bounding sphere, including the previous bay.
+    for (const auto& e : game.slots) {
+        if (!e.ref.valid() || !e.car) continue;
+        if (std::hypot(at.x - e.at.x, at.y - e.at.y) < radius + 2.8f) return flag(true);
+    }
     return flag(game.occupied);
 }
 }
@@ -219,25 +231,40 @@ void garage() {
     CHECK(x.send(41, coupe, 0) == 1);
     CHECK(x.send(41, coupe, 1) == 1);
     CHECK(x.scenes.room.bays() == 7 && !game.deletes);
-    CHECK(game.slots[2].at.x == 15 && game.slots[3].at.x == 5 && game.slots[4].at.x == 10);
+    CHECK(game.slots[2].at.x == 16.25f && game.slots[3].at.x == 3.75f && game.slots[4].at.x == 10);
     CHECK(game.slots[4].heading == scene::pi && game.slots[3].at.y == 23);
     game.slots[2].occupied = true;
     game.slots[3].passengers = 1;
     game.slots[4].speed = 5;
-    CHECK(x.send(42) == 25 && game.deletes == 0);
+    CHECK(x.send(42) == 25 && game.deletes == 0 && !game.waits);
     game.slots[4].at.x += 6.f; // Taken for a drive.
     game.slots[2].occupied = false;
     game.slots[3].passengers = 0;
-    CHECK(x.send(42) == 1 && game.deletes == 2 && !x.scenes.room.bays());
+    CHECK(x.send(42) == 1 && game.deletes == 2 && !x.scenes.room.bays() && !game.waits);
     CHECK(game.slots[4].ref.valid());
     game.restored = false;
     CHECK(x.send(41, coupe, 0, 7) == 9 && x.scenes.room.bays() == 1);
     game.origin.y += 100;
     CHECK(x.send(41, coupe, 1) == 24);
     game.slots[5].mission = true;
-    CHECK(x.send(42) == 25 && game.deletes == 2);
+    CHECK(x.send(42) == 25 && game.deletes == 2 && !game.waits);
     game.slots[5].key ^= 1ull << 56;
     CHECK(x.send(42) == 1 && game.deletes == 2);
+
+    // Two delayed deletions share one wait. The last car has a driver.
+    Run delayed;
+    for (unsigned i = 0; i < 3; ++i) CHECK(delayed.send(41, coupe, i) == 1);
+    game.defer_vehicle_delete = true;
+    game.slots[4].occupied = true;
+    CHECK(delayed.send(42) == 25 && game.deletes == 2 && game.waits == 1);
+    CHECK(delayed.scenes.room.bays() == 4 && game.slots[4].ref.valid());
+    game.slots[4].occupied = false;
+    game.refuse_delete = true;
+    CHECK(delayed.send(42) == 25 && game.deletes == 3 && game.waits == 2);
+    CHECK(delayed.scenes.room.bays() == 4 && game.slots[4].ref.valid());
+    game.refuse_delete = false;
+    CHECK(delayed.send(42) == 1 && game.deletes == 4 && game.waits == 3);
+    CHECK(!delayed.scenes.room.bays());
 }
 
 void malformed() {
@@ -298,7 +325,14 @@ void all_waves() {
                         CHECK(wave.remaining() == n - 1 - i && wave.live() == i + 1);
                         const auto& animal = game.slots[i + 2];
                         CHECK(animal.visible && animal.held && animal.key == animal_keys[groups[pick] + i % 4]);
-                        const float expected = scene::pi * (1.f - 2.f * i / n);
+                        const float expected = n == 2 ? scene::pi * (i ? 6.f : 8.f) / 7.f
+                                                      : scene::pi * (1.f - 2.f * i / n);
+                        if (n == 2) {
+                            const float dx = animal.at.x - game.origin.x;
+                            const float dy = animal.at.y - game.origin.y;
+                            CHECK(dy > 0.f && (i ? dx > 0.f : dx < 0.f));
+                            CHECK(std::fabs(std::hypot(dx, dy) - (outside ? 6.f : 2.5f)) < .00001f);
+                        }
                         CHECK(std::fabs(animal.heading - expected) < .00001f);
                         CHECK(animal.at.z == (outside ? 5.f : 6.f));
                         x.advance(50);

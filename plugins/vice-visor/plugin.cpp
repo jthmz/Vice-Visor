@@ -91,7 +91,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
     }
     if (r.flags) return 5;
     if (r.op >= 32 && r.op <= 36) return vitals.apply(r.op, r.value, p);
-    if (r.op == 37 || r.op == 38) return player_inventory(r.op, r.value, p);
+    if (r.op >= 37 && r.op <= 39) return player_inventory(r.op, r.value, p);
     return controls.apply(r.op, r.value, p);
 }
 

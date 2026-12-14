@@ -36,6 +36,8 @@ struct Scene {
     unsigned cleaned = 0;
     int count = 0;
     uint32_t part = 0;
+    uint64_t model = 0;
+    bool can_read_model = true;
     Hash weather = 0;
     std::vector<Rate> rates;
     std::vector<uint32_t> parts;
@@ -98,6 +100,16 @@ int getVehicleParts(Vehicle v, uint32_t* out, int cap) {
     scene.check_car(v); CHECK(cap > 0);
     out[0] = scene.part;
     return scene.count;
+}
+bool nativeExists(uint64_t hash) {
+    CHECK(hash == 0x6DEF2C9A2589560Cull);
+    return scene.can_read_model;
+}
+namespace vh {
+template<class T> T invoke(uint64_t hash, Vehicle car) {
+    CHECK(nativeExists(hash) && car == scene.ride);
+    return static_cast<T>(scene.model);
+}
 }
 namespace CLOCK {
 void SET_CLOCK_TIME(int hour, int minute, int second, bool flag) {
@@ -187,6 +199,37 @@ void garage() {
     c.tick(joe);
     CHECK(!c.active());
     scene.last_rate(coupe, 1.f);
+}
+
+void model_trim() {
+    scene = {};
+    Controls c;
+    scene.ride = coupe;
+    constexpr auto kit = Controls::body_kit;
+    constexpr uint64_t elegy = 0xD3A19CECE719C563ull;
+    scene.model = static_cast<uint32_t>(elegy); // Matching low bits are insufficient.
+    CHECK(!c.restore(joe, coupe, kit) && scene.parts.empty());
+    scene.model = elegy;
+    scene.can_read_model = false;
+    CHECK(!c.restore(joe, coupe, kit) && scene.parts.empty());
+    scene.can_read_model = true;
+    CHECK(c.restore(joe, coupe, 0x9a307121u));
+    CHECK(scene.parts.size() == 10 && scene.parts[5] == 0xD129E425 && scene.parts[6] == 0x9EF04B6F);
+    CHECK(scene.lights == 3 && c.power_multiplier() == 5);
+    CHECK(c.apply(14, 0, joe) == 1 && scene.lights == 0);
+    Vehicle v{};
+    uint32_t style{};
+    CHECK(c.capture(joe, v, style) == 1 && style == 0x99307121u);
+    for (const auto model : {0x502184DCCEADEC47ull, 0x10D323D555AC74DBull}) {
+        scene.model = model;
+        scene.parts.clear();
+        CHECK(c.restore(joe, coupe, kit));
+        CHECK(scene.parts.size() == 6);
+        CHECK(scene.parts.front() == (model == 0x502184DCCEADEC47ull ? 0x7EFE43E3u : 0xBFF232EFu));
+    }
+    scene.allow_parts = false;
+    CHECK(!c.restore(joe, coupe, kit));
+    CHECK(c.capture(joe, v, style) == 1 && !(style & kit));
 }
 
 void factory_wheel_positions() {
@@ -426,6 +469,7 @@ void reset_and_transitions() {
 int main() {
     reject_bad_commands();
     garage();
+    model_trim();
     factory_wheel_positions();
     parked_power();
     bound_power_to_live_rides();
@@ -433,5 +477,5 @@ int main() {
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 9 groups passed, including factory wheel positions and parked power.");
+    std::puts("Vice Visor offline controls: 10 groups passed, including body kits, factory wheel positions and parked power.");
 }

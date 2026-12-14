@@ -8,6 +8,9 @@ namespace visor {
 // Keep these one-based choices in sync with garage.rs. Zero leaves a slot
 // alone. Saved files never supply raw part IDs to ViceHook.
 struct Controls {
+    // Bit 27 is independent of the headlight setting. All prior valid
+    // styles have this bit clear. Field 4 remains entirely retired.
+    static constexpr uint32_t body_kit = 1u << 27;
     static constexpr uint32_t ops[] = {12, 15, 16, 17, 18, 13, 14, 19};
     static constexpr uint32_t sizes[] = {9, 6, 4, 8, 14, 3, 2, 9};
     static constexpr uint32_t parts[8][14] = {
@@ -24,6 +27,7 @@ struct Controls {
     };
 
     static bool valid_style(uint32_t style) {
+        style &= ~body_kit;
         for (auto n : sizes) {
             if ((style & 15) > n) return false;
             style >>= 4;
@@ -63,10 +67,11 @@ struct Controls {
         bool complete = true;
         constexpr unsigned order[] = {0, 7, 1, 2, 3, 6, 5};
         for (unsigned field : order) {
-            const unsigned n = (style >> (4 * field)) & 15;
+            const unsigned n = ((style & ~body_kit) >> (4 * field)) & 15;
             if (!n) continue;
             if (!apply_field(p, car, field, n - 1)) complete = false;
         }
+        if ((style & body_kit) && !fit_body(car)) complete = false;
         return complete;
     }
 
@@ -148,9 +153,59 @@ struct Controls {
 private:
     Vehicle tracked_{};
     uint32_t look_ = 0;
+    bool fit_body(Vehicle car) {
+        // Model-specific cosmetic items, checked against both Kerosene
+        // fa6cc9a/data/vehicle_{model_parts,parts}.txt (MIT, Xbox 1.0.2.1).
+        // No wheel layouts, tire presets, untrusted part IDs or whole kits.
+        // Read the *actual* vehicle key, never a 32-bit hash or a menu label.
+        constexpr uint64_t get_model = 0x6DEF2C9A2589560Cull;
+        if (!live_vehicle(car) || !nativeExists(get_model)) return false;
+        const auto model = vh::invoke<uint64_t>(get_model, car);
+        struct Trim { uint64_t model; uint32_t items[6]; };
+        static constexpr Trim trims[] = {
+            // Elegy: twin stripe, race wing, street splitter, skirts, tuner exhaust.
+            {0xD3A19CECE719C563ull, {0xD129E425, 0x9EF04B6F, 0xEBB33006, 0x9D331A30, 0x11B61978}},
+            // Penumbra FF: side stripe, performance wing, vents, splitter, skirts.
+            {0xAB82B7E169E2278Eull, {0xCF62E852, 0x5E9BC822, 0xB243E129, 0x54CBDBDC, 0x45C77427}},
+            // Gauntlet Custom: tall blower and twin square exhaust tips.
+            {0x89A0FB6C8537830Eull, {0xDD647D5A, 0x50F9DFA9}},
+            // Futo: Tokyo Street Racer, GT wing, retro splitter, street exhaust.
+            {0x4C4015FEB328AF2Cull, {0x3B5AE6CB, 0xF7429BDC, 0xB894FE0C, 0xFFF1EEF1}},
+            // Penumbra: side stripe, vents, race wing, roof scoop and skirts.
+            {0xF213540D1A44A7F7ull, {0x0AE71521, 0x520A9F23, 0x6CF492B7, 0xCDB57463, 0x610AD45B}},
+            // Dominator Classic: twin stripe, side pipes, curved splitter and lip.
+            {0x5C47104599AA0B25ull, {0xA3DBC2C4, 0xFD55D8B8, 0xE377CA6E, 0xCF32F610}},
+            // Ruiner: smoothed wing, body splitter, skirts and diffuser.
+            {0xFD7543F31248CA3Aull, {0xB7F4A204, 0xD8151260, 0xA04EA9B9, 0x9DA8D411}},
+            // Infernus: retro wing, retro diffuser and low splitter.
+            {0x541613F9417C82BAull, {0xD93DC30C, 0x9C09EB4F, 0x0E5F3D22}},
+            // Coquette: wide stripe, side pipes and curved splitter.
+            {0xD71B36A1BD18A62Cull, {0xC0B0C672, 0xB04692F2, 0x8EE42DEB}},
+            // Comet Retro: classic stripe and matching whaletail pieces.
+            {0xD13C87879EDBAE35ull, {0x7987B095, 0x3F8F812B, 0xEAD43DD5, 0x67E3C6A3}},
+            // Carbon RS: Driftline, race screen, sport seat and mirrors.
+            {0x736D06980A834213ull, {0x410D1A61, 0xCFB79890, 0xAF040AB8, 0x744A525F}},
+            // Manchez: Streamlines, handguards, bars, mirrors, high guard and seat.
+            {0x502184DCCEADEC47ull, {0x7EFE43E3, 0x07B6D2EC, 0xC4889506, 0xC6284551, 0x4F063BB3, 0x0C7CDD23}},
+            // Sanchez: Signature, handguards, bars, mirrors, high guard and seat.
+            {0x10D323D555AC74DBull, {0xBFF232EF, 0x0076F84C, 0x814A18BA, 0xF13164D0, 0x13EAB9B9, 0x929BA26B}},
+        };
+        for (const auto& trim : trims) {
+            if (trim.model != model) continue;
+            bool complete = true;
+            for (const auto id : trim.items)
+                if (id && !addVehiclePart(car, id)) complete = false;
+            // Retain the option on a capture of this build only if every
+            // part was accepted. The SDK can expand a part into components.
+            if (tracked_ != car) { tracked_ = car; look_ = 0; }
+            look_ = (look_ & ~body_kit) | (complete ? body_kit : 0u);
+            return complete;
+        }
+        return false;
+    }
     static void set_slot(uint32_t& style, unsigned field, unsigned n) {
         const unsigned shift = 4 * field;
-        style = (style & ~(15u << shift)) | (n << shift);
+        style = (style & ~((15u << shift) & ~body_kit)) | (n << shift);
     }
     static int find_field(uint32_t op) {
         for (int i = 0; i < 8; ++i) if (ops[i] == op) return i;

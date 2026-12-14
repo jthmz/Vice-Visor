@@ -2,6 +2,7 @@
 //! save boundary. Names, vehicle handles and game assets never go to disk.
 use super::*;
 mod midnight;
+mod specs;
 use midnight::*;
 
 pub(super) fn custom(index: usize) -> Option<(Model, u32)> {
@@ -83,7 +84,10 @@ pub(super) const ORDER: [usize; 7] = [0, 7, 1, 2, 3, 5, 6];
 const FINISH: usize = 2 + ORDER.len();
 const RANDOM: usize = FINISH + 1;
 const ASSIGN: usize = RANDOM + 1;
-const REMOVE: usize = ASSIGN + 1;
+const BODY: usize = ASSIGN + 1;
+// Bit 27 was never a legal light choice. Carry model trim independently of
+// the three lighting values, without using the retired wheel-position slot.
+const KIT: u32 = 1 << 27;
 const SAVED: usize = 6;
 pub(super) const TIPS: [&str; 8] = [
     "The illustration previews approximate colors. The actual finish depends on the vehicle and light.",
@@ -102,9 +106,36 @@ struct Build {
     style: u32,
 }
 impl Build {
+    fn available_kit(self) -> Option<&'static str> {
+        Some(match self.model.code {
+            "elegy" => "Twin stripe",
+            "penumbraff" => "Side stripe",
+            "gauntlet5" => "Tall blower",
+            "futo" => "Tokyo racer",
+            "penumbra" => "Street aero",
+            "dominatorclassic" => "Side pipes",
+            "ruiner" => "Night watch",
+            "infernus2" => "Retro wing",
+            "coquette2" => "Endurance",
+            "cometretro" => "Whaletail",
+            "carbonrs" => "Driftline",
+            "manchez" | "sanchez" => "Supermoto",
+            _ => return None,
+        })
+    }
+    fn kit(self) -> Option<&'static str> {
+        if self.style & KIT == 0 { return None; }
+        self.available_kit()
+    }
+    fn remove_row(self) -> usize {
+        BODY + usize::from(self.available_kit().is_some())
+    }
     fn checked(key: u64, style: u32) -> Option<Self> {
         let model = *MODELS.iter().find(|m| m.kind == 1 && m.key == key)?;
         let b = Self { model, style };
+        if style & KIT != 0 && b.available_kit().is_none() {
+            return None;
+        }
         FIELDS
             .iter()
             .enumerate()
@@ -112,11 +143,12 @@ impl Build {
             .then_some(b)
     }
     fn slot(self, i: usize) -> usize {
-        ((self.style >> (4 * i)) & 15) as usize
+        (((self.style & !KIT) >> (4 * i)) & 15) as usize
     }
     fn set(&mut self, i: usize, n: usize) {
         debug_assert!(n <= FIELDS[i].2.len());
-        self.style = (self.style & !(15 << (4 * i))) | (n as u32) << (4 * i);
+        let mask = (15 << (4 * i)) & !KIT;
+        self.style = (self.style & !mask) | (n as u32) << (4 * i);
     }
     fn part(self, i: usize) -> &'static str {
         self.slot(i)
@@ -165,24 +197,28 @@ impl Special {
         }
         b.set(5, 3); // Quick 5x, only active in the driver's seat.
         b.set(6, 2); // Headlights on.
+        if b.available_kit().is_some() {
+            b.style |= KIT;
+        }
         Some(b)
     }
 }
-// Original two-tone designs using the game's catalog, without movie decals.
+// The game supplies the base vehicle and its own per-model trim options.
+// Names are references for original builds. No imported film assets.
 #[rustfmt::skip]
 pub(super) const FILMS:&[Special]=&[
-    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"A Fast & Furious tribute. Harbor Grey with deep Met Blue on an Elegy, blue underglow and race rims."),
-    Special("Supra / Solar Flare","penumbraff",[3,2,2,4,6],"Gold and mahogany with green neon. A street-racing tribute on the Penumbra FF."),
-    Special("Charger / Midnight Run","gauntlet5",[5,1,4,2,4],"Deep navy muscle with smoke glass and white neon, inspired by the Fast & Furious Charger."),
-    Special("Tokyo / Drift Signal","futo",[7,8,6,3,3],"Violet and pink for a midnight drift through the city."),
-    Special("Eclipse / Lime Wire","penumbra",[4,5,2,4,7],"A green street coupe with navy accents and green neon."),
-    Special("Eleanor / Steel Shadow","dominatorclassic",[1,5,3,2,1],"Silver-grey with dark blue trim and six-spoke rims."),
-    Special("Knight / Night Watch","ruiner",[5,2,4,3,3],"A dark retro coupe with mahogany trim, deep tint and pink underglow."),
-    Special("Vice / Ocean Drive","infernus2",[8,7,5,1,6],"A coastal supercar with cyan glass and a pink and violet finish."),
-    Special("Le Mans / Gold Line","coquette2",[6,3,1,2,4],"Harbor Blue meets racing yellow on a classic sports car."),
-    Special("Outrun / After Hours","cometretro",[7,6,2,3,8],"A two-tone Comet with wire rims, smoke glass and hot pink underglow."),
-    Special("Neon / Night Rider","carbonrs",[5,6,0,0,0],"A two-tone sport bike. Only supported paint surfaces change."),
-    Special("Desert / Dust Devil","sanchez",[3,8,0,0,0],"A bright trail motorcycle with a gold and pink finish.")
+    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"Silver-blue Elegy with twin stripes, a tall race wing, street splitter, side skirts and tuner exhaust."),
+    Special("Supra / Solar Flare","penumbraff",[3,1,1,0,4],"A gold Penumbra FF with a side stripe, vented hood, performance wing and five-spoke rims."),
+    Special("Charger / Midnight Run","gauntlet5",[5,5,2,0,4],"A tall triple blower and dual square exhausts on a 1969 Gauntlet Custom. Deep navy paint, no added neon."),
+    Special("Tokyo / Drift Signal","futo",[7,8,2,3,3],"A Tokyo Street Racer graphic, GT wing, retro splitter and street exhaust on the Futo."),
+    Special("Eclipse / Lime Wire","penumbra",[4,5,1,4,7],"Green Penumbra with a side stripe, vented hood, roof scoop, race skirts and wing."),
+    Special("Eleanor / Steel Shadow","dominatorclassic",[1,5,1,0,4],"Silver-grey with twin stripes, side pipes, a curved splitter and a low rear spoiler."),
+    Special("Knight / Night Watch","ruiner",[5,5,4,0,3],"Dark navy Ruiner. Smoothed wing, body splitter, deep tint and a rear diffuser."),
+    Special("Vice / Ocean Drive","infernus2",[1,1,1,0,6],"Pearl-grey Infernus with a retro wing, diffuser and street splitter."),
+    Special("Le Mans / Gold Line","coquette2",[6,3,1,0,4],"Harbor Blue and yellow on a 1964 Coquette. Wide stripe, side pipes and a curved splitter."),
+    Special("Outrun / After Hours","cometretro",[7,6,2,3,8],"A classic stripe and a three-piece whaletail on a violet Comet Retro."),
+    Special("Neon / Night Rider","carbonrs",[5,6,0,0,0],"Driftline graphics, sport seat, race screen and aggressive mirrors on a two-tone Carbon RS."),
+    Special("Desert / Dust Devil","sanchez",[3,8,0,0,0],"High front guard, padded bars and Signature graphics on a gold and pink Sanchez.")
 ];
 
 #[derive(Clone, Default)]
@@ -425,6 +461,9 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
                     .map_or(Tone::Value, |id| Tone::Rgb(RGB[id]));
                 spans.push(span(90 + index as u16, car.model.name, tone(0)));
                 spans.push(span(93 + index as u16, car.model.group, tone(7)));
+                if let Some(kit) = car.kit() {
+                    spans.push(span(101 + index as u16, kit, Tone::Dim));
+                }
             }
         }
     }
@@ -452,6 +491,7 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
     }
     if let Some(build) = ride {
         group = build.model.group;
+        specs::describe(spans, build, b, s.menu.page == SPAWN);
         for (i, value) in build.specs().into_iter().enumerate() {
             spans.push(span(80 + i as u16, value, Tone::Dim));
         }
@@ -545,7 +585,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         View::Movies => FILMS.len(),
         View::Customs => CUSTOMS.len(),
         View::Dream => 7,
-        View::Studio(_, slot) => REMOVE + usize::from(slot.is_some()),
+        View::Studio(build, slot) => build.remove_row() + usize::from(slot.is_some()),
     };
     if a & BACK != 0 {
         match view {
@@ -609,7 +649,10 @@ pub(super) fn act(s: &mut State, a: u32) {
             RANDOM => g.edit = Some(Edit::Remix(remix(ride, ride))),
             ASSIGN if ride.displayable() => g.edit = Some(Edit::Assign(1)),
             ASSIGN => s.menu.note = Some("Choose a road car or motorcycle for the display.".into()),
-            REMOVE if index.is_some() => g.edit = Some(Edit::Delete),
+            BODY if ride.available_kit().is_some() => {
+                g.view = View::Studio(Build { style: ride.style ^ KIT, ..ride }, index);
+            }
+            n if n == ride.remove_row() && index.is_some() => g.edit = Some(Edit::Delete),
             _ => {}
         },
     }
@@ -661,7 +704,7 @@ pub(super) fn show(s: &State) {
                 ));
             }
             help=match at{
-                0=>"Explore 12 original builds. Mix finishes, try a random design or send your favorite to a showroom bay.",
+                0=>"Try a supermoto Manchez or Sanchez, mix finishes or send your favorite to a showroom bay.",
                 1=>"Pick three builds. Stand in a wide, empty lot and open your own walkable display. Take any car out for a drive.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
                 3=>"Preview six palettes with the arrows. Confirm to keep one on this PC.",
@@ -727,6 +770,9 @@ pub(super) fn show(s: &State) {
                 ));
             }
             g.studio_rows(ride, &mut rows);
+            if ride.available_kit().is_some() {
+                rows.push(("Body kit".into(), ride.kit().unwrap_or("Factory").into(), "toggle"));
+            }
             if slot.is_some() {
                 rows.push((
                     "Remove from Garage".into(),
@@ -743,7 +789,11 @@ pub(super) fn show(s: &State) {
                     FINISH=>"Preview a complete color treatment. Confirm to apply it to this design. Power and headlights stay as set.".into(),
                     RANDOM=>"Roll a new finish with the arrows. Confirm to keep it on this draft. Back cancels the preview.".into(),
                     ASSIGN=>g.assignment_help(),
-                    REMOVE=>"Remove this design without touching a live vehicle.".into(),
+                    BODY if ride.available_kit().is_some()=>format!(
+                        "Press Enter to switch between {} and factory trim for the next spawn. Keeps factory wheel positions.",
+                        ride.available_kit().unwrap()
+                    ),
+                    n if n == ride.remove_row()=>"Remove this design without touching a live vehicle.".into(),
                     _=>TIPS[ORDER[at-2]].into()
                 }
             }
@@ -843,6 +893,27 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
 mod tests {
     use super::*;
     #[test]
+    fn trim_is_model_specific_and_independent_of_power_lights_and_wheels() {
+        assert!(FILMS.iter().all(|film| film.build().unwrap().kit().is_some()));
+        let stock = Build::checked(CUSTOMS[0].build().unwrap().model.key, 0x82307367).unwrap();
+        assert!(Build::checked(stock.model.key, stock.style | KIT).is_none());
+        let old = Collection::decode("garage-v1 Coast\nelegy 92307121\n").unwrap();
+        assert_eq!(old.cars[0].kit(), None);
+        for (name, style) in [("manchez", 0x3a300005), ("sanchez", 0x1a300006)] {
+            let mut bike = CUSTOMS.iter().find(|x| x.1 == name).unwrap().build().unwrap();
+            assert_eq!(bike.kit(), Some("Supermoto"));
+            assert_eq!(bike.spawn_style(), style);
+            assert_eq!(bike.specs(), ["5x", "Factory", "On"]);
+            assert_eq!(Build::checked(bike.model.key, style), Some(bike));
+            for light in 0..=2 {
+                bike.set(6, light);
+                assert_eq!(bike.slot(6), light);
+                assert_eq!(bike.kit(), Some("Supermoto"));
+                assert_eq!(bike.spawn_style() & 0x000f_ffff, style & 0x000f_ffff);
+            }
+        }
+    }
+    #[test]
     fn presets_and_saved_styles_roundtrip() {
         let c = Collection {
             theme: 3,
@@ -851,7 +922,7 @@ mod tests {
         let copy = Collection::decode(&c.encode()).unwrap();
         assert_eq!(copy.theme, 3);
         assert_eq!(copy.cars, c.cars);
-        assert_eq!(copy.cars[0].style, 0x92307121);
+        assert_eq!(copy.cars[0].style, 0x9a307121);
         assert_eq!(copy.cars[0].specs(), ["5x", "Race Sport", "On"]);
         assert!(copy.cars.iter().all(|c| c.slot(5) == 3 && c.slot(6) == 2 && c.slot(4) == 0));
         let old = Collection::decode("garage-v1 Coast\nelegy 600e7121\n").unwrap();

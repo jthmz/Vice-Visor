@@ -48,7 +48,12 @@ if ($BuildOnly) {
     if ($OutputDirectory) { throw 'Use -OutputDirectory only with -BuildOnly.' }
     $destination = Join-Path $env:LOCALAPPDATA 'ViceVisor'
     $homeDir = Join-Path $env:LOCALAPPDATA 'AmericasLauncher'
-    $release = Join-Path $homeDir 'sources\vodka\target\release'
+    $privateRuntime = Join-Path $destination 'runtime'
+    $release = if ([IO.File]::Exists((Join-Path $privateRuntime 'vice-visor-local.txt'))) {
+        $privateRuntime
+    } else {
+        Join-Path $homeDir 'sources\vodka\target\release'
+    }
     foreach ($file in @('vodka.exe', 'mods\ViceVisor.asi', 'mods\ViceHook.dll')) {
         if (-not [IO.File]::Exists((Join-Path $release $file))) {
             throw "Install $file under $release before installing this shortcut."

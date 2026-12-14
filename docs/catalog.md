@@ -54,7 +54,7 @@ For a first sighting, try an **American alligator** near the water or a **Florid
 | Wild cats | Bengal tiger, black panther, Florida bobcat, Florida panther |
 | Wild mammals | American black bear, coyote, polar bear, wild boar |
 | Snakes | Burmese python, Eastern coral snake, Eastern diamondback, Florida cottonmouth |
-| Checkout crew | Domestic cat, Chihuahua, French bulldog, dachshund |
+| Checkout crew | American shorthair, Chihuahua, French bulldog, Maltese |
 | Night shift | Eastern cottontail, nine-banded armadillo, northern raccoon, Virginia opossum |
 | Bird parade | Leghorn chicken, Pekin duck, Canada goose, American flamingo |
 | Sunny side | Green iguana, white-headed capuchin, Alpine goat, white-tailed deer |

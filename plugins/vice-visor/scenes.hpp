@@ -43,6 +43,8 @@ inline bool free_space(Ped p, Vector3 at, float radius) {
            !(MISC::IS_POSITION_OCCUPIED(at, radius, FALSE, TRUE, TRUE, FALSE, FALSE, p, FALSE) & 0xff);
 }
 
+enum class Removal { gone, blocked, pending };
+
 struct Owned {
     Entity ref{};
     uint64_t key = 0;
@@ -59,26 +61,26 @@ struct Owned {
         }
         return vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, ref) == key;
     }
-    bool remove(bool vehicle) {
-        if (!matches(vehicle)) { *this = {}; return true; }
+    Removal remove(bool vehicle) {
+        if (!matches(vehicle)) { *this = {}; return Removal::gone; }
         // Never take ownership from an unrelated mission/script.
         if ((ENTITY::IS_ENTITY_A_MISSION_ENTITY(ref) & 0xff) &&
-            !(ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT(ref) & 0xff)) return false;
+            !(ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT(ref) & 0xff)) return Removal::blocked;
         if (vehicle) {
             const float speed = ENTITY::GET_ENTITY_SPEED(ref);
             if (!std::isfinite(speed) || std::fabs(speed) > .2f ||
                 VEHICLE::GET_PED_IN_VEHICLE_SEAT(ref, -1).valid() ||
                 !(VEHICLE::IS_VEHICLE_SEAT_FREE(ref, -1) & 0xff) ||
-                VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(ref) != 0) return false;
+                VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(ref) != 0) return Removal::blocked;
         }
         // Native deletion takes an in/out reference. Keep our unmodified
         // copy for verification and allow an explicit retry on refusal.
         alignas(16) Entity temp = ref;
         if (vehicle) VEHICLE::DELETE_VEHICLE(reinterpret_cast<Any>(&temp));
         else PED::DELETE_PED(reinterpret_cast<Any>(&temp));
-        if (exists()) return false;
+        if (exists()) return Removal::pending;
         *this = {};
-        return true;
+        return Removal::gone;
     }
 };
 
@@ -110,7 +112,16 @@ struct Showroom {
         if (r.op == 42) {
             if (r.value || r.flags || r.reserved) return 5;
             refresh();
-            for (auto& slot : slots) if (slot.ref.valid()) slot.remove(true);
+            bool pending = false;
+            for (auto& slot : slots) {
+                if (slot.ref.valid() && slot.remove(true) == Removal::pending) pending = true;
+            }
+            // A deletion can complete a few frames later. Recheck the entire
+            // lineup once without issuing a second delete or waiting per car.
+            if (pending) {
+                scriptWait(100);
+                refresh();
+            }
             return bays() ? 25 : 1;
         }
         if (r.op != 41 || !r.value || r.flags >= 3 ||
@@ -125,9 +136,12 @@ struct Showroom {
         if (!bays()) {
             heading = ENTITY::GET_ENTITY_HEADING(p) + pi;
             if (!std::isfinite(heading)) return 24;
+            // A parked coupe's bounds can reach the next 2.6 m clearance
+            // probe at 5 m spacing. Keep the full probe for traffic and peds.
+            constexpr float spacing = 6.25f;
             for (unsigned i = 0; i < 3; ++i) {
                 spots[i] = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
-                    p, {5.f * static_cast<float>(i) - 5.f, 8.f, 0.f, 0.f});
+                    p, {spacing * (static_cast<float>(i) - 1.f), 8.f, 0.f, 0.f});
                 if (!finite(spots[i])) return 24;
             }
         }
@@ -150,8 +164,9 @@ struct Showroom {
 constexpr unsigned group_base[] = {16, 20, 24, 28, 4, 8};
 static_assert(sizeof animal_keys / sizeof *animal_keys >= 32);
 
-inline int compact_single(const Request& r, Ped p) {
+inline int compact_single(Request r, Ped p) {
     if (r.flags > 2 || r.reserved) return 5;
+    r.value = wildlife_key(r.value);
     bool small = false;
     for (unsigned i = 16; i < 24; ++i) if (r.value == animal_keys[i]) small = true;
     if (!small) return 28;
@@ -219,7 +234,10 @@ struct Storm {
         const unsigned n = (size + 1) * 2;
         const float radius = outside ? 6.f : 2.5f;
         for (unsigned i = 0; i < n; ++i) {
-            const float angle = 2.f * pi * static_cast<float>(i) / static_cast<float>(n);
+            // A pair starts in front, clear of the character in a chase camera.
+            // Larger waves keep the full circle around the starting position.
+            const float angle = n == 2 ? (i ? pi : -pi) / 7.f
+                                       : 2.f * pi * static_cast<float>(i) / static_cast<float>(n);
             points[i] = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
                 p, {radius * std::sin(angle), radius * std::cos(angle), 0.f, 0.f});
             if (!finite(points[i])) return 24;

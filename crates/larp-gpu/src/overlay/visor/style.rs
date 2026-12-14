@@ -15,6 +15,7 @@ pub(super) struct Style {
     pub glow: Option<Color>,
     pub glass: Option<Color>,
     pub spokes: u8,
+    pub kit: super::motors::Kit,
 }
 impl Style {
     pub fn wordmark(&self) -> Color {
@@ -97,6 +98,7 @@ impl Style {
         };
         Self {
             p,
+            kit: super::motors::Kit::from_label(meta(99).map_or("", |v| v.text.as_str())),
             sky,
             dusk,
             sun,

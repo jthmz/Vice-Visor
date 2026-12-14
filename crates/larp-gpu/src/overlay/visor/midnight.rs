@@ -204,6 +204,9 @@ fn inspector(c: &mut Canvas, menu: &Menu<'_>, s: Style, m: &Meta<'_>, row: &Row,
     } else {
         m.text(84)
     };
+    let kit_title = (!m.text(99).is_empty() && (!dream || m.bay().is_some()))
+        .then(|| format!("{}  /  {}", title, m.text(99)));
+    let title = kit_title.as_deref().unwrap_or(title);
     let action = field(row, 60).to_ascii_uppercase();
     let badge = if action.ends_with('?') {
         p.warn
@@ -253,17 +256,32 @@ fn inspector(c: &mut Canvas, menu: &Menu<'_>, s: Style, m: &Meta<'_>, row: &Row,
         .join(" ");
     let help = help.trim();
     let slots = !m.text(80).is_empty() && (!dream || m.bay().is_some());
-    let room = 475 - y - 46;
     let width = w - 30;
+    // A draft carries its pending paint and trim. Keep the complete
+    // instructions on long confirmation prompts and older menu builds.
+    let mut help_y = y + 46;
+    if slots && !m.text(96).is_empty() && c.wrapped_height(help, width, 14) <= 477 - y - 63 {
+        let detail = [m.text(96), m.text(98)]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("   •   ");
+        let px = fit(c, &detail, width, 14, 600);
+        if c.measure(&detail, px, 600) <= width {
+            c.text(&detail, x + 15, y + 39, width, 20, px, 600, p.accent, LEFT);
+            help_y = y + 63;
+        }
+    }
+    let room = 477 - help_y;
     let size = (14..=16)
         .rev()
         .find(|&px| c.wrapped_height(help, width, px) <= room);
     let show_stats = size.is_some() && slots;
-    let max_height = if show_stats { room } else { 526 - y - 46 };
+    let max_height = if show_stats { room } else { 526 - help_y };
     c.text(
         help,
         x + 15,
-        y + 46,
+        help_y,
         width,
         max_height,
         if show_stats { size.unwrap_or(14) } else { 16 },
@@ -283,19 +301,20 @@ fn inspector(c: &mut Canvas, menu: &Menu<'_>, s: Style, m: &Meta<'_>, row: &Row,
         }
         return;
     }
+    let glow = m.text(100);
+    let small = if glow.is_empty() { (width - 14) / 4 } else { (width - 21) / 5 };
+    let glow_w = if glow.is_empty() { 0 } else { small + 7 };
     let numbers = [
-        ("POWER", m.text(80)),
-        ("RIMS", m.text(81)),
-        ("LIGHTS", m.text(82)),
+        ("ACCEL", m.text(80), small),
+        ("RIMS", m.text(81), width - 14 - 2 * small - glow_w),
+        ("GLOW", glow, glow_w - 7),
+        ("LIGHTS", m.text(82), small),
     ];
-    let narrow = (width - 14) / 4;
     let mut left = x + 15;
-    for (i, (label, value)) in numbers.into_iter().enumerate() {
-        let ww = if i == 1 {
-            width - 14 - narrow * 2
-        } else {
-            narrow
-        };
+    for (label, value, ww) in numbers {
+        if ww <= 0 {
+            continue;
+        }
         c.tile(left, 482, ww, 45, 6, p.surface);
         c.text(label, left, 483, ww, 17, 11, 700, p.fg_muted, CENTER);
         let value = if value.is_empty() { "Factory" } else { value };
@@ -605,6 +624,7 @@ fn showroom(c: &mut Canvas, menu: &Menu<'_>, m: &Meta<'_>, s: Style) {
         } else {
             let car = Style {
                 paint: m.color(90 + i),
+                kit: motors::Kit::from_label(m.text(101 + i)),
                 accent: m.color(93 + i),
                 glow: None,
                 glass: None,

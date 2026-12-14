@@ -29,7 +29,7 @@ Vice Visor is a free, open source performance toolkit and offline story mode tra
 
 ## See it
 
-**Development preview** · [Midnight Customs and Dream Garage](midnight.md) include 12 custom builds and three display bays. [Animal Storm](animal-storm.md) can stage one timed wildlife wave. Both need the matching preview runner and story plugin. The stable download above may have a different feature set.
+**Development preview** · [Midnight Customs and Dream Garage](midnight.md) include 14 custom builds, two supermoto styles and three display bays. [Animal Storm](animal-storm.md) can stage one timed wildlife wave. Both need the matching preview runner and story plugin. The stable download above may have a different feature set.
 
 | F9 · Find the hitch | F10 · Garage |
 | :---: | :---: |

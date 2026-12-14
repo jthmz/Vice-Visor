@@ -19,10 +19,10 @@ constexpr uint64_t animal_keys[] = {
     0x2B85548FF876EBACull, // Eastern coral snake
     0xDA416CD962204047ull, // Eastern diamondback
     0x00B008B15630F9F8ull, // Florida cottonmouth
-    0x4E96EEC008E84A97ull, // Domestic cat
+    0xE69175F200B551C1ull, // American shorthair
     0x4CEF56F74A60D46Aull, // Chihuahua
     0xC968E5447A26CB76ull, // French bulldog
-    0x5FA031C389DF74ADull, // Dachshund
+    0xEB46F3055CFCD3B6ull, // Maltese
     0x11407CE84A6C4684ull, // Eastern cottontail
     0xB2C77AE94D15791Cull, // Nine-banded armadillo
     0xFB70E5F41A8EB361ull, // Northern raccoon
@@ -33,9 +33,21 @@ constexpr uint64_t animal_keys[] = {
     0xF54FE917BD4C3602ull, // American flamingo
     0xF5AFAB9D3DC3D199ull, // Green iguana
     0xC24CB5299FDF7046ull, // White-headed capuchin
-    0x00DA84A590E30D7Cull, // Alpine goat
+    0xCAFD90900985BFF8ull, // Alpine goat
     0x7527005B005C813Eull, // White-tailed deer
 };
+
+// Older Midnight previews used model names present in the source catalog
+// that do not resolve to actors in the supported story build.
+constexpr uint64_t wildlife_key(uint64_t key) {
+    switch (key) {
+        case 0xA10C2CC40A899475ull: return animal_keys[10]; // polar bear
+        case 0x4E96EEC008E84A97ull: return animal_keys[16]; // domestic cat
+        case 0x5FA031C389DF74ADull: return animal_keys[19]; // dachshund
+        case 0x00DA84A590E30D7Cull: return animal_keys[30]; // Alpine goat
+        default: return key;
+    }
+}
 
 struct StreamReport {
     uint64_t key = 0;
@@ -82,9 +94,7 @@ int create_streamed(const Request& r, Ped p, Entity* out, PedVisibility* check, 
     report = {};
     report.key = r.value;
     if (r.op != 2) return create(r, p, out, check);
-    // Older menus and favorites send the male variant. It has no usable
-    // actor on this story build. Select the female before making any request.
-    if (r.value == 0xA10C2CC40A899475ull) report.key = 0x2FFE1F58C74E6F91ull;
+    report.key = wildlife_key(r.value);
     for (const auto key : animal_keys) {
         if (key == report.key) { report.wildlife = true; break; }
     }

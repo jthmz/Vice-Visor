@@ -265,3 +265,34 @@ fn animal_storm_uses_the_checkout_scene() {
     }
     super::super::preview(&panel, true, "f10-storm");
 }
+
+#[test]
+fn supermoto_and_stripes_change_the_illustration_as_well_as_the_title() {
+    for (group, code, class, kit) in [
+        ("Motorcycles", "Manchez", "Dirt bike", "Supermoto"),
+        ("Sports & supercars", "Elegy", "1990  /  Sports", "Twin stripe"),
+    ] {
+        let mut panel = example("Garage", group, "Coast");
+        let selected = panel.rows.iter_mut().find(|r| selected(r)).unwrap();
+        selected.spans[0].text = code.into();
+        panel.rows[1].spans[0].text = "Garage / saved vehicles".into();
+        let field = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
+        panel.rows[1].spans.extend([
+            field(80, "5x"), field(81, "Factory"), field(82, "On"),
+            field(83, "midnight"), field(84, code), field(96, class),
+            field(98, "Mahogany / Harbor Grey"), field(100, "Factory"),
+        ]);
+        // Compare the lift only, excluding text and controls.
+        let lift = |p: &Panel| {
+            let image = render(p, Look::menu(1)).unwrap();
+            image.pixels.chunks_exact(image.width as usize)
+                .skip(189).take(150)
+                .flat_map(|row| row[470..930].iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let stock = lift(&panel);
+        panel.rows[1].spans.push(field(99, kit));
+        assert_ne!(stock, lift(&panel));
+        super::super::preview(&panel, true, &format!("f10-{code}"));
+    }
+}

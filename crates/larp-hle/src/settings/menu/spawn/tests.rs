@@ -52,7 +52,7 @@ fn all_positions_and_option_ranges_fit() {
                     12 | 19 => 9,
                     17 => 8,
                     16 => 4,
-                    33..=37 => 1,
+                    33..=37 | 39 => 1,
                     38 => SET_NAMES.len(),
                     13 | 30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -108,6 +108,19 @@ fn shuffle_only_uses_distinct_civilian_presets_from_this_group() {
     for current in 0..lead::LOOKS.len() {
         let other = shuffled(lead::LOOKS.len(), Some(current)).unwrap();
         assert!(other < lead::LOOKS.len() && other != current);
+    }
+}
+
+#[test]
+fn retired_storm_pins_resolve_to_available_animals() {
+    for (old, label) in [
+        ("crm_cat_domestic_m_00", "American shorthair"),
+        ("crm_dog_dachshund_m_00", "Maltese"),
+        ("crm_goat_alpine_m_00", "Alpine goat"),
+    ] {
+        let new = favorite_code(old);
+        assert_ne!(new, old);
+        assert!(MODELS.iter().any(|m| m.code == new && m.name == label && m.kind == 4));
     }
 }
 
@@ -317,6 +330,17 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((refill.value, refill.flags, refill.reserved), (0, 0, 0));
     ack(refill, 37);
     assert!(visor::status().contains("accepted"));
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("refill-all");
+    press(CONFIRM);
+    let all = poll();
+    assert_eq!((all.value, all.flags, all.reserved), (0, 0, 0));
+    ack(all, 39);
+    assert!(visor::status().contains("reserves refilled"));
     keys(&[DOWN, CONFIRM, LEFT]);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(SET_NAMES.len() - 1));
     press(BACK);
@@ -369,7 +393,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[UP, UP, UP]);
     fs::remove_file(swap).unwrap();
     fs::remove_file(plugin).unwrap();
-    keys(&[UP; 9]);
+    keys(&[UP; 10]);
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);
@@ -439,7 +463,7 @@ fn offline_menu_to_plugin_and_back() {
     let car = poll();
     let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
     assert_eq!(car.value, elegy.key);
-    assert_eq!(car.reserved, 0x92307121);
+    assert_eq!(car.reserved, 0x9a307121);
     ack(car, 1);
     press(RECALL_KEY);
     let repeated = poll();
@@ -450,7 +474,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(repeated, 1);
     keys(&[DOWN, CONFIRM]);
     let two = fs::read_to_string(&garage_path).unwrap();
-    assert!(two.contains("elegy 92307121") && two.contains("banshee"));
+    assert!(two.contains("elegy 9a307121") && two.contains("banshee"));
     keys(&[
         GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ]);
