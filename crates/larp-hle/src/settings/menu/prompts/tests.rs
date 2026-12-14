@@ -119,6 +119,7 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
         m.rebind = Some(Rebind {
             control_idx: 0,
             wait_release: true,
+            ignored: Vec::new(),
         });
     };
     rebind();
