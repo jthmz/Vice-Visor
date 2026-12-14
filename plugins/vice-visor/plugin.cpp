@@ -33,13 +33,41 @@ using Drive = void (*)(float mps, uint32_t power, uint32_t god);
 Drive drive = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
+using LifeReport = void (*)(float x, float y, float z, uint32_t mode);
+LifeReport life_report = nullptr;
+
+// ViceHook's BOOL results are meaningful in the low byte. Never count a
+// passenger or a character entering a vehicle as an active driver.
+Vehicle driven_vehicle(Ped p) {
+    const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    if (car.valid() && (ENTITY::DOES_ENTITY_EXIST(car) & 0xff) &&
+        (ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p)
+        return car;
+    return {};
+}
+
+// Read the current character after any streaming yield. Only a position
+// and travel mode reach the menu, never a game handle or movement command.
+void report_life() {
+    const Ped p = local_player();
+    if (p.valid() && !(PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) {
+        const auto at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+        if (scene::finite(at)) {
+            const uint32_t mode = (PED::IS_PED_ON_FOOT(p) & 0xff) ? 1u :
+                                  driven_vehicle(p).valid() ? 2u : 3u;
+            life_report(at.x, at.y, at.z, mode);
+            return;
+        }
+    }
+    life_report(0.f, 0.f, 0.f, 0);
+}
+
 void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals) {
     if (!drive) return;
     const uint32_t god = vitals.god_mode() ? 1u : 0u;
-    if (p.valid() && !PED::IS_PED_ON_FOOT(p)) {
-        const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
-        if (car.valid() && ENTITY::DOES_ENTITY_EXIST(car) && ENTITY::IS_ENTITY_A_VEHICLE(car) &&
-            VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p) {
+    if (p.valid() && !(PED::IS_PED_ON_FOOT(p) & 0xff)) {
+        const Vehicle car = driven_vehicle(p);
+        if (car.valid()) {
             drive(ENTITY::GET_ENTITY_SPEED(car), controls.power_multiplier(), god);
             return;
         }
@@ -132,8 +160,9 @@ void story() {
         // before reporting the wave, even on consecutive menu requests.
         scenes.tick(r.id ? local_player() : p, r.id == 0);
         const auto scene_now = GetTickCount64();
-        if (scene_report && (r.id || scene_now >= next_scene)) {
-            scene_report(scenes.room.bays(), scenes.storm.live(), scenes.storm.remaining());
+        if ((scene_report || life_report) && (r.id || scene_now >= next_scene)) {
+            if (scene_report) scene_report(scenes.room.bays(), scenes.storm.live(), scenes.storm.remaining());
+            if (life_report) report_life();
             next_scene = scene_now + 250;
         }
         scriptWait((done || controls.active() || vitals.active()) ? 0 : 60);
@@ -148,6 +177,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
+        life_report = reinterpret_cast<LifeReport>(GetProcAddress(app, "ViceVisorLifeV1"));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

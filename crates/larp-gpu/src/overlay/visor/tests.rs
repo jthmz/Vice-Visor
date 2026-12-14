@@ -7,12 +7,13 @@ fn example(page: &str, group: &str, theme: &str) -> Panel {
         "Vehicle",
         "World",
         "Player",
+        "Life",
         "Favorites",
         "Performance",
         "Labs",
         "Controls",
         "Drive",
-        "Benchmark",
+        "Bench",
     ];
     let span = |column, text: &str, tone| Span {
         column,
@@ -116,6 +117,84 @@ fn example(page: &str, group: &str, theme: &str) -> Panel {
         ),
     ]);
     Panel { columns: 76, rows }
+}
+
+#[test]
+fn life_postcards_show_the_selected_address_and_resident() {
+    let mut panel = example("Life", "", "Coast");
+    let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };
+    let item = |label: &str, value: &str, action: &str, chosen: bool| Row {
+        band: if chosen { Band::Selected } else { Band::Plain },
+        spans: vec![span(2,label), span(34,value), span(60,action)],
+    };
+    panel.rows[1].spans[0].text = "Vice Life   /   Rae Vega   /   Day 3   /   $4350".into();
+    panel.rows[1].spans.extend([
+        span(111, "72"), span(112, "48"), span(113, "91"),
+        span(114, "0"), span(115, "0"), span(116, "0"),
+    ]);
+    panel.rows[3..17].fill(Row {band: Band::Plain, spans: vec![]});
+    panel.rows[18].spans[0].text = "Stand on foot at the real doorway you want. Buy this spot with Life cash. The address stays here. Locked interiors stay locked.".into();
+    panel.rows[21].spans[0].text = "Lucia   /   Foot courier   /   8 shifts   /   Choose your first home".into();
+    panel.rows.last_mut().unwrap().spans[0].text = "Up/Down move   Enter select   Esc back   Left/Right tabs   G Garage".into();
+    let snapshot = |p: &Panel, x: usize, y: usize, w: usize, h: usize| {
+        let image = render(p, Look::menu(1)).unwrap();
+        image.pixels.chunks_exact(image.width as usize)
+            .skip(y).take(h).flat_map(|r| r[x..x+w].iter().copied()).collect::<Vec<_>>()
+    };
+    let set = |p: &mut Panel, col, text: &str| {
+        p.rows[1].spans.iter_mut().find(|s| s.column == col).unwrap().text = text.into();
+    };
+    let mut previous = Vec::new();
+    for index in 0..3 {
+        set(&mut panel, 114, &index.to_string());
+        panel.rows[1].spans[1].text = format!("{}/3",index+1);
+        for (n, (name, price)) in [("Sunset Courts",1200),("Marina Lofts",3600),("Palma House",7800)].into_iter().enumerate() {
+            panel.rows[3+n] = item(name, &format!("${price} / buy here"), "review", n==index);
+        }
+        let facade = snapshot(&panel, 810, 194, 90, 70);
+        assert_ne!(previous, facade);
+        previous = facade;
+        super::super::preview(&panel, true, &format!("f10-life-{}", index + 1));
+    }
+    for (col, value, x, y) in [(115, "1", 651, 232), (116, "1", 851, 160), (111, "0", 636, 334)] {
+        let before = snapshot(&panel, x, y, 48, 21);
+        set(&mut panel, col, value);
+        assert_ne!(before, snapshot(&panel, x, y, 48, 21));
+    }
+    panel.rows[1].spans[0].text = "Vice Life / Character studio".into();
+    panel.rows[1].spans[1].text = "5/14".into();
+    panel.rows[1].spans.extend((117..=126).map(|n| span(n,"1")));
+    panel.rows[18].spans[0].text = "Use Left and Right to see your choice in the mirror. Save character keeps your look in Vice Life.".into();
+    panel.rows[21].spans[0].text = "Portrait preview   /   Save character to keep your changes".into();
+    panel.rows.last_mut().unwrap().spans[0].text = "Up/Down move   Left/Right change   Enter select   Esc discard".into();
+    panel.rows[3] = item("Name","Rae Vega","edit",false);
+    panel.rows[15] = item("Shuffle look","Keep name and trait","roll",false);
+    panel.rows[16] = item("Save character","Lucia","save",false);
+    for (i, values) in [
+        ["1","2","2","1","1","2","0","1","1"],
+        ["2","4","4","2","3","3","2","2","0"],
+        ["0","1","3","5","2","0","1","3","2"],
+    ].into_iter().enumerate() {
+        for (n, val) in values.into_iter().enumerate() {
+            set(&mut panel, 118+n as u16, val);
+        }
+        for (row, (label, value)) in panel.rows[4..15].iter_mut().zip([
+            ("Signature color", "Lagoon"),
+            ("Build", ["Athletic","Broad","Slim"][i]),
+            ("Skin tone", ["Honey","Umber","Sand"][i]),
+            ("Hair", ["Waves","Curls","Ponytail"][i]),
+            ("Hair color", ["Brown","Honey","Magenta"][i]),
+            ("Top", ["Varsity","Blazer","Tank"][i]),
+            ("Accessories", ["Earrings","Visor","None"][i]),
+            ("Bottoms", ["Jeans","Dress pants","Shorts"][i]),
+            ("Eyes", ["Green","Blue","Grey"][i]),
+            ("Face", ["Freckles","Natural","Lipstick"][i]),
+            ("Trait", "Energizer"),
+        ]) {
+            *row = item(label, &format!("< {value} >"), "choose", label=="Hair");
+        }
+        super::super::preview(&panel, true, &format!("f10-life-create-{}", i + 1));
+    }
 }
 
 #[test]

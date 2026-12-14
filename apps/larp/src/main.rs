@@ -49,6 +49,12 @@ pub extern "C" fn ViceVisorSceneV1(bays: u32, live: u32, remaining: u32) {
     larp_hle::settings::visor::publish_scene(bays, live, remaining);
 }
 
+/// Read-only coordinates and travel mode for the local Vice Life menu.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorLifeV1(x: f32, y: f32, z: f32, mode: u32) {
+    larp_hle::settings::visor::publish_life(x, y, z, mode);
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

@@ -247,6 +247,7 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 #[derive(Clone, Copy)]
 enum Action {
     Open(Shelf),
+    Life,
     Movies,
     GodMode,
     ShuffleCivilian,
@@ -348,6 +349,13 @@ fn shuffle_civilian(shelf: Shelf, previous: Option<Model>) -> Option<Model> {
     let pool = MODELS.iter().filter(|m| m.kind == 2 && m.group == group);
     let old = pool.clone().position(|m| Some(*m) == previous);
     pool.clone().nth(shuffled(pool.count(), old)?).copied()
+}
+
+// Life may only request an existing civilian or prop from the offline catalog.
+pub(super) fn life_guest(name: &'static str) -> Result<(), &'static str> {
+    let m = MODELS.iter().find(|m| matches!(m.kind, 2 | 3) && m.name == name)
+        .ok_or("This guest or decoration is unavailable.")?;
+    visor::submit(m.kind, m.key, 0, m.name)
 }
 
 fn items(b: &Browser, page: usize) -> Vec<Item> {
@@ -486,8 +494,9 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 row.value=options[b.placement[i]].into();
                 rows.push(row);
             }
-            // Last, so the rows above keep their places. Up from Vehicles lands here.
+            // Keep the existing model and trip shortcuts in place.
             rows.push(Item{name:"Leonida road trips",value:format!("{} regions",TRIPS.len()),help:"Six regions, each with a time-and-weather scene and a short list of models that suit it. Trips never move you.",action:Action::Open(Shelf::Trips)});
+            rows.push(Item { name:"Vice Life", value:"Create a character".into(), help:"Design a portrait, earn your first paycheck and buy a home at a real spot in the city. Your Life wallet stays separate.", action:Action::Life });
         }
         Shelf::Storm => return b.storm.rows(),
         Shelf::Trips => {
@@ -702,6 +711,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.choice = b.last_shot;
         }
         Action::Movies => garage::movies(s),
+        Action::Life => { s.menu.page = LIFE; scroll(s); }
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {

@@ -407,6 +407,9 @@ fn enter(s: &mut State, view: View, at: usize) {
 pub(in crate::settings::menu) fn home(s: &mut State) {
     enter(s, View::Home, 0)
 }
+pub(in crate::settings::menu) fn dream(s: &mut State) {
+    enter(s, View::Dream, 0)
+}
 pub(super) fn movies(s: &mut State) {
     enter(s, View::Movies, 0)
 }

@@ -7,6 +7,7 @@
 
 mod drive;
 mod fov;
+mod life;
 mod quick;
 mod prompts;
 mod routes;
@@ -74,8 +75,9 @@ const GARAGE: usize = 6;
 const RIDE: usize = 7;
 const WORLD: usize = 8;
 const PLAYER: usize = 9;
-const QUICK: usize = 10;
-const PAGE_COUNT: usize = 11;
+const LIFE: usize = 10;
+const QUICK: usize = 11;
+const PAGE_COUNT: usize = 12;
 pub const GARAGE_KEY: u32 = 0x1_0000;
 pub const RECALL_KEY: u32 = 0x2_0000;
 pub const STUDIO_KEY: u32 = 0x4_0000;
@@ -193,6 +195,7 @@ pub(super) struct Menu {
     pins: quick::Pins,
     routes: routes::Routes,
     spawn: spawn::Browser,
+    life: life::Life,
     last_tick: Option<Instant>,
     sweep: Option<Instant>,
     frame: u8,
@@ -403,7 +406,7 @@ fn poll_devices(
     let mut act = pressed;
     // Resting on a trigger or clicking the stick must not discard a preview.
     // Let the player finish with A or B before accepting another pad shortcut.
-    if s.menu.spawn.busy() || s.menu.edit.is_some() {
+    if s.menu.spawn.busy() || s.menu.life.busy() || s.menu.edit.is_some() {
         act &= !(pad & (GARAGE_KEY | STUDIO_KEY | RAM_KEY | SPAWN_KEY | PAD_FOV));
     }
     match s.menu.repeat {
@@ -441,7 +444,7 @@ fn poll_devices(
         if s.menu.edit.is_none() { drive::return_to_drive(s); }
         show(s);
     } else if ((s.menu.page == ROUTES && s.menu.routes.is_running())
-        || (SPAWN..=PLAYER).contains(&s.menu.page)
+        || (SPAWN..=LIFE).contains(&s.menu.page)
         || matches!(s.menu.page, 0 | QUICK | DRIVE))
         && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250))
     {
@@ -457,6 +460,7 @@ fn close(s: &mut State) {
 
 fn close_with(s: &mut State, sources: u32) {
     s.menu.spawn.cancel();
+    s.menu.life.cancel();
     fov::cancel(s);
     drive::return_to_drive(s);
     s.menu.slider = None;
@@ -699,7 +703,7 @@ fn act_on_controls(s: &mut State, act: u32) {
 /// and only consume shortcuts while the settings menu is visible.
 impl Menu {
     pub(super) fn for_title(path: &std::path::Path, opts: &[super::Opt]) -> Self {
-    let mut menu = Self { page: SPAWN, spawn: spawn::Browser::load(path), pins: quick::Pins::load(path, opts), ..Self::default() };
+        let mut menu = Self { page: SPAWN, spawn: spawn::Browser::load(path), life: life::Life::load(path), pins: quick::Pins::load(path, opts), ..Self::default() };
         menu.routes.reload(path);
         menu
     }
@@ -812,7 +816,7 @@ fn extra_panel(
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Dim)]));
     rows.push(row(Band::Plain, vec![span(1, s.menu.note.as_deref().unwrap_or(""), Tone::Later)]));
     rows.push(rule());
-    let keys = if page == GARAGE {spawn::garage::keys(&s.menu.spawn)} else if (SPAWN..=PLAYER).contains(&page) {
+    let keys = if page == LIFE {life::keys(s, false)} else if page == GARAGE {spawn::garage::keys(&s.menu.spawn)} else if (SPAWN..=PLAYER).contains(&page) {
         spawn::keys(&s.menu.spawn)
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter save   B/Esc cancel"
@@ -821,12 +825,18 @@ fn extra_panel(
     };
     rows.push(prompts::footer(s, keys));
     spawn::garage::decorate(s, &mut rows[1].spans);
+    if page == LIFE { life::decorate(s, &mut rows[1].spans); }
     overlay::show(Panel { columns: COLUMNS, rows });
 }
 
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     s.menu.note = None;
+    if page == LIFE && (s.menu.life.busy() ||
+        act & (GARAGE_KEY | RECALL_KEY | RAM_KEY | PAD_FOV | QUICK_KEY | ROUTE_KEY | SPAWN_KEY | PERFORMANCE_KEY) == 0) {
+        life::act(s, act);
+        return;
+    }
     if s.menu.edit.is_none() && act & GARAGE_KEY != 0 {
         spawn::garage::home(s);
         return;
@@ -1040,7 +1050,7 @@ fn when_text(when: When) -> (&'static str, Tone) {
 fn title_bar(page: usize) -> Row {
     let mut title = Vec::with_capacity(PAGE_COUNT);
     let mut column = 0;
-    let labels = ["Performance", "Labs", "Controls", "Drive", "Benchmark", "Spawn", "Garage", "Vehicle", "World", "Player", "Favorites"];
+    let labels = ["Performance", "Labs", "Controls", "Drive", "Bench", "Spawn", "Garage", "Vehicle", "World", "Player", "Life", "Favorites"];
     for offset in 0..PAGE_COUNT {
         let i = (SPAWN + offset) % PAGE_COUNT;
         let name = labels[i];
@@ -1233,6 +1243,10 @@ fn show_controls(s: &State) {
 fn show(s: &mut State) {
     let page = s.menu.page;
     let mut previous = s.menu.slider.take();
+    if page == LIFE {
+        life::show(s);
+        return;
+    }
     if (SPAWN..=PLAYER).contains(&page) {
         spawn::show(s);
         return;

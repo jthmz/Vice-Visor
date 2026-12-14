@@ -4,6 +4,7 @@ mod art;
 mod canvas;
 mod glow;
 mod icons;
+mod life;
 mod mascot;
 mod midnight;
 mod motors;
@@ -107,8 +108,8 @@ impl<'a> Menu<'a> {
             return 3;
         }
         match self.page() {
-            "Garage" | "Player" | "Favorites" => 1,
-            "Labs" | "Benchmark" => 2,
+            "Garage" | "Player" | "Life" | "Favorites" => 1,
+            "Labs" | "Bench" | "Benchmark" => 2,
             _ => 0,
         }
     }
@@ -284,7 +285,7 @@ impl<'a> Menu<'a> {
         let icon = self.extra()
             && matches!(
                 self.page(),
-                "Spawn" | "Vehicle" | "Garage" | "World" | "Player"
+                "Spawn" | "Vehicle" | "Garage" | "World" | "Player" | "Life"
             );
         if icon {
             let icon = if favorite {
@@ -300,15 +301,12 @@ impl<'a> Menu<'a> {
             } else {
                 p.fg_muted
             };
-            icons::draw(
-                c,
-                icon,
-                42,
-                y + ht / 2,
-                1,
-                color,
-                if active { p.accent } else { p.bg_elevated },
-            );
+            let back = if active { p.accent } else { p.bg_elevated };
+            if self.page() == "Life" {
+                life::icon(c, label, y + ht / 2, color, back);
+            } else {
+                icons::draw(c, icon, 42, y + ht / 2, 1, color, back);
+            }
         } else if favorite {
             c.text(
                 "★",
@@ -430,6 +428,9 @@ impl<'a> Menu<'a> {
 
     fn inspector(&self, c: &mut Canvas, style: Style) {
         let p = style.p;
+        if self.page() == "Life" && life::draw(self, c, style) {
+            return;
+        }
         if self.extra()
             && matches!(
                 self.page(),

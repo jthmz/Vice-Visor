@@ -38,9 +38,25 @@ struct Link {
     captured: Option<(u64, u32)>,
     protection: Option<(Instant, bool)>,
     scene: Option<(Instant, u32, u32, u32)>,
+    life: Option<(Instant, [f32; 3], u32)>,
 }
 
 impl Link {
+    fn publish_life(&mut self, at: [f32; 3], mode: u32, now: Instant) {
+        // Reject bad native reads before any distance calculations or saves.
+        // An invalid report immediately retires the previous good location.
+        self.life = (self.unavailable(now).is_none()
+            && matches!(mode, 1..=3)
+            && at.iter().all(|v| v.is_finite() && v.abs() <= 100_000.0))
+        .then_some((now, at, mode));
+    }
+
+    fn life_location(&self, now: Instant) -> Option<([f32; 3], u32)> {
+        let (sent, at, mode) = self.life?;
+        (self.unavailable(now).is_none() && now.saturating_duration_since(sent) <= FRESH)
+            .then_some((at, mode))
+    }
+
     fn scene(&self, now: Instant) -> Option<(u32, u32, u32)> {
         let (sent, bays, live, pending) = self.scene?;
         (self.unavailable(now).is_none() && now.saturating_duration_since(sent) <= FRESH)
@@ -118,6 +134,7 @@ impl Link {
         self.last = Some(now);
         if state != 1 {
             self.scene = None;
+            self.life = None;
         }
         if let Some(p) = self.work.as_mut()
             && p.sent
@@ -227,6 +244,19 @@ pub fn publish_scene(bays: u32, live: u32, pending: u32) {
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
     link.scene = (bays <= 7 && live.saturating_add(pending) <= 6)
         .then(|| (Instant::now(), bays, live, pending));
+}
+
+/// One local story sample. 0 clears it, 1 is on foot, 2 driving, 3 other.
+pub fn publish_life(x: f32, y: f32, z: f32, mode: u32) {
+    LINK.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_life([x, y, z], mode, Instant::now());
+}
+
+pub(super) fn life_location() -> Option<([f32; 3], u32)> {
+    LINK.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .life_location(Instant::now())
 }
 
 pub(super) fn scene() -> Option<(u32, u32, u32)> {
@@ -394,6 +424,60 @@ pub(super) fn status() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn life_requires_fresh_playable_story_and_current_sample() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        let at = [-42.0, 50.0, 2.0];
+        link.publish_life(at, 1, now);
+        link.exchange(1, 0, 0, now);
+        assert_eq!(link.life_location(now), None);
+        for mode in 1..=3 {
+            link.publish_life(at, mode, now);
+            assert_eq!(link.life_location(now + FRESH), Some((at, mode)));
+        }
+        let later = now + FRESH + Duration::from_millis(1);
+        assert_eq!(link.life_location(later), None);
+        link.publish_life(at, 1, later); // A stale connection cannot be revived by a sample.
+        link.exchange(1, 0, 0, later);
+        assert_eq!(link.life_location(later), None);
+        link.publish_life(at, 2, later);
+        link.exchange(1, 0, 0, later + FRESH);
+        let reconnect = later + FRESH + Duration::from_millis(1);
+        assert_eq!(link.life_location(reconnect), None);
+        for state in [2, 3] {
+            link.publish_life(at, 1, reconnect);
+            assert_eq!(link.life_location(reconnect), Some((at, 1)));
+            link.exchange(state, 0, 0, reconnect);
+            link.exchange(1, 0, 0, reconnect);
+            assert_eq!(link.life_location(reconnect), None);
+        }
+    }
+
+    #[test]
+    fn invalid_life_samples_clear_last_good_position() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        link.exchange(1, 0, 0, now);
+        let edge = [-100_000.0, 100_000.0, 0.0];
+        for mode in [0, 4, u32::MAX] {
+            link.publish_life(edge, 1, now);
+            assert_eq!(link.life_location(now), Some((edge, 1)));
+            link.publish_life(edge, mode, now);
+            assert_eq!(link.life_location(now), None);
+        }
+        for axis in 0..3 {
+            for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 100_001.0, -100_001.0] {
+                let mut bad = edge;
+                bad[axis] = value;
+                link.publish_life(edge, 2, now);
+                link.publish_life(bad, 2, now);
+                assert_eq!(link.life_location(now), None);
+            }
+        }
+    }
+
     #[test]
     fn showroom_skips_occupied_stops_on_error_and_requires_current_reports() {
         let mut link = Link::default();
