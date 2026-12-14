@@ -12,6 +12,8 @@
 
 Already using **Americas Launcher**? Vice Visor supplies a custom build of **VODKA**, the Windows fork of the **LARP** compatibility layer. It uses your existing launcher layout and your own game files. The settings below live inside this build of VODKA.
 
+[![Buy Joe a coffee on PayPal](docs/art/buy-joe-a-coffee.svg)](https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6)
+
 ## Low FPS or stutter? Start here
 
 Drive to the block that gives you trouble. Open the detailed overlay and give **Live Insight** a couple of seconds. Pick the row that sounds like your game. Write down your current value before you change it. If the row says **next start**, relaunch before comparing.
@@ -80,6 +82,8 @@ The easiest setup uses a working Americas Launcher installation, your own game f
 2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** asset. For version 0.3.2, choose **Vice-Visor-0.3.2-source.zip**.
 3. **Double-click Install Vice Visor.cmd** as the Windows user who set up Americas Launcher. Setup checks the game path and runtime, verifies the signed release manifest and both file hashes, backs up the previous pair and creates the shortcut.
 4. **Launch Vice Visor from your desktop.** Load story mode. Tap **F9** for readings and **F10** for the menu. Leave the timer alone unless you actually want to time something.
+
+**Want to play as Mandy?** The [Mods Manager in this source build](docs/mods-manager.md) adds a separate **Vice Visor Mods** desktop shortcut. Choose a look and click **Install Mandy Love**. It checks your build and the download, then backs up your saves before installing the separate native plugin. Older release packages may only have the in-game settings.
 
 **Only want the performance tools?** [Build the runner](#build-this-fork) and use it with your existing game setup. F9, Performance, RAM Assist and the stopwatch work without the optional story plugin or ViceHook.
 
@@ -416,6 +420,8 @@ try {
 </details>
 
 ## Credits
+
+If Vice Visor made your ride smoother, [buy Joe a coffee on PayPal](https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6). Tips help fund development and testing. All features are free.
 
 **Joe Martin ([@jthmz](https://github.com/jthmz))** created Vice Visor and its high-memory presets. **skuza** and the [VODKA contributors](https://github.com/skuza-oss/vodka) built the compatibility layer this work extends. See the [original credits](UPSTREAM.md) and [GPL license](LICENSE).
 

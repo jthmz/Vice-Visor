@@ -4,6 +4,8 @@ The optional Windows shortcut starts your configured offline game. It checks the
 
 ## Install the shortcut
 
+This checkout also builds [Vice Visor Mods](mods-manager.md). It manages the separate Mandy Love plugin. Running `.\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly` installs only the manager and its shortcut. Signed runner updates leave the manager and optional mods in place.
+
 For the Windows setup with a configured game and ViceHook, the [one-click installer](install.md) can install the runner, plugin and shortcut together. The manual shortcut option below is for an existing Vice Visor installation.
 
 Use the [Vice Visor build](../README.md#build-this-fork) with the [story plugin](spawn.md#install-the-story-plugin) already installed. Configure the game path in Americas Launcher first. On Windows x64 the default runtime folder is `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release`. Check that it contains your custom `vodka.exe`, `mods\ViceVisor.asi` and `mods\ViceHook.dll`. Back up local changes before opting in. To keep a separate copy, follow the steps below before installing the shortcut.

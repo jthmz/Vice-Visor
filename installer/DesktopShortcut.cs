@@ -2,15 +2,15 @@ using System;
 using System.IO;
 using System.Reflection;
 
-// The one-click installer carries a launcher built from the same desktop
-// sources and public key. Stage each file on its destination volume so a
+// The one-click installer carries a launcher and manager built from the
+// desktop sources. Stage each file on its destination volume so a
 // redirected Desktop works too. Preserve earlier shortcut files together.
 internal sealed class DesktopShortcut : IDisposable
 {
-    private readonly string runner,desktop,home,backup,exe,icon,link;
+    private readonly string runner,desktop,home,backup,exe,icon,link,modsExe,modsLink;
     private readonly string id=Guid.NewGuid().ToString("N");
     private readonly dynamic shell;
-    private string tempExe,tempIcon,tempLink;
+    private string tempExe,tempIcon,tempLink,tempModsExe,tempModsLink;
 
     internal DesktopShortcut(string runner,string home,string desktop)
     {
@@ -22,18 +22,27 @@ internal sealed class DesktopShortcut : IDisposable
         exe=Path.Combine(home,"ViceVisor-Launch.exe");
         icon=Path.Combine(home,"ViceVisor-Sunset.ico");
         link=Path.Combine(desktop,"Vice Visor.lnk");
+        modsExe=Path.Combine(home,"ViceVisor-Mods.exe");
+        modsLink=Path.Combine(desktop,"Vice Visor Mods.lnk");
         shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
-        CheckLink();
+        CheckLinks();
     }
 
-    private void CheckLink()
+    private void CheckLinks()
     {
-        if (!File.Exists(link)) return;
-        dynamic old=shell.CreateShortcut(link);
+        CheckLink(link,exe,Path.Combine(home,"ViceVisor.exe"));
+        CheckLink(modsLink,modsExe,null);
+    }
+
+    private void CheckLink(string path,string expected,string legacy)
+    {
+        if (Directory.Exists(path)) throw new IOException("Cannot create a shortcut at "+path+".");
+        if (!File.Exists(path)) return;
+        dynamic old=shell.CreateShortcut(path);
         string target=old.TargetPath;
-        if ((!Same(target,exe) && !Same(target,Path.Combine(home,"ViceVisor.exe")))
+        if ((!Same(target,expected) && (legacy==null || !Same(target,legacy)))
             || !String.IsNullOrEmpty((string)old.Arguments))
-            throw new IOException("Another shortcut already uses "+link+". Rename it before installing.");
+            throw new IOException("Another shortcut already uses "+path+". Rename it before installing.");
     }
 
     private static bool Same(string x,string y)
@@ -54,20 +63,29 @@ internal sealed class DesktopShortcut : IDisposable
     {
         Directory.CreateDirectory(home);
         tempExe=exe+"."+id+".tmp";
+        tempModsExe=modsExe+"."+id+".tmp";
         tempIcon=icon+"."+id+".tmp";
         tempLink=Path.Combine(desktop,"Vice Visor-"+id+".lnk");
+        tempModsLink=Path.Combine(desktop,"Vice Visor Mods-"+id+".lnk");
         Extract(tempExe,Path.GetFileName(exe));
         Extract(tempIcon,Path.GetFileName(icon));
-        dynamic shortcut=shell.CreateShortcut(tempLink);
-        shortcut.TargetPath=exe;
-        shortcut.WorkingDirectory=runner;
-        shortcut.Description="Launch Vice Visor for offline story mode";
-        shortcut.IconLocation=icon+",0";
+        Extract(tempModsExe,Path.GetFileName(modsExe));
+        PrepareLink(tempLink,exe,runner,icon,"Launch Vice Visor for offline story mode");
+        PrepareLink(tempModsLink,modsExe,home,modsExe,"Manage Vice Visor story mods");
+    }
+
+    private void PrepareLink(string path,string target,string workingDirectory,string iconFile,string description)
+    {
+        dynamic shortcut=shell.CreateShortcut(path);
+        shortcut.TargetPath=target;
+        shortcut.WorkingDirectory=workingDirectory;
+        shortcut.Description=description;
+        shortcut.IconLocation=iconFile+",0";
         shortcut.Save();
-        dynamic saved=shell.CreateShortcut(tempLink);
-        if (!Same(saved.TargetPath,exe) || !String.IsNullOrEmpty(saved.Arguments)
-            || !Same(saved.WorkingDirectory,runner) || !Same(saved.IconLocation,icon+",0"))
-            throw new IOException("Windows could not save the Vice Visor shortcut.");
+        dynamic saved=shell.CreateShortcut(path);
+        if (!Same(saved.TargetPath,target) || !String.IsNullOrEmpty(saved.Arguments)
+            || !Same(saved.WorkingDirectory,workingDirectory) || !Same(saved.IconLocation,iconFile+",0"))
+            throw new IOException("Windows could not save the shortcut for "+target+".");
     }
 
     private void Replace(string source,string target)
@@ -81,16 +99,18 @@ internal sealed class DesktopShortcut : IDisposable
 
     internal void Publish()
     {
-        CheckLink();
+        CheckLinks();
+        Replace(tempModsExe,modsExe);
         Replace(tempExe,exe);
         Replace(tempIcon,icon);
         Replace(tempLink,link);
+        Replace(tempModsLink,modsLink);
         if (Directory.Exists(backup)) Console.WriteLine("Previous shortcut files saved in "+backup);
     }
 
     public void Dispose()
     {
-        foreach (string path in new[] { tempExe,tempIcon,tempLink })
+        foreach (string path in new[] { tempExe,tempIcon,tempLink,tempModsExe,tempModsLink })
             if (File.Exists(path)) File.Delete(path);
     }
 }

@@ -132,6 +132,8 @@ The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identi
 
 ## Play as Mandy in place of Lucia
 
+**One-click setup** is available in [Vice Visor Mods](mods-manager.md). Close VODKA, choose **Install Mandy Love** and start the game when you see **Installed** and **Enabled**. The manager backs up saves first. The PowerShell steps below cover manual installs.
+
 Vice Visor does not swap characters itself. It gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0 mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia: in play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.
 
 **Close VODKA and back up your saves first.** Mandy Love runs third-party native code on your PC. Use it only with Xbox build 1.0.2.1. Disable any other character swap mod before proceeding.

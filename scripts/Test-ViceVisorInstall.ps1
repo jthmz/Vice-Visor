@@ -28,8 +28,15 @@ try {
     # executable is launched, with an ephemeral key and stubbed downloads.
     & (Join-Path $root 'Install Vice Visor.cmd') --build-check
     if ($LASTEXITCODE) { throw 'Setup compilation failed.' }
+    $modsOnly = Join-Path $dir 'manager only'
+    & (Join-Path $PSScriptRoot 'Install-ViceVisorShortcut.ps1') -BuildOnly -ModsOnly -OutputDirectory $modsOnly
+    if (-not [IO.File]::Exists((Join-Path $modsOnly 'ViceVisor-Mods.exe')) -or
+        @(Get-ChildItem -LiteralPath $modsOnly -Force).Count -ne 1) {
+        throw 'Expected only the manager in the -ModsOnly build.'
+    }
     & (Join-Path $PSScriptRoot 'Install-ViceVisorShortcut.ps1') -BuildOnly -OutputDirectory $dir
     $options += @("/resource:$dir\ViceVisor-Launch.exe,ViceVisor-Launch.exe",
+                  "/resource:$dir\ViceVisor-Mods.exe,ViceVisor-Mods.exe",
                   "/resource:$dir\ViceVisor-Sunset.ico,ViceVisor-Sunset.ico")
     & $csc @options "/out:$test" /main:InstallTests @files $tests
     if ($LASTEXITCODE) { throw 'Setup test compilation failed.' }
