@@ -1,11 +1,10 @@
 # GitHub Pages site for the guides in this folder.
 # Settings > Pages > Deploy from a branch > main, /docs.
 title: Vice Visor
-tagline: GTA 6 FPS overlay, stutter tools and story mode trainer for VODKA
+tagline: GTA 6 performance tools, story mode and the Vice Life preview for VODKA
 description: >-
-  Free GTA 6 FPS counter, 1% lows, VRAM and RAM cache overlay with a vehicle
-  spawner and Garage for offline story mode. For VODKA, LARP and Americas
-  Launcher on Windows.
+  Track GTA 6 frame times, tune RAM Assist and build a garage in offline story
+  mode on Windows. Explore the Vice Life character and homes preview for VODKA.
 url: https://jthmz.github.io
 baseurl: /Vice-Visor
 lang: en
@@ -38,8 +37,30 @@ defaults:
     values:
       layout: default
       image: /art/vice-visor-arcade.png
+  - scope: { path: "vice-life.md" }
+    values:
+      channel: preview
+      image: /art/vice-life-homes.png
+      description: >-
+        Create a resident in F10, take a shift and buy a home inside an accessible
+        building. Learn which Vice Life preview uses a separate copy of your saves.
+  - scope: { path: "vice-life-research.md" }
+    values:
+      channel: studio
+      image: /art/vice-life-continue.png
+      description: >-
+        Set up Vice Life Studio with Modmee and VISE, check the game build and keep
+        experimental 3D character editing separate from your regular story saves.
+  - scope: { path: "vice-life-wardrobe.md" }
+    values:
+      channel: studio
+      image: /art/vice-life-continue.png
+      description: >-
+        Build and test an optional Modmee wardrobe change that checks clothing
+        conflicts and retries missing pieces when randomizing a whole character.
   - scope: { path: "dual-gpu.md" }
     values:
+      channel: preview
       permalink: /dual-gpu/
       description: >-
         Try an optional second graphics card for texture work. Compare CPU time with GPU copy and processing time in Vice Visor.
@@ -65,6 +86,7 @@ defaults:
         Signed files, automatic backup, rollback steps and fixes when setup stops.
   - scope: { path: "mods-manager.md" }
     values:
+      channel: source
       permalink: /mods-manager/
       description: >-
         Install Mandy Love for offline play on VODKA with Vice Visor Mods.
@@ -84,12 +106,14 @@ defaults:
         including 17 motorcycles, 32 animals, 36 civilian NPCs and 12 props.
   - scope: { path: "midnight.md" }
     values:
+      channel: preview
       image: /midnight/dream-neon.png
       description: >-
         Design a car in Midnight Customs, save three builds to Dream Garage
         and set up a photo shoot in the offline Vice Visor preview.
   - scope: { path: "animal-storm.md" }
     values:
+      channel: preview
       image: /midnight/storm.png
       description: >-
         Pick one of six wildlife mixes, set a short timer and clear the wave
@@ -123,9 +147,10 @@ defaults:
   - scope: { path: "desktop-updates.md" }
     values:
       permalink: /desktop-shortcut-updates/
+      image: /art/vice-visor-launcher.png
       description: >-
-        The Vice Visor desktop shortcut checks for signed stable updates before play.
-        How to install it, pause it, recover and check manually.
+        Install the Vice Visor desktop dashboard from source, check signed launcher
+        and game updates separately, recover a backup or build a local preview.
 
 exclude:
   - README.md

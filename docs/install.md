@@ -28,7 +28,9 @@ Normal setup creates a single **Vice Visor** desktop shortcut. The 0.3.1 shortcu
 | Desktop shortcut | Regular Play checks for stable updates and starts the configured offline game. The original Americas Launcher button skips this check. |
 | Game files, saves, settings, other mods | Left in place. The installer checks the configured path and the ViceHook DLL hash. The plugin checks the story build at runtime. |
 
-The signed manifest authenticates the runner and plugin. The locally compiled installer and launcher use the release key bundled in the extracted source. Automatic updates leave the launcher itself unchanged.
+The signed manifest authenticates the runner and plugin. The locally compiled installer and launcher use the release key bundled in the extracted source.
+
+**Have the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once from the current source](desktop-updates.md#install-the-shortcut) to add launcher updates. Starting with launcher 1.1.0, the shortcut also checks for a [separately signed dashboard](desktop-updates.md#dashboard-updates) in the background. A verified update takes effect on the next normal start with VODKA closed. The 0.3.1 release has no dashboard update to download.
 
 ## Using the new dashboard
 
