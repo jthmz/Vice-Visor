@@ -37,7 +37,13 @@ defaults:
   - scope: { path: "" }
     values:
       layout: default
-      image: /art/vice-visor-coast.jpg
+      image: /art/vice-visor-arcade.png
+  - scope: { path: "dual-gpu.md" }
+    values:
+      permalink: /dual-gpu/
+      description: >-
+        Try an optional second graphics card for texture work. Compare CPU time with GPU copy and processing time in Vice Visor.
+      image: /art/f10-dual-gpu.png
   - scope: { path: "gta-6-fps-larp-vodka-americas-launcher.md" }
     values:
       permalink: /gta-6-fps-stutter-fix/
@@ -57,6 +63,13 @@ defaults:
       description: >-
         Install Vice Visor on Windows with Americas Launcher and ViceHook 0.9.0.
         Signed files, automatic backup, rollback steps and fixes when setup stops.
+  - scope: { path: "mods-manager.md" }
+    values:
+      permalink: /mods-manager/
+      description: >-
+        Install Mandy Love for offline play on VODKA with Vice Visor Mods.
+        Check Xbox build 1.0.2.1, back up your saves and switch between Lucia and Mandy.
+      image: /art/vice-visor-mods.png
   - scope: { path: "spawn.md" }
     values:
       permalink: /gta-6-vehicle-spawner/
@@ -67,8 +80,20 @@ defaults:
     values:
       permalink: /gta-6-spawn-list/
       description: >-
-        The Vice Visor spawn list for GTA 6 story mode: 269 models across 205 vehicles,
-        17 motorcycles, 16 animals, 36 civilian NPCs and 12 props.
+        The Vice Visor story mode preview includes 285 models across 205 vehicles
+        including 17 motorcycles, 32 animals, 36 civilian NPCs and 12 props.
+  - scope: { path: "midnight.md" }
+    values:
+      image: /midnight/dream-neon.png
+      description: >-
+        Design a car in Midnight Customs, save three builds to Dream Garage
+        and set up a photo shoot in the offline Vice Visor preview.
+  - scope: { path: "animal-storm.md" }
+    values:
+      image: /midnight/storm.png
+      description: >-
+        Pick one of six wildlife mixes, set a short timer and clear the wave
+        with Animal Storm in the offline Vice Visor preview.
   - scope: { path: "garage.md" }
     values:
       permalink: /gta-6-garage-car-customization/

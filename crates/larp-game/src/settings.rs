@@ -58,6 +58,8 @@ pub enum Target {
     /// Extra host caching and optional VRAM headroom for new buffer copies.
     /// 4 and 5 select automatic sizing, with Guard enabled only for 5.
     RamAssist,
+    /// Optional second GPU for CPU fallback texture jobs. 0 off, 1 test, 2 auto.
+    DualGpu,
     /// The title's first-person camera: 0 off, 1 on.
     FirstPerson,
     /// Horizontal field of view in whole degrees at 16:9. Default leaves the camera alone.
@@ -102,7 +104,7 @@ impl Target {
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
-            Target::RamAssist => Some("off"),
+            Target::RamAssist | Target::DualGpu => Some("off"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
             Target::ScreenEffect(_) => Some("on"),
@@ -128,6 +130,7 @@ impl Target {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::RamAssist
+            | Target::DualGpu
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -570,6 +573,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "dual_gpu",
+        page: Page::Picture,
+        label: "Dual GPU",
+        about: "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.",
+        target: Target::DualGpu,
+        choices: &[c("off", 0.0), c("test", 1.0), c("auto", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "texture_detail",
         page: Page::Picture,
         label: "Texture detail",
@@ -963,6 +976,19 @@ mod tests {
             assert_eq!(choice.value, f64::from(code), "{}", choice.text);
         }
         assert_eq!(def.choices.last().unwrap().text, "off");
+    }
+
+    #[test]
+    fn dual_gpu_is_opt_in_and_does_not_touch_the_title_profile() {
+        let def = SETTINGS.iter().find(|s| s.key == "dual_gpu").unwrap();
+        assert_eq!(def.target, Target::DualGpu);
+        assert_eq!(def.target.layer_default(), Some("off"));
+        assert_eq!(def.page, Page::Picture);
+        assert_eq!(def.when, When::Now);
+        assert_eq!(def.env, None);
+        assert!(!def.at_launch() && !def.ini_only() && !def.target.in_block());
+        assert_eq!(def.choices, &[c("off", 0.0), c("test", 1.0), c("auto", 2.0)]);
+        assert!(lines(def.about, 74) <= 2);
     }
 
     #[test]

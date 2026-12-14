@@ -10,9 +10,9 @@ Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** me
 
 Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.
 
-1. Press **F10**. The first page is **Spawn**. If you were on another page, press **S** or controller **X** with the menu open.
-2. Choose **Vehicles → Sports & supercars → Banshee**. Press **Enter** or controller **A** to open each row.
-3. Check the placement, distance and seat in the confirmation. Press **Enter** or **A** again to send a single request. **Esc** or **B** cancels. Holding the button cannot repeat the request.
+1. Press **F10** or, in the [local controller preview](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** for about **0.6 seconds**. If you're on another page, press **S**, Xbox **X** or PlayStation **Square** to open **Spawn**.
+2. Choose **Vehicles → Sports & supercars → Banshee**. Press **Enter**, **A** or **Cross** to open each row.
+3. Check the placement, distance and seat. Press the same button again to send one request. **Esc**, **B** or **Circle** cancels. Holding the button cannot repeat the request.
 4. Look at the result near the bottom of the panel. Close F10 and walk over to the car. If you prefer to get in automatically, change **After spawning a vehicle** to **Enter vehicle** before picking your next car.
 
 **No route, timer or RAM preset is required.** The game supplies all models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself. The plugin doesn't check for walls or traffic and won't erase nearby objects to make room.
@@ -26,23 +26,30 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
 | Vehicles | 205 | Sports cars, classics, pickups, 17 motorcycles and city cars |
-| Wildlife | 16 | American alligator, Bengal tiger, panthers and snakes |
+| Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
 **Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
 
-**Check the build in F10, then drive with F9.** In 0.3.1 all 12 movie presets, including the two bikes, use **Quick 5x** acceleration and **Headlights → On**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Try the same car at 1x, 2x and 5x](garage.md#how-to-check-your-acceleration-with-f9).
+**Check the build in F10, then drive with F9.** All 12 movie presets, including the two bikes, use **Quick 5x** acceleration and **Headlights → On**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Try the same car at 1x, 2x and 5x](garage.md#how-to-check-your-acceleration-with-f9).
 
-**Wildlife** uses the story plugin’s ped spawn request. Start on foot with a clear area. Animal behavior, loading and placement depend on the scene. [See the wildlife list](catalog.md).
+**Wildlife** · Stand on foot facing open, level ground. Try **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Choose **Ahead** and confirm once. [See all 32 animals and how older polar bear favorites work](catalog.md#wildlife).
+
+**Animal Storm** · From the first Wildlife group, press **Up**, then **Enter / A**. Try two small animals on a clear shop floor for 15 seconds. **Start Animal Storm** opens a review. Confirm again to send the request. **Stop & clear** ends this wave. To place one small animal 2.5 meters away without the timer, use **Single nearby**. [Check spacing and all six mixes](animal-storm.md).
 
 ### What if I hear the animal but can't see it?
 
-Earlier versions could report a successful spawn as soon as the game created an animal or civilian, even if it was hidden. As of 0.3.1, Vice Visor asks the game to show the new character and checks its visibility flag and model readiness on the next frame, then for up to two seconds if needed. The change applies to new spawns after restarting the game.
+Check the F10 status before trying again. For a regular Wildlife pick, Vice Visor gives the game about four seconds to load the selected animal before requesting a single spawn. Once the game creates an animal or civilian, the plugin asks the game to show it and checks visibility and readiness to draw for up to two seconds.
 
-If F10 says **Visibility unconfirmed**, check the area before spawning again. The game can finish loading the model later. The plugin never retries by creating a second animal. **Spawned** means both checks passed. A moving animal can still be behind you, underwater or out of sight.
+| F10 status | What to do |
+| --- | --- |
+| **Animal model unavailable on this game build** | Pick another animal. The game didn't recognize this model as a character. |
+| **Animal model still loading** | Give the game a moment, then try again. Vice Visor stopped before requesting a spawn. |
+| **Visibility unconfirmed** | Look around first. The game created the animal and it may appear late. Vice Visor won't create a second one automatically. |
+| **Spawned** | Both visibility checks passed. Look in the direction your character was facing. The animal may have moved behind you or underwater. |
 
-For a repeatable test, stand on level dry ground and face open space. Choose **Ahead**, then spawn one American black bear. For troubleshooting, look for the matching **ped model** line in `mods\ViceHook.log` beside the runner. It records a model key, elapsed milliseconds, the number of checks and the last visibility and readiness readings. A zero check count means it never reached the first check. Share only that line if needed.
+For troubleshooting, find the **wildlife** and **ped model** lines with the same request number in `mods\ViceHook.log` beside the runner. The first records the wait time, whether the model loaded and whether the game recognized it as a character. The second records the visibility checks. A count of zero means the request stopped before that step. Share only those two lines if needed.
 
 On a slope, Vice Visor checks for nearby ground at the chosen spot to keep small animals above the terrain. If the game cannot find the surface or reports a height difference of 4 meters or more, the original position is kept. Flat open ground works best.
 
@@ -109,12 +116,38 @@ Open **F10 → Player** with a playable character in offline story mode. Press *
 | **Refill both** | Restores health and refills any equipped armor. Without a vest, you still get the health refill. |
 | **Drop health kit** | Stand on foot facing an open spot. A mint cross marks the kit 3 meters ahead. Walk over it when injured. It lasts up to two minutes. Dropping a new kit replaces the last one. |
 
+## Ammo and weapon sets
+
+Open **F10 → Player** in offline story mode. These actions need a matching runner and story plugin. Try them on a separate save first. Inventory changes may persist when you save. These controls have been tested offline with simulated game responses.
+
+**Refill all ammo** checks the items you already own in the supported in-game catalog. Confirm **Fill all reserves** to top up each shared reserve once. It keeps your selection and checks the counts afterward. An unsupported item or a reserve the game refuses to change can leave the refill incomplete.
+
+**Refill ammo** requests one refill for your current in-game selection. Choose the item in the game first, open the row, then confirm **Refill once**. The game decides how much to add. A full or unsupported selection can decline the request.
+
+**Weapon sets** opens a preview. Use **Left / Right** or the D-pad to browse **Neon Strip**, **Bayfront**, **Dust County** and **Beach Day**. The last one is a sports bonus. Check all three items in the preview, then confirm with **Enter / A** or cancel with **Esc / B**.
+
+Vice Visor requests only the items you’re missing. It keeps your other items and checks the inventory again when the game finishes. If a set is partial or interrupted, check your inventory before retrying. The plugin stops if your character changes.
+
+The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identifiers from the [ViceHook 0.9.0 catalog](https://github.com/0x000NULL/vicehook/blob/v0.9.0/menu/weaponlist.h) under the [MIT license](../third-party/vicehook/LICENSE).
+
 ## Play as Mandy in place of Lucia
 
-Vice Visor does not swap characters itself. It gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0 mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia: in play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.
+**One-click setup** is available in [Vice Visor Mods](mods-manager.md). Close VODKA, choose **Install Mandy Love** and start the game when you see **Installed** and **Enabled**. The manager backs up saves first. The PowerShell steps below cover manual installs.
 
-1. Install Mandy Love as its README describes: `mandy-love.asi` in `mods` beside `vodka.exe`, enabled on the launcher's **Mods** page with native mods on. Start the game once so the mod writes `protagonist-swap.ini` beside itself.
-2. Press **F10** and go to **Player**. Look for the Mandy choices.
+Vice Visor gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0-or-later mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia during play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.
+
+**Close VODKA and back up your saves first.** Mandy Love runs third-party native code on your PC. Use it only with Xbox build 1.0.2.1. Disable any other character swap mod before proceeding.
+
+From the Vice Visor source folder, run the [optional PowerShell helper](../scripts/Install-ViceVisorMandy.ps1). The first command checks the same location as the desktop shortcut without downloading anything. It chooses the private runtime when `%LOCALAPPDATA%\ViceVisor\runtime\vice-visor-local.txt` exists as a file and otherwise uses Americas Launcher. If the displayed path is correct and you want to install the plugin, run the second command.
+
+```powershell
+.\scripts\Install-ViceVisorMandy.ps1
+.\scripts\Install-ViceVisorMandy.ps1 -AcceptNativeMod
+```
+
+For another installation, add `-RunnerPath 'D:\VODKA\vodka.exe'` to both commands, using your actual path. The helper downloads only `mandy-love.asi` from [the pinned Mandy Love revision](https://github.com/UnrisenWeaver/mandy-love-vodka/tree/e72b195ef71d8f527fcd70b20117cdd44d3de22b). It checks SHA-256 before placing the file in `mods` beside `vodka.exe`. It leaves existing files, settings and saves alone. If it finds a conflicting swap file, check that mod's removal instructions before continuing.
+
+Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA once so the plugin creates `protagonist-swap.ini` beside itself. Open **F10 → Player → Play Lucia as** and select **Mandy**. To keep your original save, use a new slot when saving the change.
 
 | Row | Choices | What it changes in `protagonist-swap.ini` |
 | --- | --- | --- |
@@ -130,7 +163,7 @@ The mod rereads its file every second, so a choice applies without a restart. **
 
 Vice Visor preserves comments and unrelated settings. If your file uses the older `look` spelling for `lucia_look`, the outfit choice updates both spellings wherever they appear. If the file moves or changes while you're choosing, open the row again to review the latest settings before saving.
 
-Mandy Love's own notes say its VODKA install path is supported but that in-game behavior on VODKA had not been confirmed when this was written. I have not tried it in the game either. Its known issues are those of the mod, so report them there with `protagonist-swap.log`. Do not run it together with the full Protagonist Swap Mod or another character editor that changes the same things.
+The install check verifies the plugin file. To check the actual swap, load a scene as Lucia and look for Mandy. If the model stays the same, check `protagonist-swap.log` beside the plugin and consult [Mandy Love's notes](https://github.com/UnrisenWeaver/mandy-love-vodka). Avoid running the full Protagonist Swap Mod or another character editor alongside it.
 
 ## Install the story plugin
 

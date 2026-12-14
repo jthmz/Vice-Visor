@@ -1,6 +1,6 @@
 # Vice Visor spawn catalog
 
-Open **F10 → Spawn** in offline story mode. Browse **269 models** across 205 vehicles, 16 animals, 36 civilian NPCs and 12 props. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
+Open **F10 → Spawn** in offline story mode. The development preview includes **285 models** across 205 vehicles, 32 animals, 36 civilian NPCs and 12 props. The 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
 
 ## Find a motorcycle
 
@@ -54,6 +54,14 @@ For a first sighting, try an **American alligator** near the water or a **Florid
 | Wild cats | Bengal tiger, black panther, Florida bobcat, Florida panther |
 | Wild mammals | American black bear, coyote, polar bear, wild boar |
 | Snakes | Burmese python, Eastern coral snake, Eastern diamondback, Florida cottonmouth |
+| Checkout crew | American shorthair, Chihuahua, French bulldog, Maltese |
+| Night shift | Eastern cottontail, nine-banded armadillo, northern raccoon, Virginia opossum |
+| Bird parade | Leghorn chicken, Pekin duck, Canada goose, American flamingo |
+| Sunny side | Green iguana, white-headed capuchin, Alpine goat, white-tailed deer |
+
+**Shuffle animal** previews one of all 32 animals. Cancel and roll again for a different pick. For timed groups, open [Animal Storm](animal-storm.md) at the end of the Wildlife list. The four new groups and both new controls require the matching preview build. All names and keys are catalog entries. Their appearance in your game still needs testing.
+
+**Already pinned a polar bear?** In the preview, **Wild mammals → Polar bear** uses the female model (`crm_bear_polar_f_00`). Vice Visor recognizes the old code (`crm_bear_polar_m_00`) as the same favorite. You can keep your pin and leave the file alone. [How wildlife loading works](spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
 
 ![Alligator placement confirmation in the Wildlife menu](visor-wildlife.png)
 

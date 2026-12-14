@@ -1693,7 +1693,10 @@ fn detile(
             .iter()
             .map(|&&(mip, _, _, footprint, rows, _, _)| crate::texture::Part { mip: mip - shift, slice: in_layout, footprint, rows })
             .collect();
-        if !crate::texture::detile_into(&r, bytes, data, &detile_parts) {
+        // Only ordinary storage reads may use the helper. The render GPU
+        // already took everything it can prepare directly above.
+        let stream = gpu && !cpu && !hashes;
+        if !crate::texture::detile_parts(&r, bytes, data, &detile_parts, stream) {
             add(NOT_DETILED, 1);
             continue;
         }

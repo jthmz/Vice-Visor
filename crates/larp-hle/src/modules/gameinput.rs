@@ -39,6 +39,7 @@ pub mod playstation;
 mod ps5_trigger;
 mod taps;
 mod touchpad;
+mod visor;
 pub(crate) use feedback::set_feedback_strength;
 use feedback::{Feedback, Motors};
 pub(crate) use mnk::aim_settings;
@@ -419,7 +420,10 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
 /// The settings menu's share of a poll (`crate::settings`): the actions
 /// held on the host's pads (joined) and keyboard. While the menu takes the
 /// input the title gets a pad at rest and no keys.
-fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+fn menu_input(
+    mut pad: PadState, keys: Vec<KeyState>, controller: &mut visor::Controller,
+    connected: bool, playstation: bool,
+) -> (PadState, Vec<KeyState>) {
     use crate::settings as menu;
     // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
     // F/Y pins, Home opens Quick and End opens Routes inside F10 only.
@@ -445,36 +449,21 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
     ];
-    const BUTTONS: [(u32, u32); 10] = [
-        (X, menu::SPAWN_KEY),
-        (Y, menu::PIN),
-        (UP, menu::UP),
-        (DOWN, menu::DOWN),
-        (LEFT, menu::LEFT),
-        (RIGHT, menu::RIGHT),
-        (A, menu::CONFIRM),
-        (B, menu::BACK),
-        (LEFT_SHOULDER, menu::PREV_PAGE),
-        (RIGHT_SHOULDER, menu::NEXT_PAGE),
-    ];
-    let mut held = KEYS
+    let holding = larp_gpu::pipeline::holding_input();
+    let captured = f10_open();
+    let physical = pad.pressed();
+    let actions = controller.sample(&mut pad, connected, captured, holding, Instant::now());
+    let mut keys = perf_key(keys);
+    let held = KEYS
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
-    held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
-    // The left stick as a d-pad.
-    for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
-        if on {
-            held |= action;
-        }
-    }
-    let anything = !keys.is_empty() || pad.pressed();
+    let anything = !keys.is_empty() || physical;
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
-    let taken = menu::input_with_keys(held, anything, &raw_vks);
+    let taken = menu::input_devices(held, actions, playstation, anything, &raw_vks);
     keys.retain(|key| key.virtual_key != 0x76);
     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
-    mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
-    let holding = larp_gpu::pipeline::holding_input();
+    mnk::update_pad_cursor(physical, !raw_vks.is_empty());
     larp_gpu::framewarp::set_menu_locked(taken || holding);
     if taken {
         (PadState::default(), Vec::new())
@@ -1456,6 +1445,8 @@ struct Slot {
 struct State {
     slots: [Slot; DEVICES],
     taps: taps::Taps,
+    /// Short physical Menu presses wait for a game read, separately from keyboard taps.
+    pause: taps::Taps,
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
     pending: Vec<Event>,
@@ -1511,6 +1502,7 @@ impl Hub {
             state: Mutex::new(State {
                 slots: Default::default(),
                 taps: Default::default(),
+                pause: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
@@ -1534,13 +1526,14 @@ impl Hub {
         larp_gpu::queue::on_present(stats::presented);
         let mut auto = AutoHid::default();
         let mut reports = Vec::new();
-        hub.poll(&mut auto, &mut reports);
+        let mut controller = visor::Controller::default();
+        hub.poll(&mut auto, &mut reports, &mut controller);
         std::thread::spawn(move || {
             larp_tracy::thread_name("gameinput: poll");
             super::placement::title_thread();
             loop {
                 std::thread::sleep(POLL);
-                hub.poll(&mut auto, &mut reports);
+                hub.poll(&mut auto, &mut reports, &mut controller);
             }
         });
         std::thread::spawn(move || {
@@ -1583,7 +1576,7 @@ impl Hub {
     }
 
     /// Reads the host once; device callbacks run on the calling thread.
-    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>) {
+    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>, controller: &mut visor::Controller) {
         stats::poll_begins();
         let mode = playstation::mode();
         let (mut pads, ps_slots, keys, scripted) = {
@@ -1627,8 +1620,10 @@ impl Hub {
         #[cfg(feature = "diagnostics")]
         let keys = record_keys(keys);
         let host_pad = joined_input(mode, &pads, hid_ps_pad);
-        let (pad, keys) = menu_input(host_pad, perf_key(keys));
-        let events = self.state().poll(&self.devices, pad, keys);
+        let connected = hid_ps_pad.is_some() || pads.iter().any(Option::is_some);
+        let ps = activity.or_else(last_input) == Some(LastInput::PlayStationPad);
+        let (pad, keys) = menu_input(host_pad, keys, controller, connected, ps);
+        let events = self.state().poll(&self.devices, pad, keys, connected);
         stats::polled();
         self.deliver(events);
     }
@@ -1671,13 +1666,16 @@ impl Hub {
 impl State {
     /// A poll's state for the two devices: `pad` the host's pads joined,
     /// `keys` the keyboard's.
-    fn poll(&mut self, devices: &[Device; DEVICES], pad: PadState, keys: Vec<KeyState>) -> Vec<Event> {
+    fn poll(&mut self, devices: &[Device; DEVICES], mut pad: PadState, keys: Vec<KeyState>, connected: bool) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         // One hold decision covers the whole poll. Keep sampling the mouse to
         // track releases, but a menu click must not start the world while
         // the layer compiles pipelines, even on the last poll of the hold.
         let holding = larp_gpu::pipeline::holding_input();
+        let pause = PadState { buttons: pad.buttons & MENU, ..Default::default() };
+        let retained = self.pause.poll(pause, connected && !holding && !f10_open(), now);
+        pad.buttons = (pad.buttons & !MENU) | retained.buttons;
         let (pad, keys) = if holding { (PadState::default(), Vec::new()) } else { (pad, keys) };
         // The keyboard's and mouse's presses on the pad: from bindings.ini
         // when it is on (`mnk`), with a host pad or without; else the fixed
@@ -1858,6 +1856,7 @@ extern "system" fn current_reading(
     let result = hand(out, found);
     if result == S_OK && let Some(pad) = seen {
         state.taps.read(pad);
+        state.pause.read(pad);
     }
     result
 }

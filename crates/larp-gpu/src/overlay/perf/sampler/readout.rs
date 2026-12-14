@@ -136,7 +136,7 @@ fn preset_name(preset: u8) -> String {
 
 // Keep both values in one unit. A newly populated cache must not read as
 // empty just because the retained payload is still a fraction of a GiB.
-fn quantity(used: u64, limit: Option<u64>) -> String {
+pub(super) fn quantity(used: u64, limit: Option<u64>) -> String {
     let max = used.max(limit.unwrap_or(0));
     let mut unit = MIB;
     let mut suffix = "MiB";

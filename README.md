@@ -1,14 +1,28 @@
 # Vice Visor · GTA 6 FPS tweaks for LARP, VODKA and Americas Launcher
 
+[![Vice Visor’s one-eyed pixel mascot and chrome lettering above a neon sunset skyline](docs/art/vice-visor-arcade.png)](#the-vice-visor-launcher)
+
 **Why does GTA 6 still stutter when the counter says 60 FPS?** Press <kbd>F9</kbd> twice to see the slow frames. Open <kbd>F10</kbd> to test a fix on the street where it happens.
 
-**[FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)** · **[Install on Windows](docs/install.md)** · [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Garage](#after-hours-in-the-garage)
-
-[![Vice Visor at sunset, a silver and blue coupe on the waterfront](docs/art/vice-visor-coast.jpg)](docs/gta-6-fps-larp-vodka-americas-launcher.md)
+**[Install on Windows](#install-with-americas-launcher-on-windows)** · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Mods Manager](#install-mandy-love) · [Garage](#after-hours-in-the-garage) · [Controller](docs/vice-visor.md#controller-shortcuts)
 
 **Vice Visor** is [Joe Martin’s](https://github.com/jthmz) performance toolkit and offline story mode trainer for **Grand Theft Auto VI** on Windows x64. It puts an FPS counter, 1% lows, frame times, VRAM usage and a live RAM cache next to the controls for traffic, crowds, draw distance and upscaling.
 
 Already using **Americas Launcher**? Vice Visor supplies a custom build of **VODKA**, the Windows fork of the **LARP** compatibility layer. It uses your existing launcher layout and your own game files. The settings below live inside this build of VODKA.
+
+[![Buy Joe a coffee on PayPal](docs/art/buy-joe-a-coffee.svg)](https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6)
+
+## Which download do I need?
+
+| I want to… | Where to start |
+| --- | --- |
+| Play with the signed stable build | [Get the latest release](https://github.com/jthmz/Vice-Visor/releases/latest) and follow [Windows setup](#install-with-americas-launcher-on-windows). Version 0.3.1 includes F9, F10, RAM Assist, Garage and 269 spawn choices, including 16 animals. |
+| Install Mandy Love in one click | Add [Vice Visor Mods](#install-mandy-love) to your existing setup from the current source. It works with the stable runner. |
+| Check my runtime files, apply the NVIDIA profile or build a preview | Add the [desktop dashboard](#the-vice-visor-launcher) from the current source. |
+| See if a second graphics card helps | [Test Dual GPU](docs/dual-gpu.md) in a preview build. It starts off. You can use F9 to compare timings. |
+| Try the controller shortcut, Midnight Customs, Dream Garage or Animal Storm | [Build the preview](#build-this-fork) from `main`. Its 285 spawn choices include 32 animals. Use the matching runner and story plugin. |
+
+The desktop updater follows **signed stable releases**. Merging code into `main` leaves your installed game build unchanged.
 
 ## Low FPS or stutter? Start here
 
@@ -26,7 +40,7 @@ Drive to the block that gives you trouble. Open the detailed overlay and give **
 **[Read the full GTA 6 FPS settings guide →](docs/gta-6-fps-larp-vodka-americas-launcher.md)** It covers a flat 30 or 40 FPS, DLSS / FSR / XeSS, a hot GPU with free VRAM, a quiet GPU in heavy traffic and settings that look locked.
 
 > [!NOTE]
-> The artwork is original AI-generated concept art. The F9 and F10 screenshots use the real Vice Visor renderer with sample readings and simulated plugin responses. No gameplay FPS gain has been established.
+> The illustrated car scenes are AI-generated concept art. The 32-bit mascot and pixel skyline are original Vice Visor art. UI previews use sample readings and simulated plugin responses. No gameplay FPS gain has been established.
 
 ## How to show FPS in GTA 6 with F9
 
@@ -75,7 +89,7 @@ This is why I'd keep the RAM setting steady for that first graphics test. If fra
 The easiest setup uses a working Americas Launcher installation, your own game files and **offline story build 1.0.2.1** for the story controls. Launch VODKA normally once. Close the game and back up your saves and any custom runner or plugin you want to keep.
 
 1. **Check ViceHook.** The complete installer requires [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) separately. Follow the [hash and folder instructions](docs/install.md#verify-vicehook-090) for `bin\ViceHook.dll`. You can skip its trainer.
-2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** asset. For version 0.3.1, choose **Vice-Visor-0.3.1-source.zip**.
+2. **[Get the latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest)** and extract the **Vice-Visor-…-source.zip** under **Assets**. For [0.3.1](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1), choose **Vice-Visor-0.3.1-source.zip**.
 3. **Double-click Install Vice Visor.cmd** as the Windows user who set up Americas Launcher. Setup checks the game path and runtime, verifies the signed release manifest and both file hashes, backs up the previous pair and creates the shortcut.
 4. **Launch Vice Visor from your desktop.** Load story mode. Tap **F9** for readings and **F10** for the menu. Leave the timer alone unless you actually want to time something.
 
@@ -93,10 +107,11 @@ Run this from PowerShell in the extracted folder to build a temporary helper and
 | What to check | Location |
 | --- | --- |
 | Americas Launcher game configuration | `%LOCALAPPDATA%\AmericasLauncher\config.json` |
-| Runner used by this layout | `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\vodka.exe` |
+| Default runner | `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\vodka.exe` |
+| [Separate runtime](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) for the source launcher and manager | `%LOCALAPPDATA%\ViceVisor\runtime\vodka.exe` when `vice-visor-local.txt` is beside it |
 | Optional story components beside the runner | `mods\ViceHook.dll` and `mods\ViceVisor.asi` |
 | Per-game settings | `%LOCALAPPDATA%\larp\data\<title-id>\settings.ini` |
-| Shortcut update log | `%LOCALAPPDATA%\ViceVisor\logs\updates.log` |
+| Desktop shortcut logs | `%LOCALAPPDATA%\ViceVisor\logs` contains dated sessions and `updates.log` |
 
 The **Vice Visor** desktop shortcut checks for signed stable updates before play. Starting a runner directly or pressing Play in Americas Launcher skips that check. Only the runner and story plugin update together. The launcher, ViceHook, saves and other mods stay separate.
 
@@ -109,6 +124,40 @@ To restore the previous pair, close the game and run this in PowerShell. Rollbac
 [Installation troubleshooting](docs/install.md#if-setup-stops) · [Pause, resume or check for updates](docs/desktop-updates.md#pause-recover-or-check-manually)
 
 </details>
+
+## The Vice Visor launcher
+
+![Windows launcher with Play, Mods Manager, a sample 64 GiB RAM reading and the animated pixel mascot](docs/art/vice-visor-launcher.png)
+
+**From the current source** · Already have a working Vice Visor setup? Extract the [source ZIP](https://github.com/jthmz/Vice-Visor/archive/refs/heads/main.zip) and open PowerShell beside `Install Vice Visor.cmd`. Run `.\scripts\Install-ViceVisorShortcut.ps1` once. Open **Vice Visor** to see saved RAM Assist and Dual GPU settings, check available system RAM or pick a new cover. The opening animation ends after 2.76 seconds and skips on input. **Play** closes the dashboard.
+
+| On the dashboard | What you can do |
+| --- | --- |
+| **Runtime → Install missing** | Verify the files in the active VODKA folder. Fill gaps from a verified local copy or the publisher. Turn on **Include optional** for Ray Reconstruction and the INT8 accelerator. Custom files stay in place. |
+| **Runtime → NVIDIA profile** | Apply VODKA’s per-program shader heap setting. This is a separate persistent driver change. Windows may ask for administrator approval. |
+| **Runtime → Updates & builds** | Check GitHub for a newer signed pair or build a trusted local copy. Preview builds get their own output folders. |
+| **Mods Manager → Gallery** | Compare the nine outfit slots. Paste your own shot and check it before saving. |
+
+[Desktop setup and direct play](docs/desktop-updates.md) · [The opening animation](docs/art/vice-visor-opening.gif) · [Credits](#credits)
+
+### Two graphics cards in one PC?
+
+Try **F10 → R → ↓ → Dual GPU → Test** in a preview runner. While you drive, the second card can try unpacking the same texture as the CPU. **F9** includes the time spent sending the data over and getting it back. If the trip takes longer than the work it saves, the CPU keeps the job. The cards’ memory stays separate.
+
+[See the F9 comparison, Auto rules and first two-card test](docs/dual-gpu.md)
+
+## Install Mandy Love
+
+**Vice Visor Mods** is a second desktop shortcut. It gives you character switching, nine outfit slots, a gallery for your own screenshots and automatic save backups. You can also open it from the dashboard.
+
+![Vice Visor Mods with nine outfit choices and the Install Mandy Love button](docs/art/vice-visor-mods.png)
+
+1. **Add the manager once.** If the shortcut is missing, extract the [current source ZIP](https://github.com/jthmz/Vice-Visor/archive/refs/heads/main.zip). Open PowerShell in the folder containing `Install Vice Visor.cmd` and run `.\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly`. This adds the manager without replacing your runner or play shortcut.
+2. **Close VODKA** and open **Vice Visor Mods**. Check that the Xbox build reads **1.0.2.1**. Choose a look or use **Shuffle**.
+3. Select **Install Mandy Love**. The manager downloads [DeathWeaver’s separate native plugin](https://github.com/UnrisenWeaver/mandy-love-vodka), checks its SHA-256 and backs up existing saves before installation. The plugin runs on your PC when the game starts.
+4. When you see **Installed** and **Enabled**, choose **Play Vice Visor**. Save in a **new slot** and reload that save once for wardrobe support.
+
+Already have Mandy? Your current look appears automatically. Select **Lucia** and **Save changes** to switch back. Follow the [recovery steps before uninstalling](docs/mods-manager.md#updates-repair-and-removal) so Lucia gets her own clothes back.
 
 ## VODKA performance settings for busy streets
 
@@ -252,7 +301,7 @@ These four performance tools run locally. Download the raw file or open it from 
 | [The second lap](tools/second-lap.html) | Watch a simplified cache fill, evict data and answer repeat requests. |
 | [Route planner](tools/route-planner.html) | Save places for an optional timed run. You can also start the stopwatch with no files. |
 
-1. Save a separate copy of `game.log` after each session. Americas Launcher users can look under `%LOCALAPPDATA%\AmericasLauncher\logs`.
+1. Keep one log per session. The Vice Visor shortcut saves dated logs under `%LOCALAPPDATA%\ViceVisor\logs`. If you started through Americas Launcher, look under `%LOCALAPPDATA%\AmericasLauncher\logs` and copy `game.log` after each session.
 2. In the Lab, put the baseline in **A** and the change in **B**. Select the same stretch. For a single log, try **Split A at last change**. A later stretch could be easier or already warmed up.
 3. Compare frame times, sampled VRAM, file occupancy and reuse. The Lab summarizes the timing windows VODKA logs. Its P99 row is the median of window P99 values. [See the test plan](docs/ram-assist-research.md) for whole-run percentiles.
 4. Use **Export timing CSV** for relative times and frame statistics without raw paths or log lines. Keep your original logs private.
@@ -260,6 +309,22 @@ These four performance tools run locally. Download the raw file or open it from 
 **Want splits?** Use **F10 → End → Start run**. Close the menu, drive, then reopen it to mark a split and finish. The [manual timer](docs/vice-visor.md#start-a-timer-without-making-any-files) includes time in menus. Saved places from Kerosene and WorldSmith are optional.
 
 ## After hours in the Garage
+
+![Silver Rush with a 5x power setting, race wheels, blue glow and speed, acceleration and handling bars](docs/art/vehicle-stats.png)
+
+The preview’s [Class Guide](docs/garage.md#read-the-performance-bars) gives all **205 vehicles** five-segment estimates for speed, acceleration and handling by vehicle class. **Power** shows your actual build setting. Press **F9** behind the wheel to see live mph and km/h.
+
+### Midnight Customs and Dream Garage · development preview
+
+Press **F10 → G**. Take the **Violet Hour** Itali RSX into Midnight Customs. Try **Remix this build** until the colors click. Send it to the center bay, then pick a classic and a bike to flank it. The display goes into the lot where you're standing, so bring some space.
+
+![Dream Garage preview with three display bays and an open showroom option](docs/midnight/dream-neon.png)
+
+[Build a lineup](docs/midnight.md) · [Try Animal Storm](docs/animal-storm.md) · [Set up a shoot](docs/midnight.md#shoot-a-scene) · [Play your music](docs/vice-radio.md) · [Replay a performance recording](docs/recorder.md)
+
+*The screenshot uses simulated game replies. In a separate [in-game test](docs/midnight.md), the Neon coast lineup filled all three bays and cleared successfully. Placement depends on the space around you.*
+
+### Movie cars
 
 ![A silver tuner coupe and a coral sport bike in a neon waterfront workshop at sunset](docs/art/after-hours-garage.jpg)
 
@@ -269,7 +334,7 @@ Once you're happy with the drive, give yourself a reason to take the long way ho
 
 ![F10 Movie cars showing the silver and blue Elegy and the collection of 12 builds](docs/visor-movies.png)
 
-**New in 0.3.1** · All 12 movie builds, including both motorcycles, start with **Acceleration → Quick 5x** and **Headlights → On**. Check **Power**, **Rims** and **Lights** in the F10 preview before you spawn. Leave the Elegy parked, hop in when you're ready and tap **F9**. The speed in **mph and km/h** comes from the game. **Power 5x** is the acceleration setting. [Compare the same car at 1x, 2x and 5x](docs/garage.md#how-to-check-your-acceleration-with-f9).
+All 12 movie builds, including both motorcycles, start with **Acceleration → Quick 5x** and **Headlights → On**. Check **Power**, **Rims** and **Lights** in the F10 preview before you spawn. Leave the Elegy parked, hop in when you're ready and tap **F9**. The speed in **mph and km/h** comes from the game. **Power 5x** is the acceleration setting. [Compare the same car at 1x, 2x and 5x](docs/garage.md#how-to-check-your-acceleration-with-f9).
 
 **Missing tires on an old build?** [Spawn a fresh copy](docs/garage.md#why-did-my-tires-disappear). Vice Visor now keeps the vehicle's factory wheel positions and skips the old numbered wheel sets. You can still choose **Rims**.
 
@@ -277,9 +342,9 @@ Once you're happy with the drive, give yourself a reason to take the long way ho
 
 The 12 movie-inspired builds use models and parts already in the game. The studio draws a class illustration in the colors you chose. The real body shape, visible paint surfaces and available parts depend on the model. There are no replica decals or licensed car downloads.
 
-### Four looks for F10
+### F10 palettes
 
-Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pick a picture to see the full menu.
+Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Four favorites are shown below. The development preview also includes **Carbon**, **Ocean Drive** and **Contrast**. Try Contrast for white text and yellow highlights on black.
 
 | Coast · Silver Rush | Sunset · Solar Flare |
 | :---: | :---: |
@@ -291,7 +356,11 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 
 ## GTA 6 story mode menu and hotkeys
 
-**269 models** across **205 vehicles** including **17 motorcycles**, **16 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or an alligator.
+**Playing on a controller?** In the development preview, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Tap the same button to close it. [See the controller shortcuts for Garage, Spawn and live stats](docs/vice-visor.md#controller-shortcuts).
+
+The **development preview** offers **285 models** across **205 vehicles** including **17 motorcycles**, **32 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or a flamingo.
+
+**Animal Storm** · Open **F10 → Spawn → Wildlife**, then press **Up** from the first group. Try **Checkout crew** for a cat and a Chihuahua, or take **Bird parade** outdoors. Review the mix and confirm one timed wave. **Stop & clear** ends it early. [See the six mixes, timer and cleanup controls](docs/animal-storm.md). This feature needs the matching preview runner and story plugin. The pair appeared together in our outdoor test. Leave room around you for larger waves.
 
 **Casting a street scene?** Open **F10 → Spawn → Civilian NPCs**. Try **Shuffle look** in [Women's looks or Men's looks](docs/catalog.md#civilian-npcs) for a pick from 24 new civilian models. Check the pick and placement before you confirm.
 
@@ -301,7 +370,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 
 **First spawn** · Stand on foot in a clear, level spot. Face the open space. Select **F10 → Spawn → Vehicles → Sports & supercars → Banshee**. Check the proposed placement and seat. Confirm once more to send the request. The character's direction can differ from the camera. The game can decline a model.
 
-**Hear an alligator but can't see it?** Version 0.3.1 checks that new wildlife and civilians are visible to the game and ready to draw. If you see **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again. A model can finish loading late.
+**Polar bears** · In the preview, open **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Your old favorite automatically selects the new model. For all [32 animals](docs/catalog.md#wildlife), Vice Visor waits for the model to load before asking the game to create it. If F10 says **Visibility unconfirmed**, [check the area](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it) before trying again.
 
 | While F10 is open | What happens |
 | --- | --- |
@@ -312,7 +381,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Pi
 | **G** · **Q** | Open Garage or immediately repeat the last vehicle spawn while browsing. Get out and check the space before using Q. |
 | **Vehicle** | Repair, wash or customize the vehicle you're driving. An owned car may keep changes. |
 | **World** | Set the hour and weather or choose a Leonida scene. |
-| **Player** | Toggle [God Mode](docs/spawn.md#god-mode-health-and-armor) for this character, restore health, refill equipped armor or drop a health kit. |
+| **Player** | Toggle [God Mode](docs/spawn.md#god-mode-health-and-armor), restore health or armor, drop a health kit, [refill ammo or preview four weapon sets](docs/spawn.md#ammo-and-weapon-sets). |
 | **End** | Open Benchmark for the optional stopwatch. |
 
 ### Leonida after dark
@@ -321,7 +390,7 @@ Open **F10 → World → Leonida scene → Vice City neon** for a clear night at
 
 - **[Leonida road trips](docs/spawn.md#leonida-road-trips)** give each of six regions a time, weather and a choice of five to seven rides. Drive over first. **Spawn → Leonida road trips → Leonida Keys → Set the scene** brings golden hour to your current spot. Try the Manana. You can also use **World → Match my clock** to set the hour from your PC.
 - **[Leonida sightings board](tools/leonida-sightings.html)** collects reports of the UFO, Ghost Lady, Skunk Ape and more. Check where the guides disagree, log your own finds and export saved places as an F10 checklist. The reports are unverified. Open `tools/leonida-sightings.html` from the extracted source ZIP. The desktop updater leaves this optional browser tool separate.
-- **[Player → Play Lucia as](docs/spawn.md#play-as-mandy-in-place-of-lucia)** controls the separate [Mandy Love mod](https://github.com/UnrisenWeaver/mandy-love-vodka). Choose Lucia or Mandy, select one of nine outfits and pick a wardrobe. In-game behavior on VODKA remains unverified.
+- **[Player → Play Lucia as](docs/spawn.md#play-as-mandy-in-place-of-lucia)** switches between Lucia and Mandy after [installing Mandy Love](#install-mandy-love). Use **Mandy's outfit** for one of nine looks. The in-game menu and desktop manager share the same settings.
 
 ## Common questions
 
@@ -358,7 +427,7 @@ cargo build --locked --release -p larp --bin vodka
 
 Use the runtime setup in the [original VODKA guide](UPSTREAM.md#quick-start) with your own game files. **Launch the executable you built here.** Installing a stock upstream release can replace the Vice Visor build. The executable keeps its original `vodka.exe` name so existing launchers, settings and saves keep their usual paths.
 
-If you use the Windows Americas Launcher setup with the story plugin, the optional [desktop shortcut](docs/desktop-updates.md) checks for signed stable updates before starting the game. A source commit alone does not trigger an update.
+For preview story features, [build the story plugin](docs/spawn.md#install-the-story-plugin) from the **same checkout**. Keep the pair in a [separate runtime](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) and start the custom runner directly to avoid the signed stable update check.
 
 <details>
 <summary><strong>Under the hood · What gets cached, and when does it let go?</strong></summary>
@@ -376,7 +445,9 @@ Manual `LARP_ARENA_KEEP` and `LARP_INFLATE_CACHE_MB` settings retain priority. A
 <details>
 <summary><strong>Run the automated tests</strong></summary>
 
-With Node.js and the Rust build tools installed, run `./scripts/check-ram-assist.ps1`. Add `-LabOnly` to check the five offline tools on the main branch. The optional `-Stress` flag requires sufficient physical RAM and commit headroom and verifies that the 4 GiB allocation actually ran.
+With Node.js and the Rust build tools installed, run `./scripts/check-ram-assist.ps1`. Add `-LabOnly` to check the offline browser tools. The optional `-Stress` flag requires sufficient physical RAM and commit headroom and verifies that the 4 GiB allocation actually ran.
+
+On Windows, run `.\scripts\Test-ViceVisorMods.ps1` to exercise the manager in temporary folders. The tests simulate downloads and check backups, character settings, repair, update and removal. The setup and updater suites are `.\scripts\Test-ViceVisorInstall.ps1` and `.\scripts\Test-ViceVisorUpdates.ps1`.
 
 For Rust-only checks, use the following command.
 
@@ -399,10 +470,20 @@ try {
 
 ## Credits
 
-**Joe Martin ([@jthmz](https://github.com/jthmz))** created Vice Visor and its high-memory presets. **skuza** and the [VODKA contributors](https://github.com/skuza-oss/vodka) built the compatibility layer this work extends. See the [original credits](UPSTREAM.md) and [GPL license](LICENSE).
+If Vice Visor made your ride smoother, [buy Joe a coffee on PayPal](https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6). Tips help fund development and testing. All features are free.
 
-Saved-place support follows the formats used by [Kerosene by ACDevkit](https://github.com/ACDevkit/Kerosene) and [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) ([attribution notice](third-party/worldsmith/NOTICE.md)). [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) inspired the menu layout. Vice Visor uses VODKA's own settings and input system. The original trainer binaries and artwork are excluded.
+**Joe Martin ([@jthmz](https://github.com/jthmz))** created Vice Visor, its high-memory presets and the earlier [Joe Dash experiment](https://github.com/jthmz/larp-arc-offload#credits-and-license) behind Dual GPU. Thanks to everyone who built the layers underneath.
 
-The optional story plugin uses [ViceHook by Ethan Aldrich](https://github.com/0x000NULL/vicehook/tree/v0.9.0) and a curated subset of its model and part identifiers. [SDK attribution and licenses](docs/spawn.md#for-contributors).
+| Project and people | What Vice Visor builds on |
+| --- | --- |
+| [LarpCity and LARP contributors](https://github.com/larpcity/larp), **skuza** and the [VODKA team](https://github.com/skuza-oss/vodka) | The Windows compatibility layer, texture conversion, runtime catalog, profile command, settings and game input. [Original credits](UPSTREAM.md) · [GPL license](LICENSE) |
+| [Tequila by Xmarc / recompdev](https://github.com/recompdev/tequila), OceanDrive, DarlingLucia, rison1337 and the [contributors named in the changelog](CHANGELOG.md) | Scheduling, hitch diagnostics, graphics work and upstream fixes. [VI-Ultrawide by outcome](crates/larp-ultrawide/CREDITS.txt) powers ultrawide support. |
+| [ViceHook by Ethan Aldrich](https://github.com/0x000NULL/vicehook/tree/v0.9.0) and [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) | Runtime integration, SDK wrappers, model and part identifiers. [MIT license](third-party/vicehook/LICENSE) · [NativeDB attribution and CC BY 4.0 notice](third-party/vicehook/NOTICE.md) |
+| [Kerosene by ACDevkit and contributors](https://github.com/ACDevkit/Kerosene) | Saved-place format, catalog labels, wildlife names and model-specific part IDs. [MIT license](third-party/kerosene/LICENSE) |
+| [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) and [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) | Saved-place compatibility and menu inspiration respectively. [WorldSmith attribution](third-party/worldsmith/NOTICE.md) |
+| [Mandy Love by DeathWeaver](https://github.com/UnrisenWeaver/mandy-love-vodka) and [Protagonist Swap by Sweet-Victory](https://github.com/Sweet-Victory/protagonist-swap-mod) | The separate character swap mod behind the manager’s controls. [License and upstream credits](https://github.com/UnrisenWeaver/mandy-love-vodka/tree/e72b195ef71d8f527fcd70b20117cdd44d3de22b#licence-and-credits) |
+| Microsoft, SDL contributors, NVIDIA, AMD, Intel, [sdli1995](https://github.com/sdli1995/dlssg_for_sm86) and [dashdogy](https://github.com/dashdogy/MFG-Unlocker) | Separately sourced runtime files, including the INT8 accelerator and MFG-Unlocker. [Publisher links and checksums](scripts/get-runtimes.ps1) |
+
+The launcher reads the existing Americas Launcher configuration and can reuse matching runtime files. The pixel mascot, dashboard and gallery are Vice Visor artwork. Your custom cover and outfit photos stay on your PC.
 
 Based on [VODKA v0.7.0](https://github.com/skuza-oss/vodka/tree/ad61e45734ef790fe2de3f16e425eb566e48fc2d). This fork also fixes two local HLSL names that conflict with the DXC `matrix` type. No game files, personal settings, saves or proprietary runtime binaries are included.

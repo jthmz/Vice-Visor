@@ -2,6 +2,8 @@
 mod catalog;
 pub(super) mod garage;
 mod lead;
+mod sets;
+mod storm;
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -18,6 +20,7 @@ enum Shelf {
     Main,
     Groups(u32),
     Models(u32, &'static str),
+    Storm,
     Saved,
     Trips,
     Trip(usize),
@@ -33,10 +36,27 @@ pub(super) struct Browser {
     locked: bool,
     confirm: Option<Model>,
     last_look: Option<Model>,
+    last_animal: Option<Model>,
+    last_shot: Option<usize>,
+    storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
     placement: [usize; 3],
     garage: garage::Garage,
+}
+
+const FAVORITES_LIMIT: usize = 16 * 1024;
+
+// Resolve older pins in memory. Keep their original spelling on disk until
+// the player explicitly removes the favorite.
+fn favorite_code(line: &str) -> &str {
+    match line.trim() {
+        "crm_bear_polar_m_00" => "crm_bear_polar_f_00",
+        "crm_cat_domestic_m_00" => "crm_cat_shorthairamerican_m_00",
+        "crm_dog_dachshund_m_00" => "crm_dog_maltese_m_00",
+        "crm_goat_alpine_m_00" => "crm_goat_alpine_f_00",
+        code => code,
+    }
 }
 
 impl Browser {
@@ -46,14 +66,15 @@ impl Browser {
             garage: garage::Garage::load(ini),
             ..Browser::default()
         };
-        if file.metadata().is_ok_and(|m| m.len() > 16 * 1024) {
+        if file.metadata().is_ok_and(|m| m.len() > FAVORITES_LIMIT as u64) {
             b.locked = true;
             return b;
         }
         match read_settings(&file) {
             Ok(Some(data)) => {
                 for line in data.lines() {
-                    if let Some(m) = MODELS.iter().find(|m| m.code == line.trim())
+                    let code = favorite_code(line);
+                    if let Some(m) = MODELS.iter().find(|m| m.code == code)
                         && !b.saved.contains(m)
                     {
                         b.saved.push(*m);
@@ -89,10 +110,22 @@ impl Browser {
         } else {
             next.push(m);
         }
-        let data = next
-            .iter()
-            .map(|n| format!("{}\n", n.code))
-            .collect::<String>();
+        // Edit just this pin. Preserve unknown codes and remove both aliases
+        // when an old and a new polar bear entry refer to the same favorite.
+        let previous = self.previous.as_deref().unwrap_or_default();
+        let data = if removed {
+            previous
+                .split_inclusive('\n')
+                .filter(|line| favorite_code(line) != m.code)
+                .collect::<String>()
+        } else {
+            let newline = if previous.contains("\r\n") { "\r\n" } else { "\n" };
+            let separator = if previous.is_empty() || previous.ends_with('\n') { "" } else { newline };
+            format!("{previous}{separator}{}{newline}", m.code)
+        };
+        if data.len() > FAVORITES_LIMIT {
+            return "Spawn favorites full. Remove a favorite first.";
+        }
         let dir = ini.with_file_name("ram-assist");
         if std::fs::create_dir_all(&dir)
             .and_then(|_| {
@@ -124,6 +157,23 @@ impl Browser {
 const SIDE: &[&str] = &["Ahead", "Left", "Right"];
 const DISTANCE: &[&str] = &["5 m", "8 m", "12 m"];
 const SEAT: &[&str] = &["Stay on foot", "Enter vehicle"];
+const SET_NAMES: &[&str] = &["Neon Strip", "Bayfront", "Dust County", "Beach Day"];
+const SET_CONTENTS: [&str; SET_NAMES.len()] = [
+    "Duke 1922, Vom Feuer VF5, Girardi Verro",
+    "Klose K17, AdB PD-90, Wortham W-14",
+    "Hawk & Little Morgan, Mason & Keen Longshot, Fortune & Son Laird 350",
+    "Volleyball, Wheee Disc, Tennis Racket",
+];
+
+fn set_preview(pick: usize) -> String {
+    format!(
+        "Set {} of {} / {}. Adds only missing items. Your inventory may carry into a save.",
+        pick + 1,
+        SET_NAMES.len(),
+        SET_CONTENTS[pick],
+    )
+}
+
 const HOURS: &[&str] = &[
     "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00",
     "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
@@ -199,6 +249,8 @@ enum Action {
     Movies,
     GodMode,
     ShuffleCivilian,
+    ShuffleAnimal,
+    StopStorm,
     Model(Model),
     Option(u32, &'static [&'static str]),
     Drive,
@@ -303,6 +355,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             return list;
         }
         WORLD => {
+            let [director, wildcard, builder] = sets::rows();
             return vec![
                 choice(
                     "Weather",
@@ -323,6 +376,9 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     "Set the game clock to the hour on this PC, so an evening session plays at dusk. The game clock keeps its own pace afterwards.",
                 ),
                 choice("Leonida scene", SCENE, &SCENES, SCENE_HELP),
+                director,
+                wildcard,
+                builder,
                 drive,
             ];
         }
@@ -347,7 +403,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                         Some(false) => "Off",
                         None => "Waiting",
                     }.into(),
-                    help: "Press Enter or A to toggle damage protection. It turns off when you change characters or restart.",
+                    help: "Press {select} to toggle damage protection. It turns off when you change characters or restart.",
                     action: Action::GodMode,
                 },
                 choice("Restore health", 33, &["Restore health"],
@@ -358,6 +414,20 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     "Restore full health and refill any equipped armor."),
                 choice("Drop health kit", 36, &["Place health kit"],
                     "Place a first-aid cross 3 m ahead. Walk over it on foot when hurt. One kit at a time, for two minutes."),
+                Item {
+                    name: "Refill ammo",
+                    value: "Current weapon".into(),
+                    help: "Select a weapon in the game first. Confirm to request one refill for that selection. The game decides how much it can take.",
+                    action: Action::Option(37, &["Refill once"]),
+                },
+                Item {
+                    name: "Refill all ammo",
+                    value: "Owned weapons".into(),
+                    help: "Fill each supported reserve to the game's limit. Shared ammo counts once. Your selection stays the same and no weapons are added.",
+                    action: Action::Option(39, &["Fill all reserves"]),
+                },
+                choice("Weapon sets", 38, SET_NAMES,
+                    "Preview a three-item set with {select}. Use Left or Right to browse. Confirm again to add missing items to this character."),
             ]
             .into_iter()
             .chain(lead_rows())
@@ -375,13 +445,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 (4, "Wildlife"),
             ] {
                 rows.push(Item{name,value:format!("{} models",MODELS.iter().filter(|m|m.kind==kind).count()),help:match kind {
-                    1=>"Choose a vehicle, then confirm placement. Press V on a model to customize it in the Garage.",
-                    4=>"Pick a predator or other animal. Use open space and check the distance first. The game controls its behavior.",
+                    1=>"Choose a vehicle, then confirm placement. Press {studio} on a model to customize it in the Garage.",
+                    4=>"Pick one animal or roll a surprise. Open Wildlife and press Up for Animal Storm, a timed group with a shop floor option.",
                     _=>"Choose a category and model. Stand on foot in a clear area and confirm placement."
                 },action:Action::Open(Shelf::Groups(kind))});
             }
             rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
-            rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use F or controller Y on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
+            rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use {pin} on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
             for (i,(name,options,help)) in [
                 ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
                 ("Distance",DISTANCE,"Leave enough room. The game places a model at this offset without checking for obstacles."),
@@ -394,6 +464,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             // Last, so the rows above keep their places. Up from Vehicles lands here.
             rows.push(Item{name:"Leonida road trips",value:format!("{} regions",TRIPS.len()),help:"Six regions, each with a time-and-weather scene and a short list of models that suit it. Trips never move you.",action:Action::Open(Shelf::Trips)});
         }
+        Shelf::Storm => return b.storm.rows(),
         Shelf::Trips => {
             for (i, trip) in TRIPS.iter().enumerate() {
                 rows.push(Item {
@@ -415,7 +486,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             scene.value = format!("{:02}:00 / {}", trip.hour, WEATHER[trip.weather as usize]);
             rows.push(scene);
             for m in trip.models() {
-                rows.push(Item{name:m.name,value:m.group.into(),help:"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite.",action:Action::Model(m)});
+                rows.push(Item{name:m.name,value:m.group.into(),help:"{select} reviews placement. Press again to spawn. {pin} toggles a favorite.",action:Action::Model(m)});
             }
         }
         Shelf::Groups(k) => {
@@ -423,7 +494,21 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 .chunk_by(|x, y| x.kind == y.kind && x.group == y.group)
                 .filter(|g| g[0].kind == k)
             {
-                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use F or controller Y on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
+                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use {pin} on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
+            }
+            if k == 4 {
+                rows.push(Item {
+                    name: "Shuffle animal",
+                    value: b.confirm.map_or("Roll one", |m| m.name).into(),
+                    help: "Roll one animal from any group. Review it before spawning. Cancel and roll again for a different animal.",
+                    action: Action::ShuffleAnimal,
+                });
+                rows.push(Item {
+                    name: "Animal Storm",
+                    value: storm::status("6 mixes"),
+                    help: "Bring a timed group of animals into the scene. Try Checkout crew on a clear shop floor. Stop & clear ends the wave.",
+                    action: Action::Open(Shelf::Storm),
+                });
             }
         }
         Shelf::Models(..) | Shelf::Saved => {
@@ -437,16 +522,16 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     continue;
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
-                    1=>"Review placement with Enter or A. V opens this vehicle in the Garage studio. F or Y saves a favorite.",
+                    1=>"Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite.",
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
-                    _=>"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite."
+                    _=>"{select} reviews placement. Press again to spawn. {pin} toggles a favorite."
                 },action:Action::Model(m)});
             }
             if let Shelf::Models(2, _) = b.shelf {
                 rows.insert(0, Item {
                     name: "Shuffle look",
                     value: b.confirm.map_or("Random preset", |m| m.name).into(),
-                    help: "Preview one random civilian in this group. Enter or A confirms the spawn. Back out and pick again for a different look.",
+                    help: "Preview one random civilian in this group. {select} confirms the spawn. Back out and pick again for a different look.",
                     action: Action::ShuffleCivilian,
                 });
             }
@@ -454,7 +539,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 rows.push(Item {
                     name: "Browse models",
                     value: "Empty".into(),
-                    help: "Choose a model and press F or controller Y to save it here.",
+                    help: "Choose a model and press {pin} to save it here.",
                     action: Action::Back,
                 });
             }
@@ -475,6 +560,7 @@ fn back(s: &mut State) {
         Shelf::Main => close(s),
         Shelf::Groups(_) | Shelf::Saved | Shelf::Trips => jump(s, Shelf::Main, s.menu.spawn.root),
         Shelf::Models(k, _) => jump(s, Shelf::Groups(k), s.menu.spawn.group),
+        Shelf::Storm => jump(s, Shelf::Groups(4), s.menu.spawn.group),
         Shelf::Trip(_) => jump(s, Shelf::Trips, s.menu.spawn.group),
     }
 }
@@ -522,6 +608,8 @@ pub(super) fn act(s: &mut State, a: u32) {
                 return;
             }
             let sent = match op {
+                sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
+                storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
                 SCENE.. => set_scene((op - SCENE) as usize + i),
                 PLACE.. => {
@@ -576,6 +664,15 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.confirm = shuffle_civilian(b.shelf, b.last_look);
             b.last_look = b.confirm;
         }
+        Action::ShuffleAnimal => {
+            b.confirm = storm::shuffle(b.last_animal);
+            b.last_animal = b.confirm;
+        }
+        Action::StopStorm => s.menu.note = storm::stop().err().map(String::from),
+        Action::Option(sets::WILDCARD, values) => {
+            b.last_shot = shuffled(values.len(), b.last_shot);
+            b.choice = b.last_shot;
+        }
         Action::Movies => garage::movies(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
@@ -592,6 +689,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         },
         Action::Option(op, _) => {
             b.choice = Some(match op {
+                storm::FIRST..=storm::LAST => b.storm.pick(op),
                 SCENE.. => 0,
                 PLACE.. => b.placement[(op - PLACE) as usize],
                 20 => 12,
@@ -607,11 +705,33 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
 }
 
+pub(super) fn pad_keys(s: &State) -> &'static str {
+    let b = &s.menu.spawn;
+    if b.confirm.is_some() {
+        return "A Spawn   B Cancel";
+    }
+    if b.choice.is_some() {
+        return "Left/Right Choose   A Confirm   B Cancel";
+    }
+    if s.menu.page == SPAWN
+        && let Some(Item { action: Action::Model(m), .. }) = items(b, SPAWN).get(s.menu.cursor[SPAWN])
+    {
+        return if m.kind == 1 {
+            "A Review   B Back   Y Pin   RT Studio   LT Garage   LB/RB Tabs   X Spawn"
+        } else {
+            "A Review   B Back   Y Pin   LT Garage   LB/RB Tabs   X Spawn   RS RAM"
+        };
+    }
+    "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM"
+}
+
 pub(super) fn keys(b: &Browser) -> &'static str {
     if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
+    } else if b.shelf == Shelf::Storm {
+        "Up/Down move   Enter/A select   Esc/B back   G Garage   S/X Spawn   R RAM"
     } else {
         "Enter/A select   F/Y pin   Esc/B back   G Garage   Q Recall   S/X Spawn   R RAM"
     }
@@ -637,6 +757,7 @@ pub(super) fn show(s: &State) {
             Shelf::Groups(4) => "Spawn / Wildlife",
             Shelf::Groups(_) => "Spawn / props",
             Shelf::Models(_, name) => name,
+            Shelf::Storm => "Wildlife / Animal Storm",
             Shelf::Saved => "Spawn / favorites",
             Shelf::Trips => "Spawn / Leonida road trips",
             Shelf::Trip(i) => TRIPS[i].name,
@@ -650,9 +771,16 @@ pub(super) fn show(s: &State) {
             "Stay on foot"
         };
         format!(
-            "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press Enter or A to confirm.",
+            "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press {{select}} to confirm.",
             m.name, SIDE[side], DISTANCE[dist], after
         )
+    } else if page == SPAWN && b.shelf == Shelf::Storm {
+        list.get(at)
+            .map_or_else(String::new, |row| b.storm.help(row, b.choice))
+    } else if let (Some(Item { action: Action::Option(op @ sets::DIRECTOR..=sets::BUILDER, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        sets::help(b, *op, i)
+    } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        set_preview(i)
     } else {
         list.get(at).map_or("", |r| r.help).into()
     };
@@ -679,8 +807,10 @@ pub(super) fn show(s: &State) {
                     "confirm"
                 }
                 Action::GodMode => "toggle",
-                Action::ShuffleCivilian if b.confirm.is_some() => "SPAWN?",
-                Action::ShuffleCivilian => "roll",
+                Action::ShuffleCivilian | Action::ShuffleAnimal if b.confirm.is_some() => "SPAWN?",
+                Action::ShuffleCivilian | Action::ShuffleAnimal => "roll",
+                Action::StopStorm => "stop",
+                Action::Option(storm::START, _) => "review",
                 Action::Option(..) => "choose",
                 _ => "open",
             };

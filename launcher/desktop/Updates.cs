@@ -161,6 +161,21 @@ internal sealed class Updates
 
     internal bool Interrupted { get { return File.Exists(journal); } }
 
+    // A private preview can share the receipt from an older stable install.
+    // Only label the active pair as signed when *both* files match it.
+    internal string InstalledState()
+    {
+        if (Interrupted) return "Recovery pending";
+        if (!File.Exists(current)) return "No signed receipt";
+        var prior=Authenticate(ReadLimited(current,MaxDescriptor));
+        if (!File.Exists(runner) || !File.Exists(plugin)) return "Incomplete installation";
+        try {
+            Verify(ReadLimited(runner,134217728),prior.runnerBytes,prior.runnerSha256);
+            Verify(ReadLimited(plugin,33554432),prior.pluginBytes,prior.pluginSha256);
+            return "Verified stable "+prior.version;
+        } catch (InvalidDataException) { return "Local files differ from "+prior.version; }
+    }
+
     private void SavePrevious(byte[] oldRunner,byte[] oldPlugin,byte[] previous,byte[] next)
     {
         Directory.CreateDirectory(backup);

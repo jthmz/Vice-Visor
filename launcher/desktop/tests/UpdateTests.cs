@@ -141,7 +141,13 @@ internal static class UpdateTests
     private static void InstallAndRollback()
     {
         var f = new Fixture();
+        Check(f.Open().InstalledState()=="No signed receipt", "Unsigned pair mislabeled");
         f.Install();
+        Check(f.Open().InstalledState()=="Verified stable 1.2.3", "Signed pair not identified");
+        File.WriteAllBytes(f.Plugin,OldPlugin);
+        Check(f.Open().InstalledState()=="Local files differ from 1.2.3", "Preview labeled as signed");
+        File.WriteAllBytes(f.Plugin,f.PluginBytes);
+        Check(f.Manifests==1 && f.Probes==1, "Local receipt check touched network or ran the game");
         Check(!String.IsNullOrWhiteSpace(f.Open().Refresh(true)), "No current version result");
         f.Verify(f.RunnerBytes, f.PluginBytes);
         Check(f.Runners == 1 && f.Plugins == 1, "Current version downloaded again");

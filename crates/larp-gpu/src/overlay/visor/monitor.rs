@@ -23,6 +23,29 @@ fn ramp(c: &Canvas, x: i32, y: i32, width: i32, ht: i32, start: Color, end: Colo
     }
 }
 
+// Use the same snapshot the player sees, without polling the helper or
+// taking a second telemetry sample. Memory warnings take precedence.
+pub(super) fn mascot_face(panel: &Panel) -> u8 {
+    let mut face = 0;
+    for row in panel.rows.iter().filter(|r| r.band == Band::Section) {
+        let Some(badge) = row.spans.get(1) else { continue };
+        let label = super::first(row);
+        match badge.text.as_str() {
+            "Low free RAM" | "Over VRAM budget" if label == "LIVE INSIGHT" => return 3,
+            phase if label.starts_with("DUAL GPU  ") => {
+                face = match phase {
+                    "GPU active" | "GPU faster" => 1,
+                    "Sampling" | "Verifying" | "Waiting" => 2,
+                    "Mismatch" | "No helper" | "Paused" => 3,
+                    _ => 0,
+                };
+            }
+            _ => {}
+        }
+    }
+    face
+}
+
 pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
     let p = palette();
     let x = look.margin as i32;
@@ -37,17 +60,29 @@ pub(super) fn draw(c: &mut Canvas, panel: &Panel, look: Look, w: i32, h: i32) {
         match &r.band {
             Band::Head => {
                 let mut at = x;
+                let mut time = None;
                 for (i, s) in r.spans.iter().enumerate() {
                     if i == 0 {
                         c.text(&s.text, x, y - 5, 155, ht + 6, 40, 700, p.fg, LEFT);
                         at += c.measure(&s.text, 40, 700) + 12;
                     } else if s.text.ends_with(" ms") {
-                        c.text(&s.text, w - x - 117, y, 117, ht, 21, 600, p.accent, RIGHT);
+                        time = Some(s.text.as_str());
                     } else {
                         let t = if s.text == "fps" { "FPS" } else { &s.text };
                         c.text(t, at, y + 4, 125, ht - 5, 18, 700, tone(s.tone), LEFT);
                         at += c.measure(t, 18, 700) + 10;
                     }
+                }
+                // Keep FPS fixed when frame generation adds a second rate.
+                // Reserve the right edge for the mascot only if both fit.
+                let mut end = w - x;
+                let reserve = time.map_or(0, |t| c.measure(t, 21, 600) + 4);
+                if end - at >= 40 + reserve && ht >= 32 {
+                    super::mascot::draw(c, end - 32, y + (ht - 32) / 2, 1, mascot_face(panel));
+                    end -= 40;
+                }
+                if let Some(t) = time {
+                    c.text(t, at, y, end - at, ht, 21, 600, p.accent, RIGHT);
                 }
             }
             Band::Section => {

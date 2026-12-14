@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Vice Visor · Session replay</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#f1f5ff;--dim:#aab6d8;--line:#30395a;--sky:#75dbff;--mint:#56f4c8;--pink:#ff90bd}
+body{background:radial-gradient(ellipse at 80% 0,#291951,transparent 43%),#090e1e;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1140px;margin:auto;padding:0 28px 44px}header,.row,footer,.band{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header,footer,.band{justify-content:space-between}header{padding:24px 0;border-bottom:1px solid var(--line)}
+small,p,footer{color:var(--dim)}p{margin:6px 0}small,footer{font-size:14px}
+.logo{font:italic 950 24px/1 "Segoe UI Black",system-ui,sans-serif;letter-spacing:-1px}.logo span,.mint{color:var(--mint)}
+.tag{font-size:11px;letter-spacing:.15em;font-weight:800;text-transform:uppercase}.tag::before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;box-shadow:0 0 13px currentColor;border-radius:50%;margin-right:9px}
+.hero{position:relative;isolation:isolate;overflow:hidden;padding:34px 0 30px}.hero>svg{position:absolute;bottom:0;right:0;width:45%;height:100%;z-index:-1}.hero p{max-width:56ch;width:53%}
+h1{font-size:clamp(38px,5.8vw,66px);letter-spacing:-.05em;line-height:1.03;margin:0 0 12px}h1 em{font-weight:900;color:var(--mint)}
+button{cursor:pointer;color:var(--ink);background:#202a48;border:1px solid var(--line);border-radius:9px;font:600 14px/1.35 "Segoe UI",sans-serif;padding:10px 15px}
+button:hover{border-color:var(--mint)}button:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:3px}button.primary{background:var(--mint);color:#071c24}
+#drop{padding:18px 20px;border:1px dashed #59688e;border-radius:14px;background:#131b33;transition:border-color .15s}#drop.over{border-color:var(--mint);background:#15313f}
+#drop div:first-child{min-width:0;overflow-wrap:anywhere}#drop strong{display:block;font-size:17px}
+#message{font-size:14px;margin:9px 2px 18px;color:var(--dim);overflow-wrap:anywhere}#message.warn{color:#ffd17b}
+#timeline{background:linear-gradient(110deg,#151d34,#12182d);border:1px solid var(--line);border-radius:18px;padding:21px 24px 5px;box-shadow:0 20px 45px #03071744}
+#source{color:#ffd47f}#source.real{color:var(--mint)}#stamp{font-weight:650;font-size:14px}
+#scrub{width:100%;margin:14px 0 3px;accent-color:var(--mint);cursor:ew-resize}
+#elapsed{font:700 23px/1.2 ui-monospace,Consolas,monospace;letter-spacing:-.04em}
+.lane{display:grid;grid-template-columns:145px minmax(0,1fr) 126px;align-items:center;gap:20px;padding:12px 0;border-top:1px solid var(--line)}
+#charts{margin-top:16px}.lane h2{font-size:14px;font-weight:500;color:var(--dim);margin:0}
+.lane output{font-weight:700;font-size:23px;line-height:1.35;color:var(--tone)}.lane button{padding:8px 10px;font-size:13px;font-weight:500;background:#1b2440;color:var(--ink);border-radius:8px;min-width:0}.lane button:hover{border-color:var(--tone)}
+.lane button:disabled{color:var(--dim);cursor:default;border-color:transparent;background:transparent}
+.plot{position:relative;height:72px;cursor:crosshair;touch-action:pan-y;overflow:hidden;background:repeating-linear-gradient(to right,transparent 0 calc(12.5% - 1px),#303c5b66 calc(12.5% - 1px) 12.5%),linear-gradient(to bottom,transparent 49%,#35405c99 50%,transparent 51%);border-inline:1px solid var(--line)}
+.plot svg{display:block;width:100%;height:100%}.plot path{fill:none;stroke:var(--tone);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.plot i{position:absolute;top:0;bottom:0;border-left:1px dashed #edefff99;pointer-events:none}
+.plot b{position:absolute;transform:translate(-50%,-50%);width:9px;height:9px;border-radius:100%;background:var(--tone);border:1px solid white;box-shadow:0 0 10px var(--tone);pointer-events:none}
+.plot .shade{fill:var(--tone);opacity:.09;stroke:none}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0 20px}dl div{background:#11192e;border:1px solid var(--line);border-radius:12px;padding:15px}
+dt{font-size:14px;color:var(--dim)}dd{font-size:20px;font-weight:650;margin:2px 0 0}
+details{border-top:1px solid var(--line);padding:16px 0}summary{cursor:pointer;color:var(--sky);font-weight:600}details p{font-size:15px;max-width:90ch}
+footer{gap:6px;padding-top:12px}code{word-wrap:break-word;color:var(--sky)}
+@media(max-width:740px){main{padding:0 14px 30px}.hero>svg{width:35%;height:64%;top:0}.hero p{width:100%;margin-top:24px}.hero{padding:26px 0 15px}#timeline{padding:16px 13px 3px}.lane{grid-template-columns:1fr auto;gap:5px 10px}.lane>div:first-child{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.lane output{font-size:19px}.plot{grid-column:1/-1;grid-row:2;height:68px}.lane button{padding:6px 8px;font-size:12px}dl{grid-template-columns:repeat(2,1fr)}.tag{font-size:10px}#drop{padding:12px}.hero h1{max-width:70%}}
+</style>
+<main>
+<header><div class="row"><svg width="39" height="39" viewBox="0 0 64 64" aria-hidden="true"><path fill="#0b132e" stroke="#96d8ff" stroke-width="2" d="M32 2 47 5 56 14 59 23 62 26 60 38 51 50 39 59 32 62 25 59 13 50 4 38 2 26 5 23 8 14 17 5Z"/><path fill="#f2fcff" d="M8 22 14 11 22 6 32 4 42 6 50 11 56 22 43 19 21 19Z"/><path fill="#889dcb" d="m8 22 8-10 7 4-2-6 7 7h8l7-7-2 6 7-4 8 10-12-3H20Z"/><path fill="#31f7df" d="m8 26 12-2h24l12 2-4 7-14 3H26l-14-3Z"/><path fill="#ff72af" d="M49 25 56 26 52 33 43 35ZM53 38 49 46 38 54 43 42Z"/><path fill="#b6ecff" d="M11 38 15 46 26 54 21 42Z"/><path fill="#fff" d="m11 27 21-2 20 2-23 1-5 1zm14 14 4 1 3 6 3-6 4-1-6 12h-2Z"/></svg><b class="logo">VICE <span>VISOR</span></b></div><span class="tag mint">Local only</span></header>
+<div class="hero">
+<svg viewBox="0 0 460 205" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+<defs>
+<linearGradient id="horizon" x2="0" y2="1"><stop stop-color="#fff39c"/><stop offset=".5" stop-color="#ff7c9f"/><stop offset="1" stop-color="#ff4cba"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#d759b8" stop-opacity=".5"/><stop offset="1" stop-color="#e32fa8" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="264" cy="113" rx="200" ry="109" fill="url(#halo)"/><circle cx="264" cy="103" r="78" fill="url(#horizon)"/>
+<path stroke="#2d1c53" stroke-width="4" d="M181 94h166M181 105h166M181 117h166M181 131h166M181 146h166"/>
+<path fill="#0e132b" d="M9 171h75v-31h23v10h15V99h33v29h25v-9h15v41h33v-14h25v-11h26v15h24v-34h33V81h11V63h7V55h9v8h6v18h10v37h20v-15h22v42h14v24h23v36H8Z"/>
+<path fill="none" stroke="#ae78fd" stroke-width="2.5" stroke-dasharray="5 6" d="M128 108h22m-22 9h22m-22 9h22m161-3h21m-21 9h21m10-44h33m-33 10h33m-33 10h33m-33 10h33m-33 10h33"/>
+<path stroke="#61ffd9" stroke-width="3" fill="none" stroke-linejoin="round" d="M9 177h46l15-8 19 8h39l20-5 15 5h27l20-25 15 39 17-53 17 46 14-12 8 5h42l17-9 12 9h102"/>
+<path fill="#fff" d="M171 31l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM397 15l2 5 5 2-5 1-2 6-1-6-6-1 6-2zM101 66l1 4 5 1-5 1-1 4-1-4-4-1 4-1z"/>
+</svg>
+<h1>Session <em>replay</em></h1><p>Line up power, temperature and memory readings from a game session. Follow one moment across every chart.</p>
+</div>
+<section id="drop" class="band" aria-label="Load a CSV">
+<div><strong>Drop a session CSV here</strong><small>From Record-Session.ps1 · Up to 4 MiB</small></div>
+<div class="row"><button id="example">Show example</button><button class="primary" id="pick">Open CSV</button><input hidden id="file" type="file" accept=".csv,text/csv"></div>
+</section>
+<p role="status" id="message"></p>
+<section id="timeline" aria-label="Linked readings">
+<div class="band"><span id="source" class="tag"></span><small id="range"></small></div>
+<input id="scrub" type="range" min="0" step="1" aria-label="Choose a sample">
+<div class="band"><span id="elapsed"></span><span id="stamp"></span></div>
+<div id="charts"></div>
+</section>
+<dl id="details"></dl>
+<details open><summary>How to read the charts</summary>
+<p>Point at a chart or drag the time slider. The arrow keys move one sample when the slider has focus. Use a peak or low button to jump to that reading. Each line has its own scale. The horizontal position follows elapsed time.</p>
+<p>CPU, free memory and the NVIDIA readings describe the system or device. Working set is the game’s resident memory. Private memory is committed for its process and can be paged out. Available RAM and free commit measure different limits. GPU power is a sampled device reading, separate from total PC power.</p>
+<p>Gaps can mean unavailable counters, missed samples or a pause. A recording can end before an interruption. Brief spikes may fall between readings. These charts cannot diagnose a shutdown.</p>
+</details>
+<footer><span>Joe Martin · Vice Visor</span><span>No uploads, tracking or browser storage.</span></footer>
+</main>
+<script>
+'use strict';
+const header='Time,CPU_pct,AvailableRAM_MiB,FreeCommit_MiB,GamePrivate_MiB,GameWorkingSet_MiB,GPU_C,GPU_W,GPU_busy_pct,GPU_clock_MHz,GPU_used_MiB';
+const maxSize=4194304,maxCount=12000;
+const limits=[0,100,1e9,1e9,1e9,1e9,200,10000,100,50000,1e8];
+function parseCSV(text){
+  if(text.length>maxSize) throw Error('File exceeds 4 MiB.');
+  const lines=text.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/,maxCount+3);
+  if(lines.length>maxCount+2) throw Error('Limit the recording to 12,000 samples.');
+  if(lines.shift().trim()!==header) throw Error('Choose a CSV with the original Record-Session.ps1 header.');
+  const rows=[];
+  let skipped=0,missing=0;
+  for(const raw of lines){
+    if(!raw.trim()) continue;
+    if(raw.length>512){skipped++;continue}
+    const fields=raw.split(',').map(s=>s.trim());
+    const iso=fields[0];
+    if(fields.length!==11||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)$/.test(iso)){skipped++;continue}
+    const ms=Date.parse(iso.replace(/(\.\d{3})\d+/,'$1'));
+    if(!Number.isFinite(ms)||(rows.length&&ms<=rows[rows.length-1][0])){skipped++;continue}
+    const row=[ms];
+    for(let i=1;i<11;i++){
+      const value=fields[i],n=Number(value);
+      if(/^(?:N\/A|\[N\/A\]|\[Not Supported\]|)$/i.test(value)) row.push(null);
+      else if(/^\d{1,10}(?:\.\d{1,8})?$/.test(value)&&n<=limits[i]) row.push(n);
+      else break;
+    }
+    if(row.length!==11||row.slice(1).every(v=>v===null)){skipped++;continue}
+    if(rows.length===maxCount) throw Error('Limit the recording to 12,000 samples.');
+    if(row.includes(null)) missing++;
+    rows.push(row);
+  }
+  if(!rows.length) throw Error('No complete readings found. Keep the original timestamps and numeric columns.');
+  return {rows,skipped,missing};
+}
+function example(){
+  const rows=[];
+  for(let i=0;i<=120;i++){
+    const w=Math.round(8*Math.sin(i/8)),b=Math.round(14*Math.exp(-(((i-87)/7)**2)));
+    rows.push([i*3000,35+w+b,24800-4*i-20*w,38000-4*i,8400+4*i,7700+4*i,58+w/4+b/2,170+3*w+4*b,74+w+b,2080+12*w,6600+4*i+20*b]);
+  }
+  return {rows,missing:0,skipped:0};
+}
+function elapsed(milliseconds){
+  const s=Math.floor(milliseconds/1000);
+  return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(v=>String(v).padStart(2,'0')).join(':');
+}
+const metrics=[
+  [1,'CPU load','%','#66e7ff'],[8,'GPU load','%','#c5a0ff'],
+  [7,'GPU power','W','#ffbf75'],[6,'GPU temperature','°C','#ff8ba9'],
+  [2,'Available RAM','GiB','#5aefc5'],[5,'Game working set','GiB','#96adff']
+];
+const more=[[3,'Free commit','GiB'],[4,'Game private','GiB'],[10,'GPU memory used','GiB'],[9,'GPU clock','MHz']];
+const el=id=>document.getElementById(id);
+function node(tag,content,parent){
+  const item=document.createElement(tag);
+  if(content!==null)item.textContent=content;
+  if(parent)parent.appendChild(item);
+  return item;
+}
+function format(value,unit){
+  if(value===null)return '—';
+  const v=unit==='GiB'?value/1024:value;
+  return v.toLocaleString(undefined,{maximumFractionDigits:unit==='GiB'?2:1})+(unit==='%'?'':' ')+unit;
+}
+function lineData(rows,column,unit,span,gap){
+  let min=Infinity,max=-Infinity,low=-1,high=-1;
+  for(let i=0;i<rows.length;i++){
+    const y=rows[i][column];
+    if(y===null)continue;
+    if(y>max){max=y;high=i}
+    if(y<min){min=y;low=i}
+  }
+  const base=0,top=unit==='%'?100:Math.max(1,max*1.1);
+  const y=v=>95-90*(v-base)/(top-base);
+  let d='',fill='',prevX=null;
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i],v=row[column];
+    if(prevX!==null&&(v===null||row[0]-rows[i-1][0]>gap)){
+      fill+='L'+prevX+' 100Z';prevX=null;
+    }
+    if(v===null)continue;
+    const x=((row[0]-rows[0][0])/span*1000).toFixed(2);
+    const point=x+' '+y(v).toFixed(2);
+    d+=prevX===null?'M'+point+'l0.01 0':'L'+point;
+    fill+=(prevX===null?'M'+x+' 100':'')+'L'+point;
+    prevX=x;
+  }
+  if(prevX!==null)fill+='L'+prevX+' 100Z';
+  return {d,fill,y,extreme:column===2?low:high};
+}
+function nearest(rows,time){
+  let left=0,right=rows.length-1;
+  while(left<right){
+    const mid=Math.floor((left+right)/2);
+    if(rows[mid][0]<time)left=mid+1;else right=mid;
+  }
+  if(left&&time-rows[left-1][0]<rows[left][0]-time)left--;
+  return left;
+}
+function graph(plot,data){
+  const ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 1000 100');
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  for(const path of ['fill','d']){
+    const p=document.createElementNS(ns,'path');
+    if(path==='fill')p.setAttribute('class','shade');
+    p.setAttribute('d',data[path]);
+    svg.appendChild(p);
+  }
+  plot.appendChild(svg);
+}
+const slider=el('scrub'),zone=el('drop');
+let pending=0;
+function display(data,label,synthetic){
+  const {rows,skipped,missing}=data;
+  const start=rows[0][0],duration=rows[rows.length-1][0]-start,span=duration||1;
+  const deltas=rows.slice(1).map((r,i)=>r[0]-rows[i][0]).sort((a,b)=>a-b);
+  const gap=4*(deltas[Math.floor((deltas.length-1)/2)]||1);
+  const charts=el('charts'),details=el('details'),message=el('message');
+  charts.replaceChildren();details.replaceChildren();
+  el('source').textContent=synthetic?'Synthetic example':'Local recording';
+  el('source').className=synthetic?'tag':'tag real';
+  el('range').textContent=rows.length.toLocaleString()+' samples · '+elapsed(duration);
+  message.textContent=label+(missing?' · '+missing+' readings with unavailable values':'')+(skipped?' · '+skipped+' invalid or out-of-order rows skipped':'');
+  message.className=skipped?'warn':'';
+  const updates=[];
+  function select(i){
+    slider.value=i;
+    const row=rows[i],x=(row[0]-start)/span*100;
+    el('elapsed').textContent='+'+elapsed(row[0]-start);
+    el('stamp').textContent=synthetic?'Example · sample '+(i+1):new Date(row[0]).toLocaleString();
+    slider.setAttribute('aria-valuetext',elapsed(row[0]-start)+' elapsed');
+    for(const update of updates)update(row,x);
+  }
+  slider.max=rows.length-1;
+  slider.disabled=rows.length===1;
+  slider.oninput=()=>select(Number(slider.value));
+  for(const [col,title,unit,tone] of metrics){
+    const lane=node('div',null,charts);lane.className='lane';
+    lane.style.setProperty('--tone',tone);
+    const heading=node('div',null,lane);
+    node('h2',title,heading);
+    const output=node('output',null,heading);
+    const plot=node('div',null,lane);plot.className='plot';
+    const line=lineData(rows,col,unit,span,gap);
+    graph(plot,line);
+    const cursor=node('i',null,plot),dot=node('b',null,plot);
+    const action=node('button',null,lane);
+    if(line.extreme>=0){
+      action.textContent=(col===2?'Low ':'Peak ')+format(rows[line.extreme][col],unit);
+      action.setAttribute('aria-label','Jump to '+title+' '+action.textContent);
+      action.onclick=()=>select(line.extreme);
+    }else{action.disabled=true;action.textContent='No readings'}
+    function point(e){
+      const box=plot.getBoundingClientRect();
+      if(box.width) select(nearest(rows,start+Math.max(0,Math.min(1,(e.clientX-box.left)/box.width))*span));
+    }
+    plot.onpointermove=point;plot.onpointerdown=point;
+    updates.push((row,x)=>{
+      const v=row[col];output.textContent=format(v,unit);
+      cursor.style.left=dot.style.left='clamp(1px,'+x+'%,calc(100% - 1px))';
+      dot.hidden=v===null;
+      if(v!==null)dot.style.top=line.y(v)+'%';
+    });
+  }
+  for(const [col,title,unit] of more){
+    const item=node('div',null,details);
+    node('dt',title,item);
+    const value=node('dd',null,item);
+    updates.push(row=>{value.textContent=format(row[col],unit)});
+  }
+  select(synthetic?Math.floor(rows.length*.72):rows.length-1);
+}
+async function openFile(files){
+  const token=++pending;
+  try{
+    if(files.length!==1)throw Error('Choose one CSV at a time.');
+    const f=files[0];
+    if(!/\.csv$/i.test(f.name)||!f.size||f.size>maxSize)throw Error('Choose a nonempty CSV up to 4 MiB.');
+    const text=await f.text();
+    if(token!==pending)return;
+    const synthetic=/^example-/i.test(f.name);
+    display(parseCSV(text),f.name.slice(0,128),synthetic);
+  }catch(error){
+    if(token!==pending)return;
+    el('message').textContent=(error instanceof Error?error.message:'Cannot open file.')+' Previous charts kept.';
+    el('message').className='warn';
+  }
+}
+function reset(){
+  ++pending;
+  display(example(),'Example data only. Open your own recording to view real samples.',true);
+}
+el('example').onclick=reset;
+el('pick').onclick=()=>el('file').click();
+el('file').onchange=e=>{if(e.target.files.length)openFile(e.target.files);e.target.value=''};
+for(const type of ['dragover','drop']) window.addEventListener(type,e=>e.preventDefault());
+zone.ondragover=()=>zone.classList.add('over');
+zone.ondragleave=()=>zone.classList.remove('over');
+zone.ondrop=e=>{zone.classList.remove('over');openFile(e.dataTransfer.files)};
+reset();
+</script>
+</html>

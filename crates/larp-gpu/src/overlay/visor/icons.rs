@@ -33,6 +33,8 @@ pub(super) fn kind(label: &str, subject: Subject) -> Icon {
         "weather" | "headlights" | "neon" | "underglow" => Sun,
         "rims" | "wheels" => Wheel,
         "movie cars" => Film,
+        "refill ammo" | "refill all ammo" => Plus,
+        "weapon sets" => Box,
         "visor theme" => Paint,
         // Stored build labels contain the slot number but no vehicle
         // class, so use a wheel rather than guessing from the model.

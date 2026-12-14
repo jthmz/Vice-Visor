@@ -1,6 +1,21 @@
 // Full Korean (ko) launcher translations for VODKA.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Dual GPU": "듀얼 GPU",
+  "Test": "테스트",
+  "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "테스트 모드는 두 번째 GPU와 CPU의 텍스처 처리 성능을 비교하고 CPU의 결과를 유지합니다. 자동 모드는 두 번째 GPU가 더 빠르고 결과가 동일할 때만 해당 GPU를 사용합니다. 두 GPU의 VRAM은 별도로 유지됩니다.",
+  "RAM assist": "RAM 지원",
+  "Smart": "스마트",
+  "Auto + guard": "자동 + VRAM 보호",
+  "Cache + guard": "캐시 + VRAM 보호",
+  "16 GiB": "16 GiB",
+  "16 GiB + guard": "16 GiB + VRAM 보호",
+  "32 GiB": "32 GiB",
+  "32 GiB + guard": "32 GiB + VRAM 보호",
+  "64 GiB": "64 GiB",
+  "64 GiB + guard": "64 GiB + VRAM 보호",
+  "128 GiB": "128 GiB",
+  "128 GiB + guard": "128 GiB + VRAM 보호",
   "Aircraft Pitch Forward": "기수 내리기",
   "Lower the nose. Bind both pitch directions to use forward/back for throttle.": "기수를 내립니다. 두 피치 방향에 모두 키를 지정하면 전진과 후진 키로 추력을 조절합니다.",
   "Aircraft Pitch Back": "기수 올리기",

@@ -1,6 +1,21 @@
 // Traduction française du lanceur VODKA.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "Dual GPU": "Deux GPU",
+  "Test": "Test",
+  "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "Le test compare le traitement des textures par le second GPU et le processeur, puis conserve le résultat du processeur. Le mode automatique utilise le second GPU uniquement s’il est plus rapide à résultat identique. Chaque GPU garde sa propre VRAM.",
+  "RAM assist": "Assistant de mémoire vive",
+  "Smart": "Intelligent",
+  "Auto + guard": "Automatique + protection de la VRAM",
+  "Cache + guard": "Cache + protection de la VRAM",
+  "16 GiB": "16 Gio",
+  "16 GiB + guard": "16 Gio + protection de la VRAM",
+  "32 GiB": "32 Gio",
+  "32 GiB + guard": "32 Gio + protection de la VRAM",
+  "64 GiB": "64 Gio",
+  "64 GiB + guard": "64 Gio + protection de la VRAM",
+  "128 GiB": "128 Gio",
+  "128 GiB + guard": "128 Gio + protection de la VRAM",
   "Aircraft Pitch Forward": "Piquer",
   "Lower the nose. Bind both pitch directions to use forward/back for throttle.": "Baisse le nez de l’appareil. Assignez les deux sens du tangage pour régler la poussée avec les touches avancer et reculer.",
   "Aircraft Pitch Back": "Cabrer",

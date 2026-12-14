@@ -6,9 +6,28 @@ const STEEL: Color = [106, 124, 157];
 const GLOW: Color = [240, 251, 255];
 const LAMP: Color = [255, 68, 124];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kit {
+    Stock,
+    Supermoto,
+    Stripes,
+}
+
+impl Kit {
+    pub(super) fn from_label(name: &str) -> Self {
+        match name {
+            "Supermoto" => Self::Supermoto,
+            "Twin stripe" | "Side pipes" => Self::Stripes,
+            _ => Self::Stock,
+        }
+    }
+}
+
 struct Profile<'a> {
     c: &'a Canvas,
-    offset: i32,
+    center: i32,
+    floor: i32,
+    scale: f32,
     body: Color,
     light: Color,
     mid: Color,
@@ -19,13 +38,22 @@ struct Profile<'a> {
 }
 
 pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
+    let offset = [-11, -6, -3, -1, 0][s.frame as usize];
+    display(c, s, subject, 777 + offset, 294, 1.);
+}
+
+/// Draw the same vehicle artwork at a lift or a showroom bay, centered
+/// at x. The tires meet the floor independently of the silhouette.
+pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32, scale: f32) {
     let body = s.paint.unwrap_or(s.p.accent);
     let car = Profile {
         c,
         accent: s.accent,
         glass: s.glass.unwrap_or(STEEL),
         spokes: s.spokes,
-        offset: [-11, -6, -3, -1, 0][s.frame as usize],
+        center: x,
+        floor,
+        scale,
         body,
         light: blend(body, GLOW, 0.55),
         mid: blend(body, INK, 0.38),
@@ -34,10 +62,10 @@ pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
     let halo = s.glow.unwrap_or_else(|| blend(body, s.dusk, 0.38));
     for i in 0..6 {
         c.oval(
-            777,
-            290,
-            130 - 13 * i,
-            10 - i,
+            x,
+            floor - car.px(4),
+            car.px(130 - 13 * i),
+            car.px(10 - i),
             blend(
                 INK,
                 halo,
@@ -46,33 +74,50 @@ pub(super) fn draw(c: &Canvas, s: Style, subject: Subject) {
         );
     }
     if let Some(glow) = s.glow {
-        c.tile(721 + car.offset, 282, 113, 3, 1, blend(glow, GLOW, 0.3));
+        c.tile(
+            x - car.px(56),
+            floor - car.px(12),
+            car.px(113),
+            car.px(3),
+            1,
+            blend(glow, GLOW, 0.3),
+        );
     }
     match subject {
+        Subject::Moto if s.kit == Kit::Supermoto => car.supermoto(),
         Subject::Moto => car.motorcycle(false),
         Subject::Cycle => car.motorcycle(true),
         Subject::Utility => car.utility(),
-        Subject::Classic => car.coupe(true),
-        _ => car.coupe(false),
+        Subject::Classic => car.coupe(true, s.kit),
+        _ => car.coupe(false, s.kit),
     }
 }
 impl Profile<'_> {
+    fn px(&self, n: i32) -> i32 {
+        (n as f32 * self.scale).round() as i32
+    }
+    fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        (
+            self.center + self.px(x - 777),
+            self.floor + self.px(y - 294),
+        )
+    }
     fn shape<const N: usize>(&self, points: [(i32, i32); N], color: Color) {
-        self.c
-            .poly(points.map(|(u, v)| (u + self.offset, v)), color);
+        self.c.poly(points.map(|(u, v)| self.point(u, v)), color);
     }
     fn line(&self, x: i32, y: i32, u: i32, v: i32, w: i32, color: Color) {
         self.c
-            .stroke((x + self.offset, y), (u + self.offset, v), w, color);
+            .stroke(self.point(x, y), self.point(u, v), self.px(w).max(1), color);
     }
     fn wheel(&self, x: i32, y: i32, r: i32, cycle: bool) {
-        let x = x + self.offset;
+        let (x, y) = self.point(x, y);
         for (radius, color) in [(r + 1, self.dark), (r, INK), (r - 5, STEEL), (r - 7, INK)] {
-            self.c.oval(x, y, radius, radius, color);
+            self.c.oval(x, y, self.px(radius), self.px(radius), color);
         }
         for i in 0..self.spokes {
             let angle = i as f32 * std::f32::consts::TAU / f32::from(self.spokes);
             let pos = |a: f32, r: i32| {
+                let r = self.px(r);
                 (
                     x + (a.sin() * r as f32).round() as i32,
                     y + (a.cos() * r as f32).round() as i32,
@@ -88,11 +133,11 @@ impl Profile<'_> {
                 if cycle { STEEL } else { GLOW },
             );
         }
-        self.c.oval(x, y, 4, 4, STEEL);
-        self.c.oval(x, y, 2, 2, self.body);
+        self.c.oval(x, y, self.px(4), self.px(4), STEEL);
+        self.c.oval(x, y, self.px(2), self.px(2), self.body);
     }
 
-    fn coupe(&self, classic: bool) {
+    fn coupe(&self, classic: bool, kit: Kit) {
         let (light, body, mid, dark) = (self.light, self.body, self.mid, self.dark);
         if classic {
             self.shape(
@@ -262,6 +307,16 @@ impl Profile<'_> {
             );
             self.line(717, 271, 817, 268, 3, stripe);
         }
+        if kit == Kit::Stripes {
+            let ink = self.accent.unwrap_or(INK);
+            for dx in [0, 12] {
+                let x = 736 + dx;
+                self.shape([(x, 241), (x + 7, 241), (x + 22, 271), (x + 15, 272)], ink);
+                self.line(x, 241, x + 15, 271, 1, light);
+            }
+            self.line(710, 275, 829, 275, 3, ink);
+            self.line(879, 278, 909, 278, 3, ink);
+        }
         for x in [687, 854] {
             self.wheel(x, 271, 22, false);
         }
@@ -304,6 +359,63 @@ impl Profile<'_> {
         for x in [690, 849] {
             self.wheel(x, 267, 27, false);
         }
+    }
+
+    // Slim saddle, raised fenders and long forks over road wheels.
+    fn supermoto(&self) {
+        let accent = self.accent.unwrap_or(self.light);
+        self.wheel(698, 264, 30, false);
+        self.wheel(854, 264, 30, false);
+        self.line(696, 264, 764, 252, 7, STEEL);
+        self.line(697, 268, 764, 258, 2, INK);
+        self.line(763, 252, 817, 207, 7, self.body);
+        self.line(744, 216, 766, 255, 6, accent);
+        self.shape(
+            [(751, 231), (790, 222), (805, 244), (790, 263), (750, 261)],
+            INK,
+        );
+        self.line(783, 240, 773, 250, 13, STEEL);
+        for j in 0..3 {
+            self.line(769, 232 + j * 4, 789, 228 + j * 4, 2, self.mid);
+        }
+        self.line(817, 197, 854, 264, 8, STEEL);
+        self.line(815, 197, 834, 232, 5, [255, 187, 63]);
+        self.line(820, 198, 802, 184, 4, INK);
+        self.line(798, 184, 810, 184, 4, accent);
+        self.shape(
+            [
+                (677, 200),
+                (756, 208),
+                (795, 196),
+                (816, 203),
+                (801, 231),
+                (745, 222),
+            ],
+            self.body,
+        );
+        self.shape(
+            [
+                (690, 198),
+                (760, 205),
+                (786, 198),
+                (779, 207),
+                (754, 213),
+                (710, 205),
+            ],
+            INK,
+        );
+        self.shape([(715, 211), (773, 215), (745, 230), (727, 221)], accent);
+        self.shape([(773, 213), (809, 202), (789, 222), (761, 230)], self.light);
+        self.line(684, 213, 724, 223, 7, STEEL);
+        self.line(683, 211, 706, 217, 2, GLOW);
+        self.line(680, 203, 690, 205, 3, LAMP);
+        self.shape([(816, 191), (836, 193), (839, 211), (828, 216)], accent);
+        self.shape([(823, 195), (832, 197), (836, 206), (829, 206)], GLOW);
+        self.shape(
+            [(824, 216), (855, 214), (883, 219), (856, 220), (840, 224)],
+            self.body,
+        );
+        self.line(837, 216, 861, 216, 2, self.light);
     }
 
     fn motorcycle(&self, bicycle: bool) {

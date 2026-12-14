@@ -4,11 +4,16 @@ mod art;
 mod canvas;
 mod glow;
 mod icons;
+mod mascot;
+mod midnight;
 mod motors;
+mod prompts;
+mod ratings;
 mod style;
 #[cfg(test)]
 mod tests;
 use style::{Style, Subject};
+use prompts::Prompts;
 mod monitor;
 
 use super::{Band, Look, Panel, Picture, Row, Span, Tone, blend, palette, size, tone};
@@ -50,6 +55,7 @@ pub(super) struct Menu<'a> {
     rows: &'a [Row],
     details: &'a [Row],
     keys: &'a str,
+    prompts: Prompts,
 }
 
 impl<'a> Menu<'a> {
@@ -67,13 +73,14 @@ impl<'a> Menu<'a> {
             .rposition(|r| !r.spans.is_empty())
             .map_or(0, |n| n + 1);
         let details = parts.next()?;
-        let keys = first(parts.next()?.first()?);
+        let footer = parts.next()?.first()?;
         Some(Self {
             tabs: &nav.spans,
             intro,
             rows: &rows[..count],
             details,
-            keys,
+            keys: first(footer),
+            prompts: Prompts::from_row(footer),
         })
     }
 
@@ -91,6 +98,21 @@ impl<'a> Menu<'a> {
             .then_some((x - GRID_LEFT as f32) / GRID_STEP as f32)
     }
 
+    fn mascot_face(&self) -> u8 {
+        if self.details.iter().any(|row| first(row).starts_with("Offline"))
+            || self.rows.iter().any(|row| {
+                selected(row) && row.spans.iter().any(|span| span.tone == Tone::Fixed)
+            })
+        {
+            return 3;
+        }
+        match self.page() {
+            "Garage" | "Player" | "Favorites" => 1,
+            "Labs" | "Benchmark" => 2,
+            _ => 0,
+        }
+    }
+
     fn draw(&self, c: &mut Canvas, h: i32) {
         let style = Style::new(self);
         let p = style.p;
@@ -104,15 +126,11 @@ impl<'a> Menu<'a> {
             blend(p.bg, p.accent, 0.05),
             blend(p.bg, [0, 0, 0], 0.28),
         );
-        art::banner(c, style);
+        art::banner(c, style, self.mascot_face());
         c.glow(96, 31, 172, 22, 11, 24, style.wordmark(), 0.15);
         c.text("VICE", 92, 13, 77, 58, 31, 900, [248, 250, 255], LEFT);
         c.text("VISOR", 168, 13, 108, 58, 31, 900, style.wordmark(), LEFT);
-        for (x, key, label) in [(698, "F9", "Live stats"), (842, "F10", "Close")] {
-            art::cap(c, style, x, 28, 42, 27, [58, 62, 104]);
-            c.text(key, x, 28, 42, 27, 15, 700, [234, 238, 255], CENTER);
-            c.text(label, x + 51, 29, 86, 28, 16, 600, [223, 229, 248], LEFT);
-        }
+        self.prompts.header(c, style);
         c.fill(
             0,
             86,
@@ -151,6 +169,10 @@ impl<'a> Menu<'a> {
             );
             x += width;
         }
+        if midnight::draw(self, c, style) {
+            self.footer(c, h, style);
+            return;
+        }
         c.text(first(self.intro), 26, 133, 507, 39, 16, 600, p.fg, LEFT);
         if let Some(count) = self.intro.spans.get(1).filter(|s| s.column < 76) {
             c.text(&count.text, 538, 133, 60, 39, 14, 600, p.fg_muted, RIGHT);
@@ -172,7 +194,11 @@ impl<'a> Menu<'a> {
                 CENTER,
             );
             c.text(
-                "Press P, highlight a setting and press F to pin it.",
+                match self.prompts {
+                    Prompts::Keyboard => "Press P, highlight a setting and press F to pin it.",
+                    Prompts::Xbox => "Highlight a Performance setting and press Y to pin it.",
+                    Prompts::PlayStation => "Highlight a Performance setting and press Triangle to pin it.",
+                },
                 42,
                 274,
                 534,
@@ -184,6 +210,11 @@ impl<'a> Menu<'a> {
             );
         }
         self.inspector(c, style);
+        self.footer(c, h, style);
+    }
+
+    fn footer(&self, c: &mut Canvas, h: i32, style: Style) {
+        let p = style.p;
         let footer = h - 54;
         c.rect(20, footer - 38, 912, 1, p.border);
         let mut status = String::new();
@@ -200,7 +231,11 @@ impl<'a> Menu<'a> {
             color = tone(r.spans[0].tone);
         }
         if status.is_empty() {
-            status = "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark".into();
+            status = match self.prompts {
+                Prompts::Keyboard => "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark",
+                Prompts::Xbox => "D-pad or left stick to move     /     LB and RB to switch tabs     /     Hold Menu in game to reopen",
+                Prompts::PlayStation => "D-pad or left stick to move     /     L1 and R1 to switch tabs     /     Hold Options in game to reopen",
+            }.into();
         }
         let dot = if status.ends_with("/ connected") {
             p.accent
@@ -221,7 +256,7 @@ impl<'a> Menu<'a> {
             blend(p.bg_elevated, p.fg, 0.03),
             blend(p.bg_elevated, p.bg, 0.6),
         );
-        keys(c, style, self.keys, footer + 11);
+        keys(c, style, self.prompts, self.keys, footer + 11);
         // One thin neon frame holds the whole menu together.
         c.ring(1, 1, 950, h - 2, 0, style.wordmark(), style.dusk);
     }
@@ -432,28 +467,14 @@ impl<'a> Menu<'a> {
                 0.13,
             );
             art::card(c, style, 620, 146, 314, 391, 12, p.bg_elevated);
-            art::scene(c, style, subject);
+            if self.page() == "Spawn"
+                && (first(self.intro) == "Wildlife / Animal Storm" || label == "Animal Storm")
+            {
+                art::storm(c, style);
+            } else {
+                art::scene(c, style, subject);
+            }
             c.ring(620, 146, 314, 391, 12, style.wordmark(), style.dusk);
-            let title_size = (16..=24)
-                .rev()
-                .find(|&size| c.measure(label, size, 700) <= 276)
-                .unwrap_or(16);
-            c.text(label, 638, 331, 278, 35, title_size, 700, p.fg, LEFT);
-            let about = about.trim();
-            // The action and value also appear on the active row. Prefer
-            // the complete instructions to repeating them in the sidebar.
-            let mut font = 16;
-            while font > 14 && c.wrapped_height(about, 278, font) > 107 {
-                font -= 1;
-            }
-            let show_action = c.wrapped_height(about, 278, font) <= 107;
-            let room = if show_action { 107 } else { 156 };
-            c.text(about, 638, 370, 278, room, font, 400, p.fg_muted, WRAP);
-            if !show_action {
-                return;
-            }
-            // The selected row already gives the action. A build can use
-            // this space for the three settings sent by the Garage instead.
             let spec = |column| {
                 self.intro
                     .spans
@@ -461,9 +482,56 @@ impl<'a> Menu<'a> {
                     .find(|s| s.column == column)
                     .map(|s| s.text.as_str())
             };
+            // Keep the model silhouette unobstructed. Catalog badges sit in
+            // the sky, with the selected placement just below the name.
+            if let Some(class) = spec(96) {
+                for (label, right) in [(class, false), (spec(97).unwrap_or(""), true)] {
+                    if label.is_empty() {
+                        continue;
+                    }
+                    let label = if right { format!("KIT  /  {label}") } else { label.to_uppercase() };
+                    let width = (c.measure(&label, 12, 700) + 18).min(142);
+                    let x = if right { 922 - width } else { 632 };
+                    c.tile(x, 157, width, 24, 6, p.bg);
+                    c.text(&label, x, 157, width, 24, 12, 700, p.accent, CENTER);
+                }
+            }
+            let title_size = (16..=24)
+                .rev()
+                .find(|&size| c.measure(label, size, 700) <= 276)
+                .unwrap_or(16);
+            let about = about.trim();
+            if let Some(guide) = ratings::Guide::read(&self.intro.spans) {
+                c.text(label, 638, 326, 278, 31, title_size, 700, p.fg, LEFT);
+                guide.draw(c, style, (636, 357, 282), spec(98).unwrap_or(""), about);
+                return;
+            }
+            c.text(label, 638, 331, 278, 35, title_size, 700, p.fg, LEFT);
+            // The action and value also appear on the active row. Prefer
+            // the complete instructions to repeating them in the sidebar.
+            let detail = spec(98).filter(|_| c.wrapped_height(about, 278, 14) <= 86);
+            let inset = if let Some(info) = detail {
+                let size = (12..=14).rev().find(|&n| c.measure(info, n, 600) <= 278).unwrap_or(12);
+                c.text(info, 638, 365, 278, 21, size, 600, p.accent, LEFT);
+                21
+            } else {
+                0
+            };
+            let mut font = 16;
+            while font > 14 && c.wrapped_height(about, 278, font) > 107 - inset {
+                font -= 1;
+            }
+            let show_action = c.wrapped_height(about, 278, font) <= 107 - inset;
+            let room = if show_action { 107 - inset } else { 156 };
+            c.text(about, 638, 370 + inset, 278, room, font, 400, p.fg_muted, WRAP);
+            if !show_action {
+                return;
+            }
+            // The selected row already gives the action. A build can use
+            // this space for the three settings sent by the Garage instead.
             if let (Some(power), Some(rims), Some(lamps)) = (spec(80), spec(81), spec(82)) {
                 for (x, w, key, setting) in [
-                    (636, 65, "POWER", power),
+                    (636, 65, "ACCEL", power),
                     (705, 142, "RIMS", rims),
                     (851, 67, "LIGHTS", lamps),
                 ] {
@@ -580,7 +648,11 @@ impl<'a> Menu<'a> {
             art::card(c, style, 642, 404, 272, 114, 8, p.surface);
             c.text("FILE CACHE", 657, 413, 140, 22, 13, 700, p.accent, LEFT);
             c.text(
-                "F9   Live stats",
+                match self.prompts {
+                    Prompts::Keyboard => "F9   Live stats",
+                    Prompts::Xbox => "View   Live stats",
+                    Prompts::PlayStation => "Create   Live stats",
+                },
                 781,
                 413,
                 117,
@@ -643,13 +715,14 @@ impl<'a> Menu<'a> {
     }
 }
 
-fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
+fn keys(c: &mut Canvas, style: Style, prompts: Prompts, keys: &str, y: i32) {
     let p = style.p;
     let groups: Vec<_> = keys
         .split("  ")
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.split_once(' ').unwrap_or((s, "")))
+        .map(|(k, label)| (prompts.name(k), label))
         .collect();
     let slots = (groups.len() as i32 - 1).max(1);
     for font in (13..=15).rev() {
@@ -657,7 +730,7 @@ fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
             .iter()
             .map(|(k, label)| {
                 (
-                    c.measure(k, font - 1, 700) + 20,
+                    if prompts.face(k).is_some() { 30 } else { c.measure(k, font - 1, 700) + 20 },
                     c.measure(label, font, 600) + 5,
                 )
             })
@@ -668,9 +741,16 @@ fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
         }
         let gap = (free / slots).clamp(4, 20);
         let mut x = 23;
+        if prompts != Prompts::Keyboard {
+            x += (free - gap * (groups.len() as i32 - 1)).max(0) / 2;
+        }
         for (&(key, desc), (w, text)) in groups.iter().zip(widths) {
-            art::cap(c, style, x, y, w, 29, p.surface_hover);
-            c.text(key, x, y, w, 29, font - 1, 700, p.fg, CENTER);
+            if let Some(color) = prompts.face(key) {
+                prompts.badge(c, key, color, x, y);
+            } else {
+                art::cap(c, style, x, y, w, 29, p.surface_hover);
+                c.text(key, x, y, w, 29, font - 1, 700, p.fg, CENTER);
+            }
             c.text(desc, x + w + 8, y, text, 30, font, 600, p.fg_muted, LEFT);
             x += w + text + 8 + gap;
         }

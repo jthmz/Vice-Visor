@@ -1,6 +1,21 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "Dual GPU": "雙顯示卡",
+  "Test": "測試",
+  "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "測試模式會比較第二張顯示卡與 CPU 處理材質的速度，並保留 CPU 的結果。自動模式只在第二張顯示卡速度較快且結果完全相同時才使用它。兩張顯示卡的視訊記憶體各自獨立。",
+  "RAM assist": "記憶體助手",
+  "Smart": "智慧",
+  "Auto + guard": "自動 + 視訊記憶體保護",
+  "Cache + guard": "快取 + 視訊記憶體保護",
+  "16 GiB": "16 GiB",
+  "16 GiB + guard": "16 GiB + 視訊記憶體保護",
+  "32 GiB": "32 GiB",
+  "32 GiB + guard": "32 GiB + 視訊記憶體保護",
+  "64 GiB": "64 GiB",
+  "64 GiB + guard": "64 GiB + 視訊記憶體保護",
+  "128 GiB": "128 GiB",
+  "128 GiB + guard": "128 GiB + 視訊記憶體保護",
   "Aircraft Pitch Forward": "機頭下俯",
   "Lower the nose. Bind both pitch directions to use forward/back for throttle.": "壓低機頭。為兩個俯仰方向都綁定按鍵後，即可用前進和後退鍵控制油門。",
   "Aircraft Pitch Back": "機頭上仰",

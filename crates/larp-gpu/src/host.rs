@@ -2167,6 +2167,9 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
         }
         let description = String::from_utf16_lossy(&desc.Description);
         let name = description.trim_end_matches('\0');
+        if usage == HostUse::Gameplay {
+            crate::dual_gpu::set_renderer(desc.AdapterLuid, name);
+        }
         let shadow_od = crate::shader_replace::needs_shadow_od(desc.VendorId, on_wine(), name, || {
             selected.CheckInterfaceSupport(&IDXGIDevice::IID).ok().map(|v| v as u64)
         });

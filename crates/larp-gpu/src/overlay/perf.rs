@@ -373,6 +373,7 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
 
 mod sampler {
     pub(super) mod drive;
+    mod dual;
     mod insights;
     mod readout;
     use readout::{History, Readout, section};
@@ -783,11 +784,16 @@ mod sampler {
             let data = Readout::live();
             HISTORY.with_borrow_mut(|history| {
                 history.sample(self.toggles, self.cache_epoch, Instant::now(), data.archive);
-                self.panel_with(&data, history)
+                self.panel_with(&data, history, &crate::dual_gpu::snapshot())
             })
         }
 
-        fn panel_with(&self, data: &Readout, history: &History) -> Panel {
+        fn panel_with(
+            &self,
+            data: &Readout,
+            history: &History,
+            offload: &crate::dual_gpu::Snapshot,
+        ) -> Panel {
             // The title's frames: the last second's rate, large, and its
             // frame time; after the rate, in brackets, what the swap chain
             // was given while frame generation runs.
@@ -841,6 +847,7 @@ mod sampler {
             if let Some(row) = drive::row() {
                 rows.push(row);
             }
+            dual::rows(&mut rows, offload, full);
             if !full {
                 data.rows(&mut rows, history, false);
                 return Panel { columns: COLUMNS, rows };
@@ -1011,12 +1018,41 @@ mod sampler {
                 system: Some((120_430 * MIB, 512 * GIB)),
                 video: Some([[23_347 * MIB, 13_215 * MIB, 0, 0], [0; 4]]),
             };
-            let panel = s.panel_with(&data, &history);
+            let panel = s.panel_with(&data, &history, &crate::dual_gpu::Snapshot::default());
             assert_eq!(panel.rows.iter().filter(|r| matches!(r.band, Band::Meter { .. })).count(), 3);
             assert!(panel.rows.iter().any(|r| matches!(&r.band, Band::Bars(v) if v.len() == GRAPH)));
             assert!(panel.rows.iter().flat_map(|r| &r.spans).any(|s| s.text == "Auto + Guard"));
             assert!(!panel.rows.iter().flat_map(|r| &r.spans).any(|s| s.text == "Base reused"));
             crate::overlay::preview(&panel, false, "f9");
+
+            // Render the exact compact F9 plus the expanded comparison. Use
+            // synthetic readings only, without starting a probe or live sampler.
+            let mut sample = crate::dual_gpu::Snapshot {
+                mode: 1, phase: "CPU retained", samples: 7, cpu_us: 54, gpu_us: 4436,
+                primary: "Demo render GPU".into(),
+                secondary: "Demo helper GPU".into(),
+                ..Default::default()
+            };
+            let mut hud = s.panel_with(&data, &history, &sample);
+            let at = hud.rows.iter().position(|r| {
+                r.spans.first().is_some_and(|t| t.text == "DUAL GPU  TEST")
+            }).unwrap();
+            assert_eq!(hud.rows[..at], panel.rows[..at]);
+            assert_eq!(hud.rows[at + 2..], panel.rows[at..]);
+            crate::overlay::preview(&hud, false, "f9-dual-compact");
+            let mut details = vec![];
+            dual::rows(&mut details, &sample, true);
+            hud.rows.splice(at..at + 2, details);
+            crate::overlay::preview(&hud, false, "f9-dual-test");
+
+            sample.mode = 2;
+            sample.phase = "One GPU";
+            sample.primary = "NVIDIA GeForce RTX 4090".into();
+            sample.secondary.clear();
+            sample.samples = 0;
+            let single = s.panel_with(&data, &history, &sample);
+            assert_eq!(single.rows.len(), panel.rows.len() + 1);
+            crate::overlay::preview(&single, false, "f9-dual-single");
         }
 
         #[test]

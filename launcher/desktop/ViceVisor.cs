@@ -16,9 +16,12 @@ internal static class ViceVisor
 {
     private static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static readonly string Home = Path.Combine(Local,"AmericasLauncher");
-    private static readonly string Runner = Path.Combine(Home, @"sources\vodka\target\release");
     private static readonly string Data = Path.Combine(Local, @"larp\data");
     private static readonly string DesktopHome = Path.Combine(Local,"ViceVisor");
+    // Select once so launch, updates and recovery all use the same installation.
+    private static readonly string PrivateRuntime = Path.Combine(DesktopHome,"runtime");
+    private static readonly string Runner = File.Exists(Path.Combine(PrivateRuntime,"vice-visor-local.txt"))
+        ? PrivateRuntime : Path.Combine(Home, @"sources\vodka\target\release");
     private static readonly string Logs = Path.Combine(DesktopHome,"logs");
 
     public sealed class Preferences
@@ -108,10 +111,13 @@ internal static class ViceVisor
     private static int Main(string[] args)
     {
         string action=args.Length==0 ? "" : args[0];
-        bool maintenance=args.Length!=0;
+        bool maintenance=args.Length!=0 && action!="--home";
         if (args.Length>1 || (maintenance && action!="--check" && action!="--update" &&
             action!="--apply-pending" && action!="--rollback")) return 2;
         try {
+            // Play in the dashboard starts the no-argument path. Only that
+            // path should take the game lock and perform launch-time work.
+            if (action=="--home") return ViceVisorMods.Home.ShowDashboard(DesktopHome);
             if (action=="--check") {
                 var plan=Plan();
                 Updates.ForDesktop(Runner,DesktopHome,IsPlaying);

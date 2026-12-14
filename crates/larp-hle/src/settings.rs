@@ -24,6 +24,7 @@
 
 mod file;
 mod menu;
+pub(crate) use menu::{PAD_CLOSE, PAD_STATS, input_devices};
 pub mod visor;
 
 use std::path::{Path, PathBuf};
@@ -241,7 +242,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
-        Target::RamAssist => None,
+        Target::RamAssist | Target::DualGpu => None,
         Target::TextureDetail | Target::FirstPerson => match text.trim() {
             "0" => Some(0.0),
             "1" => Some(1.0),
@@ -299,6 +300,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
         Target::RamAssist => crate::modules::dstorage::asset_cache::configure(value.unwrap_or(0.0) as u8),
+        Target::DualGpu => larp_gpu::dual_gpu::configure(value.unwrap_or(0.0) as u8),
         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
@@ -336,6 +338,7 @@ fn ours_status(target: Target) -> String {
         Target::RayReconstruction => larp_gpu::rr::status(),
         Target::FrameGenerator => larp_gpu::dlssfg::status(),
         Target::RamAssist => crate::modules::dstorage::asset_cache::status(),
+        Target::DualGpu => larp_gpu::dual_gpu::status(),
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::DisplayMode => larp_gpu::display_mode_status(),
         Target::Hdr => larp_gpu::hdr::status(),
@@ -719,6 +722,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::RamAssist
+            | Target::DualGpu
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -758,6 +762,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::RamAssist
+            | Target::DualGpu
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -1282,6 +1287,79 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
 
+
+    #[test]
+    fn dual_gpu_menu_is_opt_in_live_and_saved_for_the_next_run() {
+        use std::fs;
+
+        // Keep the shared menu, overlay and GPU policy isolated from other tests.
+        const CHILD: &str = "LARP_TEST_DUAL_GPU_MENU";
+        if std::env::var_os(CHILD).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let log = String::from_utf8_lossy(&result.stdout);
+            assert!(result.status.success() && log.contains("1 passed;"), "{log}{}", String::from_utf8_lossy(&result.stderr));
+            return;
+        }
+
+        let target = Target::DualGpu;
+        let def = SETTINGS.iter().find(|d| d.target == target).unwrap();
+        assert!(file::default_text().contains("dual_gpu = default\n"));
+        assert_eq!(parse(def, "on"), None);
+        assert_eq!(parse(def, "3"), None);
+        assert_eq!(parse(def, "TEST"), Some(Some(1)));
+        assert_eq!(parse(def, "2"), Some(Some(2)));
+
+        let path = std::env::temp_dir().join(format!("larp-dual-gpu-{}.ini", std::process::id()));
+        let old = "[picture]\r\n; keep my choices\r\nframe_rate = 60\r\nram_assist = off\r\n[untested]\r\n";
+        fs::write(&path, old).unwrap();
+        let running = || {
+            let guard = state();
+            let opt = guard.as_ref().unwrap().opts.iter().find(|o| o.def.target == target).unwrap();
+            assert_eq!(opt.wanted, opt.running);
+            assert!(opt.env.is_none() && opt.queued.is_none());
+            assert_eq!(opt.when(false), When::Now);
+            opt.written()
+        };
+        load(path.clone());
+        assert_eq!(running(), None);
+        let tap = |action| {
+            assert!(input_devices(0, action, true, true, &[]));
+            input_devices(0, 0, true, false, &[]);
+        };
+        // Right-stick click opens RAM assist. The next Performance row is Dual GPU.
+        for action in [TOGGLE, RAM_KEY, DOWN, CONFIRM, LEFT, BACK] {
+            tap(action);
+        }
+        assert_eq!(running(), None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        for (text, value) in [("off", Some(0.0)), ("test", Some(1.0)), ("auto", Some(2.0)), ("default", None)] {
+            for action in [CONFIRM, RIGHT, CONFIRM] {
+                tap(action);
+            }
+            assert_eq!(running(), value);
+            assert!(!QUEUED.load(Ordering::Acquire));
+            let saved = old.replace("[untested]", &format!("dual_gpu = {text}\r\n[untested]"));
+            assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+            assert_eq!(ours_status(target), larp_gpu::dual_gpu::status());
+            #[cfg(debug_assertions)]
+            if text == "test" {
+                larp_gpu::overlay::preview_menu("f10-dual-gpu");
+            }
+            tap(TOGGLE);
+            load(path.clone());
+            assert_eq!(running(), value);
+            assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+            for action in [TOGGLE, RAM_KEY, DOWN] {
+                tap(action);
+            }
+        }
+        tap(TOGGLE);
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn panel_scale_env_takes_a_percent_or_a_factor_within_bounds() {

@@ -550,6 +550,10 @@ pub(crate) struct Part {
 /// reach) into upload memory at `data`. False if one could not be detiled
 /// (said once).
 pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8], data: *mut u8, parts: &[Part]) -> bool {
+    detile_parts(layout, tiled, data, parts, false)
+}
+
+pub(crate) fn detile_parts(layout: &larp_formats::texture::Layout, tiled: &[u8], data: *mut u8, parts: &[Part], stream: bool) -> bool {
     let _zone = larp_tracy::zone!("texture: detile");
     for p in parts {
         let f = p.footprint.Footprint;
@@ -557,6 +561,9 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8], 
         let len = pitch * p.rows as usize * f.Depth as usize;
         // SAFETY: the caller's upload memory holds every part's footprint.
         let linear = unsafe { std::slice::from_raw_parts_mut(data.add(p.footprint.Offset as usize), len) };
+        if stream && f.Depth == 1 && crate::dual_gpu::detile(layout, tiled, p, linear) {
+            continue;
+        }
         if let Err(e) = layout.detile(tiled, p.mip, p.slice, linear, pitch, pitch * p.rows as usize) {
             once!(?e, mip = p.mip, slice = p.slice, desc = ?layout.desc, "texture of a title event not detiled");
             return false;

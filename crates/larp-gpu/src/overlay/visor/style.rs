@@ -15,6 +15,7 @@ pub(super) struct Style {
     pub glow: Option<Color>,
     pub glass: Option<Color>,
     pub spokes: u8,
+    pub kit: super::motors::Kit,
 }
 impl Style {
     pub fn wordmark(&self) -> Color {
@@ -96,10 +97,19 @@ impl Style {
                 p.border_strong = [255, 255, 255];
                 ([18, 18, 18], [0, 229, 255], [255, 255, 255])
             }
+            "carbon" => {
+                p = night([15, 17, 21], [255, 121, 78]);
+                ([47, 55, 72], [247, 79, 58], [255, 222, 169])
+            }
+            "ocean drive" => {
+                p = night([7, 27, 36], [255, 211, 145]);
+                ([19, 106, 130], [251, 153, 129], [255, 238, 192])
+            }
             _ => ([72, 40, 136], [255, 101, 150], [255, 221, 126]),
         };
         Self {
             p,
+            kit: super::motors::Kit::from_label(meta(99).map_or("", |v| v.text.as_str())),
             sky,
             dusk,
             sun,
@@ -186,6 +196,11 @@ impl Menu<'_> {
                 "wild cats",
                 "wild mammals",
                 "snakes",
+                "animal storm",
+                "checkout crew",
+                "night shift",
+                "bird parade",
+                "sunny side",
             ]) {
                 return Animal;
             }

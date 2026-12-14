@@ -10,7 +10,7 @@ permalink: /
 
 **Why does GTA 6 still stutter when the counter says 60 FPS?** Press **F9** twice to see the slow frames. Open **F10** to test a fix on the street where it happens.
 
-![Vice Visor at sunset, a silver and blue coupe on the waterfront](art/vice-visor-coast.jpg)
+![Vice Visor’s one-eyed pixel mascot above a neon sunset skyline](art/vice-visor-arcade.png)
 
 Vice Visor is a free, open source performance toolkit and offline story mode trainer for **Grand Theft Auto VI** on Windows x64. It is a custom build of **VODKA**, the Windows fork of the **LARP** compatibility layer, and it works with an existing **Americas Launcher** setup and your own game files.
 
@@ -23,17 +23,22 @@ Vice Visor is a free, open source performance toolkit and offline story mode tra
 | **[GTA 6 FPS counter and overlay](vice-visor.md)** | F9 shows FPS, 1% lows, frame times, PC RAM, VRAM budget and file cache reuse. Time two drives and compare them. |
 | **[FPS and stutter guide](gta-6-fps-larp-vodka-americas-launcher.md)** | Start from the symptom: GPU busy, drops in traffic, over VRAM budget, a flat 30 or 40 FPS, DLSS, FSR and XeSS. |
 | **[Auto RAM Assist](ram-assist-explained.md)** | Keeps repeated file reads in spare system RAM. Explains what it can help and why RAM cannot become VRAM. |
+| **[Windows launcher](desktop-updates.md)** | Launch the game, verify runtime packages, check for signed releases or build a preview from source. |
+| **[Dual GPU preview](dual-gpu.md)** | Let a second GPU compete with the CPU on a texture job. F9 includes time spent copying the data. |
+| **[Mods Manager](mods-manager.md)** | Add the desktop companion from the current source to install Mandy Love, protect saves, shuffle outfits and switch back to Lucia. |
 | **[Vehicle spawner](spawn.md)** | Spawn cars, motorcycles, wildlife, civilian NPCs and props in offline story mode. Weather, clock, God Mode and road trips. |
-| **[Spawn list](catalog.md)** | 269 models across 205 vehicles including 17 motorcycles, 16 animals, 36 civilian NPCs and 12 props. |
+| **[Spawn list](catalog.md)** | The preview includes 285 models across 205 vehicles (17 motorcycles), 32 animals, 36 civilian NPCs and 12 props. |
 | **[Garage](garage.md)** | Paint, tint, underglow, rims, acceleration and headlights. 12 movie-inspired builds and 32 saved builds of your own. |
 
 ## See it
+
+**Development preview** · [Midnight Customs and Dream Garage](midnight.md) include 14 custom builds, two supermoto styles and three display bays. [Animal Storm](animal-storm.md) can stage one timed wildlife wave. Both need the matching preview runner and story plugin. The stable download above may have a different feature set.
 
 | F9 · Find the hitch | F10 · Garage |
 | :---: | :---: |
 | ![Detailed F9 overlay with FPS, 1% low and frame time graphs](f9-fps-frame-times.png) | ![F10 Garage with a silver and blue Elegy](visor-garage.png) |
 
-The artwork is original AI-generated concept art. The screenshots use the real Vice Visor renderer with sample readings and simulated plugin responses. No gameplay FPS gain has been established.
+The illustrated car scenes are AI-generated concept art. The pixel mascot and skyline are original Vice Visor artwork. The UI previews use sample readings and simulated plugin responses. No gameplay FPS gain has been established.
 
 ## Install in four steps
 
@@ -43,6 +48,8 @@ The artwork is original AI-generated concept art. The screenshots use the real V
 4. Launch Vice Visor from your desktop. Tap **F9** for readings and **F10** for the menu.
 
 [Full install guide, backups and rollback](install.md) · [Desktop shortcut and signed updates](desktop-updates.md)
+
+**Looking for Mandy?** Version 0.3.1 includes the in-game controls. Add [Vice Visor Mods from the current source](mods-manager.md#getting-the-manager) for the one-click installer. It leaves your existing game build in place.
 
 ## Common questions
 

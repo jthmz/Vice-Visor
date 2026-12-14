@@ -224,26 +224,72 @@ internal static class InstallTests
         string desktop=Directory.CreateDirectory(Path.Combine(f.Home,"test desktop")).FullName;
         string link=Path.Combine(desktop,"Vice Visor.lnk");
         string exe=Path.Combine(f.State,"ViceVisor-Launch.exe");
+        string modsLink=Path.Combine(desktop,"Vice Visor Mods.lnk");
+        string modsExe=Path.Combine(f.State,"ViceVisor-Mods.exe");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
         using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
             shortcut.Prepare();
-            Check(!File.Exists(link) && !File.Exists(exe),"Published before validation");
+            Check(!File.Exists(link) && !File.Exists(exe) && !File.Exists(modsLink)
+                && !File.Exists(modsExe),"Published before validation");
         }
-        Check(Directory.GetFiles(desktop).Length==0,"Failed setup left temporary shortcut");
+        Check(Directory.GetFiles(desktop).Length==0 && Directory.GetFiles(f.State).Length==0,
+              "Failed setup left temporary files");
         for (int n=0; n<2; ++n) {
             using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
                 shortcut.Prepare();
                 shortcut.Publish();
             }
             Check(File.Exists(exe) && File.Exists(link),"Missing shortcut or launcher");
+            dynamic play=shell.CreateShortcut(link);
+            Check(play.TargetPath==exe && play.WorkingDirectory==f.Dir && play.Arguments=="--home",
+                "Wrong dashboard shortcut settings");
+            Check(File.Exists(modsExe) && File.Exists(modsLink),"Missing Mods Manager or its shortcut");
+            dynamic saved=shell.CreateShortcut(modsLink);
+            Check(saved.TargetPath==modsExe && saved.WorkingDirectory==f.State && saved.IconLocation==modsExe+",0"
+                && String.IsNullOrEmpty(saved.Arguments),"Wrong Mods Manager launch settings");
+            Check(Digest(File.ReadAllBytes(modsExe))==Digest(File.ReadAllBytes(
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ViceVisor-Mods.exe"))),"Wrong manager resource");
         }
-        Check(Directory.GetFiles(Path.Combine(f.State,"backups"),"*",SearchOption.AllDirectories).Length==3,
+        var backup=Directory.GetDirectories(Path.Combine(f.State,"backups"));
+        Check(backup.Length==1 && Directory.GetFiles(backup[0]).Length==5 &&
+              File.Exists(Path.Combine(backup[0],"ViceVisor-Mods.exe")) &&
+              File.Exists(Path.Combine(backup[0],"Vice Visor Mods.lnk")),
               "Existing shortcut files were not backed up");
-        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
         dynamic old=shell.CreateShortcut(link);
+        old.Arguments="";
+        old.Save();
+        using (new DesktopShortcut(f.Dir,f.State,desktop)) { } // Existing direct play
+        old.Arguments="--update";
+        old.Save();
+        Reject<IOException>(()=>new DesktopShortcut(f.Dir,f.State,desktop));
+        old.Arguments="";
         old.TargetPath=f.Game;
         old.Save();
         Reject<IOException>(()=>new DesktopShortcut(f.Dir,f.State,desktop));
         Check(shell.CreateShortcut(link).TargetPath==f.Game,"Overwrote unrelated shortcut");
+    }
+
+    private static void ProtectManagerLink()
+    {
+        var f=new Fixture();
+        string desktop=Directory.CreateDirectory(Path.Combine(f.Home,"test desktop")).FullName;
+        string link=Path.Combine(desktop,"Vice Visor Mods.lnk");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
+            shortcut.Prepare();
+            dynamic other=shell.CreateShortcut(link);
+            other.TargetPath=f.Game;
+            other.Save();
+            Reject<IOException>(()=>shortcut.Publish());
+        }
+        Check(Directory.GetFiles(f.State).Length==0 && Directory.GetFiles(desktop).Length==1
+            && shell.CreateShortcut(link).TargetPath==f.Game,"Lost unrelated link or published staged files");
+        Reject<IOException>(()=>new DesktopShortcut(f.Dir,f.State,desktop));
+        dynamic customized=shell.CreateShortcut(link);
+        customized.TargetPath=Path.Combine(f.State,"ViceVisor-Mods.exe");
+        customized.Arguments="--custom";
+        customized.Save();
+        Reject<IOException>(()=>new DesktopShortcut(f.Dir,f.State,desktop));
     }
 
     private static int Main()
@@ -254,7 +300,7 @@ internal static class InstallTests
             })) {
                 signing.PersistKeyInCsp=false;
                 Action[] tests={ Prerequisites,FirstInstallAndRepair,RejectBadRelease,RespectPauseAndSession,
-                    ConcurrentChange,AutomaticRecovery,ProtectModifiedFiles,LegacyBackup,DesktopLink };
+                    ConcurrentChange,AutomaticRecovery,ProtectModifiedFiles,LegacyBackup,DesktopLink,ProtectManagerLink };
                 foreach (var test in tests) {
                     test();
                     Console.WriteLine("PASS "+test.Method.Name);

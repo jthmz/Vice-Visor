@@ -17,6 +17,8 @@ This uses the .NET Framework 4 compiler built into supported Windows installatio
 
 ## What changes
 
+Source packages containing `launcher\desktop\mods` also add [Vice Visor Mods](mods-manager.md) to the desktop. It opens the Mods Manager. Mandy Love is an optional download inside it. Existing users can run `.\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly` from this source tree to add that shortcut without reinstalling the game launcher.
+
 | Item | What setup does |
 | --- | --- |
 | `vodka.exe` and `mods\ViceVisor.asi` | Installs the pair described by the signed release manifest. The updater verifies the publisher's RSA signature, both file sizes and both SHA-256 values. It runs `vodka.exe config` to check startup. |
@@ -32,7 +34,7 @@ The signed manifest authenticates the runner and plugin. The locally compiled in
 - **Unrecognized ViceHook.** Check the exact version and hashes below. Keep your current runtime intact if other plugins require it.
 - **Updates paused.** Setup preserves the pause. See [resume updates](desktop-updates.md#pause-recover-or-check-manually).
 - **Release file check failed.** A download or an installed file differs from its signed version. Preserve local changes before restoring the original files from the matching release. Re-run setup after checking your connection.
-- **Shortcut conflict.** Rename any unrelated `Vice Visor.lnk` on the desktop. If the signed files installed and shortcut creation failed, run setup again.
+- **Shortcut conflict.** Rename any unrelated `Vice Visor.lnk` or `Vice Visor Mods.lnk` on the desktop. If the signed files installed and shortcut creation failed, run setup again.
 - **Windows blocks setup.** Follow your device's software policy. The [release notes](https://github.com/jthmz/Vice-Visor/releases/latest) also explain how to install manually.
 
 For a read-only prerequisite check, open a terminal in the extracted folder and run `& '.\Install Vice Visor.cmd' --check` in PowerShell. This builds a temporary helper, checks local requirements and exits before downloading anything.

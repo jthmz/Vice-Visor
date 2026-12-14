@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="294" height="52" viewBox="0 0 294 52" role="img" aria-labelledby="title">
+  <title id="title">Buy Joe a coffee on PayPal</title>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".5">
+      <stop stop-color="#25132e"/><stop offset=".53" stop-color="#17182e"/><stop offset="1" stop-color="#10192c"/>
+    </linearGradient>
+    <linearGradient id="coast">
+      <stop stop-color="#ff9e74"/><stop offset=".42" stop-color="#ff5ca0"/><stop offset="1" stop-color="#60efd3"/>
+    </linearGradient>
+    <linearGradient id="sun" x2=".15" y2="1">
+      <stop stop-color="#ffdb8d"/><stop offset=".75" stop-color="#ff698f"/><stop offset="1" stop-color="#fa5baf"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" rx="15" width="292" height="50" fill="url(#night)" stroke="url(#coast)" stroke-width="1.6"/>
+  <path d="M35 22h5a5 5 0 0 1-5 10h-3" fill="none" stroke="#ffaf7c" stroke-width="2.7"/>
+  <path d="M15 20h22v6q0 9-8 10h-6q-8-1-8-10z" fill="url(#sun)"/>
+  <path fill="#301937" d="M26 32c-10-6-3-10 0-6 3-4 10 0 0 6"/>
+  <path d="M14 39h25M22 16c-3-4 4-4 1-8m6 8c-3-4 4-4 1-8" stroke="#ffcc92" fill="none" stroke-linecap="round" stroke-width="2"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-weight="700">
+    <text x="54" y="32" font-size="16" fill="#fff6ef">Buy Joe a coffee</text>
+    <path d="M194 14v24" stroke="#44506a"/>
+    <text x="208" y="31" font-size="14" font-style="italic" fill="#65efd2">PayPal</text>
+    <path d="m265 31 9-9m-8 0h8v8" fill="none" stroke="#65efd2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

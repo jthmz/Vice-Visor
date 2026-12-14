@@ -1,10 +1,22 @@
 # Your first Vice Visor Garage build
 
+For the development preview, [try Midnight Customs and park a three-car lineup in Dream Garage](midnight.md).
+
 **Try the silver and blue Elegy first.** Stand on foot in a clear, level spot in offline story mode. Open **F10 → Spawn → Movie cars → Skyline / Silver Rush**. Highlight **Spawn this build** and press **Enter / A** twice. The second press confirms the placement. You can also open **F10 → G → Movie cars**.
 
 ![Silver Rush in the Vice Visor Garage](visor-garage.png)
 
 *F10 preview with a simulated connection. The car illustration shows the colors you picked. Bodywork and painted surfaces depend on the game model.*
+
+## Read the performance bars
+
+The preview runner shows a **Class Guide** for each of the 205 vehicle choices. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
+
+| Movie build | Stock motorcycle |
+| --- | --- |
+| ![Silver Rush showing the Class Guide and a 5x power setting](art/vehicle-stats.png) | ![Stock motorcycle with class ratings and its power setting](art/bike-stats.png) |
+
+**Power** shows the acceleration setting on the selected build. A **5x** setting does not predict five times the top speed. Drive the car and check **F9** to see your actual speed. The same guide follows a highlighted vehicle in Favorites, Midnight Customs and the selected Dream Garage bay.
 
 ## How to check your acceleration with F9
 
@@ -31,7 +43,9 @@ Choose a part and press **Enter / A**. Use the arrows to preview a choice and pr
 | **Garage → Save current vehicle** | From the driver's seat, capture a catalog vehicle and the parts Vice Visor recognizes. |
 | **Garage → Last ride** | Edit your last confirmed vehicle spawn. **Q** while browsing F10 spawns another copy with a single press. Get out and check the space first. |
 
-You can choose two paint surfaces, six tints, four underglow colors, eight rim styles, acceleration and headlights. Some vehicles reject parts or hide the second paint color. The preview stripe represents an accent color. Actual decals, shop-only body kits, damage, inventory and license plates are outside the saved build. The capture can miss parts the game reports as several components.
+You can choose two paint surfaces, six tints, four underglow colors, eight rim styles, acceleration and headlights. Some vehicles reject parts or hide the second paint color. The preview stripe represents an accent color. Damage, inventory, license plates and individually selected shop parts are outside the saved build. The capture can miss parts the game reports as several components.
+
+In the **development preview**, look for **Body kit** below **Send to Dream Garage**. Press **Enter / A** to alternate between the model's custom trim and factory trim. The choice applies to the next spawn. You can change the paint or lights independently. Save the draft itself to keep the full kit for later. Existing saves start with factory trim.
 
 ## Why did my tires disappear?
 
@@ -41,27 +55,29 @@ After updating, get out and **spawn a fresh copy** of the build on open ground. 
 
 ## Movie cars and night rides
 
-These original combinations use models already present in the game. The movie names help you find a style. They do not install licensed cars, replica liveries or film assets.
+The development preview pairs each design with bodywork and graphics from the in-game catalog. Film references describe the inspiration. The base car, proportions and graphics come from your copy of the game. For example, Silver Rush uses the 1990 Elegy's own twin stripe and race wing. The game determines stripe color.
 
 | Collection | In-game model | Finish |
 | --- | --- | --- |
-| Skyline / Silver Rush | Elegy | Harbor Grey with Met Blue trim and blue underglow |
-| Supra / Solar Flare | Penumbra FF | Gold, mahogany and green neon |
-| Charger / Midnight Run | Gauntlet Custom (1969) | Navy muscle, grey accent and white lights |
-| Tokyo / Drift Signal | Futo | Violet and hot pink |
-| Eclipse / Lime Wire | Penumbra | Pistachio and dark blue |
-| Eleanor / Steel Shadow | Dominator Classic | Grey and navy with six-spoke rims |
-| Knight / Night Watch | Ruiner | Deep blue and mahogany |
-| Vice / Ocean Drive | Infernus (1996) | Pink, violet and cyan glass |
-| Le Mans / Gold Line | Coquette (1964) | Harbor Blue and racing yellow |
-| Outrun / After Hours | Comet Retro | Violet, blue and wire rims |
-| Neon / Night Rider | Carbon RS | Midnight blue and bright blue |
-| Desert / Dust Devil | Sanchez | Gold and pink |
+| Skyline / Silver Rush | Elegy | Grey and blue, twin stripe, race wing, skirts, splitter and tuner exhaust |
+| Supra / Solar Flare | Penumbra FF | Gold and grey, side stripe, vented hood and performance wing |
+| Charger / Midnight Run | Gauntlet Custom (1969) | Dark navy, tall blower and square exhaust tips |
+| Tokyo / Drift Signal | Futo | Violet and pink, Tokyo Street Racer graphic and GT wing |
+| Eclipse / Lime Wire | Penumbra | Pistachio and dark blue, scoop, side stripe and race wing |
+| Eleanor / Steel Shadow | Dominator Classic | Grey and navy, twin stripe, side pipes and low spoiler |
+| Knight / Night Watch | Ruiner | Dark navy, smoothed wing, deep tint, skirts and diffuser |
+| Vice / Ocean Drive | Infernus (1996) | Harbor Grey, retro wing and diffuser |
+| Le Mans / Gold Line | Coquette (1964) | Harbor Blue, racing yellow, wide stripe and side pipes |
+| Outrun / After Hours | Comet Retro | Violet and blue, classic stripe and three-piece whaletail |
+| Neon / Night Rider | Carbon RS | Two blues, Driftline graphic, race screen and sport seat |
+| Desert / Dust Devil | Sanchez | Gold and pink, Signature graphic, handguards and padded bars |
+
+The model-specific part IDs come from Kerosene's [part names](https://github.com/ACDevkit/Kerosene/blob/fa6cc9adc9f4b1e6673873126b0fb9be2789e404/data/vehicle_parts.txt) and [model-to-part catalog](https://github.com/ACDevkit/Kerosene/blob/fa6cc9adc9f4b1e6673873126b0fb9be2789e404/data/vehicle_model_parts.txt), by ACDevkit and contributors under the [MIT license](../third-party/kerosene/LICENSE). The plugin checks the spawned model's full key before fitting its trim.
 
 ## Keep your builds
 
 Press **G** while F10 is open. Select a numbered slot to edit it, spawn it or remove it. **Save changes** updates the selected slot. Removing a build requires a second confirmation and leaves the live vehicle alone. The Garage and chosen **Visor theme** are saved next to the title settings in `ram-assist/garage.txt`. Copy this file with the game closed to back it up. If another program changes it while the game is open, reload before editing again.
 
-**Coast** keeps the original mint, navy and sunset look. Try **Sunset**, **Lagoon** or **Midnight** under **Garage → Visor theme**. **Contrast** uses black, white and one strong yellow if the neon looks are hard to read. Browse to see the colors change, then confirm to save.
+**Coast** keeps the original mint, navy and sunset look. Try **Sunset**, **Lagoon** or **Midnight** under **Garage → Visor theme**. The development preview adds **Carbon**, **Ocean Drive** and **Contrast**. Contrast uses white text and yellow highlights on black. Browse to see the colors change, then confirm to save.
 
 [Install on Windows](install.md) · [Spawn and controls](spawn.md) · [Animals and motorcycles](catalog.md) · [Live performance](vice-visor.md)

@@ -19,10 +19,13 @@ set "key=%~dp0launcher\ReleaseKey.xml"
 set "stage=%TEMP%\ViceVisor-Setup-%RANDOM%-%RANDOM%-%RANDOM%"
 mkdir "%stage%" || goto finish
 set "launcher=%stage%\ViceVisor-Launch.exe"
+set "manager=%stage%\ViceVisor-Mods.exe"
 set "setup=%stage%\ViceVisor-Setup.exe"
-"%compiler%" /nologo /target:winexe /optimize+ /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /resource:"%key%",ReleaseKey.xml /win32icon:"%src%\ViceVisor-Sunset.ico" /out:"%launcher%" "%src%\ViceVisor.cs" "%src%\Updates.cs"
+"%compiler%" /nologo /target:winexe /optimize+ /langversion:5 /utf8output /codepage:65001 /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /resource:"%key%",ReleaseKey.xml /resource:"%~dp0crates\larp-gpu\src\overlay\visor\mascot.rgba",mascot.rgba /win32icon:"%src%\ViceVisor-Sunset.ico" /out:"%launcher%" "%src%\ViceVisor.cs" "%src%\Updates.cs" "%src%\Home.cs" "%src%\Cover.cs" "%src%\RuntimePanel.cs" "%src%\RuntimeFiles.cs" "%src%\SourceBuild.cs" "%src%\mods\Artwork.cs" "%src%\mods\Arcade.cs" "%src%\mods\Coast.cs" "%src%\mods\Mascot.cs" "%src%\mods\Opening.cs" "%src%\mods\Tile.cs"
 if errorlevel 1 goto clean
-"%compiler%" /nologo /target:exe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:Microsoft.CSharp.dll /resource:"%key%",ReleaseKey.xml /resource:"%launcher%",ViceVisor-Launch.exe /resource:"%src%\ViceVisor-Sunset.ico",ViceVisor-Sunset.ico /out:"%setup%" "%~dp0installer\Setup.cs" "%~dp0installer\DesktopShortcut.cs" "%src%\Updates.cs"
+"%compiler%" /nologo /target:winexe /optimize+ /langversion:5 /utf8output /codepage:65001 /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll /resource:"%~dp0crates\larp-gpu\src\overlay\visor\mascot.rgba",mascot.rgba /win32icon:"%src%\ViceVisor-Mods.ico" /out:"%manager%" "%src%\mods\*.cs"
+if errorlevel 1 goto clean
+"%compiler%" /nologo /target:exe /platform:x64 /optimize+ /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:Microsoft.CSharp.dll /resource:"%key%",ReleaseKey.xml /resource:"%launcher%",ViceVisor-Launch.exe /resource:"%manager%",ViceVisor-Mods.exe /resource:"%src%\ViceVisor-Sunset.ico",ViceVisor-Sunset.ico /out:"%setup%" "%~dp0installer\Setup.cs" "%~dp0installer\DesktopShortcut.cs" "%src%\Updates.cs"
 if errorlevel 1 goto clean
 if /i "%~1"=="--build-check" goto verified
 "%setup%" %mode%
@@ -34,6 +37,7 @@ set "result=0"
 
 :clean
 if exist "%setup%" del /q "%setup%"
+if exist "%manager%" del /q "%manager%"
 if exist "%launcher%" del /q "%launcher%"
 rmdir "%stage%"
 goto finish

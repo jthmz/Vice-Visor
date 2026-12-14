@@ -84,11 +84,12 @@ internal static class Setup
                 Console.WriteLine("Previous files saved in "+Path.Combine(state,"previous"));
             try { shortcut.Publish(); }
             catch {
-                Console.Error.WriteLine("The signed files are ready. Run setup again to repair the shortcut.");
+                Console.Error.WriteLine("The signed files are ready. Close Vice Visor Mods and run setup again to repair the shortcuts.");
                 throw;
             }
             Console.WriteLine("Ready. Launch Vice Visor from the desktop. F10 opens the menu and F9 shows live stats.");
             Console.WriteLine("The shortcut checks for signed updates before play.");
+            Console.WriteLine("Use Vice Visor Mods on the desktop to install Mandy Love separately. Setup leaves your story mods alone.");
             return 0;
         }
     }

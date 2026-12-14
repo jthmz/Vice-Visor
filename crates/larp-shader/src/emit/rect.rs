@@ -434,6 +434,8 @@ mod tests {
             let container = Container::parse(&shader).unwrap();
             let psv = container.part(FourCC::PSV0).unwrap().data;
             assert_eq!(&psv[30..32], &count.to_le_bytes());
+            // No bindings in this fixture. COLOR occurs once per signature.
+            assert_eq!(&psv[60..73], b"\0COLOR\0COLOR\0");
             if let Some(validator) = &mut validator {
                 validator.validate(&mut shader).unwrap();
             }

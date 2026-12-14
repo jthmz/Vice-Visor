@@ -2,6 +2,22 @@ use super::*;
 use crate::settings::load;
 use std::fs;
 
+// Debug rasterization of a neon panel can exceed the story heartbeat window.
+// The test has no script thread, so relay a fresh sample after writing a BMP.
+#[cfg(debug_assertions)]
+pub(super) fn preview(name: &str) {
+    let protection = visor::god_mode();
+    let scene = visor::scene();
+    overlay::preview_menu(name);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    if let Some(on) = protection {
+        visor::publish_protection(on as u32);
+    }
+    if let Some((bays, live, pending)) = scene {
+        visor::publish_scene(bays, live, pending);
+    }
+}
+
 #[test]
 fn all_positions_and_option_ranges_fit() {
     let mut b = Browser::default();
@@ -33,9 +49,11 @@ fn all_positions_and_option_ranges_fit() {
             if let Action::Option(op, values) = row.action {
                 let n = match op {
                     10 | 11 => 1,
-                    12 | 17 | 19 => 8,
+                    12 | 19 => 9,
+                    17 => 8,
                     16 => 4,
-                    33..=36 => 1,
+                    33..=37 | 39 => 1,
+                    38 => SET_NAMES.len(),
                     13 | 30 | 100 | 101 => 3,
                     14 | 102 => 2,
                     15 => 6,
@@ -43,6 +61,8 @@ fn all_positions_and_option_ranges_fit() {
                     21 => 7,
                     31 => 4,
                     NOW => 1,
+                    sets::DIRECTOR | sets::WILDCARD => 6,
+                    sets::BUILDER => 4,
                     LEAD.. => [2, 9, 2, 9][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
@@ -51,6 +71,26 @@ fn all_positions_and_option_ranges_fit() {
                 assert_eq!(values.len(), n);
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
+        }
+    }
+}
+
+#[test]
+fn inventory_choices_match_the_story_plugin_in_order() {
+    let source = include_str!("../../../../../../plugins/vice-visor/loadouts.hpp");
+    let (_, table) = source.split_once("player_sets[][3] = {").unwrap();
+    let (table, _) = table.split_once("};").unwrap();
+    let sets: Vec<_> = table.lines().filter_map(|row| row.split_once("// ")).collect();
+    assert_eq!(sets.len(), SET_NAMES.len());
+    let mut keys = std::collections::HashSet::new();
+    for (i, (ids, label)) in sets.iter().enumerate() {
+        assert_eq!(*label, format!("{} | {}", SET_NAMES[i], SET_CONTENTS[i]));
+        assert!(wrap(&set_preview(i), 74).len() <= 3);
+        let items: Vec<_> = ids.trim().strip_prefix('{').unwrap().strip_suffix("},").unwrap().split(", ").collect();
+        assert_eq!(items.len(), 3);
+        for item in items {
+            let id = u32::from_str_radix(item.strip_prefix("0x").unwrap(), 16).unwrap();
+            assert!(id != 0 && keys.insert(id));
         }
     }
 }
@@ -69,6 +109,62 @@ fn shuffle_only_uses_distinct_civilian_presets_from_this_group() {
         let other = shuffled(lead::LOOKS.len(), Some(current)).unwrap();
         assert!(other < lead::LOOKS.len() && other != current);
     }
+}
+
+#[test]
+fn retired_storm_pins_resolve_to_available_animals() {
+    for (old, label) in [
+        ("crm_cat_domestic_m_00", "American shorthair"),
+        ("crm_dog_dachshund_m_00", "Maltese"),
+        ("crm_goat_alpine_m_00", "Alpine goat"),
+    ] {
+        let new = favorite_code(old);
+        assert_ne!(new, old);
+        assert!(MODELS.iter().any(|m| m.code == new && m.name == label && m.kind == 4));
+    }
+}
+
+#[test]
+fn polar_bear_pins_resolve_without_rewriting_legacy_favorites() {
+    let root = std::env::temp_dir().join(format!("visor-polar-favorites-{}", std::process::id()));
+    let ini = root.join("settings.ini");
+    let dir = root.join("ram-assist");
+    let file = dir.join("spawn-favorites.txt");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&dir).unwrap();
+
+    let legacy = "crm_bear_polar_m_00\r\nunknown_future_model\r\n";
+    fs::write(&file, legacy).unwrap();
+    let mut browser = Browser::load(&ini);
+    assert_eq!(fs::read_to_string(&file).unwrap(), legacy);
+    assert_eq!(browser.saved.len(), 1);
+    let bear = browser.saved[0];
+    assert_eq!((bear.kind, bear.name), (4, "Polar bear"));
+    assert_eq!((bear.code, bear.key), ("crm_bear_polar_f_00", 0x2FFE_1F58_C74E_6F91));
+    assert_eq!(MODELS.iter().filter(|m| m.kind == 4).count(), 32);
+    assert_eq!(MODELS.iter().filter(|m| m.name == "Polar bear").count(), 1);
+
+    let car = *MODELS.iter().find(|m| m.code == "banshee").unwrap();
+    browser.toggle(&ini, car);
+    let mixed = format!("{legacy}banshee\r\n");
+    assert_eq!(fs::read_to_string(&file).unwrap(), mixed);
+    // A second writer has added the current spelling. A stale toggle must
+    // leave both records untouched until the favorites are reloaded.
+    let both = format!("{mixed}crm_bear_polar_f_00\r\n");
+    fs::write(&file, &both).unwrap();
+    browser.toggle(&ini, bear);
+    assert_eq!(fs::read_to_string(&file).unwrap(), both);
+    let mut browser = Browser::load(&ini);
+    assert_eq!(browser.saved, [bear, car]);
+    browser.toggle(&ini, bear);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unknown_future_model\r\nbanshee\r\n");
+    browser.toggle(&ini, bear);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unknown_future_model\r\nbanshee\r\ncrm_bear_polar_f_00\r\n");
+    assert_eq!(Browser::load(&ini).saved, [car, bear]);
+
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(dir).unwrap();
+    fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -127,9 +223,9 @@ fn offline_menu_to_plugin_and_back() {
     #[cfg(debug_assertions)]
     if std::env::var_os("VICE_VISOR_PREVIEW").is_some() {
         keys(&[BACK, BACK]);
-        overlay::preview_menu("f10");
+        preview("f10");
         keys(&[CONFIRM, CONFIRM, CONFIRM]);
-        overlay::preview_menu("f10-review");
+        preview("f10-review");
         press(BACK);
         poll();
     }
@@ -165,6 +261,40 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), WORLD);
     ack(poll(), 21);
+    keys(&[DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT]);
+    #[cfg(debug_assertions)]
+    preview("director");
+    press(CONFIRM);
+    let hour = poll();
+    assert_eq!((hour.op, hour.value), (20, 18));
+    ack(visor::poll(1, hour.id, 1), 21);
+    keys(&[DOWN, CONFIRM]);
+    let previous = state().as_ref().unwrap().menu.spawn.choice.unwrap();
+    keys(&[BACK, CONFIRM]);
+    assert_ne!(state().as_ref().unwrap().menu.spawn.choice.unwrap(), previous);
+    #[cfg(debug_assertions)]
+    preview("wildcard");
+    press(CONFIRM);
+    let hour = poll();
+    assert_eq!(hour.op, 20);
+    let sky = visor::poll(1, hour.id, 1);
+    assert_eq!(sky.op, 21);
+    let car = visor::poll(1, sky.id, 1);
+    assert_ne!(car.reserved, 0);
+    assert_eq!(car.flags, 4);
+    ack(car, 1);
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]);
+    assert_eq!(poll().id, 0); // Not enough pinned props.
+    press(CONFIRM);
+    #[cfg(debug_assertions)]
+    preview("world-build");
+    press(CONFIRM);
+    let l = poll();
+    let f = visor::poll(1, l.id, 1);
+    let r = visor::poll(1, f.id, 1);
+    assert_eq!([l, f, r].map(|q| (q.op, q.flags)), [(3, 1), (3, 0), (3, 2)]);
+    ack(r, 3);
+    keys(&[DOWN, DOWN]); // Back to Weather.
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
     ack(poll(), 30);
@@ -177,7 +307,7 @@ fn offline_menu_to_plugin_and_back() {
         if enabled {
             state().as_mut().unwrap().menu.last_tick = None;
             input(0, false);
-            overlay::preview_menu("player");
+            preview("player");
         }
         press(CONFIRM);
         let req = poll();
@@ -188,6 +318,45 @@ fn offline_menu_to_plugin_and_back() {
     for op in 33..=36 {
         keys(&[DOWN, CONFIRM, CONFIRM]);
         ack(poll(), op);
+    }
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("refill");
+    press(CONFIRM);
+    let refill = poll();
+    assert_eq!((refill.value, refill.flags, refill.reserved), (0, 0, 0));
+    ack(refill, 37);
+    assert!(visor::status().contains("accepted"));
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("refill-all");
+    press(CONFIRM);
+    let all = poll();
+    assert_eq!((all.value, all.flags, all.reserved), (0, 0, 0));
+    ack(all, 39);
+    assert!(visor::status().contains("reserves refilled"));
+    keys(&[DOWN, CONFIRM, LEFT]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(SET_NAMES.len() - 1));
+    press(BACK);
+    assert_eq!(poll().id, 0);
+    for (i, name) in SET_NAMES.iter().enumerate() {
+        press(CONFIRM);
+        keys(&vec![RIGHT; i]);
+        assert_eq!(page(), PLAYER);
+        assert_eq!(poll().id, 0);
+        #[cfg(debug_assertions)]
+        preview(&format!("loadout-{i}"));
+        press(CONFIRM);
+        let request = poll();
+        assert_eq!((request.value, request.flags, request.reserved), (i as u64, 0, 0));
+        ack(request, 38);
+        assert_eq!(visor::status(), format!("{name} / All 3 items confirmed."));
     }
     // Only the child's isolated mod folder may receive these edits.
     let plugin = root.join("mandy-love.asi");
@@ -224,7 +393,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[UP, UP, UP]);
     fs::remove_file(swap).unwrap();
     fs::remove_file(plugin).unwrap();
-    keys(&[UP, UP, UP, UP, UP, UP, UP]);
+    keys(&[UP; 10]);
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);
@@ -256,6 +425,7 @@ fn offline_menu_to_plugin_and_back() {
     );
     press(TOGGLE);
     fs::remove_file(favorite).unwrap();
+    garage::test_midnight(&ini, &press);
     // Read the driver's current car. An out-of-order reply, duplicate
     // callback or unknown model must not save or replace anything.
     let garage_path = root.join("ram-assist").join("garage.txt");
@@ -269,7 +439,7 @@ fn offline_menu_to_plugin_and_back() {
         ack(r, 40);
         input(0, false);
     };
-    keys(&[TOGGLE, GARAGE_KEY]);
+    keys(&[TOGGLE, GARAGE_KEY, DOWN, DOWN, DOWN, DOWN]);
     assert_eq!(page(), GARAGE);
     poll();
     capture(0xABCD, 0);
@@ -278,22 +448,22 @@ fn offline_menu_to_plugin_and_back() {
     let saved = fs::read_to_string(&garage_path).unwrap();
     assert!(saved.contains("banshee 60007121"));
     // Open the street cinema collection, edit the Skyline-inspired preset.
-    keys(&[DOWN, DOWN, CONFIRM]);
+    keys(&[UP, UP, CONFIRM]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("movies");
+    preview("movies");
     press(CONFIRM);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("garage");
+    preview("garage");
     keys(&[DOWN, DOWN, CONFIRM, RIGHT]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("paint");
+    preview("paint");
     keys(&[BACK, UP, UP, CONFIRM, RECALL_KEY]);
     assert_eq!(poll().id, 0);
     press(CONFIRM);
     let car = poll();
     let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
     assert_eq!(car.value, elegy.key);
-    assert_eq!(car.reserved, 0x92307121);
+    assert_eq!(car.reserved, 0x9a307121);
     ack(car, 1);
     press(RECALL_KEY);
     let repeated = poll();
@@ -304,7 +474,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(repeated, 1);
     keys(&[DOWN, CONFIRM]);
     let two = fs::read_to_string(&garage_path).unwrap();
-    assert!(two.contains("elegy 92307121") && two.contains("banshee"));
+    assert!(two.contains("elegy 9a307121") && two.contains("banshee"));
     keys(&[
         GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ]);
@@ -316,7 +486,7 @@ fn offline_menu_to_plugin_and_back() {
     );
     press(UP);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("collection");
+    preview("collection");
     // Deleting requires explicit confirmation and must survive cancellation.
     keys(&[CONFIRM, UP, CONFIRM, BACK]);
     assert!(fs::read_to_string(&garage_path).unwrap().contains("elegy"));
@@ -324,7 +494,7 @@ fn offline_menu_to_plugin_and_back() {
     assert!(!fs::read_to_string(&garage_path).unwrap().contains("elegy"));
     keys(&[SPAWN_KEY, DOWN, DOWN, DOWN, CONFIRM, CONFIRM, CONFIRM]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("wildlife");
+    preview("wildlife");
     let mut group = None;
     let mut tested = 0;
     for animal in MODELS.iter().filter(|m| m.kind == 4) {
@@ -345,7 +515,72 @@ fn offline_menu_to_plugin_and_back() {
         group = Some(animal.group);
         tested += 1;
     }
-    assert_eq!(tested, 16);
+    assert_eq!(tested, 32);
+
+    // At the last group, Down reaches Shuffle animal and another Down
+    // reaches Animal Storm. Up from the first group is the shortcut.
+    keys(&[BACK, DOWN, CONFIRM]);
+    let first_roll = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
+    keys(&[BACK, CONFIRM]);
+    let second_roll = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
+    assert_eq!((first_roll.kind, second_roll.kind), (4, 4));
+    assert_ne!(first_roll.key, second_roll.key);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    let random = poll();
+    assert_eq!(random.value, second_roll.key);
+    ack(random, 2);
+    visor::publish_scene(0, 0, 0);
+    keys(&[DOWN, CONFIRM]);
+    assert!(state().as_ref().unwrap().menu.spawn.shelf == Shelf::Storm);
+    #[cfg(debug_assertions)]
+    preview("storm");
+    keys(&[CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let shop = poll();
+    assert_eq!((shop.value, shop.flags, shop.reserved), (0, 0, 0));
+    ack(shop, 50);
+    visor::publish_scene(0, 1, 1);
+    keys(&[CONFIRM, CONFIRM]); // Cannot stack a second wave.
+    assert_eq!(poll().id, 0);
+    press(DOWN);
+    assert_eq!(storm::status("Idle"), "1 live / 1 queued");
+    #[cfg(debug_assertions)]
+    preview("storm-live");
+    press(CONFIRM);
+    let stop = poll();
+    assert_eq!((stop.value, stop.flags, stop.reserved), (0, 0, 0));
+    ack(stop, 51);
+    visor::publish_scene(0, 0, 0);
+
+    // Bird parade automatically widens to 6 m. Trying to narrow the
+    // ring again leaves the previous valid spacing intact.
+    keys(&[DOWN, CONFIRM, RIGHT, RIGHT, CONFIRM]); // Mix 2
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Six animals
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Compact rejected
+    assert!(state().as_ref().unwrap().menu.note.is_some());
+    keys(&[DOWN, CONFIRM, RIGHT, CONFIRM]); // 30 seconds
+    keys(&[UP; 5]);
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("storm-birds");
+    press(CONFIRM);
+    let birds = poll();
+    assert_eq!((birds.value, birds.flags, birds.reserved), (2, 2 | 4 | 8, 0));
+    ack(birds, 50);
+    keys(&[DOWN, CONFIRM]);
+    ack(poll(), 51);
+    visor::publish_scene(0, 0, 0);
+    keys(&[UP, UP, UP, CONFIRM, RIGHT, CONFIRM]); // Single direction, left
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Last small model
+    let nearby = poll();
+    let opossum = MODELS.iter().find(|m| m.name == "Virginia opossum").unwrap();
+    assert_eq!((nearby.value, nearby.flags, nearby.reserved), (opossum.key, 1, 0));
+    ack(nearby, 52);
+    keys(&[BACK, DOWN, UP, CONFIRM]);
+    assert!(state().as_ref().unwrap().menu.spawn.shelf == Shelf::Storm);
     keys(&[BACK, BACK, UP, UP, CONFIRM, DOWN, DOWN, CONFIRM, CONFIRM]);
     let first = state().as_ref().unwrap().menu.spawn.confirm.unwrap();
     keys(&[BACK, CONFIRM]);
@@ -359,7 +594,7 @@ fn offline_menu_to_plugin_and_back() {
     ack(civilian, 2);
     keys(&[BACK, BACK, UP, CONFIRM, DOWN, CONFIRM]);
     #[cfg(debug_assertions)]
-    overlay::preview_menu("motorcycles");
+    preview("motorcycles");
     keys(&[STUDIO_KEY, CONFIRM, CONFIRM]);
     let bike = poll();
     assert_eq!(

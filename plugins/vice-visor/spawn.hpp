@@ -14,6 +14,21 @@ struct PedVisibility {
     bool ready = false;
 };
 
+// Shared by the synchronous single-ped path and the tick-driven storm.
+// Zero means the caller should check the same handle on a later frame.
+int poll_visibility(Ped ped, Ped player, PedVisibility& check, uint64_t started) {
+    ++check.checks;
+    check.elapsed_ms = static_cast<unsigned>(GetTickCount64() - started);
+    if (!(ENTITY::DOES_ENTITY_EXIST(ped) & 0xff)) return 2;
+    if (local_player() != player) return 7;
+    check.visible = (ENTITY::IS_ENTITY_VISIBLE(ped) & 0xff) != 0;
+    check.ready = (PED::IS_PED_READY_TO_RENDER(ped) & 0xff) != 0;
+    if (check.visible && check.ready) return 1;
+    if (check.elapsed_ms >= 2000 || check.checks >= 41) return 11;
+    if (!check.visible) ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
+    return 0;
+}
+
 // The game streams out a new ped it does not own, which can leave an animal
 // heard but never seen. Hold the newest few as mission entities, as Kerosene
 // 9bdbe08 src/peds.cpp does, and hand the oldest back so they cannot pile up.
@@ -43,21 +58,23 @@ int show_spawned_ped(Ped ped, Ped player, PedVisibility& check) {
     // A fixed frame count cuts the streaming window short on fast PCs.
     // Check on the next frame, then at 50 ms intervals for up to two seconds.
     const auto started = GetTickCount64();
-    constexpr unsigned max_checks = 41;
-    for (unsigned attempt = 1; attempt <= max_checks; ++attempt) {
-        scriptWait(attempt == 1 ? 0 : 50);
-        check.checks = attempt;
-        check.elapsed_ms = static_cast<unsigned>(GetTickCount64() - started);
-        if (!ENTITY::DOES_ENTITY_EXIST(ped)) return 2;
-        if (local_player() != player) return 7;
-        check.visible = (ENTITY::IS_ENTITY_VISIBLE(ped) & 0xff) != 0;
-        check.ready = (PED::IS_PED_READY_TO_RENDER(ped) & 0xff) != 0;
-        if (check.visible && check.ready) return 1;
-        // Streaming can clear visibility again. Never submit a second spawn.
-        if (check.elapsed_ms >= 2000 || attempt == max_checks) break;
-        if (!check.visible) ENTITY::SET_ENTITY_VISIBLE(ped, TRUE);
+    check = {};
+    for (;;) {
+        scriptWait(check.checks ? 50 : 0);
+        if (const int result = poll_visibility(ped, player, check, started)) return result;
     }
-    return 11;
+}
+
+// Correct only local height differences. Never use a terrain probe for
+// indoor floor placement, where it could pick a roof or another level.
+void adjust_terrain(Vector3& at) {
+    Vector3 probe = at;
+    probe.z += 4.f;
+    alignas(16) float height[4]{}, normal[4]{};
+    const BOOL hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+        probe, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal));
+    if ((hit & 0xff) && std::isfinite(height[0]) && std::fabs(height[0] - at.z) < 4.f)
+        at.z = height[0];
 }
 
 int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* visibility = nullptr) {
@@ -78,15 +95,7 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
 
     // A horizontal offset on a rising trail can put a small animal underground.
     // Correct only local height differences. Ignore distant roofs and failed probes.
-    if (r.op == 2) {
-        Vector3 probe = at;
-        probe.z += 4.f;
-        alignas(16) float height[4]{}, normal[4]{};
-        const BOOL hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
-            probe, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal));
-        if ((hit & 0xff) && std::isfinite(height[0]) && std::fabs(height[0] - at.z) < 4.f)
-            at.z = height[0];
-    }
+    if (r.op == 2) adjust_terrain(at);
     Entity out{};
     BOOL accepted = FALSE;
     switch (r.op) {
