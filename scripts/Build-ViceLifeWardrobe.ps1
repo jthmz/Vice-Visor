@@ -58,6 +58,10 @@ Expand-WardrobeSource $editor 'modmee' '^(LICENSE|NOTICE[-a-zA-Z]*\.md|README\.m
 Expand-WardrobeSource $vise 'VISE' '^(LICENSE|sdk/include/[A-Za-z0-9_]+\.(h|hpp))$'
 $creator = Join-Path $src 'creator.inc'
 $plugin = Join-Path $src 'plugin.cpp'
+$wear = Join-Path $src 'wear_ui.inc'
+if ((Get-FileHash -LiteralPath $wear).Hash -ne 'B020DD063F355114F1E0637F67BC637D3275606471562A6BF1CC49C8230178B0') {
+    throw 'Unexpected wardrobe writer source. Refusing to modify the staged copy.'
+}
 if ((Get-FileHash -LiteralPath $plugin).Hash -ne '0F710C34F91B926F71655213568502AC8B435DFB8D1F69D4A7D024100D58882B') {
     throw 'Unexpected look writer source. Refusing to modify the staged copy.'
 }
@@ -72,8 +76,8 @@ foreach ($name in @('vice_life_wardrobe.inc', 'wardrobe_test.cpp')) {
 }
 Copy-Item -LiteralPath (Join-Path $tools 'vice_life_wardrobe.inc') -Destination $src
 
-# Only the complete Surprise routine is changed. Leave the engine's timeout,
-# interruption, owner, validity, preview and undo checks intact.
+# Only the complete Surprise routine gets additional time to settle. Keep
+# the original interruption, owner, validity, preview and undo checks.
 $code = [IO.File]::ReadAllText($creator)
 function Update-WardrobeAnchor([string]$Old, [string]$New) {
     if (!$script:code.Contains($Old) -or $script:code.IndexOf($Old) -ne $script:code.LastIndexOf($Old)) {
@@ -97,9 +101,17 @@ Update-WardrobeAnchor '        if (g_now - s.ready < 0.5)' @'
         // writer a bounded head start before submitting random clothes.
         if (g_now - s.ready < 0.5 || (vv_wardrobe::dressing() && g_now - s.ready < 2.25))
 '@
+Update-WardrobeAnchor '    if (!(calm && g_now - s.calm_at >= 0.3) && t <= 6.0 && g_cc.open)' @'
+    // The original 6/6.5 s limits can interrupt a late retry. Only our
+    // unchanged copy can wait longer, within the shared fitting deadline.
+    const bool fitting_copy = copy && t >= 6.0 && vv_wardrobe::fitting();
+    if (!(calm && g_now - s.calm_at >= 0.3) && (t <= 6.0 || fitting_copy) && g_cc.open)
+'@
+Update-WardrobeAnchor '    } else if (copy && g_cc.open && t <= 6.5)' '    } else if (copy && g_cc.open && (t <= 6.5 || fitting_copy))'
+Update-WardrobeAnchor ' (not calm: let go after 6 s)' ' (not calm: fitting timed out)'
 Update-WardrobeAnchor '    if (copy && in_owner_script(d.owner) && exists(d.h)) {' @'
     // During the half-second settle interval do not capture the copy every frame.
-    const bool check_fit = calm && t < 5.8 && g_now - s.at < 7.6;
+    const bool check_fit = calm && (t <= 6.0 ? vv_wardrobe::fit_remaining() > 0 : fitting_copy);
     if (copy && check_fit && vv_wardrobe::dressing()) {
         vv_wardrobe::roll.recheck = 0;
         return;
@@ -111,7 +123,7 @@ Update-WardrobeAnchor '    if (copy && in_owner_script(d.owner) && exists(d.h)) 
 Update-WardrobeAnchor '        for (const auto& kv : wd_cur().kinds)' @'
         if (check_fit && vv_wardrobe::settling(cur, g_now))
             return;
-        if (check_fit && t < 4.6 && g_now - s.at < 7.0 && vv_wardrobe::retry(cur)) {
+        if (check_fit && vv_wardrobe::repair_window() && vv_wardrobe::retry(cur)) {
             s.calm_at = g_now + 0.3;
             return;
         }
@@ -137,6 +149,16 @@ Update-WardrobeAnchor '    const auto want = exact ? g_wd_exact.items : want_fro
     const auto want = exact ? g_wd_exact.items : fitted ? now : want_from(now);
 '@
 [IO.File]::WriteAllText($plugin, $code, [Text.UTF8Encoding]::new($false))
+$code = [IO.File]::ReadAllText($wear)
+Update-WardrobeAnchor '    if (g_wd_copy.ask(want, &why)) {' @'
+    // Modified 2026-12-14 by Vice Visor contributors (GPL-3.0-or-later).
+    if (changed && !restoring && !removing && !returning && !rec && !pending &&
+        !undoing_cap && !returning_cover && !retry_wrist)
+        vv_wardrobe::order_retry(want, cur);
+    if (g_wd_copy.ask(want, &why)) {
+'@
+$code = "namespace vv_wardrobe { void order_retry(std::vector<Item>&, const std::vector<Item>&); }`n" + $code
+[IO.File]::WriteAllText($wear, $code, [Text.UTF8Encoding]::new($false))
 Write-Host "Prepared Modmee 0.31.21, VISE 0.5.2 headers, original notices and tests in $source"
 if ($PrepareOnly) { return }
 

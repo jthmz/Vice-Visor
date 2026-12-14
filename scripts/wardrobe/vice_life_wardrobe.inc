@@ -32,7 +32,9 @@ struct Roll {
     std::unordered_set<uint32_t> picked;
     std::vector<uint32_t> absent;
     double recheck = 0;
-    std::vector<Item> prior, verified;
+    std::vector<Item> prior, held;
+    std::vector<Item> before_repair;
+    std::unordered_set<uint32_t> orderable;
     uint32_t load = 0;
     uint64_t source = 0;
     uintptr_t actor = 0;
@@ -45,6 +47,8 @@ struct Roll {
     uintptr_t owner = 0;
     uint64_t look = 0;
     bool pending = false;
+    bool retried = false;
+    unsigned jewelry_swaps = 0, jewelry_skips = 0;
     std::string progress;
     uint32_t note_generation = 0;
     size_t note_undo = 0;
@@ -104,6 +108,16 @@ void finish_note(int shown, int total, const std::vector<uint32_t>& left, bool c
     if (!left.empty())
         if (const auto* p = wd_find(left.front()); p && p->name) label = wd_label(*p);
     g_cc_note = result_note(shown, total, label, calm && roll.settled, !g_cc_undo.empty());
+    if (roll.jewelry_swaps || roll.jewelry_skips) {
+        std::string changes;
+        if (roll.jewelry_swaps) changes += std::to_string(roll.jewelry_swaps) + " swapped";
+        if (roll.jewelry_skips) {
+            if (!changes.empty()) changes += ", ";
+            changes += std::to_string(roll.jewelry_skips) + " skipped";
+        }
+        const auto first = g_cc_note.find(". ");
+        if (first != std::string::npos) g_cc_note.insert(first + 2, changes + ". ");
+    }
     roll.progress.clear();
 }
 
@@ -121,7 +135,9 @@ bool displaced_cut(uint32_t id)
 {
     // These cuts were present on Lucia's preview, then were lost when
     // specific donor looks finished loading. They still work on other looks.
-    return id == 0xf37f3a4bu || id == 0xfc0bf729u;
+    return id == 0xf37f3a4bu || id == 0xfc0bf729u ||
+           id == 0xfbe074e4u || id == 0xe2fdc745u ||
+           id == 0xe8cb50f5u; // Braided Cornrows on ie_qqclb_f_00
 }
 bool unnamed_nails(int k, uint32_t id)
 {
@@ -169,6 +185,7 @@ bool unreliable(uint32_t id)
     }
 }
 
+bool tourist_conflict(const Rows& rows, int k, uint32_t id);
 struct Slots {
     std::vector<uint32_t> used;
     void keep(uint32_t id)
@@ -176,13 +193,14 @@ struct Slots {
         const auto places = wd_places(id);
         used.insert(used.end(), places.begin(), places.end());
     }
-    uint32_t alternate(int k, uint32_t old, bool repair = false) const
+    uint32_t alternate(int k, uint32_t old, bool repair = false, uint32_t only = 0) const
     {
         const auto pool = su_rand_pool(k); // Modmee filters by body and usability.
         if (pool.empty()) return 0;
         const auto allowed = [&](uint32_t id) {
             if (!id || id == old || roll.picked.count(id) || unreliable(id)) return false;
             if (sleeve_conflict(k, id)) return false;
+            if ((k == 22 || k == 39) && tourist_conflict(wd_cur().kinds, k, id)) return false;
             if (unnamed_nails(k, id) || (k == 31 && displaced_cut(id))) return false;
             if (k == 31) {
                 const auto* p = wd_find(id);
@@ -196,23 +214,30 @@ struct Slots {
         // Prior successes are evidence for a retry, never a reason to
         // alter an ordinary roll. Revalidate each against today's pool.
         size_t budget = 32;
+        const auto eligible = [&](uint32_t id) {
+            if (!budget) return false;
+            --budget;
+            const auto* p = wd_find(id);
+            if (!p || !allowed(id)) return false;
+            const auto index = size_t(p - wd::PIECES);
+            return index < g_wd_kits.size() && !g_wd_kits[index].items.empty() &&
+                std::find(pool.begin(), pool.end(), index) != pool.end();
+        };
+        if (only) return eligible(only) ? only : 0;
         if (sleeve_conflict(k, old)) {
             // This jersey restored both arms on the affected preview.
             constexpr uint32_t jersey = 0x6e2948afu; // Cruz 11, Pewter & Hot Pink
-            const auto* p = wd_find(jersey);
-            --budget;
-            if (p && allowed(jersey) &&
-                std::find(pool.begin(), pool.end(), size_t(p - wd::PIECES)) != pool.end())
-                return jersey;
+            if (eligible(jersey)) return jersey;
         }
         const int sex = wd_body_sex();
         if (repair && sex >= 1 && sex <= 2) {
-            for (auto id : confirmed[sex][k]) {
-                --budget; // at most eight recent successes per category
-                const auto* p = wd_find(id);
-                if (p && allowed(id) &&
-                    std::find(pool.begin(), pool.end(), size_t(p - wd::PIECES)) != pool.end())
-                    return id;
+            for (auto id : confirmed[sex][k]) // at most eight per category
+                if (eligible(id)) return id;
+            if (sex == 1 && k == 36) {
+                // Both unnamed makeup IDs repeatedly matched on different
+                // 0.7.3 preview donors. Current session evidence wins.
+                for (auto id : {0x1b3fcbddu, 0x9f50f269u})
+                    if (eligible(id)) return id;
             }
         }
         const size_t start = old % pool.size();
@@ -231,6 +256,80 @@ struct Slots {
     }
 };
 
+// Stained White repeatedly vanished under the black sweatshirt on this
+// Medical Staff donor. The striped top and sweatshirt survived together.
+// Preserve both requests if the combination is manual or the tested top
+// would conflict with any other selection.
+constexpr uint32_t stained = 0xba7d5449u, sweatshirt = 0x324745adu, striped = 0x722872d6u;
+bool medical_pair()
+{
+    return g_cc_who == PERSCHAR_LUCIA && g_subj.on && !g_subj.cross && wd_body_sex() == 1 &&
+        g_src_active == 0x8eb4dcf5d5e5a2d4ull && g_cfg.src_model == g_src_active &&
+        roll.picked.count(stained) && roll.picked.count(sweatshirt);
+}
+
+// This Tourist's keeper alternated the same two groups even after four
+// different one-pieces and earlobe hoops were tried. The game reports
+// distinct slots, but the two sides cannot stay dressed together.
+bool tourist()
+{
+    return g_cc_who == PERSCHAR_LUCIA && g_subj.on && !g_subj.cross && wd_body_sex() == 1 &&
+        g_src_active == 0x8cfeeb080b4bd49eull && g_cfg.src_model == g_src_active;
+}
+bool earlobe_hoop(uint32_t h)
+{
+    switch (h) {
+    case 0x8fd3fcc7u: case 0x0dcfc490u: case 0x5fffb2a2u: case 0xc9723bd6u:
+    case 0x5a71fa8bu: case 0xd83c8de7u: case 0x493604d5u:
+        return true; // the catalog's Earlobe Hoop designs
+    default: return false;
+    }
+}
+bool tourist_conflict(const Rows& rows, int k, uint32_t id)
+{
+    if (!tourist()) return false;
+    if (k == 39) return roll.picked.count(0x6692140du) && earlobe_hoop(id);
+    if (k != 22 || id != 0x21679149u) return false;
+    const auto piece = rows.find(9);
+    return piece != rows.end() && std::any_of(piece->second.begin(), piece->second.end(),
+        [](const Item& i) { return roll.picked.count(i.h) != 0; });
+}
+void tourist_jewelry(Rows& rows)
+{
+    if (!tourist()) return;
+    constexpr uint32_t cowrie = 0x79cecb14u;
+    for (int k : {39, 22}) {
+        const auto row = rows.find(k);
+        if (row == rows.end()) continue;
+        auto& v = row->second;
+        for (auto it = v.begin(); it != v.end();) {
+            if (!roll.picked.count(it->h) || !tourist_conflict(rows, k, it->h)) { ++it; continue; }
+            uint32_t replacement = 0;
+            if (k == 22) {
+                Slots reserved;
+                for (const auto& other : rows)
+                    for (const auto& item : other.second)
+                        if (&item != &*it) reserved.keep(item.h);
+                replacement = reserved.alternate(k, it->h, false, cowrie);
+            }
+            logf("vice wardrobe: Tourist %s conflict before write, %08x -> %08x (%s)",
+                 k == 22 ? "body chain" : "earlobe", it->h, replacement, replacement ? "swapped" : "skipped");
+            roll.orderable.erase(it->h);
+            roll.picked.erase(it->h);
+            if (!replacement) {
+                ++roll.jewelry_skips;
+                it = v.erase(it);
+            } else {
+                ++roll.jewelry_swaps;
+                *it = wd_catalog_item(replacement);
+                roll.orderable.insert(replacement);
+                roll.picked.insert(replacement);
+                ++it;
+            }
+        }
+    }
+}
+
 void compose()
 {
     roll = {};
@@ -244,30 +343,48 @@ void compose()
         const auto prior = before.find(k);
         for (const auto& item : items) {
             const bool fresh = prior == before.end() || !contains(prior->second, item.h);
+            if (fresh && (coverage(k) || optional_layer(k) || (k >= 31 && k <= 35) || k == 41))
+                roll.orderable.insert(item.h);
             if (fresh && (coverage(k) || optional_layer(k) || k == 31))
                 roll.picked.insert(item.h);
             if (!fresh || !(coverage(k) || optional_layer(k)))
                 occupied.keep(item.h);
         }
     }
+    tourist_jewelry(rows);
+    const bool pair = medical_pair();
     // Prioritize a complete outfit over an optional covering layer.
     for (bool base : {true, false}) {
         for (auto& [k, items] : rows) {
             if (!(base ? coverage(k) : optional_layer(k))) continue;
             for (auto it = items.begin(); it != items.end();) {
                 if (!roll.picked.count(it->h)) { ++it; continue; }
+                if (pair && k == 2 && it->h == sweatshirt) {
+                    occupied.keep(it->h);
+                    ++it;
+                    continue;
+                }
+                const bool shirt = pair && k == 0 && it->h == stained;
                 const bool collision = wd_share_place(wd_places(it->h), occupied.used);
                 const bool sleeve = sleeve_conflict(k, it->h);
-                if (collision || sleeve || unreliable(it->h) || unnamed_nails(k, it->h)) {
-                    const auto replacement = occupied.alternate(k, it->h);
-                    logf("vice wardrobe: %s in kind %d, %08x -> %08x", sleeve ? "sleeve conflict" : collision ? "conflict" :
+                if (shirt || collision || sleeve || unreliable(it->h) || unnamed_nails(k, it->h)) {
+                    Slots others;
+                    if (shirt)
+                        for (const auto& row : rows)
+                            for (const auto& other : row.second)
+                                if (&other != &*it) others.keep(other.h);
+                    const auto replacement = shirt ? others.alternate(k, it->h, false, striped) :
+                                                     occupied.alternate(k, it->h);
+                    logf("vice wardrobe: %s in kind %d, %08x -> %08x", shirt ? "sweatshirt pair" : sleeve ? "sleeve conflict" : collision ? "conflict" :
                          unnamed_nails(k, it->h) ? "unnamed design" : "prior miss", k, it->h,
                          !replacement && (base || !collision) ? it->h : replacement);
                     if (replacement) {
+                        if (roll.orderable.erase(it->h)) roll.orderable.insert(replacement);
                         roll.picked.erase(it->h);
                         *it = wd_catalog_item(replacement);
                         roll.picked.insert(it->h);
                     } else if (!base && collision) {
+                        roll.orderable.erase(it->h);
                         roll.picked.erase(it->h);
                         it = items.erase(it);
                         continue;
@@ -319,23 +436,117 @@ bool owns_copy()
         g_bc_want.load() == -1 && !coll_valid(g_pending) && same_preview();
 }
 
+// One fixed deadline for the sampler, the competing writer and the retry.
+// A slow initial donor can consume most of the original 8 s camera cover.
+// Leave that cover alone and finish checking in the background. Neither a
+// changed reading nor the retry can restart the clock.
+double fit_remaining()
+{
+    const auto& s = g_su_surp;
+    if (!s.on || s.st != 3 || !g_cc.open) return 0;
+    return std::min(s.at + 10.0, s.done_at + 7.3) - g_now;
+}
+
+bool repair_window()
+{
+    // Allow for the write, a calm frame and both confirmation readings.
+    return fit_remaining() > 1.5;
+}
+
 bool fitting()
 {
     // Leave the original pending-request poll, release and timeout untouched.
-    return g_su_surp.on && g_su_surp.st == 3 && g_now - g_su_surp.done_at < 5.8 &&
-        g_now - g_su_surp.at < 7.6 && owns_copy();
+    return fit_remaining() > 0 && owns_copy();
+}
+
+// wd_merge retains already worn IDs near the front, but appends replacement
+// layers last. A second request can therefore undo a successful haircut,
+// nails or a sweatshirt even if only makeup changed. Keep the first fit's
+// layering priority on that one repair. Never add, remove or recolor an item.
+void order_retry(std::vector<Item>& request, const std::vector<Item>& current)
+{
+    if (roll.before_repair.empty() || !fitting() ||
+        !wd_exact_same(roll.before_repair, current)) return;
+    roll.before_repair.clear();
+    // A request can contain a catalog ID or its expanded components.
+    // Count every possible owner, including hand picks. A shared component
+    // or a partial kit cannot safely be assigned to one random layer.
+    std::map<uint32_t, unsigned> claims;
+    std::vector<std::vector<uint32_t>> groups;
+    // Makeup and tattoo kits first, then the full stack in category order
+    // (including both earrings in their original row order).
+    std::vector<std::vector<uint32_t>> layers;
+    for (const auto& [k, items] : roll.planned) {
+        auto& dest = k == 36 || k == 38 ? groups : layers;
+        for (const Item& pick : items) {
+            ++claims[pick.h];
+            std::vector<uint32_t> group{pick.h};
+            const auto* p = wd_find(pick.h);
+            if (p && size_t(p - wd::PIECES) < g_wd_kits.size()) {
+                const auto& parts = g_wd_kits[size_t(p - wd::PIECES)].items;
+                bool expanded = !contains(request, pick.h);
+                for (auto id : parts) {
+                    if (id != pick.h) ++claims[id];
+                    if (contains(request, id)) expanded = true;
+                }
+                if (expanded) {
+                    if (contains(request, pick.h) &&
+                        std::find(parts.begin(), parts.end(), pick.h) == parts.end()) continue;
+                    group = parts;
+                }
+            }
+            if (roll.orderable.count(pick.h) && !group.empty()) dest.push_back(std::move(group));
+        }
+    }
+    groups.insert(groups.end(), layers.begin(), layers.end());
+    auto ordered = request;
+    for (const auto& group : groups) {
+        if (!std::all_of(group.begin(), group.end(), [&](uint32_t id) {
+            return claims[id] == 1 && std::count_if(ordered.begin(), ordered.end(),
+                [=](const Item& i) { return i.h == id; }) == 1;
+        })) continue;
+        std::stable_partition(ordered.begin(), ordered.end(), [&](const Item& i) {
+            return std::find(group.begin(), group.end(), i.h) == group.end();
+        });
+    }
+    if (ordered == request || !wd_exact_same(request, ordered)) return;
+    logf("vice wardrobe: restored layer order for one retry, %zu IDs unchanged", ordered.size());
+    request.swap(ordered);
 }
 
 bool preserve(const std::vector<Item>& actual)
 {
-    // Retain a successful result only while the ENTIRE collection is
+    // Retain a stable result only while the ENTIRE collection is
     // unchanged, including variants. Never force it back over another edit.
-    if (roll.verified.empty()) return false;
-    if (!owns_copy() || g_su_surp.on || !contains(actual, g_src_head) || actual != roll.verified) {
-        roll.verified.clear();
+    if (roll.held.empty()) return false;
+    if (!owns_copy() || g_su_surp.on || !contains(actual, g_src_head) || actual != roll.held) {
+        roll.held.clear();
         return false;
     }
     return true;
+}
+
+// The source keeper can alternate two incompatible fits indefinitely.
+// After one repair, leave a dressed, unchanged preview alone if *only*
+// freshly rolled accessories or cosmetics are absent. Still report them.
+bool optional_misses(const std::vector<uint32_t>& missing)
+{
+    if (!roll.retried || missing.empty()) return false;
+    bool top = false, bottom = false, full = false;
+    size_t optional = 0;
+    for (const auto& [k, items] : roll.planned) {
+        if (items.empty()) continue;
+        top |= k == 0 || k == 1;
+        bottom |= k >= 10 && k <= 12;
+        full |= k == 8 || k == 9 || k == 29;
+        for (const auto& item : items) {
+            if (std::find(missing.begin(), missing.end(), item.h) == missing.end()) continue;
+            if (!roll.orderable.count(item.h) ||
+                !((k >= 17 && k <= 25) || (k >= 35 && k <= 40))) return false;
+            ++optional;
+        }
+    }
+    return (full || (top && bottom)) && optional == missing.size();
 }
 
 // Modmee's own copy validation can lag its first calm frame by 300 ms.
@@ -361,9 +572,14 @@ bool settling(const std::vector<Item>& actual, double now)
         return true;
     }
     roll.settled = true;
-    if (missing.empty() && actual == roll.prior && owns_copy()) {
-        roll.verified = actual;
-        logf("vice wardrobe: verified %zu pieces on Lucia's unchanged preview", actual.size());
+    if (actual == roll.prior && owns_copy() && contains(actual, g_src_head)) {
+        if (missing.empty()) {
+            roll.held = actual;
+            logf("vice wardrobe: verified %zu pieces on Lucia's unchanged preview", actual.size());
+        } else if (optional_misses(missing)) {
+            roll.held = actual;
+            logf("vice wardrobe: keeping dressed preview stable, %zu optional IDs still missing", missing.size());
+        }
     }
     if (roll.sex >= 1 && roll.sex <= 2) {
         for (const auto& [k, items] : roll.planned) {
@@ -408,6 +624,7 @@ bool retry(const std::vector<Item>& actual)
                         if (&other != &item) occupied.keep(other.h);
                 if (const auto id = occupied.alternate(k, item.h, true)) {
                     logf("vice wardrobe: missing kind %d, one retry %08x -> %08x", k, item.h, id);
+                    if (roll.orderable.erase(item.h)) roll.orderable.insert(id);
                     roll.picked.erase(item.h);
                     roll.picked.insert(id);
                     item = wd_catalog_item(id);
@@ -417,6 +634,8 @@ bool retry(const std::vector<Item>& actual)
         }
     }
     if (!changed) return false;
+    roll.retried = true;
+    roll.before_repair = actual;
     g_su_reselect = true;
     wd_changed("Surprise: trying another fit for missing pieces. Undo goes back.");
     track_note();
@@ -434,7 +653,7 @@ void report_unresolved(int absent, bool calm, double write_age, double age)
         !calm ? "preview still changing" :
         roll.picked.empty() ? "no new supported picks" :
         !same_preview() ? "preview changed" :
-        write_age >= 4.6 || age >= 7.0 ? "time limit" :
+        fit_remaining() <= 0 || (roll.pending && !repair_window()) ? "time limit" :
         "retry used or no compatible replacement";
     logf("vice wardrobe: %d unresolved, %s (%.2f s since write, %.2f s total)", absent, why, write_age, age);
 }

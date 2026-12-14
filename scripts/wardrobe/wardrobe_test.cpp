@@ -14,7 +14,7 @@ struct Item {
     bool operator==(const Item& i) const { return h == i.h && v == i.v; }
 };
 struct WearSet { std::map<int, std::vector<Item>> kinds; std::vector<Item> tattoo_off; } set, next;
-struct Skip { bool has(uint32_t id) const { return id == 61; } } g_wd_copy_skip;
+struct Skip { uint32_t blocked = 61; bool has(uint32_t id) const { return id == blocked; } } g_wd_copy_skip;
 struct Subject {
     bool on = true, cross = false, look_in = true;
     uint32_t who = 1, real_who = 1, h = 1;
@@ -52,14 +52,20 @@ struct Piece { uint32_t h; uint16_t name = 1; };
 constexpr Piece PIECES[] = {{10}, {11}, {20}, {21}, {30}, {31}, {40}, {41}, {60}, {61}, {62}, {70}, {71},
                             {0xf37f3a4bu}, {0xfc0bf729u}, {80}, {81}, {0x2803c610u, 0}, {72},
                             {0xdab7309au, 7}, {0x0300020bu, 7}, {102, 8},
-                            {0xf11c5d68u, 9}, {0x6ba65356u, 9}, {0x6e2948afu, 10}};
+                            {0xf11c5d68u, 9}, {0x6ba65356u, 9}, {0x6e2948afu, 10},
+                            {0x1b3fcbddu, 0}, {0x9f50f269u, 0}, {0xe8cb50f5u},
+                            {0xba7d5449u}, {0x324745adu}, {0x722872d6u},
+                            {0x5eb877b8u}, {0x5fffb2a2u}, {0x79cecb14u}, {0x21679149u}};
 }
 struct Kit { std::vector<uint32_t> items; };
 std::vector<Kit> g_wd_kits = {{{50, 51}}, {{11}}, {{20}}, {{21}}, {{30, 33}}, {{31}}, {{}}, {{41}},
                              {{60}}, {{61}}, {{62}}, {{70}}, {{71}},
                              {{0xf37f3a4bu}}, {{0xfc0bf729u, 999}}, {{80, 82}}, {{81}}, {{0x2803c610u}}, {{72}},
                              {{0xdab7309au}}, {{0x0300020bu}}, {{102}},
-                             {{0xf11c5d68u}}, {{0x6ba65356u}}, {{0x6e2948afu}}};
+                             {{0xf11c5d68u}}, {{0x6ba65356u}}, {{0x6e2948afu}},
+                             {{0x1b3fcbddu}}, {{0x9f50f269u}}, {{0xe8cb50f5u}},
+                             {{0xba7d5449u}}, {{0x324745adu}}, {{0x722872d6u}},
+                             {{0x5eb877b8u}}, {{0x5fffb2a2u}}, {{0x79cecb14u}}, {{0x21679149u}}};
 const wd::Piece* wd_find(uint32_t id) {
     for (const auto& piece : wd::PIECES) if (piece.h == id) return &piece;
     return nullptr;
@@ -69,8 +75,12 @@ std::string wd_label(const wd::Piece&) { return "Soft E-Girl"; }
 bool contains(const std::vector<Item>& v, uint32_t id) {
     return std::any_of(v.begin(), v.end(), [=](const Item& i) { return i.h == id; });
 }
+bool wd_exact_same(const std::vector<Item>& a, const std::vector<Item>& b) {
+    return std::is_permutation(a.begin(), a.end(), b.begin(), b.end());
+}
 WearSet& wd_cur() { return set; }
-int wd_body_sex() { return 1; }
+int body = 1;
+int wd_body_sex() { return body; }
 bool wd_kits_ready() { return true; }
 bool su_tryon_on() { return trying; }
 void su_surprise_clothes() { set = next; }
@@ -166,8 +176,36 @@ int main() {
     assert(Slots{}.alternate(36, 99, true) == 30);
     pools[36] = {5};
     assert(Slots{}.alternate(36, 99, true) == 31); // old success no longer allowed
-    pools[31] = {13,14,15,16};
-    for (uint32_t cut : {0xf37f3a4bu, 0xfc0bf729u}) {
+    constexpr uint32_t makeup1 = 0x1b3fcbddu, makeup2 = 0x9f50f269u;
+    pools[36] = {5,25,26,4};
+    assert(Slots{}.alternate(36, 99, true) == 30); // session wins
+    pools[36] = {5,25,26};
+    assert(Slots{}.alternate(36, 99) == 31); // ordinary roll
+    body = 2;
+    assert(Slots{}.alternate(36, 99, true) == 31);
+    body = 1;
+    assert(Slots{}.alternate(36, 99, true) == makeup1);
+    assert(Slots{}.alternate(36, makeup1, true) == makeup2);
+    Slots blocked;
+    blocked.keep(makeup1);
+    assert(blocked.alternate(36, 99, true) == makeup2);
+    g_wd_copy_skip.blocked = makeup2;
+    assert(blocked.alternate(36, 99, true) == 31);
+    g_wd_copy_skip.blocked = 61;
+    missed[1].insert(makeup1);
+    assert(Slots{}.alternate(36, 99, true) == makeup2);
+    missed[1].erase(makeup1);
+    g_wd_kits[25].items.clear();
+    assert(Slots{}.alternate(36, 99, true) == makeup2);
+    g_wd_kits[25].items = {makeup1};
+    set = {};
+    next.kinds = {{36,{{30}}}};
+    compose_preview();
+    assert(retry({{99}}) && set.kinds[36][0].h == makeup1);
+    assert(!retry({{99}})); // no second retry for makeup
+    pools[36] = {5};
+    pools[31] = {13,14,15,16,27};
+    for (uint32_t cut : {0xf37f3a4bu, 0xfc0bf729u, 0xe8cb50f5u}) {
         next.kinds = {{31,{{cut}}},{32,{{95}}}};
         set = {};
         compose_preview();
@@ -189,13 +227,13 @@ int main() {
     g_subj.cross = true; assert(!fitting()); g_subj.cross = false;
     g_cc.open = false; assert(!fitting()); g_cc.open = true;
     g_bc_want.value = 3; assert(!fitting()); g_bc_want.value = -1;
-    g_now = 7; assert(!fitting()); g_now = 2;
+    g_now = 8.4; assert(!fitting()); g_now = 2;
     const std::vector<Item> fit = {{99},{72}};
     assert(settling(fit, 1) && !settling(fit, 2));
     g_su_surp.on = false;
     assert(!fitting() && preserve(fit));
     assert(!preserve({{99},{72,1}}) && !preserve(fit));
-    roll.verified = fit; ++g_load_over_gen;
+    roll.held = fit; ++g_load_over_gen;
     assert(!preserve(fit));
     assert(result_note(15,15,"",true,true) == "15/15 IDs matched. Check the mirror. Undo to go back.");
     assert(result_note(13,14,"Soft E-Girl",true,true) ==
@@ -266,5 +304,230 @@ int main() {
     set = {};
     compose_preview();
     assert(set.kinds[1].size() == 1 && set.kinds[1][0].h == shirt); // never drop a base layer
-    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, copy ownership and release, result notes, sleeve pairing");
+    // All of these designs were initially present, then disappeared when
+    // a second request appended a replacement after the original layers.
+    g_su_surp.on = true;
+    constexpr uint32_t shirt2 = 0xf0863a19u, sweat = 0x324745adu, hat = 0x838c21b1u, dye = 0x3cbfd9b5u;
+    for (auto cut : {0xfbe074e4u, 0xe2fdc745u}) {
+        for (auto nails : {0x4cd5987fu,0x7cacd44cu,0x9b2e340fu,0xe0d55fe8u,0x36f433dau,0xae13e7f5u}) {
+            set = {};
+            next.kinds = {{0,{{shirt2}}},{2,{{sweat}}},{31,{{cut}}},{32,{{dye}}},{36,{{30}}},{37,{{nails}}}};
+            if (cut == 0xfbe074e4u) next.kinds[17] = {{hat}};
+            compose_preview();
+            std::vector<Item> worn = {{99},{shirt2},{sweat},{cut},{dye},{nails}};
+            if (next.kinds.count(17)) worn.push_back({hat});
+            assert(retry(worn));
+            g_wd_copy_gen = g_wd_gen;
+            std::vector<Item> request = {{sweat,3},{cut},{nails},{99},{dye},{shirt2,2},{31}};
+            if (next.kinds.count(17)) request.push_back({hat});
+            const auto before = request;
+            auto changed = worn;
+            changed.front().v = 8;
+            order_retry(request, changed);
+            assert(request == before); // another variant is already worn
+            order_retry(request, worn);
+            assert(wd_exact_same(request, before));
+            std::vector<Item> expected = {{99},{31},{shirt2,2},{sweat,3}};
+            if (next.kinds.count(17)) expected.push_back({hat});
+            expected.insert(expected.end(), {{cut},{dye},{nails}});
+            assert(request == expected && roll.before_repair.empty());
+            request = before;
+            order_retry(request, worn);
+            assert(request == before); // one repair only
+        }
+    }
+    // Recreate the late donor from the 7.62 s live sample. A camera cover
+    // ending at 8 s must not release the writer before confirmation.
+    g_su_surp.at = 100;
+    g_su_surp.done_at = 104.26;
+    g_now = 106.44;
+    set = {};
+    next.kinds = {{36,{{30}}}};
+    compose_preview();
+    assert(repair_window() && fitting());
+    assert(retry({{99}}));
+    g_wd_copy_gen = g_wd_gen;
+    g_now = 107.62;
+    const std::vector<Item> late = {{99},{31}};
+    assert(fitting() && settling(late, g_now));
+    g_now = 108.14;
+    assert(fitting() && !settling(late, g_now) && roll.settled && roll.held == late);
+    g_cc.open = false;
+    assert(!fitting() && !repair_window());
+    g_cc.open = true;
+    ++g_wd_gen;
+    assert(!fitting() && !preserve(late));
+    --g_wd_gen;
+    g_now = 108.36;
+    assert(repair_window()); // 7.86 s donor plus another half-second check
+    g_now = 108.50;
+    assert(!repair_window() && fitting());
+    g_now = 110.0;
+    assert(!fitting() && !repair_window());
+    g_su_surp.done_at = 101.0;
+    g_now = 108.29;
+    assert(fitting() && !repair_window());
+    g_now = 108.31;
+    assert(!fitting()); // 7.3 s write cap is tighter for an early donor
+
+    // Medical Staff, 13:19:30. The black sweatshirt and stained tee
+    // conflicted on this donor. Never change a retained or unavailable pair.
+    pools[0] = {28,30};
+    pools[2] = {29};
+    next.kinds = {{0,{{stained}}},{2,{{sweatshirt}}}};
+    set = {};
+    compose_preview();
+    assert(set.kinds == next.kinds); // other donor
+    g_src_active = g_cfg.src_model = 0x8eb4dcf5d5e5a2d4ull;
+    for (int k : {0,2}) {
+        set = {};
+        set.kinds[k] = next.kinds[k];
+        compose_preview();
+        assert(set.kinds == next.kinds); // one hand pick
+    }
+    set = {};
+    pools[0] = {28,1};
+    compose_preview();
+    assert(set.kinds == next.kinds); // unavailable, even with a different top
+    pools[0] = {28,30};
+    set = {};
+    g_wd_copy_skip.blocked = striped;
+    compose_preview();
+    assert(set.kinds == next.kinds);
+    g_wd_copy_skip.blocked = 61;
+    set = {};
+    next.kinds[35] = {{striped - 1}}; // other selection occupies the striped top's slot
+    compose_preview();
+    assert(set.kinds == next.kinds);
+    next.kinds.erase(35);
+
+    // Slow level load. Read two arrives 5.33 s after write, 8.20 s total.
+    g_su_surp.done_at = 102.87;
+    g_now = 108.20;
+    set = {};
+    next.kinds[36] = {{30}};
+    pools[36] = {25,26};
+    compose_preview();
+    assert(set.kinds[0][0].h == striped && set.kinds[2][0].h == sweatshirt);
+    assert(roll.picked.count(striped) && !roll.picked.count(stained));
+    const std::vector<Item> partial = {{99},{striped},{sweatshirt}};
+    assert(settling(partial, 104) && !settling(partial, g_now));
+    assert(fitting() && repair_window() && retry(partial));
+    assert(set.kinds[36][0].h == makeup1);
+    g_wd_copy_gen = g_wd_gen;
+    auto full = partial;
+    full.push_back({makeup1});
+    g_now = 109.00;
+    assert(fitting() && settling(full, g_now));
+    ++g_wd_gen;
+    assert(!fitting()); // a manual edit cannot extend the original 6 second wait
+    --g_wd_gen;
+    g_now = 109.55;
+    assert(fitting() && !settling(full, g_now) && roll.held == full);
+    g_now = 110;
+    assert(!fitting());
+    // 13:25:46, Tourist. An appended one-piece and earring displaced
+    // the body chain, gel and other earring. The keeper then alternated.
+    g_su_surp.at = 110;
+    g_su_surp.done_at = 114;
+    g_now = 115;
+    g_src_active = g_cfg.src_model = 0x8cfeeb080b4bd49eull;
+    pools[9] = {31};
+    pools[39] = {32};
+    constexpr uint32_t suit = 0x5eb877b8u, chain = 0x21679149u, gel = 0xfe41a91eu;
+    constexpr uint32_t hoop1 = 0x5fffb2a2u, hoop2 = 0x6692140du, shoe = 0x3793fb46u;
+    constexpr uint32_t buzz = 0x2f59d6c2u, tint = 0x1121b4aau, ink1 = 0x29220527u, ink2 = 0x8baa1011u;
+    set = {};
+    next.kinds = {{9,{{0xb86a3e72u}}},{15,{{shoe}}},{22,{{chain}}},{31,{{buzz}}},{32,{{tint}}},
+                  {35,{{gel}}},{38,{{ink1},{ink2}}},{39,{{0xd83c8de7u},{hoop2}}}};
+    // Four different one-pieces and earlobe designs oscillated on the
+    // same donor. Resolve those collisions before the first write.
+    constexpr uint32_t necklace = 0x79cecb14u;
+    const auto tourist_fit = next;
+    pools[22] = {33,34};
+    for (auto outfit : {0xb86a3e72u,suit,0xec90aa99u,0xa6779a8du}) {
+        for (auto ear : {0xd83c8de7u,hoop1,0xc9723bd6u,0x5a71fa8bu}) {
+            next.kinds[9] = {{outfit}};
+            next.kinds[39] = {{hoop2,4},{ear}};
+            set = {};
+            compose_preview();
+            auto ideal = next;
+            ideal.kinds[22] = {{necklace}};
+            ideal.kinds[39] = {{hoop2,4}};
+            assert(set.kinds == ideal.kinds);
+            assert(roll.jewelry_skips == 1 && roll.jewelry_swaps == 1);
+            assert(!roll.picked.count(ear) && !roll.picked.count(chain));
+            assert(!Slots{}.alternate(22, necklace, true)); // never retry the chain
+        }
+    }
+    g_cc_note = "checking";
+    track_note();
+    roll.settled = true;
+    finish_note(9,9,{},true);
+    assert(g_cc_note == "9/9 IDs matched. 1 swapped, 1 skipped. Check the mirror. Undo to go back.");
+    next = tourist_fit;
+    set = {};
+    g_wd_copy_skip.blocked = necklace;
+    compose_preview();
+    assert(set.kinds[22].empty() && roll.jewelry_skips == 2 && !roll.jewelry_swaps);
+    g_wd_copy_skip.blocked = 61;
+    for (bool manual : {false,true}) {
+        set = {};
+        if (manual) {
+            set.kinds[9] = next.kinds[9];
+            set.kinds[39] = {{hoop2}};
+        } else {
+            set.kinds[22] = next.kinds[22];
+            set.kinds[39] = {{0xd83c8de7u}};
+        }
+        compose_preview();
+        assert(set.kinds == next.kinds && !roll.jewelry_skips && !roll.jewelry_swaps);
+    }
+    // No restriction on other donors. Keep exercising reordering and
+    // preserving a stable partial copy if a new conflict is discovered.
+    g_src_active = g_cfg.src_model = 2;
+    set = {};
+    compose_preview();
+    assert(set.kinds == next.kinds);
+    const std::vector<Item> initial = {{99},{chain},{gel},{hoop2},{buzz},{tint},{shoe},{ink1},{ink2}};
+    assert(retry(initial) && set.kinds[9][0].h == suit && set.kinds[39][0].h == hoop1);
+    g_wd_copy_gen = g_wd_gen;
+    std::vector<Item> repaired = {{99},{gel},{chain},{hoop2,4},{ink2},{buzz},{tint},{shoe},{ink1},{suit},{hoop1,3}};
+    const auto original = repaired;
+    order_retry(repaired, initial);
+    const std::vector<Item> wanted = {{99},{ink1},{ink2},{suit},{shoe},{chain},{buzz},{tint},{gel},{hoop1,3},{hoop2,4}};
+    assert(repaired == wanted && wd_exact_same(original, repaired));
+    const std::vector<Item> seven = {{99},{ink1},{ink2},{shoe},{suit},{hoop1},{buzz},{tint}};
+    assert(settling(seven, 116) && !settling(seven, 116.6));
+    assert(roll.held == seven && roll.absent.size() == 3 && !optional_misses({suit,gel}));
+    assert(!optional_misses({buzz}) && optional_misses({chain,gel,hoop2}));
+    roll.orderable.erase(hoop2);
+    assert(!optional_misses({hoop2})); // hand pick
+    g_su_surp.on = false;
+    assert(preserve(seven));
+    ++g_wd_gen;
+    assert(!preserve(seven));
+    g_su_surp.on = true;
+    set = {};
+    next.kinds = {{0,{{10}}}};
+    compose_preview();
+    // A complete expanded group moves as one, retaining component order
+    // and exact state. Partial and duplicate groups stay put.
+    for (auto v : std::vector<std::vector<Item>>{{{51,3},{50,2},{99}},{{50},{99}},{{50},{51},{51,1},{99}}}) {
+        roll.before_repair = initial;
+        const auto old = v;
+        order_retry(v, initial);
+        const std::vector<Item> moved = {{99},{51,3},{50,2}};
+        assert(v == (old.size() == 3 ? moved : old));
+    }
+    set = {};
+    set.kinds[35] = {{51}};
+    next.kinds[35] = {{51}};
+    compose_preview();
+    roll.before_repair = initial;
+    std::vector<Item> shared = {{50},{51},{99}};
+    const auto same = shared;
+    order_retry(shared, initial);
+    assert(shared == same); // the kit shares a retained item
+    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, ownership, result notes, sleeves, retry layer order, shared deadline, makeup fallback, braided cornrows, sweatshirt pair, late makeup repair, multi-earring repair, partial keeper, expanded kits, tourist jewelry preflight");
 }
