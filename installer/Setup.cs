@@ -89,7 +89,7 @@ internal static class Setup
             }
             Console.WriteLine("Ready. Launch Vice Visor from the desktop. F10 opens the menu and F9 shows live stats.");
             Console.WriteLine("The shortcut checks for signed updates before play.");
-            Console.WriteLine("Use Vice Visor Mods on the desktop to install Mandy Love separately. Setup leaves your story mods alone.");
+            Console.WriteLine("Open Mods Manager in the Vice Visor dashboard to add Mandy Love. Setup leaves your story mods alone.");
             return 0;
         }
     }

@@ -7,13 +7,16 @@ Uses the .NET Framework compiler and the public release key in this checkout.
 Launcher installation checks the existing Americas Launcher setup without
 starting the game. The original ViceVisor.exe and the updates-off preference
 stay in place. Installing the manager does not download or enable any mods.
+Default setup uses one desktop shortcut. A previous stock Mods shortcut
+is archived with the backup after the dashboard is ready to use.
 .PARAMETER BuildOnly
 Build the selected apps without checking or changing the game setup,
 desktop or installed launcher. The default output is target\vice-visor\desktop.
 .PARAMETER OutputDirectory
 Choose a build directory with -BuildOnly.
 .PARAMETER ModsOnly
-Build or install just Vice Visor Mods. Leave the play shortcut and launcher alone.
+Build or install just Vice Visor Mods with its own shortcut for older launchers.
+Leave the play shortcut and launcher alone.
 .PARAMETER DirectPlay
 Make the Vice Visor shortcut start the game directly instead of opening the
 dashboard. The same executable supports both modes.
@@ -102,7 +105,7 @@ $stagedLink = $null
 $stagedModsLink = $null
 $backup = Join-Path $destination "backups\shortcut-$id"
 
-# Validate both shortcuts before replacing any files on the desktop.
+# Validate the requested shortcut before replacing any files on the desktop.
 function Assert-ViceVisorDesktopLink([string]$LinkPath, [string[]]$Allowed) {
     if (Test-Path -LiteralPath $LinkPath) {
         if (-not [IO.File]::Exists($LinkPath)) { throw "Cannot create shortcut at $LinkPath." }
@@ -111,6 +114,40 @@ function Assert-ViceVisorDesktopLink([string]$LinkPath, [string[]]$Allowed) {
         if ($existing.TargetPath -notin $Allowed -or ($existing.Arguments -and -not $dashboardLink)) {
             throw "An unrelated shortcut already exists at $LinkPath. It was left unchanged."
         }
+    }
+}
+
+# Match the previous installer's unmodified manager link. An unrelated or
+# customized file at that path is never a reason to block dashboard setup.
+function Test-ViceVisorStockModsLink {
+    try {
+        if (-not [IO.File]::Exists($modsLink) -or
+            ([IO.File]::GetAttributes($modsLink) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        $existing = $shell.CreateShortcut($modsLink)
+        return ($existing.TargetPath -eq $modsExePath -and -not $existing.Arguments -and
+            $existing.WorkingDirectory -eq $destination -and $existing.IconLocation -eq "$modsExePath,0" -and
+            $existing.Description -ceq 'Manage Vice Visor story mods' -and
+            $existing.WindowStyle -eq 1 -and -not $existing.Hotkey)
+    } catch { return $false }
+}
+
+function Update-ViceVisorDesktopView([bool]$Archived) {
+    # File.Move can leave a stale icon in Explorer. Also refresh the folder on
+    # later installs in case Explorer missed the original notification.
+    try {
+        if (-not ('ViceVisor.DesktopView' -as [type])) {
+            Add-Type -Namespace ViceVisor -Name DesktopView -MemberDefinition @'
+            [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling=true)]
+            public static extern void SHChangeNotify(int change, uint flags, string path, System.IntPtr unused);
+'@
+        }
+        $pathAsync = 0x0005 -bor 0x2000 # SHCNF_PATHW | SHCNF_FLUSHNOWAIT
+        if ($Archived) {
+            [ViceVisor.DesktopView]::SHChangeNotify(0x0004, $pathAsync, $modsLink, [IntPtr]::Zero) # SHCNE_DELETE
+        }
+        [ViceVisor.DesktopView]::SHChangeNotify(0x1000, $pathAsync, $desktop, [IntPtr]::Zero) # SHCNE_UPDATEDIR
+    } catch {
+        Write-Warning 'The shortcut was installed. Press F5 on the desktop if the previous icon is still visible.'
     }
 }
 
@@ -160,6 +197,10 @@ try {
         '/r:System.Xml.dll', '/r:System.Core.dll',
         "/win32icon:$modsIcon", "/out:$stagedModsExe"
     )
+    # Only the nine reviewed gameplay captures in the source package.
+    foreach ($slot in 1..9) {
+        $modsOptions += "/resource:$sources\mods\gallery\mandy-0$slot.jpg,mandy-0$slot.jpg"
+    }
     & $compiler @modsOptions @modsSources
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($stagedModsExe)) {
         throw 'Vice Visor Mods Manager compilation failed.'
@@ -176,9 +217,14 @@ try {
         [IO.File]::Copy($icon, $stagedIcon)
     }
     if (-not $BuildOnly) {
-        $stagedModsLink = Join-Path $desktop "Vice Visor Mods-$id.lnk"
-        New-ViceVisorDesktopLink $stagedModsLink $modsExePath $destination $modsExePath 'Manage Vice Visor story mods'
-        if (-not $ModsOnly) {
+        if ($ModsOnly) {
+            $stagedModsLink = Join-Path $desktop "Vice Visor Mods-$id.lnk"
+            New-ViceVisorDesktopLink $stagedModsLink $modsExePath $destination $modsExePath 'Manage Vice Visor story mods'
+            Assert-ViceVisorDesktopLink $modsLink @($modsExePath)
+            if ([IO.File]::Exists($modsLink) -and -not (Test-ViceVisorStockModsLink)) {
+                throw "The existing $modsLink is customized. It was left unchanged."
+            }
+        } else {
             # Let the launcher's own path resolver handle relative GameExe paths.
             $check = Start-Process -FilePath $stagedExe -ArgumentList '--check' -WorkingDirectory $release -WindowStyle Hidden -Wait -PassThru
             if ($check.ExitCode -ne 0) {
@@ -189,7 +235,6 @@ try {
             New-ViceVisorDesktopLink $stagedLink $exePath $release $iconPath 'Launch Vice Visor for offline story mode' $playArguments
             Assert-ViceVisorDesktopLink $link @($exePath, (Join-Path $destination 'ViceVisor.exe'))
         }
-        Assert-ViceVisorDesktopLink $modsLink @($modsExePath)
     }
     Publish-ViceVisorFile $stagedModsExe $modsExePath
     if (-not $ModsOnly) {
@@ -200,12 +245,20 @@ try {
         Write-Output "Built $modsExePath"
         if (-not $ModsOnly) { Write-Output "Built $exePath and $iconPath" }
     } else {
-        Publish-ViceVisorFile $stagedModsLink $modsLink
-        Write-Output "Installed $modsLink"
-        if (-not $ModsOnly) {
+        $archived = $false
+        if ($ModsOnly) {
+            Publish-ViceVisorFile $stagedModsLink $modsLink
+            Write-Output "Installed $modsLink"
+        } else {
             Publish-ViceVisorFile $stagedLink $link
             Write-Output "Installed $link"
+            if (-not $DirectPlay -and (Test-ViceVisorStockModsLink)) {
+                [void][IO.Directory]::CreateDirectory($backup)
+                [IO.File]::Move($modsLink,(Join-Path $backup 'Vice Visor Mods.lnk'))
+                $archived = $true
+            }
         }
+        Update-ViceVisorDesktopView $archived
         if ([IO.Directory]::Exists($backup)) { Write-Output "Backed up previous files in $backup" }
     }
 } finally {

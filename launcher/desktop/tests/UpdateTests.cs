@@ -138,17 +138,38 @@ internal static class UpdateTests
         }
     }
 
+    private static void ReadOnlyCheck()
+    {
+        var f=new Fixture();
+        Check(f.Open().Check()=="Available 1.2.3 from GitHub.","signed check");
+        Check(f.Manifests==1 && f.Runners+f.Plugins+f.Probes==0,"check ran an install");
+        f.Verify(OldRunner,OldPlugin);
+        f.Publish("1.2.4",true);
+        try { f.Open().Check(); throw new Exception("invalid signature accepted"); }
+        catch (InvalidDataException) { }
+        f.Publish("1.2.5");
+        f.Stage();
+        Check(f.Open().Check()=="Available 1.2.5 (staged).","local release");
+        Check(f.Manifests==2 && f.Runners+f.Plugins+f.Probes==0,"staged check fetched binaries");
+        File.WriteAllText(f.Pause,"");
+        Check(f.Open().Check()=="Updates paused." && f.Manifests==2,"paused check");
+        f.Verify(OldRunner,OldPlugin);
+    }
+
     private static void InstallAndRollback()
     {
         var f = new Fixture();
         Check(f.Open().InstalledState()=="No signed receipt", "Unsigned pair mislabeled");
+        Check(f.Open().RefreshOnPlay().Contains("unchanged") && f.Manifests+f.Runners+f.Plugins+f.Probes==0,
+            "Play must not silently replace an unsigned local build");
+        f.Verify(OldRunner,OldPlugin);
         f.Install();
         Check(f.Open().InstalledState()=="Verified stable 1.2.3", "Signed pair not identified");
         File.WriteAllBytes(f.Plugin,OldPlugin);
         Check(f.Open().InstalledState()=="Local files differ from 1.2.3", "Preview labeled as signed");
         File.WriteAllBytes(f.Plugin,f.PluginBytes);
         Check(f.Manifests==1 && f.Probes==1, "Local receipt check touched network or ran the game");
-        Check(!String.IsNullOrWhiteSpace(f.Open().Refresh(true)), "No current version result");
+        Check(f.Open().RefreshOnPlay().Contains("1.2.3") && f.Manifests==2, "Play did not check the signed feed");
         f.Verify(f.RunnerBytes, f.PluginBytes);
         Check(f.Runners == 1 && f.Plugins == 1, "Current version downloaded again");
         f.Open().Rollback();
@@ -289,7 +310,7 @@ internal static class UpdateTests
             };
             using (key = new RSACryptoServiceProvider(3072, csp)) {
                 key.PersistKeyInCsp = false;
-                Action[] tests = { InstallAndRollback, SignatureChecks, DownloadChecks,
+                Action[] tests = { ReadOnlyCheck, InstallAndRollback, SignatureChecks, DownloadChecks,
                     Downgrade, ProbeFailure, FileInUse, OfflineAndRunning, LocalChanges, StagedInstall,
                     RecoverInterruptedPair, DamagedRollback };
                 foreach (Action test in tests) {

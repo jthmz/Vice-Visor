@@ -1,14 +1,16 @@
 # Vice Visor desktop shortcut and automatic updates
 
-The optional Windows shortcut starts your configured offline game. It checks the [latest stable release](https://github.com/jthmz/Vice-Visor/releases) before play. It never downloads code from a branch. The regular Americas Launcher button and a direct launch of `vodka.exe` skip this check.
+Use **Play Vice Visor** for your regular offline game. It checks for a [signed stable release](https://github.com/jthmz/Vice-Visor/releases/latest) before play. The signed public release is [Vice Visor 0.3.1](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1). The new launcher and development features shown here come from the current source.
+
+**Two separate choices** appear when a [development preview](#play-a-local-preview) is installed. **Play Vice Visor · Stable** keeps automatic updates. **Life preview · 0.7.3** starts the local test build and skips those updates. Both use your story saves and settings. Make a backup before testing.
 
 ## Install the shortcut
 
-This checkout also builds [Vice Visor Mods](mods-manager.md). It manages the separate Mandy Love plugin. Running `.\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly` installs only the manager and its shortcut. Signed runner updates leave the manager and optional mods in place.
+Normal setup creates one desktop shortcut. The dashboard includes [Mods Manager](mods-manager.md) for the separate Mandy Love plugin. For an older launcher, `.\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly` installs only the manager and its own shortcut. Signed runner updates leave the manager and optional mods in place.
 
 For the Windows setup with a configured game and ViceHook, the [one-click installer](install.md) can install the runner, plugin and shortcut together. The manual shortcut option below is for an existing Vice Visor installation.
 
-Use the [Vice Visor build](../README.md#build-this-fork) with the [story plugin](spawn.md#install-the-story-plugin) already installed. Configure the game path in Americas Launcher first. On Windows x64 the default runtime folder is `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release`. Check that it contains your custom `vodka.exe`, `mods\ViceVisor.asi` and `mods\ViceHook.dll`. Back up local changes before opting in. To keep a separate copy, follow the steps below before installing the shortcut.
+Use a working Vice Visor installation with the [story plugin](spawn.md#install-the-story-plugin) already installed. Configure the game path in Americas Launcher first. On Windows x64 the default runtime folder is `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release`. Check that it contains `vodka.exe`, `mods\ViceVisor.asi` and `mods\ViceHook.dll`. Back up local changes before opting in. To isolate the signed installation from Americas Launcher rebuilds, [copy the runtime](#keep-vice-visor-separate-from-americas-launcher-rebuilds) before installing the shortcut.
 
 Open PowerShell in the Vice Visor checkout and run
 
@@ -24,37 +26,66 @@ Double-click **Vice Visor** and choose **Play Vice Visor**. The shortcut uses yo
 
 The current source installer opens a dashboard. The original 0.3.1 package still opens the game directly. To skip the dashboard, run `.\scripts\Install-ViceVisorShortcut.ps1 -DirectPlay`. Running it again without that flag restores the dashboard. The executable itself accepts `--home` for the dashboard and no arguments for direct play.
 
-The available RAM reading refreshes when the window regains focus. The two settings come from your saved game profile. See [Dual GPU](dual-gpu.md) for the experimental helper. The mascot walks, waves and leaves after 2.76 seconds. Clicking or pressing a key skips it. The animation respects Windows animation preferences and high contrast. It has no in-game timer.
+The available RAM reading refreshes when the window regains focus. RAM Assist and Dual GPU reflect your saved game profile. For a first [Dual GPU comparison](dual-gpu.md), close VODKA and select **Dual GPU → Test → Save Test**. The preview runner reads the setting on the next launch. The mascot walks, waves and leaves after 2.76 seconds. Clicking or pressing a key skips it. The animation respects Windows animation preferences and high contrast. It has no in-game timer.
 
-Select the cover beside Play to view or change it. Your copy stays in `%LOCALAPPDATA%\ViceVisor\cover.png`. **Mods Manager** opens the [outfit gallery](mods-manager.md#try-looks-and-build-a-gallery).
+Select the cover beside Play to view or change it. Your copy stays in `%LOCALAPPDATA%\ViceVisor\cover.png`. **Mods Manager → Outfit gallery** opens [three photo albums](mods-manager.md#three-photo-albums). Mandy has nine built-in gameplay examples. Lucia and Jason each have nine slots for your photos. Choose **Characters** to manage Mandy Love.
+
+The **Garage**, **Controller** and **Vice Life** tiles open illustrated guides. To play [Vice Life](vice-life.md), load story mode in the preview and choose **F10 → Life**. Design your portrait, start a job and check in after reaching the required distance. Buy an address where you’re standing using your Life wallet. Your 3D story character retains their appearance.
 
 ### Runtime files and NVIDIA profile
 
 ![Runtime window with an example missing SDL3 package](art/vice-visor-runtime.png)
 
-Select **Runtime** for a local SHA-256 check. The example shows one missing dependency. Close VODKA before making changes. **Install missing** fills gaps in the standard packages. Turn on **Include optional** to include both optional DLSS components, or install a single missing package from its row. The dashboard first looks for a matching file in your original VODKA installation. It fetches remaining files directly from the sources in the [runtime catalog](../launcher/desktop/RuntimeFiles.cs). These include community software and publisher licenses. A custom or mismatched file stays untouched. Check **Details** to find the file.
+Select **Runtime** for a local SHA-256 check. The example shows one missing dependency. Close VODKA before making changes. **Install missing** fills gaps in the standard packages. Turn on **Include extras** to include both optional DLSS components, or install a single missing package from its row. The dashboard first looks for a matching file in your original VODKA installation. It fetches remaining files directly from the sources in the [runtime catalog](../launcher/desktop/RuntimeFiles.cs). These include community software and publisher licenses. A custom or mismatched file stays untouched. Check **Details** to find the file.
 
 **NVIDIA profile** runs the selected VODKA executable’s `nvprofile` command after confirmation. This is a persistent per-application driver setting for the shader heap. Verify the executable path in the prompt. If the command requests administrator rights, Windows presents a separate approval prompt. You can decline. Checking and installing runtime files never invokes this command. The runner’s own startup behavior is unchanged.
 
 ### Signed updates and local builds
 
-![Two paths for updating a signed pair and making a separate source build](art/vice-visor-builds.png)
+![Updates with a signed release check, source controls, a Build button and live activity log](art/vice-visor-builds.png)
 
-Open **Runtime → Updates & builds**. **Update stable** checks the signed release on GitHub and installs a newer pair when eligible. The local status compares both files with the signed receipt. **Local files differ** can mean you installed a preview. Keep a backup before changing installations.
+**For normal play, choose Updates → Check for updates.** The top-row button opens this page directly. The check reads the signed release information. If a newer release is available and the installed files are eligible, choose **Install update** or **Cancel**. Close VODKA before installing. If a previous installation was interrupted, choose **Recover files** first.
 
-For a source build, choose **Get source**, extract the ZIP and select **Build from folder**. Choose the folder containing `Cargo.toml`. Building executes scripts from the selected source, so choose a checkout you trust. Install rustup, MSVC x64 Build Tools, the Windows SDK and DXC first. The launcher copies build inputs to a private workspace, uses a dedicated Cargo cache and produces a time-stamped directory under `%LOCALAPPDATA%\ViceVisor\builds`. Open **Builds folder** for the runner, plugin and build log. The launcher leaves the active runtime and both Git working trees alone. A preview needs a working runtime and a separate ViceHook installation for story controls.
+**Verified stable** means the installed runner and plugin match the signed receipt. Regular Play checks the signed feed unless updates are paused. Local changes to either file after a signed installation block replacement. Without a signed receipt, Play leaves your local build alone. Back up your files and choose **Updates → Check for updates** to review the first signed installation.
+
+**To build a separate copy**, install rustup, MSVC x64 Build Tools, the Windows SDK and the DirectX Shader Compiler (DXC). Close VODKA and open **Updates**.
+
+1. **Update source** downloads a snapshot of [Vice Visor main](https://github.com/jthmz/Vice-Visor/tree/main) into `%LOCALAPPDATA%\ViceVisor\sources`. The short commit ID identifies the snapshot. The launcher remembers the selected download and reuses it if the commit is unchanged. It leaves your Git checkouts alone.
+2. **Choose folder** is an alternative if you already have source. Select the root of a trusted **Vice Visor** checkout containing `Cargo.toml`. This choice lasts for the session. A stock VODKA checkout lacks the matching story plugin and Vice Visor menu.
+3. A **yellow dot** means the selected source is ready to build. Check the VODKA version, especially if the public branch is older than your local work. Select **Build**, review the path and confirm **Start build**. Compilation runs scripts from that folder and may download dependencies.
+4. Watch **Activity** for download and compiler messages. **Open builds** shows time-stamped output folders under `%LOCALAPPDATA%\ViceVisor\builds`. A completed folder contains `vodka.exe`, `mods\ViceVisor.asi`, `shader-replace` and `build.log`. On failure, look for the log path in Activity.
+
+**Build leaves the playable installation untouched.** It uses a private workspace and a separate Cargo cache. A successful compilation creates test files. Running them still requires matching runtime packages, your own game files and ViceHook for story controls.
 
 Signed builds come from GitHub Releases. Development sources come from GitHub, and runtime packages come from their publishers. Running this setup requires no project-owned download server. It still uses the configured game path from Americas Launcher.
+
+### Play a local preview
+
+The current development build incorporates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s changes. **0.7.3** identifies the VODKA engine. **0.3.1** identifies the signed Vice Visor release.
+
+The dashboard shows **Life preview · 0.7.3** when it recognizes a separate local installation under `%LOCALAPPDATA%\ViceVisor\preview`. This folder has its own runner, matching shaders and runtime packages, `mods\ViceVisor.asi` and [`mods\ViceHook.dll`](install.md#verify-vicehook-090). Regular Play and the preview share the game path, settings and story saves. Optional mods installed for one runtime stay in that runtime’s `mods` folder.
+
+For developers, the local `preview\engine-version.txt` records three lines in order. The first is the engine version from `apps\larp\Cargo.toml`, the second is the SHA-256 of `vodka.exe` and the third is the SHA-256 of `mods\ViceVisor.asi`. The launcher compares both files with this record. A matching fingerprint identifies the local build. Only the signed release manifest authenticates a publisher.
+
+To check the preview paths and fingerprints without starting VODKA, run the following in PowerShell.
+
+```powershell
+& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-preview | Out-String
+```
+
+The preview skips signed updates and rollback. Regular **Play Vice Visor · Stable** continues to use the normal update path. If the preview check fails after a rebuild, verify the installed pair, its local record and the preview’s own ViceHook copy.
 
 ### Keep Vice Visor separate from Americas Launcher rebuilds
 
 When Americas Launcher rebuilds VODKA it can replace the runner in its own release folder. To keep Vice Visor independent, close the game and let any update finish. Copy your working Vice Visor runtime to `%LOCALAPPDATA%\ViceVisor\runtime`. Include the runner, the `mods` and `shader-replace` folders, runtime DLLs and their supporting folders. Keep the game and saves where they are.
 
-Create an empty file named `vice-visor-local.txt` directly beside the copied `vodka.exe`. Then run the shortcut installation command above. The shortcut installer, launcher, updater and rollback all select this folder while the file exists. If a required file is missing, the launcher reports its path and stops. Repair the private copy before retrying. Without the marker, the shortcut uses the default Americas Launcher folder.
+Create an empty file named `vice-visor-local.txt` directly beside the copied `vodka.exe`. Then run the shortcut installation command above. The shortcut installer, regular Play, updater and rollback select this folder while the file exists. If a required file is missing, the launcher reports its path and stops. Repair the private copy before retrying. Without the marker, regular Play uses the default Americas Launcher folder. The Life preview always uses its own folder.
 
 To check the selected path without launching the game or downloading an update, run `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check | Out-String` in PowerShell. The first line should end in `\ViceVisor\runtime\vodka.exe`. The shortcut still reads the game path from Americas Launcher and uses the same settings and saves.
 
 ## What happens on launch?
+
+The following sequence applies to regular **Play Vice Visor**. Starting a runner directly or pressing Play in Americas Launcher skips this update check.
 
 1. The launcher refuses a duplicate start if VODKA is already running. It checks for an interrupted install before proceeding.
 2. It checks for a locally staged signed package, then queries [GitHub's latest release asset](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). A draft, a normal push or a release missing the signed descriptor cannot install an update.
@@ -74,7 +105,7 @@ Close the game first. Use these commands in PowerShell as needed.
 | --- | --- |
 | Pause updates | `New-Item "$env:LOCALAPPDATA\ViceVisor\updates-off" -ItemType File -Force` |
 | Resume | `Remove-Item -LiteralPath "$env:LOCALAPPDATA\ViceVisor\updates-off"` |
-| Check now without playing | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --update \| Out-String` |
+| Check and install eligible updates without playing | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --update \| Out-String` |
 | Restore the previous pair and pause | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --rollback \| Out-String` |
 
 The previous pair is under `%LOCALAPPDATA%\ViceVisor\previous`. One successful installation replaces the prior rollback copy. Resume updates after you are ready to accept the current release again.

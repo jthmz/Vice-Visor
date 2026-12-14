@@ -9,16 +9,23 @@ namespace ViceVisorMods
     internal sealed class Gallery : Form
     {
         private const int W=992, H=610;
-        private readonly Lookbook book;
+        private Lookbook book;
+        private readonly Tile[] albums=new Tile[3];
+        private readonly int[] positions=new int[3];
         private readonly Tile[] slots=new Tile[9];
         private readonly bool[] unreadable=new bool[9];
+        private readonly bool[] included=new bool[9];
         private readonly Tile preview, file, paste, zoom, remove, confirm, cancel, done;
         private int selected;
         private Bitmap current, incoming;
         private bool removing;
         private bool Pending { get { return incoming!=null || removing; } }
-        private bool Occupied { get { return current!=null || unreadable[selected]; } }
+        private bool Occupied { get { return (current!=null && !included[selected]) || unreadable[selected]; } }
         private static string Outfit(int index) { return "Outfit "+(index+1).ToString("00"); }
+        private string Description(int index)
+        {
+            return book.Character==Album.Mandy ? Outfits.Name(index) : book.Character+"  /  Local photo";
+        }
 
         internal Gallery(Lookbook gallery, int initial, Func<Image> readClipboard=null)
         {
@@ -37,6 +44,12 @@ namespace ViceVisorMods
                 AutoScroll=true;
                 AutoScrollMinSize=new Size(W,H);
                 Size=new Size(Math.Min(Width+20,area.Width),Math.Min(Height+20,area.Height));
+            }
+            for(int i=0;i<albums.Length;i++)
+            {
+                var character=(Album)i;
+                albums[i]=Add(character.ToString(),362+i*112,27,104,39,Style.Option,delegate { ChangeAlbum(character); });
+                albums[i].BackColor=Coast.Ink;
             }
             for (int i=0;i<slots.Length;i++)
             {
@@ -75,6 +88,16 @@ namespace ViceVisorMods
             Pick(initial);
         }
 
+        private void ChangeAlbum(Album next)
+        {
+            if(Pending || next==book.Character) return;
+            book=book.For(next);
+            int index=positions[(int)next];
+            for(int i=0;i<slots.Length;i++)
+                if(i!=index) LoadPhoto(i,false);
+            Pick(index);
+        }
+
         private Tile Add(string title,int x,int y,int w,int h,Style style,Action action)
         {
             var button=new Tile(title,x,y,w,h,style,delegate {
@@ -93,14 +116,15 @@ namespace ViceVisorMods
             var tile=slots[index];
             if (tile.Photo!=null) { tile.Photo.Dispose(); tile.Photo=null; }
             unreadable[index]=false;
+            included[index]=false;
             try
             {
                 if (large)
                 {
-                    current=book.Read(index);
-                    if (current!=null) tile.Photo=Artwork.Screenshot(current,380);
+                    current=book.Preview(index,1600,out included[index]);
+                    if (current!=null) tile.Photo=Artwork.Screenshot(current,560);
                 }
-                else tile.Photo=book.Read(index,380);
+                else tile.Photo=book.Preview(index,560,out included[index]);
             }
             catch (Exception) { unreadable[index]=true; }
             tile.Invalidate();
@@ -110,6 +134,7 @@ namespace ViceVisorMods
         {
             if (Pending) return;
             selected=index;
+            positions[(int)book.Character]=index;
             if (current!=null) { current.Dispose(); current=null; }
             LoadPhoto(index,true);
             Sync();
@@ -117,12 +142,20 @@ namespace ViceVisorMods
 
         private void Sync()
         {
+            for(int i=0;i<albums.Length;i++)
+            {
+                albums[i].Selected=i==(int)book.Character;
+                albums[i].Enabled=!Pending;
+                albums[i].AccessibleName=albums[i].Text+" album"+(albums[i].Selected ? ", selected" : "");
+                albums[i].Invalidate();
+            }
             for(int i=0;i<slots.Length;i++)
             {
                 var tile=slots[i];
                 tile.Enabled=!Pending;
                 tile.Selected=i==selected;
-                tile.AccessibleName=tile.Text+(unreadable[i] ? ", unreadable" : tile.Photo==null ? ", empty" : ", saved")
+                tile.AccessibleName=book.Character+", "+tile.Text+", "+Description(i)+(unreadable[i] ? ", unreadable" :
+                    tile.Photo==null ? ", empty" : included[i] ? ", included" : ", saved")
                     +(tile.Selected ? ", selected" : "");
                 tile.Invalidate();
             }
@@ -132,7 +165,7 @@ namespace ViceVisorMods
             confirm.Visible=cancel.Visible=Pending;
             confirm.Kind=removing ? Style.Danger : Style.Accent;
             confirm.Text=removing ? "Remove copy" : Occupied ? "Replace photo" : "Save photo";
-            confirm.AccessibleName=confirm.Text+" for "+Outfit(selected);
+            confirm.AccessibleName=confirm.Text+" for "+book.Character+" "+Outfit(selected);
             preview.Enabled=!removing || current!=null;
             preview.AccessibleName=(incoming!=null ? "Preview new photo for " : current!=null ? "View photo for " :
                 "Add photo for ")+Outfit(selected);
@@ -183,7 +216,7 @@ namespace ViceVisorMods
 
         private void View()
         {
-            using(var view=new Form { Text="Vice Visor   /   "+Outfit(selected),Icon=Icon,
+            using(var view=new Form { Text="Vice Visor   /   "+book.Character+"   /   "+Outfit(selected),Icon=Icon,
                 StartPosition=FormStartPosition.CenterParent,BackColor=Coast.Ink,ClientSize=ClientSize })
             {
                 view.Controls.Add(new PictureBox { Image=incoming??current,Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom });
@@ -204,6 +237,11 @@ namespace ViceVisorMods
         private void DrawSlot(Graphics g,int index,bool hot)
         {
             var t=slots[index];
+            if(included[index] && t.Photo!=null)
+            {
+                Outfits.DrawCard(g,t,index,hot);
+                return;
+            }
             Color accent=t.Selected ? Coast.Pink : hot ? Coast.Mint : Coast.Line;
             Coast.Panel(g,1,1,188,144,11,t.Selected ? Coast.C(0x381E37) : Coast.Card,accent);
             var state=g.Save();
@@ -255,7 +293,7 @@ namespace ViceVisorMods
             g.TranslateTransform(AutoScrollPosition.X,AutoScrollPosition.Y);
             Coast.Prep(g);
             Arcade.Stamp(g,Arcade.Camera,25,19,3);
-            Coast.Label(g,"M A N D Y   /   V I C E   V I S O R",123,15,12,Coast.Mint);
+            Coast.Label(g,"V I C E   V I S O R",123,15,12,Coast.Mint);
             Coast.Label(g,"Outfit Gallery",122,32,30,Coast.Light,"Segoe UI Black",false,FontStyle.Italic);
             int count=0;
             for(int i=0;i<9;i++)
@@ -264,23 +302,30 @@ namespace ViceVisorMods
                 if (saved) count++;
                 using(var bar=new SolidBrush(saved ? Coast.Mint : Coast.Line)) g.FillRectangle(bar,728+i*12,54,9,5);
             }
-            Coast.Label(g,count+" of 9 saved",728,26,14,Coast.Soft);
+            Coast.Label(g,count+" of 9 photos",728,26,14,Coast.Soft);
             Coast.Panel(g,634,97,334,462,16,Coast.Card,Coast.Line);
-            Coast.Label(g,Outfit(selected),654,113,23,Coast.Light);
-            string label=removing ? "REMOVE" : Pending ? "PREVIEW" : unreadable[selected] ? "ERROR" : Occupied ? "SAVED" : "EMPTY";
-            Color color=removing ? Coast.Peach : Pending ? Coast.Mint : unreadable[selected] ? Coast.Peach : Occupied ? Coast.Mint : Coast.Soft;
+            Coast.Label(g,Outfit(selected),654,106,23,Coast.Light);
+            Coast.Label(g,Description(selected),654,136,13,Coast.Soft);
+            string label=removing ? "REMOVE" : Pending ? "PREVIEW" : unreadable[selected] ? "ERROR" :
+                included[selected] ? "INCLUDED" : Occupied ? "SAVED" : "EMPTY";
+            Color color=removing ? Coast.Peach : Pending ? Coast.Mint : unreadable[selected] ? Coast.Peach :
+                included[selected] ? Coast.Pink : Occupied ? Coast.Mint : Coast.Soft;
             Coast.Panel(g,858,117,89,25,12,Coast.Ink,Coast.Line);
             Coast.Label(g,label,902,121,13,color,"Consolas",true);
             string hint=removing ? "Remove the copy for "+Outfit(selected)+"?" :
                 Pending ? (Occupied ? "Replace the photo for " : "Save this photo to ")+Outfit(selected)+"?" :
                 unreadable[selected] ? "Choose a new photo or remove this copy." :
+                included[selected] ? "Add a photo to use yours instead." :
                 "Choose a JPG or PNG, or paste a screenshot.";
             Coast.Label(g,hint,654,359,14,Coast.Light);
-            Coast.Label(g,Pending ? "Only this gallery slot will change." : "Use Win + Shift + S, then choose Paste.",
+            Coast.Label(g,removing && book.Character==Album.Mandy ? "The included photo will return." :
+                Pending ? "Only this gallery slot will change." : "Use Win + Shift + S, then choose Paste.",
                 654,382,13,Coast.Soft,"Segoe UI");
             if (Pending) Coast.Label(g,"Esc cancels this change.",654,431,13,Coast.Soft,"Segoe UI");
             Coast.Label(g,"\uE72E",25,579,15,Coast.Mint,"Segoe MDL2 Assets");
-            Coast.Label(g,"Photos stay on this PC. Browsing the gallery won’t change your outfit or your saves.",51,577,14,Coast.Soft,"Segoe UI");
+            Coast.Label(g,"Your photos stay on this PC. Browsing keeps your outfit and saves intact.",51,577,14,Coast.Soft,"Segoe UI");
+            if(book.Character==Album.Mandy)
+                Coast.Label(g,"Mandy Love by DeathWeaver",654,577,14,Coast.Mint,"Segoe UI");
         }
 
         protected override void Dispose(bool disposing)

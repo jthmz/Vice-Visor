@@ -4,7 +4,7 @@
 
 **Why does GTA 6 still stutter when the counter says 60 FPS?** Press <kbd>F9</kbd> twice to see the slow frames. Open <kbd>F10</kbd> to test a fix on the street where it happens.
 
-**[Install on Windows](#install-with-americas-launcher-on-windows)** · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Mods Manager](#install-mandy-love) · [Garage](#after-hours-in-the-garage) · [Controller](docs/vice-visor.md#controller-shortcuts)
+**[Install on Windows](#install-with-americas-launcher-on-windows)** · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Vice Life](docs/vice-life.md) · [Mods Manager](#install-mandy-love) · [Garage](#after-hours-in-the-garage) · [Controller](docs/vice-visor.md#controller-shortcuts)
 
 **Vice Visor** is [Joe Martin’s](https://github.com/jthmz) performance toolkit and offline story mode trainer for **Grand Theft Auto VI** on Windows x64. It puts an FPS counter, 1% lows, frame times, VRAM usage and a live RAM cache next to the controls for traffic, crowds, draw distance and upscaling.
 
@@ -19,10 +19,11 @@ Already using **Americas Launcher**? Vice Visor supplies a custom build of **VOD
 | Play with the signed stable build | [Get the latest release](https://github.com/jthmz/Vice-Visor/releases/latest) and follow [Windows setup](#install-with-americas-launcher-on-windows). Version 0.3.1 includes F9, F10, RAM Assist, Garage and 269 spawn choices, including 16 animals. |
 | Install Mandy Love in one click | Add [Vice Visor Mods](#install-mandy-love) to your existing setup from the current source. It works with the stable runner. |
 | Check my runtime files, apply the NVIDIA profile or build a preview | Add the [desktop dashboard](#the-vice-visor-launcher) from the current source. |
+| Create a resident and buy a home in story mode | Open **F10 → Life** in the development preview with its matching plugin. [Plan your first shift](docs/vice-life.md). |
 | See if a second graphics card helps | [Test Dual GPU](docs/dual-gpu.md) in a preview build. It starts off. You can use F9 to compare timings. |
 | Try the controller shortcut, Midnight Customs, Dream Garage or Animal Storm | [Build the preview](#build-this-fork) from `main`. Its 285 spawn choices include 32 animals. Use the matching runner and story plugin. |
 
-The desktop updater follows **signed stable releases**. Merging code into `main` leaves your installed game build unchanged.
+**Two version numbers matter.** [Vice Visor 0.3.1](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1) is the public signed release. The development version of this fork integrates the runner, shaders and runtime scripts from [VODKA v0.7.3](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7). The new dashboard, Vice Life and Dual GPU are outside the 0.3.1 package. Updating the dashboard alone keeps your installed game build in place.
 
 ## Low FPS or stutter? Start here
 
@@ -108,12 +109,13 @@ Run this from PowerShell in the extracted folder to build a temporary helper and
 | --- | --- |
 | Americas Launcher game configuration | `%LOCALAPPDATA%\AmericasLauncher\config.json` |
 | Default runner | `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\vodka.exe` |
-| [Separate runtime](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) for the source launcher and manager | `%LOCALAPPDATA%\ViceVisor\runtime\vodka.exe` when `vice-visor-local.txt` is beside it |
+| [Separate runtime](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) for regular Play | `%LOCALAPPDATA%\ViceVisor\runtime\vodka.exe` when `vice-visor-local.txt` is beside it |
+| [Optional development preview](docs/desktop-updates.md#play-a-local-preview) | `%LOCALAPPDATA%\ViceVisor\preview\vodka.exe` with its own `mods` folder |
 | Optional story components beside the runner | `mods\ViceHook.dll` and `mods\ViceVisor.asi` |
 | Per-game settings | `%LOCALAPPDATA%\larp\data\<title-id>\settings.ini` |
 | Desktop shortcut logs | `%LOCALAPPDATA%\ViceVisor\logs` contains dated sessions and `updates.log` |
 
-The **Vice Visor** desktop shortcut checks for signed stable updates before play. Starting a runner directly or pressing Play in Americas Launcher skips that check. Only the runner and story plugin update together. The launcher, ViceHook, saves and other mods stay separate.
+Regular **Play** checks for signed stable updates before starting the game. The check is skipped when you use **Life preview**, start a runner directly or press Play in Americas Launcher. Only the regular runner and story plugin update together. The launcher, ViceHook, saves and other mods stay separate.
 
 To restore the previous pair, close the game and run this in PowerShell. Rollback pauses automatic updates. There's one rollback copy.
 
@@ -133,27 +135,46 @@ To restore the previous pair, close the game and run this in PowerShell. Rollbac
 
 | On the dashboard | What you can do |
 | --- | --- |
-| **Runtime → Install missing** | Verify the files in the active VODKA folder. Fill gaps from a verified local copy or the publisher. Turn on **Include optional** for Ray Reconstruction and the INT8 accelerator. Custom files stay in place. |
+| **Runtime → Install missing** | Verify the files in the active VODKA folder. Fill gaps from a verified local copy or the publisher. Turn on **Include extras** for Ray Reconstruction and the INT8 accelerator. Custom files stay in place. |
 | **Runtime → NVIDIA profile** | Apply VODKA’s per-program shader heap setting. This is a separate persistent driver change. Windows may ask for administrator approval. |
-| **Runtime → Updates & builds** | Check GitHub for a newer signed pair or build a trusted local copy. Preview builds get their own output folders. |
-| **Mods Manager → Gallery** | Compare the nine outfit slots. Paste your own shot and check it before saving. |
+| **Updates → Check for updates** | Look for a signed Vice Visor release without starting the game. If eligible, review the prompt and choose **Install update** or **Cancel**. |
+| **Updates → Update source → Build** | Download a snapshot of this fork or use **Choose folder** for a local checkout. A yellow dot means it’s ready to build. Follow the **Activity** log and choose **Open builds** to find the separate test copy. |
+| **Life preview · 0.7.3** | Appears beside **Play Vice Visor · Stable** with a [separately installed preview](docs/desktop-updates.md#play-a-local-preview). Back up your story saves first. Both play buttons use the same profile. |
+| **Vice Life** | Read the illustrated guide. Play the [in-game roleplay mode](docs/vice-life.md) under **F10 → Life** in a matching preview. |
+| **Dual GPU** | While the game is closed, choose **Off**, **Test** or **Auto** for the next preview launch. |
+| **Garage / Controller** | Preview the five Dream Garage lineups or look up first person, FOV and menu controls. |
+| **Mods Manager → Outfit gallery** | Browse nine included Mandy examples and separate nine-slot albums for Lucia and Jason. Personal photos stay local. |
 
 [Desktop setup and direct play](docs/desktop-updates.md) · [The opening animation](docs/art/vice-visor-opening.gif) · [Credits](#credits)
 
+### Vice Life · Keys to the Coast
+
+**That little place across from your favorite parking lot? Walk up to the door and make it home.** In the development preview, open **F10 → Life** between Player and Favorites. Each of the three residents starts with $1,450 in a separate Life wallet. Design a portrait, pick a trait and choose a career. The portrait appears in Vice Life. Your 3D story character keeps their own face and clothes.
+
+![Vice Life character studio in the F10 story menu](docs/art/vice-life-creator.png)
+
+1. **Start small.** Choose **Career → Foot courier**, then **Start shift** while on foot. Close F10 and get at least 100 meters from where you started. A loop back to the same spot earns nothing.
+2. **Collect your pay.** Reopen **Life → Finish shift** on foot. Prefer a car? Night drivers start and finish behind the wheel, at least 450 meters apart.
+3. **Pick a door.** Stand on foot at the address you want, then choose **Homes → Sunset Courts** and confirm the $1,200 purchase. Vice Life saves your in-game coordinates. Locked interiors stay locked.
+
+Head home for a free meal, invite a friend or put out a garden bench. **Life → Dream Garage** opens your showroom controls for the cars outside. [See the careers, home upgrades and local save file](docs/vice-life.md).
+
 ### Two graphics cards in one PC?
 
-Try **F10 → R → ↓ → Dual GPU → Test** in a preview runner. While you drive, the second card can try unpacking the same texture as the CPU. **F9** includes the time spent sending the data over and getting it back. If the trip takes longer than the work it saves, the CPU keeps the job. The cards’ memory stays separate.
+With VODKA closed, click **Dual GPU → Test → Save Test** on the dashboard. Start a preview runner, or switch modes in-game with **F10 → R → ↓ → Dual GPU**. Test keeps the CPU’s answer while timing the same texture work on the second card. **F9** includes the time spent sending the data over and getting it back. **Auto** can use the helper after it proves faster and returns matching results. The cards’ memory stays separate.
 
 [See the F9 comparison, Auto rules and first two-card test](docs/dual-gpu.md)
 
 ## Install Mandy Love
 
-**Vice Visor Mods** is a second desktop shortcut. It gives you character switching, nine outfit slots, a gallery for your own screenshots and automatic save backups. You can also open it from the dashboard.
+Want to see the looks first? **Mods Manager → Outfit gallery** includes nine Mandy reference shots from Joe Martin’s gameplay with DeathWeaver’s mod. You can browse them offline before installing Mandy Love. [Add your own photos](docs/mods-manager.md#three-photo-albums) to the Mandy, Lucia and Jason albums. Removing a personal Mandy photo reveals the original example again.
+
+Choose **Mods Manager → Characters** for character switching, outfit selection and automatic save backups. Open **Beachwear** for the leopard bikini, red wrap and pink bikini top. [See the outfit numbers and how to change them in F10](docs/mods-manager.md#beachwear).
 
 ![Vice Visor Mods with nine outfit choices and the Install Mandy Love button](docs/art/vice-visor-mods.png)
 
-1. **Add the manager once.** If the shortcut is missing, extract the [current source ZIP](https://github.com/jthmz/Vice-Visor/archive/refs/heads/main.zip). Open PowerShell in the folder containing `Install Vice Visor.cmd` and run `.\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly`. This adds the manager without replacing your runner or play shortcut.
-2. **Close VODKA** and open **Vice Visor Mods**. Check that the Xbox build reads **1.0.2.1**. Choose a look or use **Shuffle**.
+1. **Open Vice Visor.** If you have an earlier launcher, [refresh the dashboard](#the-vice-visor-launcher) to get the Mods Manager tile.
+2. **Close VODKA** and choose **Mods Manager → Characters**. Check that the Xbox build reads **1.0.2.1**. Choose a look or use **Shuffle**.
 3. Select **Install Mandy Love**. The manager downloads [DeathWeaver’s separate native plugin](https://github.com/UnrisenWeaver/mandy-love-vodka), checks its SHA-256 and backs up existing saves before installation. The plugin runs on your PC when the game starts.
 4. When you see **Installed** and **Enabled**, choose **Play Vice Visor**. Save in a **new slot** and reload that save once for wardrobe support.
 
@@ -356,7 +377,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Fo
 
 ## GTA 6 story mode menu and hotkeys
 
-**Playing on a controller?** In the development preview, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Tap the same button to close it. [See the controller shortcuts for Garage, Spawn and live stats](docs/vice-visor.md#controller-shortcuts).
+**Playing on a controller?** In the development preview, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Click the **left stick** for the first-person FOV slider. With the overlay closed, hold **View** or **Create / Share** to toggle first person. [See the controller shortcuts for Garage, Spawn and live stats](docs/vice-visor.md#controller-shortcuts).
 
 The **development preview** offers **285 models** across **205 vehicles** including **17 motorcycles**, **32 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or a flamingo.
 
@@ -382,6 +403,7 @@ The **development preview** offers **285 models** across **205 vehicles** includ
 | **Vehicle** | Repair, wash or customize the vehicle you're driving. An owned car may keep changes. |
 | **World** | Set the hour and weather or choose a Leonida scene. |
 | **Player** | Toggle [God Mode](docs/spawn.md#god-mode-health-and-armor), restore health or armor, drop a health kit, [refill ammo or preview four weapon sets](docs/spawn.md#ammo-and-weapon-sets). |
+| **Life** | In the development preview, [create your portrait, work a shift or buy a home](docs/vice-life.md). |
 | **End** | Open Benchmark for the optional stopwatch. |
 
 ### Leonida after dark
@@ -427,7 +449,7 @@ cargo build --locked --release -p larp --bin vodka
 
 Use the runtime setup in the [original VODKA guide](UPSTREAM.md#quick-start) with your own game files. **Launch the executable you built here.** Installing a stock upstream release can replace the Vice Visor build. The executable keeps its original `vodka.exe` name so existing launchers, settings and saves keep their usual paths.
 
-For preview story features, [build the story plugin](docs/spawn.md#install-the-story-plugin) from the **same checkout**. Keep the pair in a [separate runtime](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) and start the custom runner directly to avoid the signed stable update check.
+For preview story features, [build the story plugin](docs/spawn.md#install-the-story-plugin) from the **same checkout**. Keep the runner, matching shaders, runtime dependencies, ViceHook and plugin in a separate working folder. The [desktop build tools](docs/desktop-updates.md#signed-updates-and-local-builds) can build a test copy without changing the active installation. You can keep a [separately installed preview](docs/desktop-updates.md#play-a-local-preview) alongside the signed setup and choose which one to launch.
 
 <details>
 <summary><strong>Under the hood · What gets cached, and when does it let go?</strong></summary>
@@ -486,4 +508,4 @@ If Vice Visor made your ride smoother, [buy Joe a coffee on PayPal](https://www.
 
 The launcher reads the existing Americas Launcher configuration and can reuse matching runtime files. The pixel mascot, dashboard and gallery are Vice Visor artwork. Your custom cover and outfit photos stay on your PC.
 
-Based on [VODKA v0.7.0](https://github.com/skuza-oss/vodka/tree/ad61e45734ef790fe2de3f16e425eb566e48fc2d). This fork also fixes two local HLSL names that conflict with the DXC `matrix` type. No game files, personal settings, saves or proprietary runtime binaries are included.
+The development build integrates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s local fixes and story features. No game files, personal settings, saves or proprietary runtime binaries are included.

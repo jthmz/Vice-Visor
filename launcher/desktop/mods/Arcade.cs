@@ -87,6 +87,8 @@ namespace ViceVisorMods
                 case 'p': return Coast.C(0xFFB2DB);
                 case 'h': return Coast.Pink;
                 case 'r': return Coast.C(0xD63383);
+                case 'R': return Coast.C(0xC92A45);
+                case 'F': return Coast.C(0xFF6253);
                 case 'g': return Coast.C(0xFFE89F);
                 case 'y': return Coast.Peach;
                 default: return Coast.Ink;

@@ -256,6 +256,37 @@ internal sealed class Updates
         return Apply(network,false);
     }
 
+    // An existing local pair without a receipt may be someone's own build.
+    // Only setup or an explicit update can opt it into signed replacements.
+    internal string RefreshOnPlay()
+    {
+        Recover();
+        if (!File.Exists(current))
+            return "Local installation unchanged. Use Updates to opt into signed releases.";
+        return Refresh(true);
+    }
+
+    // A check only reads signed descriptors. Refresh reauthenticates both
+    // descriptors and binaries if the player later confirms installation.
+    internal string Check()
+    {
+        if (Interrupted) return "Recovery pending";
+        if (File.Exists(Path.Combine(home,"updates-off"))) return "Updates paused.";
+        var version=File.Exists(current)
+            ? new Version(Authenticate(ReadLimited(current,MaxDescriptor)).version)
+            : new Version(0,0,0);
+        var local=Path.Combine(home,"pending",Descriptor);
+        if (File.Exists(local)) {
+            var staged=Authenticate(ReadLimited(local,MaxDescriptor));
+            if (new Version(staged.version)>version) return "Available "+staged.version+" (staged).";
+        }
+        var bytes=fetch(Releases+"latest/download/"+Descriptor,MaxDescriptor);
+        if (bytes==null) return "No stable release published.";
+        var next=Authenticate(bytes);
+        return new Version(next.version)>version
+            ? "Available "+next.version+" from GitHub." : "Current version "+version+".";
+    }
+
     // Only the explicit installer can add a first plugin. A missing plugin in
     // a previously signed installation is a local change, never a blank slate.
     internal string Install()

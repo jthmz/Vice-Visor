@@ -1,11 +1,22 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using ViceVisorMods;
 
 internal static class SourceBuildTests
 {
     private static int checks;
+    private static readonly string[] Inputs={
+        ".larp-root","Cargo.toml","Cargo.lock","rust-toolchain.toml",
+        @".cargo\config.toml",@"scripts\build-vice-visor-plugin.ps1",@"plugins\vice-visor\plugin.cpp",
+        @"apps\larp\src\main.rs",@"apps\larp\build.rs",@"crates\larp-hle\src\settings\visor.rs",
+        @"shaders\replace\README.md",@"third-party\libdeflate-1.27\libdeflate.h"
+    };
+    private static readonly string[] Sidecars={"cbvs","srvs","tsrvs","tuavs","views","interface"};
+    private const string Commit="a12f892391abcd12345678ab1234567890abcdef";
+    private const string Prefix="Vice-Visor-"+Commit+"/";
 
     private static void Check(bool ok,string message)
     {
@@ -44,6 +55,82 @@ internal static class SourceBuildTests
         }
     }
 
+    private static byte[] Archive(Action<ZipArchive> extra=null,bool complete=true)
+    {
+        using(var stream=new MemoryStream())
+        {
+            using(var zip=new ZipArchive(stream,ZipArchiveMode.Create,true))
+            {
+                zip.CreateEntry(Prefix);
+                zip.CreateEntry(Prefix+".cargo/");
+                if(complete)
+                    foreach(string file in Inputs)
+                        using(var writer=new StreamWriter(zip.CreateEntry(Prefix+file.Replace('\\','/')).Open()))
+                            writer.Write("source");
+                if(extra!=null) extra(zip);
+            }
+            return stream.ToArray();
+        }
+    }
+
+    private static void FetchChecks(string home)
+    {
+        string json="{\"ref\":\"refs/heads/main\",\"object\":{\"type\":\"commit\",\"sha\":\""+Commit+"\"}}";
+        string head=SourceFetch.Latest(delegate(string url,int max) {
+            Check(url=="https://api.github.com/repos/jthmz/Vice-Visor/git/ref/heads/main" && max<=65536,
+                "Fixed main endpoint");
+            return Encoding.UTF8.GetBytes(json);
+        });
+        Check(head==Commit,"Resolve full commit");
+        foreach(string bad in new[]{"{}",json.Replace("main","other"),json.Replace("commit","tag"),
+            json.Replace(Commit,"abcd"),json.Replace(Commit,Commit+"/../")})
+            Fails(delegate { SourceFetch.Latest(delegate { return Encoding.UTF8.GetBytes(bad); }); });
+        Fails(delegate { SourceFetch.Download(home,"main",null,delegate { throw new Exception("invalid request"); }); });
+        string sources=Path.Combine(home,"sources");
+        Check(!Directory.Exists(sources),"No worktree on invalid reference");
+        Func<string,int,byte[]> fetch=delegate(string url,int max) {
+            Check(url=="https://codeload.github.com/jthmz/Vice-Visor/zip/"+Commit && max<=67108864,
+                "Exact commit archive endpoint");
+            return Archive();
+        };
+        string log="";
+        string first=SourceFetch.Download(home,head,delegate(string s){log+=s;},fetch);
+        Check(log.Contains(head) && log.Contains(first) && Path.GetDirectoryName(first)==sources,"Report downloaded source");
+        SourceBuild.Validate(first);
+        File.WriteAllText(Path.Combine(first,"Cargo.toml"),"user changes");
+        string second=SourceFetch.Download(home,head,null,fetch);
+        Check(first!=second && File.ReadAllText(Path.Combine(first,"Cargo.toml"))=="user changes" &&
+            File.ReadAllText(Path.Combine(second,"Cargo.toml"))=="source","Do not overwrite another download");
+        foreach(string name in new[]{"some-other-root/file",Prefix+"../escape",Prefix+"a/../../escape",
+            Prefix+"a\\..\\escape",Prefix+"/absolute",Prefix+"C:/file",Prefix+".git/config",Prefix+"nul.txt",
+            Prefix+"file:stream",Prefix+"name. /item",Prefix+"file//nested",Prefix+"CARGO.TOML"})
+            Fails(delegate { SourceFetch.Download(home,head,null,delegate {
+                return Archive(delegate(ZipArchive z){ z.CreateEntry(name); });
+            }); });
+        foreach(int flags in new[]{unchecked((int)0xa1ff0000),(int)FileAttributes.ReparsePoint})
+            Fails(delegate { SourceFetch.Download(home,head,null,delegate {
+                return Archive(delegate(ZipArchive z){ z.CreateEntry(Prefix+"link").ExternalAttributes=flags; });
+            }); });
+        Fails(delegate { SourceFetch.Download(home,head,null,delegate { return Archive(null,false); }); });
+        Fails(delegate { SourceFetch.Download(home,head,null,delegate { return new byte[10]; }); });
+        Fails(delegate { SourceFetch.Download(home,head,null,delegate {
+            return Archive(delegate(ZipArchive z) {
+                for(int i=0;i<8192;i++) z.CreateEntry(Prefix+"extra"+i);
+            });
+        }); });
+        Fails(delegate { SourceFetch.Download(home,head,null,delegate {
+            return Archive(delegate(ZipArchive z) {
+                using(var oversize=z.CreateEntry(Prefix+"oversize").Open())
+                {
+                    byte[] page=new byte[65536];
+                    for(int i=0;i<513;i++) oversize.Write(page,0,page.Length);
+                }
+            });
+        }); });
+        Check(!File.Exists(Path.Combine(sources,"escape")) && Directory.GetFileSystemEntries(sources).Length==2,
+            "No escaped or failed download left behind");
+    }
+
     public static int Main(string[] args)
     {
         string dir=Path.Combine(Path.GetTempPath(),"vv-src-"+Guid.NewGuid().ToString("N").Substring(0,12));
@@ -51,12 +138,15 @@ internal static class SourceBuildTests
         string builds=Path.Combine(home,"builds"), cargoHome=Path.Combine(dir,"Rust");
         string oldHome=Environment.GetEnvironmentVariable("CARGO_HOME");
         string oldPath=Environment.GetEnvironmentVariable("PATH");
+        string oldJobs=Environment.GetEnvironmentVariable("CARGO_BUILD_JOBS");
         try
         {
             Directory.CreateDirectory(dir);
             Put(cargoHome,@"bin\cargo.exe");
             Environment.SetEnvironmentVariable("CARGO_HOME",cargoHome);
             Environment.SetEnvironmentVariable("PATH",source+";.;"+oldPath);
+            Environment.SetEnvironmentVariable("CARGO_BUILD_JOBS",null);
+            FetchChecks(home);
             Put(home,@"runtime\vodka.exe");
             Put(home,@"runtime\mods\ViceVisor.asi");
             Put(source,@"cargo.exe");
@@ -68,11 +158,8 @@ internal static class SourceBuildTests
             Fails(delegate { SourceBuild.Validate(@"\\?\C:\drive"); });
             Fails(delegate { SourceBuild.Build(source,home,null); });
             Check(!Directory.Exists(builds),"Invalid selection must not write to home");
-            foreach(string file in new[]{".larp-root","Cargo.toml","Cargo.lock","rust-toolchain.toml",
-                @".cargo\config.toml",@"scripts\build-vice-visor-plugin.ps1",@"plugins\vice-visor\plugin.cpp",
-                @"apps\larp\src\main.rs",@"apps\larp\build.rs",@"crates\larp-hle\src\settings\visor.rs",
-                @"shaders\replace\README.md",@"third-party\libdeflate-1.27\libdeflate.h"})
-                Put(source,file);
+            foreach(string file in Inputs) Put(source,file);
+            foreach(string suffix in Sidecars) Put(source,@"shaders\replace\fixture."+suffix);
             SourceBuild.Validate(source);
             Fails(delegate { SourceBuild.Build(source,source,null); });
             Check(!Directory.Exists(Path.Combine(source,"builds")),"Refuse overlapping paths");
@@ -93,6 +180,8 @@ internal static class SourceBuildTests
                     !File.Exists(Path.Combine(work,"powershell.exe")),"Omit checkout executables");
                 Check(!Directory.Exists(Path.Combine(work,".git")),"Omit VCS");
                 Check(!p.EnvironmentVariables["PATH"].Contains(source),"Omit source from PATH");
+                Check(p.EnvironmentVariables["CARGO_BUILD_JOBS"]==(Environment.GetEnvironmentVariable("CARGO_BUILD_JOBS") ?? "2"),
+                    "Limit parallelism unless specified");
                 string cache=p.EnvironmentVariables["CARGO_TARGET_DIR"];
                 Check(target==null || target==cache,"Reuse this checkout's Cargo cache");
                 target=cache;
@@ -103,7 +192,15 @@ internal static class SourceBuildTests
                     Check(p.Arguments=="build --locked --release -p larp --bin vodka","Locked release command");
                     Check(!Directory.Exists(Path.Combine(work,"target")),"No old build products");
                     Check(File.Exists(Path.Combine(work,@"apps\larp\src\main.rs")),"Runner source");
+                    foreach(string suffix in Sidecars)
+                    {
+                        string name=@"shaders\replace\fixture."+suffix;
+                        Check(File.Exists(Path.Combine(work,name))==File.Exists(Path.Combine(source,name)),"Staged "+suffix);
+                        Put(work,@"target\shader-replace\fixture."+suffix);
+                    }
                     Put(work,@"target\shader-replace\fixture.dxil");
+                    Put(work,@"target\shader-replace\nvidia-od\alternate.dxil");
+                    Put(work,@"target\shader-replace\ignored.exe");
                     Binary(Path.Combine(cache,@"release\vodka.exe"),false);
                     log.WriteLine("fixture runner");
                 }
@@ -119,9 +216,18 @@ internal static class SourceBuildTests
                 }
             };
             int progress=0;
-            string a=SourceBuild.Build(source,home,delegate(string s){progress++;},fake);
+            var live=new StringBuilder();
+            Action<string> report=delegate(string s){progress++; live.AppendLine(s);};
+            string a=SourceBuild.Build(source,home,report,fake);
+            Environment.SetEnvironmentVariable("CARGO_BUILD_JOBS","1");
             string b=SourceBuild.Build(source,home,null,fake);
             Check(a!=b && calls==4 && progress>=2,"Unique outputs and progress");
+            Check(live.ToString().Contains("fixture runner") && live.ToString().Contains("fixture plugin"),"Live build output");
+            foreach(string suffix in Sidecars)
+                Check(File.Exists(Path.Combine(a,@"shader-replace\fixture."+suffix)),"Staged output "+suffix);
+            Check(File.Exists(Path.Combine(a,@"shader-replace\fixture.dxil")) &&
+                  File.Exists(Path.Combine(a,@"shader-replace\nvidia-od\alternate.dxil")) &&
+                  !File.Exists(Path.Combine(a,@"shader-replace\ignored.exe")),"Only fresh shader files beside runner");
             Check(File.Exists(Path.Combine(a,"vodka.exe")) &&
                   File.Exists(Path.Combine(a,@"mods\ViceVisor.asi")),"Paired artifacts");
             Check(File.ReadAllText(Path.Combine(b,"build.log")).Contains("fixture plugin"),"Build log");
@@ -131,6 +237,12 @@ internal static class SourceBuildTests
             int before=Directory.GetDirectories(builds).Length;
             string error=Fails(delegate { SourceBuild.Build(source,home,null,delegate { }); });
             Check(error.Contains("Build log:") && Directory.GetFiles(builds,"*.log").Length==1,"Stale runner rejected with log");
+            Fails(delegate {
+                SourceBuild.Build(source,home,null,delegate(ProcessStartInfo p,TextWriter log) {
+                    Binary(Path.Combine(p.EnvironmentVariables["CARGO_TARGET_DIR"],@"release\vodka.exe"),false);
+                    Put(p.WorkingDirectory,@"target\shader-replace\fixture.views");
+                });
+            });
             Fails(delegate {
                 SourceBuild.Build(source,home,null,delegate(ProcessStartInfo p,TextWriter log) {
                     if(p.FileName.EndsWith("cargo.exe")) fake(p,log);
@@ -147,7 +259,7 @@ internal static class SourceBuildTests
             calls=0;
             string received=null;
             error=Fails(delegate {
-                SourceBuild.Build(source,home,null,delegate(ProcessStartInfo p,TextWriter log) {
+                SourceBuild.Build(source,home,report,delegate(ProcessStartInfo p,TextWriter log) {
                     if(p.FileName.EndsWith("cargo.exe")) fake(p,log);
                     else
                     {
@@ -159,6 +271,7 @@ internal static class SourceBuildTests
             Check(received!=null && error.Contains("exit code 23"),"PowerShell failure propagated");
             string captured=File.ReadAllText(error.Substring(error.LastIndexOf("Build log: ",StringComparison.Ordinal)+11));
             Check(captured.Contains(received) && captured.Contains("fixture error"),"Both redirected pipes and exact path");
+            Check(live.ToString().Contains(received) && live.ToString().Contains("fixture error"),"Both pipes reach progress on failure");
             if(args.Length>0)
             {
                 target=null;
@@ -175,6 +288,7 @@ internal static class SourceBuildTests
         {
             Environment.SetEnvironmentVariable("CARGO_HOME",oldHome);
             Environment.SetEnvironmentVariable("PATH",oldPath);
+            Environment.SetEnvironmentVariable("CARGO_BUILD_JOBS",oldJobs);
             if(Directory.Exists(dir)) Directory.Delete(dir,true);
         }
     }

@@ -132,7 +132,7 @@ The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identi
 
 ## Play as Mandy in place of Lucia
 
-**One-click setup** is available in [Vice Visor Mods](mods-manager.md). Close VODKA, choose **Install Mandy Love** and start the game when you see **Installed** and **Enabled**. The manager backs up saves first. The PowerShell steps below cover manual installs.
+**One-click setup** is available in [Vice Visor Mods](mods-manager.md). Close VODKA, choose **Mods Manager → Characters → Install Mandy Love** and start the game when you see **Installed** and **Enabled**. The manager backs up saves first. The PowerShell steps below cover manual installs.
 
 Vice Visor gives you an in-game switch for [Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka), a separate GPL-3.0-or-later mod maintained by DeathWeaver and built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. That mod shows Mandy wherever the game shows Lucia during play, in missions and in cutscenes. Jason stays Jason and voices do not change. It targets Xbox build 1.0.2.1 only.
 
@@ -154,6 +154,7 @@ Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA o
 | **Play Lucia as** | Lucia, Mandy | `mod = off` for Lucia. `mod = on` and `lucia = mandy` for Mandy. |
 | **Mandy's outfit** | Outfit 1 to 9 | `lucia_look`, from 0 to 8 |
 | **Mandy wears** | Lucia's wardrobe, Her own outfit | `lucia_clothes` |
+| **Beachwear** (preview) | [02 Leopard bikini, 05 Red wrap + shorts, 08 Pink bikini top + shorts](mods-manager.md#beachwear) | `lucia_look` only, set to 1, 4 or 7 |
 
 **Shuffle Mandy outfit** picks a different preset for review. Confirm to save it. The shuffle uses the same setting as **Mandy's outfit**.
 

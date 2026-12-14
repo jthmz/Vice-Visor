@@ -55,6 +55,10 @@ This is a **manual stopwatch**. Menus and pauses count. Vice Visor waits for you
 
 In the **local preview**, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Release the button when the menu appears. Tap it again to close. During gameplay, a quick tap still opens the game's pause menu when you release the button.
 
+**First person** works on foot and while driving on Xbox build 1.0.2.1. With Vice Visor closed, hold **View** (the two overlapping rectangles) or **Create / Share** for **0.6 seconds** to switch cameras. Hold it again to return. This uses the same saved setting as **F7**. A short tap goes to the game on release.
+
+To adjust how much you can see, open Vice Visor and click the **left stick** while browsing. **Left / Right** previews the field of view, **Down** restores the game's default, **A / Cross** saves and **B / Circle** cancels. The camera and slider are also under **Drive**. Finish any existing edit or spawn confirmation before using the shortcut.
+
 | While Vice Visor is open | Xbox | PlayStation |
 | --- | --- | --- |
 | Move between rows or change a value | D-pad or left stick | D-pad or left stick |
@@ -66,6 +70,7 @@ In the **local preview**, hold **Menu ☰** on Xbox or **Options** on PlayStatio
 | Open Garage | LT | L2 |
 | Edit the highlighted vehicle in Spawn | RT | R2 |
 | Jump to RAM Assist | Click the right stick | R3 |
+| Adjust first-person FOV | Click the left stick | L3 |
 | Cycle through compact stats, diagnostics and hidden | View | Create or Share |
 
 ## Make F10 yours

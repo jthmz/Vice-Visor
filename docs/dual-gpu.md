@@ -1,13 +1,23 @@
 # Dual GPU in Vice Visor
 
-**Experimental · Windows preview from [main](../README.md#build-this-fork) · Off by default**
+**Experimental · Windows development preview · Off by default**
+
+The [current launcher](desktop-updates.md#install-the-shortcut) can save a mode for the next launch. The texture work and the F9 comparison require the [development runner](../README.md#build-this-fork). Signed Vice Visor 0.3.1 predates Dual GPU. Use **Life preview · 0.7.3** if you have a [separate preview installation](desktop-updates.md#play-a-local-preview).
 
 The main card still draws the game. When the game reads a texture, it sometimes has to rearrange small blocks of pixels into straight rows. The main card already handles many of those jobs. A second card can try some of the work that would otherwise fall to the CPU. The catch is travel time. Sending the blocks to another card and copying the answer back can take longer than doing the work locally.
+
+## Choose a mode on the dashboard
+
+![Vice Visor Dual GPU settings with Off, Test and Auto choices](art/vice-visor-dual.png)
+
+With VODKA closed, click **Dual GPU** at the bottom right of the launcher. Choose **Test → Save Test** for a first comparison. **Auto → Save Auto** lets the helper take qualifying jobs. **Off → Save Off** restores the normal path. The save button is disabled when the selected mode matches your existing setting.
+
+You can save a preference on a one-card PC. A comparison needs two supported adapters. If the launcher cannot find your settings, start VODKA once and exit to create the game profile. The launcher writes the `dual_gpu` setting to that profile. While VODKA is open, use the menu below instead.
 
 ## Try it in a few minutes
 
 1. Start the preview runner. Leave the other graphics and RAM settings alone so you can compare the same scene.
-2. Press **F10**, then **R**, then **↓** once. On the **Dual GPU** row press **Enter**, choose **Test** and confirm. The change takes effect immediately.
+2. Press **F10**, then **R**, then **↓** once. Check that **Dual GPU** shows **Test**. To change it, press **Enter**, choose a mode and confirm. The in-game change takes effect immediately.
 3. Close F10 and press **F9** twice from hidden. Drive into a new part of town. Repeated trips can reuse cached files and give the sampler less work.
 4. Compare the two bars. Shorter means less time. **GPU + copy** includes the trip to the helper and back. **Tests** counts timed comparisons across jobs. **GPU jobs** counts only results actually used in the game.
 5. If you see a win, choose **Auto**. A mode change starts a fresh comparison. Repeat the drive and watch the frame-time graph and 1% lows. Switch to **Off** whenever you wish.

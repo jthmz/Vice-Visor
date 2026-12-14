@@ -109,7 +109,7 @@ namespace ViceVisorMods
                 // always posts completion to the same WinForms UI thread.
                 Exception failure=null;
                 ui.Shown+=delegate {
-                    try { Interact(ui,f); }
+                    try { CheckHome(ui,sandbox); Interact(ui,f); }
                     catch (Exception ex) { failure=ex; }
                     finally { Application.ExitThread(); }
                 };
@@ -121,7 +121,10 @@ namespace ViceVisorMods
             var gallery=new Lookbook(f.Store.Gallery);
             for(int i=0;i<9;i++)
             {
-                Assert(gallery.Read(i)==null,"Gallery starts empty");
+                Assert(gallery.Read(i)==null,"Local slots start empty");
+                bool included;
+                using(var image=gallery.Preview(i,240,out included))
+                    Assert(included && image!=null && image.Width==240,"Included gameplay shot "+i);
                 using(var image=Artwork.Decode(path)) gallery.Save(i,image,false);
                 using(var image=gallery.Read(i)) Assert(image.Width==1600,"Preview resized");
             }
@@ -134,7 +137,76 @@ namespace ViceVisorMods
                 gallery.Save(6,image,true);
             }
             Assert(File.Exists(path) && Directory.GetFiles(f.Store.Gallery).Length==9,"Original and nine previews");
-            Console.WriteLine("UI passed. Fresh install, switch, shuffle, wardrobe, repair, open game, wrong build, gallery and PayPal.");
+            Console.WriteLine("UI passed. Categories, back, Play, fresh install, switch, filtered shuffle, wardrobe, repair, open game, wrong build, beachwear, nine included photos, three albums and PayPal.");
+        }
+
+        private static void Visit<T>(ModsHome home,string title,Action<T> inspect) where T : Form
+        {
+            Exception failure=null;
+            bool seen=false;
+            home.BeginInvoke(new Action(delegate {
+                T page=null;
+                foreach (Form current in Application.OpenForms)
+                    if (current.Owner==home && current is T) page=(T)current;
+                try
+                {
+                    Assert(page!=null && page.Visible,"Missing page for "+title);
+                    seen=true;
+                    inspect(page);
+                }
+                catch(Exception ex) { failure=ex; }
+                finally
+                {
+                    foreach(Form current in Application.OpenForms)
+                        if(current.Owner==home && current.Modal && current.DialogResult==DialogResult.None)
+                            current.DialogResult=DialogResult.Cancel;
+                }
+            }));
+            Find(home,title).PerformClick();
+            if (failure!=null) throw failure;
+            Assert(seen,"No navigation from "+title);
+        }
+
+        private static void CheckHome(Form host,string sandbox)
+        {
+            var f=new ModStoreTests.Fixture(sandbox);
+            f.AddSave();
+            using(var home=new ModsHome(f.Store,true) { ShowInTaskbar=false, Opacity=0 })
+            {
+                home.Show(host);
+                Assert(Find(home,"Characters").Enabled && Find(home,"Outfit gallery").Enabled,"Category choices");
+                Assert(Find(home,"Mods folder").Enabled && !Find(home,"Backups").Enabled,"No backups yet");
+                foreach(Tile tile in home.Controls)
+                    Assert(!tile.Text.Contains("Mandy") && !tile.Text.Contains("Play"),"Editor actions on landing screen");
+                Assert(f.Requests==0 && !Directory.Exists(f.Store.Gallery),"Home did not create photos or download files");
+                Render(home,"mods-home");
+                Visit<Manager>(home,"Characters",delegate(Manager page) {
+                    Assert(Find(page,"Mandy").Visible,"Character editor");
+                    Find(page,"Categories").PerformClick();
+                });
+                Assert(home.Visible && f.Requests==0,"Back to categories");
+                Visit<Manager>(home,"Characters",delegate(Manager page) {
+                    Click(page,"07");
+                    Click(page,"Install Mandy Love");
+                    page.Close();
+                });
+                Assert(home.Visible && Find(home,"Backups").Enabled && f.Requests==1,"Editor close refreshes backups");
+                Render(home,"mods-library");
+                f.Playing=true;
+                Visit<Gallery>(home,"Outfit gallery",delegate(Gallery page) {
+                    Assert(Find(page,"Outfit 07").Selected,"Gallery starts at stored outfit");
+                    Find(page,"Outfit 05").PerformClick();
+                    Find(page,"Done").PerformClick();
+                });
+                Assert(home.Visible && !Directory.Exists(f.Store.Gallery) && f.Store.Scan().Settings.Look==6,
+                    "Opening gallery during play preserves the selected outfit");
+                f.Playing=false;
+                Visit<Manager>(home,"Characters",delegate(Manager page) {
+                    Find(page,"Play Vice Visor").PerformClick();
+                    Assert(page.DialogResult==DialogResult.OK,"Play exits editor");
+                });
+                Assert(!home.Visible && f.Requests==1,"Play exits the outer menu without a second action");
+            }
         }
 
         private static void CheckGallery(Manager ui,string folder)
@@ -149,16 +221,22 @@ namespace ViceVisorMods
             {
                 grid.Show(ui);
                 Assert(Find(grid,"Outfit 09").Selected,"Opens at the current outfit");
+                Assert(Find(grid,"Mandy").Selected && Find(grid,"View full size").Enabled,"Mandy album has previews");
+                for(int i=1;i<=9;i++)
+                    Assert(Find(grid,"Outfit 0"+i).AccessibleName.Contains("included"),"Missing included slot "+i);
                 Find(grid,"Outfit 05").PerformClick();
                 Assert(reads==0 && !Find(grid,"Remove copy").Enabled,"No automatic clipboard or remove");
                 Render(grid,"gallery");
                 Find(grid,"Paste").PerformClick();
                 Assert(reads==1 && !Directory.Exists(folder),"Paste only previews");
+                Assert(!Find(grid,"Lucia").Enabled && !Find(grid,"Jason").Enabled,"Pending photo locks album selection");
                 Assert(!Find(grid,"Outfit 06").Enabled && Find(grid,"Save photo").AccessibleName.Contains("Outfit 05"),
                     "Confirm the selected slot before saving");
                 Render(grid,"gallery-preview");
                 Find(grid,"Save photo").PerformClick();
                 Assert(Directory.GetFiles(folder).Length==1 && book.Read(5)==null,"Only the selected slot changed");
+                Assert(Find(grid,"Outfit 05").AccessibleName.Contains("saved") && Find(grid,"Remove copy").Enabled,
+                    "A personal photo overrides the included example");
                 string source=Path.Combine(Path.GetDirectoryName(folder),"test-shot.jpg");
                 using(var file=new Bitmap(140,80)) file.Save(source,ImageFormat.Jpeg);
                 grid.PreviewFile(source);
@@ -179,6 +257,30 @@ namespace ViceVisorMods
                 Find(grid,"Remove copy").PerformClick();
                 Find(grid,"Remove copy").PerformClick();
                 Assert(book.Read(4)==null && reads==3,"Remove touches only a gallery copy");
+                Assert(Find(grid,"Outfit 05").AccessibleName.Contains("included") && Find(grid,"View full size").Enabled &&
+                    !Find(grid,"Remove copy").Enabled,"Removing a copy restores the included photo");
+                Find(grid,"Lucia").PerformClick();
+                Assert(!Find(grid,"View full size").Enabled && Find(grid,"Outfit 01").Selected,"Empty Lucia album");
+                Render(grid,"gallery-lucia");
+                Find(grid,"Outfit 05").PerformClick();
+                grid.PreviewFile(source);
+                Find(grid,"Save photo").PerformClick();
+                Find(grid,"Jason").PerformClick();
+                Find(grid,"Outfit 05").PerformClick();
+                Assert(!Find(grid,"View full size").Enabled,"Jason starts without Mandy or Lucia photos");
+                using(var file=new Bitmap(130,80)) file.Save(source,ImageFormat.Jpeg);
+                grid.PreviewFile(source);
+                Find(grid,"Save photo").PerformClick();
+                using(var lucia=book.For(Album.Lucia).Read(4))
+                using(var jason=book.For(Album.Jason).Read(4))
+                    Assert(lucia.Width==70 && jason.Width==130 && book.Read(4)==null,"Independent albums");
+                Find(grid,"Lucia").PerformClick();
+                Assert(Find(grid,"Outfit 05").Selected && Find(grid,"Remove copy").Enabled,"Restored Lucia selection");
+                Find(grid,"Remove copy").PerformClick();
+                Find(grid,"Remove copy").PerformClick();
+                Assert(!Find(grid,"View full size").Enabled,"Removing Lucia photo reveals an empty slot");
+                Find(grid,"Mandy").PerformClick();
+                Assert(Find(grid,"Outfit 05").Selected && !Find(grid,"Remove copy").Enabled,"Mandy selection preserved");
                 File.WriteAllText(Path.Combine(folder,"outfit-09.png"),"unreadable");
                 Find(grid,"Outfit 09").PerformClick();
                 Assert(!Find(grid,"View full size").Enabled && Find(grid,"Remove copy").Enabled,"Corrupt photo recovery");
@@ -192,6 +294,41 @@ namespace ViceVisorMods
             Assert(Directory.GetFiles(folder).Length==0 && reads==5,"Closing discards a pending paste");
         }
 
+        private static void CheckBeachwear(Manager ui,ModStoreTests.Fixture f)
+        {
+            var rng=new Random(735);
+            for(int current=0;current<9;current++)
+            {
+                int seen=0;
+                for(int i=0;i<64;i++)
+                {
+                    int slot=Outfits.Shuffle(current,true,rng);
+                    Assert(slot!=current && (slot==1 || slot==4 || slot==7),"Filtered shuffle");
+                    seen|=1<<slot;
+                }
+                Assert(seen==(((1<<1)|(1<<4)|(1<<7)) & ~(1<<current)),"All alternative beach looks are reachable");
+            }
+            Assert(Find(ui,"All 9").Selected && Find(ui,"07").Selected,"Default view");
+            Click(ui,"Beachwear");
+            Assert(Find(ui,"Beachwear").Selected && Find(ui,"Play Vice Visor").Enabled,"Filter alone preserves setup");
+            Assert(Find(ui,"Leopard bikini").AccessibleName.Contains("Outfit 02") &&
+                Find(ui,"Red wrap + shorts").AccessibleName.Contains("Outfit 05") &&
+                Find(ui,"Pink bikini top + shorts").AccessibleName.Contains("Outfit 08"),"Beachwear slot mapping");
+            Assert(!Directory.Exists(f.Store.Gallery),"Browsing does not create local photos");
+            Click(ui,"Leopard bikini");
+            Assert(Find(ui,"Save changes").Enabled && Find(ui,"View photo").AccessibleName.EndsWith("Outfit 2"),"Outfit 02 draft");
+            Render(ui,"beachwear");
+            Click(ui,"Red wrap + shorts");
+            Assert(Find(ui,"View photo").AccessibleName.EndsWith("Outfit 5"),"Outfit 05 draft");
+            Click(ui,"Shuffle");
+            Assert(Find(ui,"Leopard bikini").Selected || Find(ui,"Pink bikini top + shorts").Selected,"Beachwear shuffle");
+            Click(ui,"Pink bikini top + shorts");
+            Click(ui,"All 9");
+            Assert(Find(ui,"08").Selected && f.Store.Scan().Settings.Look==6 && f.Requests==1,"No writes, downloads or draft loss");
+            for(int i=1;i<=9;i++) Assert(Find(ui,i.ToString("00")).Enabled,"All outfits restored");
+            Click(ui,"07");
+        }
+
         private static void Interact(Manager ui,ModStoreTests.Fixture f)
         {
             Assert(Find(ui,"Buy Joe a coffee").Enabled,"Missing optional PayPal link");
@@ -202,7 +339,11 @@ namespace ViceVisorMods
             Assert(f.Store.Scan().Active && f.Store.Scan().Settings.Look==6 && f.Requests==1,"Fresh install");
             Assert(Find(ui,"Repair").Enabled && !Find(ui,"Update").Enabled,"Installed action availability");
             Render(ui,"installed");
+            CheckBeachwear(ui,f);
             Click(ui,"Lucia");
+            Click(ui,"Beachwear");
+            Assert(!Find(ui,"Shuffle").Enabled && !Find(ui,"Red wrap + shorts").Enabled,"Lucia cannot select Mandy looks");
+            Click(ui,"All 9");
             Assert(!Find(ui,"Uninstall").Enabled,"No uninstall on a draft");
             Render(ui,"lucia");
             Click(ui,"Save changes");
@@ -212,6 +353,11 @@ namespace ViceVisorMods
             Assert(!Find(ui,"07").Selected,"Shuffle picks a different outfit");
             Click(ui,"Lucia’s clothes");
             Assert(Find(ui,"Lucia’s clothes").Selected,"Story wardrobe");
+            Click(ui,"Beachwear");
+            Assert(Find(ui,"Lucia’s clothes").Selected,"Browsing keeps story clothing");
+            Click(ui,"Pink bikini top + shorts");
+            Assert(!Find(ui,"Lucia’s clothes").Selected,"Picking Mandy's own outfit clears story clothing");
+            Click(ui,"All 9");
             Click(ui,"09");
             Click(ui,"Save changes");
             Assert(f.Store.Scan().Active && f.Store.Scan().Settings.Look==8 && !f.Store.Scan().Settings.LuciaClothes,
@@ -223,6 +369,15 @@ namespace ViceVisorMods
             Assert(!Find(ui,"Repair").Enabled && !Find(ui,"Uninstall").Enabled,"Busy game");
             Assert(Find(ui,"Gallery").Enabled,"Gallery available during play");
             CheckGallery(ui,f.Store.Gallery);
+            var book=new Lookbook(f.Store.Gallery);
+            using(var art=Coast.Panorama()) book.Save(4,art,false);
+            Click(ui,"Beachwear");
+            var red=Find(ui,"Red wrap + shorts");
+            Assert(!red.Enabled && !Find(ui,"Shuffle").Enabled,"No wardrobe edits during play");
+            Assert(red.Photo!=null && red.Photo.Width==160 && Find(ui,"Leopard bikini").Photo==null,"Existing local thumbnail, correct slot");
+            Click(ui,"All 9");
+            Assert(red.Photo==null,"Free the thumbnail when leaving the filter");
+            book.Remove(4);
             Assert(Find(ui,"09").Selected && f.Requests==2,"Gallery cannot edit settings or download files");
             Render(ui,"playing");
             f.Playing=false;

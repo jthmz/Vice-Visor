@@ -6,7 +6,11 @@ For the development preview, [try Midnight Customs and park a three-car lineup i
 
 ![Silver Rush in the Vice Visor Garage](visor-garage.png)
 
-*F10 preview with a simulated connection. The car illustration shows the colors you picked. Bodywork and painted surfaces depend on the game model.*
+*F10 preview with a simulated connection. The illustration shows your paint choices. The model determines which panels can use them.*
+
+**Why can a stripe be a different color?** The body, secondary paint and livery are separate parts. For example, Silver Rush requests Harbor Grey and Met Blue on the Elegy. Its Twin Stripe wrap runs across the hood and roof. A blue secondary paint request alone cannot guarantee blue stripes.
+
+The development plugin fits the trim first, then applies paint and cleans the new car. On the next script update it writes a single inspection to `ViceHook.log` beside the plugin. Search for **Vice Visor / paint** and the request number to compare the installed materials, reported RGB values and livery. **Unreported** means the sampled parts did not expose a value. A successful request only confirms the part was accepted. Inspect the car in daylight to judge the finish.
 
 ## Read the performance bars
 

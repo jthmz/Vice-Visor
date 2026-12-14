@@ -234,7 +234,12 @@ internal static class InstallTests
         }
         Check(Directory.GetFiles(desktop).Length==0 && Directory.GetFiles(f.State).Length==0,
               "Failed setup left temporary files");
+        string oldLinkHash=null;
         for (int n=0; n<2; ++n) {
+            if (n==1) {
+                LegacyModsLink(f,desktop);
+                oldLinkHash=Digest(File.ReadAllBytes(modsLink));
+            }
             using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
                 shortcut.Prepare();
                 shortcut.Publish();
@@ -243,10 +248,8 @@ internal static class InstallTests
             dynamic play=shell.CreateShortcut(link);
             Check(play.TargetPath==exe && play.WorkingDirectory==f.Dir && play.Arguments=="--home",
                 "Wrong dashboard shortcut settings");
-            Check(File.Exists(modsExe) && File.Exists(modsLink),"Missing Mods Manager or its shortcut");
-            dynamic saved=shell.CreateShortcut(modsLink);
-            Check(saved.TargetPath==modsExe && saved.WorkingDirectory==f.State && saved.IconLocation==modsExe+",0"
-                && String.IsNullOrEmpty(saved.Arguments),"Wrong Mods Manager launch settings");
+            Check(File.Exists(modsExe) && !File.Exists(modsLink) && Directory.GetFiles(desktop).Length==1,
+                "Expected one dashboard link and an installed Mods Manager");
             Check(Digest(File.ReadAllBytes(modsExe))==Digest(File.ReadAllBytes(
                 Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ViceVisor-Mods.exe"))),"Wrong manager resource");
         }
@@ -255,6 +258,17 @@ internal static class InstallTests
               File.Exists(Path.Combine(backup[0],"ViceVisor-Mods.exe")) &&
               File.Exists(Path.Combine(backup[0],"Vice Visor Mods.lnk")),
               "Existing shortcut files were not backed up");
+        Check(Digest(File.ReadAllBytes(Path.Combine(backup[0],"Vice Visor Mods.lnk")))==oldLinkHash,
+            "Legacy manager link was not archived intact");
+        // Reinstalling to refresh a stale desktop view must not recreate the
+        // manager shortcut or disturb the one archived by the first upgrade.
+        using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
+            shortcut.Prepare();
+            shortcut.Publish();
+        }
+        Check(Directory.GetFiles(desktop).Length==1 && File.Exists(link) && !File.Exists(modsLink)
+              && Digest(File.ReadAllBytes(Path.Combine(backup[0],"Vice Visor Mods.lnk")))==oldLinkHash,
+              "Repeat setup did not preserve a single desktop shortcut and its backup");
         dynamic old=shell.CreateShortcut(link);
         old.Arguments="";
         old.Save();
@@ -269,27 +283,47 @@ internal static class InstallTests
         Check(shell.CreateShortcut(link).TargetPath==f.Game,"Overwrote unrelated shortcut");
     }
 
+    private static void LegacyModsLink(Fixture f,string desktop)
+    {
+        string link=Path.Combine(desktop,"Vice Visor Mods.lnk");
+        string target=Path.Combine(f.State,"ViceVisor-Mods.exe");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        dynamic old=shell.CreateShortcut(link);
+        old.TargetPath=target;
+        old.Arguments="";
+        old.WorkingDirectory=f.State;
+        old.IconLocation=target+",0";
+        old.Description="Manage Vice Visor story mods";
+        old.Save();
+    }
+
     private static void ProtectManagerLink()
     {
-        var f=new Fixture();
-        string desktop=Directory.CreateDirectory(Path.Combine(f.Home,"test desktop")).FullName;
-        string link=Path.Combine(desktop,"Vice Visor Mods.lnk");
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
-        using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
-            shortcut.Prepare();
-            dynamic other=shell.CreateShortcut(link);
-            other.TargetPath=f.Game;
-            other.Save();
-            Reject<IOException>(()=>shortcut.Publish());
+        foreach (string field in new[]{"target","arguments","folder","icon","description","style","hotkey"}) {
+            var f=new Fixture();
+            string desktop=Directory.CreateDirectory(Path.Combine(f.Home,"test desktop")).FullName;
+            string link=Path.Combine(desktop,"Vice Visor Mods.lnk");
+            LegacyModsLink(f,desktop);
+            using (var shortcut=new DesktopShortcut(f.Dir,f.State,desktop)) {
+                shortcut.Prepare();
+                dynamic changed=shell.CreateShortcut(link);
+                switch (field) {
+                    case "target": changed.TargetPath=f.Game; break;
+                    case "arguments": changed.Arguments="--custom"; break;
+                    case "folder": changed.WorkingDirectory=f.Home; break;
+                    case "icon": changed.IconLocation=f.Game+",0"; break;
+                    case "description": changed.Description="My copy"; break;
+                    case "style": changed.WindowStyle=3; break;
+                    case "hotkey": changed.Hotkey="CTRL+ALT+V"; break;
+                }
+                changed.Save();
+                string before=Digest(File.ReadAllBytes(link));
+                shortcut.Publish();
+                Check(File.Exists(link) && before==Digest(File.ReadAllBytes(link)),
+                    "Modified manager link was replaced or moved: "+field);
+            }
         }
-        Check(Directory.GetFiles(f.State).Length==0 && Directory.GetFiles(desktop).Length==1
-            && shell.CreateShortcut(link).TargetPath==f.Game,"Lost unrelated link or published staged files");
-        Reject<IOException>(()=>new DesktopShortcut(f.Dir,f.State,desktop));
-        dynamic customized=shell.CreateShortcut(link);
-        customized.TargetPath=Path.Combine(f.State,"ViceVisor-Mods.exe");
-        customized.Arguments="--custom";
-        customized.Save();
-        Reject<IOException>(()=>new DesktopShortcut(f.Dir,f.State,desktop));
     }
 
     private static int Main()

@@ -23,6 +23,9 @@ try {
     $opts += @('/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Windows.Forms.dll',
         '/main:ViceVisorMods.ModsUiTests',"/win32icon:$desktop\ViceVisor-Mods.ico",
         "/resource:$desktop\..\..\crates\larp-gpu\src\overlay\visor\mascot.rgba,mascot.rgba")
+    foreach ($slot in 1..9) {
+        $opts += "/resource:$desktop\mods\gallery\mandy-0$slot.jpg,mandy-0$slot.jpg"
+    }
     & $csc @opts "/out:$mods" "$desktop\mods\*.cs" "$desktop\tests\ModStoreTests.cs" "$desktop\tests\ModsUiTests.cs"
     if ($LASTEXITCODE) { throw 'Could not compile the Mods Manager tests.' }
     & $mods

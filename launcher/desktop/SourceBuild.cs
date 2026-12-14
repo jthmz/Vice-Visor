@@ -1,11 +1,164 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 
 namespace ViceVisorMods
 {
+    // A source snapshot is not a signed install. Resolve main once, then pin
+    // the ZIP and its root to that exact commit. Download never runs any code.
+    internal static class SourceFetch
+    {
+        private const string Ref="https://api.github.com/repos/jthmz/Vice-Visor/git/ref/heads/main";
+        private const string Archive="https://codeload.github.com/jthmz/Vice-Visor/zip/";
+        private const int MaxRef=16384, MaxZip=64*1024*1024, MaxFiles=8192;
+        private const long MaxFile=32*1024*1024, MaxTotal=384*1024*1024;
+
+        private static byte[] Fetch(string url,int limit)
+        {
+            ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
+            using(var client=new HttpClient(new HttpClientHandler { AllowAutoRedirect=false,UseCookies=false }))
+            {
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("ViceVisor-Desktop/1.0");
+                client.MaxResponseContentBufferSize=limit;
+                client.Timeout=TimeSpan.FromSeconds(limit==MaxRef ? 15 : 150);
+                using(var response=client.GetAsync(url).GetAwaiter().GetResult())
+                {
+                    if(response.StatusCode!=HttpStatusCode.OK)
+                        throw new IOException("GitHub could not supply the source (HTTP "+(int)response.StatusCode+"). Try again later.");
+                    return response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+                }
+            }
+        }
+
+        private static string Commit(string sha)
+        {
+            if(!Regex.IsMatch(sha ?? "",@"\A[0-9a-f]{40}\z"))
+                throw new InvalidDataException("GitHub returned an invalid commit for Vice Visor.");
+            return sha;
+        }
+
+        internal static string Latest() { return Latest(Fetch); }
+        internal static string Latest(Func<string,int,byte[]> fetch)
+        {
+            byte[] bytes=fetch(Ref,MaxRef);
+            if(bytes==null || bytes.Length>MaxRef) throw new InvalidDataException("Invalid GitHub response.");
+            var json=new JavaScriptSerializer { MaxJsonLength=MaxRef,RecursionLimit=6 };
+            try
+            {
+                var value=json.DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string,object>;
+                object name,record,type,sha;
+                if(value!=null && value.TryGetValue("ref",out name) && name as string=="refs/heads/main" &&
+                   value.TryGetValue("object",out record))
+                {
+                    var head=record as Dictionary<string,object>;
+                    if(head!=null && head.TryGetValue("type",out type) && type as string=="commit" &&
+                       head.TryGetValue("sha",out sha)) return Commit(sha as string);
+                }
+            }
+            catch(ArgumentException ex) { throw new InvalidDataException("Invalid GitHub response.",ex); }
+            throw new InvalidDataException("GitHub did not return a commit for Vice Visor main.");
+        }
+
+        internal static string Download(string home,string commit,Action<string> log)
+        {
+            return Download(home,commit,log,Fetch);
+        }
+
+        internal static string Download(string home,string commit,Action<string> log,Func<string,int,byte[]> fetch)
+        {
+            string parent=Path.Combine(SourceBuild.Local(home),"sources");
+            SourceBuild.CheckPath(parent);
+            string id=Commit(commit).Substring(0,12)+"-"+Guid.NewGuid().ToString("N").Substring(0,12);
+            string work=Path.Combine(parent,".partial-"+id), result=Path.Combine(parent,id);
+            if(log!=null) log("Downloading Vice Visor main at "+commit+"…");
+            byte[] bytes=fetch(Archive+commit,MaxZip);
+            if(bytes==null || bytes.Length==0 || bytes.Length>MaxZip)
+                throw new InvalidDataException("Unexpected source download size.");
+            if(log!=null) log("Checking the download and unpacking a new copy…");
+            SourceBuild.CheckPath(work);
+            if(Directory.Exists(work)) throw new IOException("Download folder already exists.");
+            Directory.CreateDirectory(work);
+            try
+            {
+                SourceBuild.CheckPath(work);
+                using(var input=new MemoryStream(bytes,false))
+                using(var zip=new ZipArchive(input,ZipArchiveMode.Read))
+                    Extract(zip,"Vice-Visor-"+commit+"/",work);
+                SourceBuild.Validate(work);
+                Directory.Move(work,result);
+            }
+            finally
+            {
+                if(Directory.Exists(work))
+                {
+                    SourceBuild.CheckPath(work);
+                    Directory.Delete(work,true);
+                }
+            }
+            if(log!=null) log("Source ready in "+result);
+            return result;
+        }
+
+        private static bool UnsafeName(string part)
+        {
+            return part.Length==0 || part.EndsWith(".",StringComparison.Ordinal) ||
+                part.EndsWith(" ",StringComparison.Ordinal) || part.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+                part.Equals(".git",StringComparison.OrdinalIgnoreCase) || part.Contains("~") ||
+                Regex.IsMatch(part.Split('.')[0].TrimEnd(),@"\A(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])\z",
+                    RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        }
+
+        private static void Extract(ZipArchive zip,string prefix,string root)
+        {
+            if(zip.Entries.Count>MaxFiles) throw new InvalidDataException("Too many files in the source archive.");
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var buffer=new byte[65536];
+            long total=0;
+            foreach(var entry in zip.Entries)
+            {
+                bool dir=entry.FullName.EndsWith("/",StringComparison.Ordinal);
+                int kind=(entry.ExternalAttributes>>16)&0xf000;
+                if(!entry.FullName.StartsWith(prefix,StringComparison.Ordinal) ||
+                   entry.FullName.Contains("\\") || (kind!=0 && kind!=(dir ? 0x4000 : 0x8000)) ||
+                   (entry.ExternalAttributes&(int)FileAttributes.ReparsePoint)!=0 ||
+                   (dir && entry.Length!=0) || entry.Length<0 || entry.Length>MaxFile ||
+                   (total+=entry.Length)>MaxTotal)
+                    throw new InvalidDataException("Unexpected file or size in Vice Visor source archive.");
+                if(entry.FullName==prefix) continue;
+                string name=entry.FullName.Substring(prefix.Length);
+                if(dir) name=name.Substring(0,name.Length-1);
+                foreach(string part in name.Split('/'))
+                    if(UnsafeName(part)) throw new InvalidDataException("Invalid source file name.");
+                string path=Path.GetFullPath(Path.Combine(root,name));
+                if(!path.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase) || !seen.Add(path))
+                    throw new InvalidDataException("Unsafe or duplicate source file.");
+                SourceBuild.CheckPath(path);
+                Directory.CreateDirectory(dir ? path : Path.GetDirectoryName(path));
+                if(dir) continue;
+                using(var from=entry.Open())
+                using(var to=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                {
+                    long left=entry.Length;
+                    int n;
+                    while((n=from.Read(buffer,0,buffer.Length))!=0)
+                    {
+                        if((left-=n)<0) throw new InvalidDataException("Source file exceeds its declared length.");
+                        to.Write(buffer,0,n);
+                    }
+                    if(left!=0) throw new InvalidDataException("Incomplete source file.");
+                }
+            }
+        }
+    }
+
     // Called on a worker after the user has explicitly approved a local tree.
     // Cargo and build scripts execute code. This isolates outputs, not code.
     internal static class SourceBuild
@@ -19,7 +172,7 @@ namespace ViceVisorMods
             "apps","crates","shaders","third-party",@"plugins\vice-visor"
         };
 
-        private static string Local(string path)
+        internal static string Local(string path)
         {
             if(String.IsNullOrWhiteSpace(path) || path.Length<3 || path[1]!=':' ||
                (path[2]!='\\' && path[2]!='/') || path.IndexOf(':',2)>=0)
@@ -41,7 +194,7 @@ namespace ViceVisorMods
                 throw new IOException("Choose a local copy without links or junctions: "+path);
         }
 
-        private static void CheckPath(string path)
+        internal static void CheckPath(string path)
         {
             for(string p=path;p!=null;p=Path.GetDirectoryName(p))
                 if(Directory.Exists(p) || File.Exists(p)) Plain(p);
@@ -94,6 +247,7 @@ namespace ViceVisorMods
                 {
                     case ".rs": case ".toml": case ".c": case ".cpp": case ".h": case ".hpp":
                     case ".hlsl": case ".hlsli": case ".interface": case ".views": case ".rgba":
+                    case ".cbvs": case ".srvs": case ".tsrvs": case ".tuavs":
                     case ".bin": case ".mk": case ".md": case ".txt": case "":
                         CopyInput(file,Path.Combine(target,name));
                         break;
@@ -106,6 +260,32 @@ namespace ViceVisorMods
                    name.Equals("target",StringComparison.OrdinalIgnoreCase)) continue;
                 CopyTree(sub,Path.Combine(target,name));
             }
+        }
+
+        // Build.rs generates these in the fresh snapshot even when Cargo
+        // reuses compiled crates. Never take replacements from the cache.
+        private static void CopyShaders(string source,string target,bool variant=false)
+        {
+            CheckPath(source);
+            int compiled=0;
+            foreach(string file in Directory.EnumerateFiles(source))
+            {
+                switch(Path.GetExtension(file).ToLowerInvariant())
+                {
+                    case ".dxil": compiled++; break;
+                    case ".views": case ".interface": case ".cbvs": case ".srvs":
+                    case ".tsrvs": case ".tuavs": break;
+                    default: continue;
+                }
+                Plain(file);
+                if(new FileInfo(file).Length==0) throw new InvalidDataException("Empty shader file: "+file);
+                Directory.CreateDirectory(target);
+                File.Copy(file,Path.Combine(target,Path.GetFileName(file)));
+            }
+            if(compiled==0) throw new InvalidDataException("No compiled shaders found beside this build.");
+            string alternate=Path.Combine(source,"nvidia-od");
+            if(!variant && Directory.Exists(alternate))
+                CopyShaders(alternate,Path.Combine(target,"nvidia-od"),true);
         }
 
         private static string Cargo(string source,string builds)
@@ -131,6 +311,7 @@ namespace ViceVisorMods
             if(String.Equals(Path.GetFileName(exe),"powershell.exe",StringComparison.OrdinalIgnoreCase))
                 env["PSModulePath"]=Path.Combine(Path.GetDirectoryName(exe),"Modules");
             env["CARGO_TARGET_DIR"]=Path.Combine(cache,"cargo");
+            if(String.IsNullOrWhiteSpace(env["CARGO_BUILD_JOBS"])) env["CARGO_BUILD_JOBS"]="2";
             env.Remove("CARGO_BUILD_TARGET");
             env.Remove("CARGO_BUILD_BUILD_DIR");
             env["NoDefaultCurrentDirectoryInExePath"]="1";
@@ -146,6 +327,48 @@ namespace ViceVisorMods
             return info;
         }
 
+        // Keep the full log on disk. The UI only receives short batches, even
+        // when stdout and stderr produce thousands of lines in one burst.
+        private sealed class BuildLog : TextWriter
+        {
+            private readonly TextWriter file;
+            private readonly Action<string> progress;
+            private readonly StringBuilder batch=new StringBuilder();
+            private readonly Stopwatch timer=Stopwatch.StartNew();
+            private bool first=true,omitted;
+            internal BuildLog(TextWriter output,Action<string> report) { file=output; progress=report; }
+            public override Encoding Encoding { get { return file.Encoding; } }
+            public override void WriteLine(string line)
+            {
+                lock(this)
+                {
+                    file.WriteLine(line);
+                    if(progress==null || String.IsNullOrEmpty(line)) return;
+                    if(batch.Length+line.Length+2<=4096) batch.AppendLine(line);
+                    else omitted=true;
+                    if(first || timer.ElapsedMilliseconds>=120) Flush();
+                }
+            }
+            public override void Flush()
+            {
+                lock(this)
+                {
+                    file.Flush();
+                    if(batch.Length==0 && !omitted) return;
+                    if(omitted) batch.AppendLine("… See the build log for the complete output.");
+                    progress(batch.ToString().TrimEnd());
+                    batch.Clear();
+                    first=omitted=false;
+                    timer.Restart();
+                }
+            }
+            protected override void Dispose(bool disposing)
+            {
+                if(disposing) Flush();
+                base.Dispose(disposing);
+            }
+        }
+
         internal static void Run(ProcessStartInfo info,TextWriter log)
         {
             using(var process=new Process { StartInfo=info })
@@ -159,7 +382,7 @@ namespace ViceVisorMods
                     {
                         if(failed!=null) return;
                         try { log.WriteLine(e.Data); }
-                        catch(IOException error) { failed=error; }
+                        catch(Exception error) { failed=error; }
                     }
                 };
                 process.OutputDataReceived+=write;
@@ -257,16 +480,19 @@ namespace ViceVisorMods
                             // Never accept a prior result if a tool produces none.
                             CheckPath(runner);
                             if(File.Exists(runner)) File.Delete(runner);
-                            run(Command(cargo,args,work,cache,cargo,source),log);
+                            using(var stream=new BuildLog(log,progress))
+                                run(Command(cargo,args,work,cache,cargo,source),stream);
                             CheckPath(runner);
                             CheckBinary(runner,false);
                             Directory.CreateDirectory(mods);
                             File.Copy(runner,Path.Combine(pair,"vodka.exe"));
+                            CopyShaders(Path.Combine(work,@"target\shader-replace"),Path.Combine(pair,"shader-replace"));
                             if(progress!=null) progress("Building the story plugin. See "+logPath);
                             args="-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \""+
                                  Path.Combine(work,PluginScript)+"\" -OutputDir \""+mods+"\"";
                             log.WriteLine(ps+" "+args);
-                            run(Command(ps,args,work,cache,cargo,source),log);
+                            using(var stream=new BuildLog(log,progress))
+                                run(Command(ps,args,work,cache,cargo,source),stream);
                             CheckBinary(Path.Combine(mods,"ViceVisor.asi"),true);
                             Directory.Move(pair,result);
                             log.WriteLine("Built "+result);

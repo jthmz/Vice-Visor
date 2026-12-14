@@ -76,7 +76,7 @@ try {
     Write-Output "Desktop and command-line runtime manifests agree on $($desktopPins.Count) SHA-256 pins."
     $sourceTest = Join-Path $dir 'SourceBuildTests.exe'
     & $csc /nologo /langversion:5 /codepage:65001 /warnaserror /target:exe "/out:$sourceTest" `
-        "$desktop\SourceBuild.cs" "$desktop\tests\SourceBuildTests.cs"
+        /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.IO.Compression.dll "$desktop\SourceBuild.cs" "$desktop\tests\SourceBuildTests.cs"
     if ($LASTEXITCODE) { throw 'Preview build test compilation failed.' }
     & $sourceTest $root
     if ($LASTEXITCODE) { throw 'Preview build checks failed.' }
@@ -87,6 +87,11 @@ try {
     if ($LASTEXITCODE) { throw 'Setup test compilation failed.' }
     & $test
     if ($LASTEXITCODE) { throw 'Setup tests failed.' }
+    $dualTest = Join-Path $dir 'DualGpuTests.exe'
+    & $csc @homeFlags "/out:$dualTest" /main:DualGpuTests @dashboard "$desktop\tests\DualGpuTests.cs"
+    if ($LASTEXITCODE) { throw 'Dual GPU test compilation failed.' }
+    & $dualTest @previewArgs
+    if ($LASTEXITCODE) { throw 'Dual GPU profile tests failed.' }
 } finally {
     $actual = Get-Item -LiteralPath $dir
     if ($actual.FullName -ne $target -or $actual.Name -ne $name -or

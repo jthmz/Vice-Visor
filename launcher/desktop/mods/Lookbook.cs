@@ -5,12 +5,23 @@ using System.IO;
 
 namespace ViceVisorMods
 {
-    // Optional, user-selected screen captures only. Never scan the user's
-    // Pictures directory or include photos in the game, backups or releases.
+    internal enum Album { Mandy, Lucia, Jason }
+
+    // User imports are local overrides. The nine read-only Mandy examples
+    // stay in the assembly and never occupy or overwrite a user's slot.
     internal sealed class Lookbook
     {
-        private readonly string folder;
-        internal Lookbook(string folderPath) { folder=folderPath; }
+        private readonly string folder,mandyFolder;
+        internal readonly Album Character;
+        internal Lookbook(string folderPath,Album character=Album.Mandy)
+        {
+            mandyFolder=folderPath;
+            Character=character;
+            folder=character==Album.Mandy ? folderPath :
+                Path.Combine(Path.GetDirectoryName(folderPath),character.ToString());
+        }
+
+        internal Lookbook For(Album character) { return new Lookbook(mandyFolder,character); }
 
         private string Slot(int index)
         {
@@ -24,6 +35,23 @@ namespace ViceVisorMods
         {
             string file=Slot(index);
             return File.Exists(file) ? Artwork.Decode(file,edge) : null;
+        }
+
+        internal Bitmap Preview(int index,int edge,out bool included)
+        {
+            included=false;
+            var local=Read(index,edge);
+            if(local!=null || Character!=Album.Mandy) return local;
+            using(var stream=typeof(Lookbook).Assembly.GetManifestResourceStream("mandy-0"+(index+1)+".jpg"))
+            {
+                if(stream==null) return null;
+                using(var image=Image.FromStream(stream))
+                {
+                    var preview=Artwork.Screenshot(image,edge);
+                    included=true;
+                    return preview;
+                }
+            }
         }
 
         internal void Remove(int index) { File.Delete(Slot(index)); }

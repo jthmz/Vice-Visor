@@ -26,6 +26,9 @@ namespace ViceVisorMods
         private readonly ToolTip tips=new ToolTip { InitialDelay=350, AutoPopDelay=12000 };
         private readonly Random random=new Random();
         private readonly Tile[] slots=new Tile[9];
+        private readonly Tile[] beachSlots=new Tile[Outfits.Beach.Length];
+        private readonly Tile all, beach;
+        private bool beachOnly;
         private readonly Tile mandy, lucia, wardrobe, clothes, story, shuffle, photos, photo, main, refresh,
             repair, update, uninstall, source;
         private readonly string launcher;
@@ -34,7 +37,7 @@ namespace ViceVisorMods
         private string note;
         private bool busy, error;
         private readonly bool preview;
-        private readonly Opening opening;
+        private readonly Tile categories;
 
         internal Manager(ModStore storage, Snapshot fixture=null)
         {
@@ -42,10 +45,10 @@ namespace ViceVisorMods
             gallery=new Lookbook(store.Gallery);
             launcher=Path.Combine(store.Home,"ViceVisor-Launch.exe");
             preview=fixture!=null;
-            Text="Vice Visor Mods";
+            Text="Vice Visor Mods   /   Characters";
             BackColor=Coast.Ink;
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            StartPosition=FormStartPosition.CenterScreen;
+            StartPosition=FormStartPosition.CenterParent;
             AutoScaleMode=AutoScaleMode.None;
             FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;
@@ -59,6 +62,11 @@ namespace ViceVisorMods
                 AutoScrollMinSize=new Size(W,H);
                 Size=new Size(Math.Min(Width+20,available.Width),Math.Min(Height+20,available.Height));
             }
+            categories=Add("Categories",240,13,128,36,Style.Quiet,Close,
+                "Return to Mods Manager", "\uE72B");
+            CancelButton=categories;
+            // Let Close run the normal unsaved-changes and busy checks on Esc.
+            categories.DialogResult=DialogResult.None;
             Add("Mods folder",574,13,130,36,Style.Quiet,delegate { OpenFolder(store.Mods); },
                 "Open the active mods folder", "\uED25");
             Add("Backups",708,13,110,36,Style.Quiet,delegate {
@@ -67,20 +75,32 @@ namespace ViceVisorMods
             },"Open local backups", "\uE81C");
             Add("Buy Joe a coffee",840,12,173,38,Style.Coffee,delegate { Browse(CoffeeLink); },
                 "Optional support for Joe Martin. Opens PayPal in your browser.");
-            mandy=Add("Mandy",310,289,148,38,Style.Option,delegate { draft.Enabled=true; Edited(); },
+            mandy=Add("Mandy",310,289,148,38,Style.Option,delegate { draft.Enabled=true; ReadPhoto(); Edited(); },
                 "Play as Mandy in Lucia's place. Jason stays himself.");
-            lucia=Add("Lucia",464,289,147,38,Style.Option,delegate { draft.Enabled=false; Edited(); },
+            lucia=Add("Lucia",464,289,147,38,Style.Option,delegate { draft.Enabled=false; ReadPhoto(); Edited(); },
                 "Switch off the mod and restore Lucia.");
-            photos=Add("Gallery",204,347,96,33,Style.Quiet,ShowGallery,
-                "Browse all nine outfits and add your screenshots.", "\uE722");
-            shuffle=Add("Shuffle",305,347,99,33,Style.Quiet,delegate {
-                Pick((draft.Look+1+random.Next(8))%9);
+            all=Add("All 9",48,347,61,33,Style.Option,delegate { Filter(false); },
+                "Show all nine Mandy outfits. Browsing keeps your selection.");
+            beach=Add("Beachwear",113,347,99,33,Style.Option,delegate { Filter(true); },
+                "Browse outfits 02, 05 and 08. Pick one to preview it before saving.");
+            photos=Add("Gallery",216,347,91,33,Style.Quiet,ShowGallery,
+                "Browse the three albums and add your screenshots.", "\uE722");
+            shuffle=Add("Shuffle",310,347,94,33,Style.Quiet,delegate {
+                Pick(Outfits.Shuffle(draft.Look,beachOnly,random));
             },"Pick a different outfit. Save changes when you're ready.", "\uE8B1");
             for (int i=0;i<slots.Length;i++)
             {
                 int slot=i;
                 slots[i]=Add((i+1).ToString("00"),48+((i%3)*119),389+(i/3)*52,111,44,
-                    Style.Slot,delegate { Pick(slot); },"Use Mandy's outfit "+(i+1));
+                    Style.Slot,delegate { Pick(slot); },"Outfit "+(i+1).ToString("00")+"   /   "+Outfits.Name(i));
+            }
+            for (int i=0;i<beachSlots.Length;i++)
+            {
+                int row=i, slot=Outfits.Beach[i];
+                var tile=Add(Outfits.Name(slot),48,389+row*52,349,44,Style.Slot,delegate { Pick(slot); },
+                    "Choose outfit "+(slot+1).ToString("00")+" for Mandy. Save when you're ready.");
+                tile.DrawArt=delegate(Graphics g,bool hot) { Outfits.DrawBeach(g,tile,row,hot); };
+                beachSlots[i]=tile;
             }
             photo=Add("Add photo",418,353,193,184,Style.Photo,ShowGallery,
                 "Choose a JPG or PNG, or paste a screenshot. Photos stay on this PC.");
@@ -105,11 +125,7 @@ namespace ViceVisorMods
             uninstall=Add("Uninstall",883,559,108,36,Style.Danger,Uninstall,
                 "Restore Lucia before removing Mandy Love.");
             if (preview) Populate(fixture);
-            else
-            {
-                opening=new Opening(this,new Rectangle(580,62,W-580,Coast.Height));
-                Reload(null);
-            }
+            else Reload(null);
         }
 
         private Tile Add(string title,int x,int y,int w,int h,Style kind,Action action,string hint,string icon=null)
@@ -125,12 +141,12 @@ namespace ViceVisorMods
             return tile;
         }
 
-        private static void Browse(string url)
+        internal static void Browse(string url)
         {
             using (Process.Start(new ProcessStartInfo(url) { UseShellExecute=true })) { }
         }
 
-        private static void OpenFolder(string path)
+        internal static void OpenFolder(string path)
         {
             ModStore.CheckPath(path);
             if (!Directory.Exists(path)) throw new IOException("This folder hasn't been created yet.\n\n"+path);
@@ -173,6 +189,7 @@ namespace ViceVisorMods
             draft=new SwapSettings { Enabled=s.Enabled, Look=s.Look, Wardrobe=s.Wardrobe,
                 LuciaClothes=s.LuciaClothes, SwapPlaces=s.SwapPlaces };
             ReadPhoto();
+            if(beachOnly) BeachPhotos();
             Edited();
         }
 
@@ -204,18 +221,56 @@ namespace ViceVisorMods
             Edited();
         }
 
+        private void Filter(bool showBeach)
+        {
+            if(beachOnly==showBeach) return;
+            beachOnly=showBeach;
+            BeachPhotos();
+            tips.SetToolTip(shuffle,showBeach ? "Pick another beach look. Save when you're ready." :
+                "Pick a different outfit. Save changes when you're ready.");
+            Sync();
+        }
+
+        private void BeachPhotos()
+        {
+            for(int i=0;i<beachSlots.Length;i++)
+            {
+                var tile=beachSlots[i];
+                if(tile.Photo!=null) { tile.Photo.Dispose(); tile.Photo=null; }
+                if(beachOnly)
+                {
+                    try { tile.Photo=gallery.Read(Outfits.Beach[i],160); }
+                    catch(Exception) { /* Keep the swatch. Gallery can repair a bad copy. */ }
+                }
+                tile.Invalidate();
+            }
+        }
+
         private void ShowGallery()
         {
-            using(var view=new Gallery(gallery,draft.Look) { Icon=Icon }) view.ShowDialog(this);
+            using(var view=new Gallery(draft.Enabled ? gallery : gallery.For(Album.Lucia),
+                draft.Enabled ? draft.Look : 0) { Icon=Icon }) view.ShowDialog(this);
             ReadPhoto();
+            if(beachOnly) BeachPhotos();
         }
 
         private void ReadPhoto()
         {
             if (photo.Photo!=null) { photo.Photo.Dispose(); photo.Photo=null; }
-            try { photo.Photo=gallery.Read(draft.Look); }
+            photo.DrawArt=null;
+            try
+            {
+                if(draft.Enabled)
+                {
+                    bool included;
+                    photo.Photo=gallery.Preview(draft.Look,880,out included);
+                    if(included) photo.DrawArt=delegate(Graphics g,bool hot) { Outfits.DrawCard(g,photo,draft.Look,hot); };
+                }
+                else photo.Photo=gallery.For(Album.Lucia).Read(0,880);
+            }
             catch (Exception) { /* An unreadable thumbnail can be replaced without losing the mod. */ }
-            photo.AccessibleName=(photo.Photo==null ? "Add" : "View")+" photo for Outfit "+(draft.Look+1);
+            photo.Text=photo.Photo==null ? "Add photo" : "View photo";
+            photo.AccessibleName=photo.Text+" for "+(draft.Enabled ? "Outfit "+(draft.Look+1) : "Lucia’s album");
             photo.Invalidate();
         }
 
@@ -234,12 +289,27 @@ namespace ViceVisorMods
             bool outfit=canEdit && draft.Enabled;
             Mark(mandy,draft.Enabled,canEdit);
             Mark(lucia,!draft.Enabled,canEdit);
-            for (int i=0;i<9;i++) Mark(slots[i],draft.Look==i,outfit);
+            Mark(all,!beachOnly,!busy);
+            Mark(beach,beachOnly,!busy);
+            for (int i=0;i<slots.Length;i++)
+            {
+                slots[i].Visible=!beachOnly;
+                Mark(slots[i],draft.Look==i,outfit && !beachOnly);
+                slots[i].AccessibleName+=" "+Outfits.Name(i);
+            }
+            for(int i=0;i<beachSlots.Length;i++)
+            {
+                int slot=Outfits.Beach[i];
+                var tile=beachSlots[i];
+                tile.Visible=beachOnly;
+                Mark(tile,draft.Look==slot,outfit && beachOnly);
+                tile.AccessibleName="Outfit "+(slot+1).ToString("00")+", "+tile.AccessibleName;
+            }
             Mark(wardrobe,draft.Wardrobe,outfit);
             Mark(clothes,draft.Wardrobe && draft.LuciaClothes,outfit && draft.Wardrobe);
             Mark(story,draft.SwapPlaces,outfit);
             shuffle.Enabled=outfit;
-            refresh.Enabled=photos.Enabled=photo.Enabled=source.Enabled=!busy;
+            categories.Enabled=refresh.Enabled=photos.Enabled=photo.Enabled=source.Enabled=!busy;
             bool quiet=!busy && !Dirty;
             update.Enabled=quiet && state.Can(Change.Update);
             repair.Enabled=quiet && state.Can(Change.Repair);
@@ -276,10 +346,14 @@ namespace ViceVisorMods
                     if (state.Ready) Note("The mod changed. Review your settings before playing.",true);
                     return;
                 }
-                ModStore.CheckPath(launcher);
-                using (Process.Start(new ProcessStartInfo(launcher) {
-                    WorkingDirectory=store.Runner,UseShellExecute=false,CreateNoWindow=true })) { }
-                Close();
+                if (!preview)
+                {
+                    ModStore.CheckPath(launcher);
+                    using (Process.Start(new ProcessStartInfo(launcher) {
+                        WorkingDirectory=store.Runner,UseShellExecute=false,CreateNoWindow=true })) { }
+                }
+                // Only the successful Play action closes the category picker.
+                DialogResult=DialogResult.OK;
             }
         }
 
@@ -375,10 +449,9 @@ namespace ViceVisorMods
             Mascot.Draw(g,20,3,56,face);
             Coast.Label(g,"VICE VISOR",79,17,22,Coast.C(0xC9357A),"Segoe UI Black",false,FontStyle.Italic);
             Coast.Label(g,"VICE VISOR",79,15,22,Coast.Light,"Segoe UI Black",false,FontStyle.Italic);
-            Coast.Label(g,"Mods Manager",244,18,18,Coast.Soft);
+            Coast.Label(g,"Characters",383,19,17,Coast.Soft);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(panorama,0,62,W,Coast.Height);
-            if (opening!=null) opening.Draw(g);
             Coast.Label(g,"C H A R A C T E R   S W A P     /     D E A T H W E A V E R",32,83,12.5f,Coast.Mint);
             bool issue=state.Problem!=null;
             Status(g,31,119,issue ? "Check files" : state.Installed ? "Installed" : "Not installed",
@@ -390,9 +463,11 @@ namespace ViceVisorMods
             Coast.Panel(g,24,270,610,361,16,Coast.Card,Coast.Line);
             Coast.Panel(g,653,270,362,361,16,Coast.Card,Coast.Line);
             Arcade.Stamp(g,Arcade.Shades,49,302,2);
-            Coast.Label(g,"Play as",92,291,21,Coast.Light);
-            Coast.Label(g,"Outfit "+(draft.Look+1).ToString("00"),49,349,19,Coast.Light);
-            Coast.Label(g,"/ 09",143,353,15,Coast.Soft,"Consolas");
+            Coast.Label(g,"Play as",92,282,21,Coast.Light);
+            string choice=!draft.Enabled ? "Lucia’s regular appearance" :
+                draft.Wardrobe && draft.LuciaClothes ? "Mandy in story clothing" :
+                (draft.Look+1).ToString("00")+"   /   "+Outfits.Name(draft.Look);
+            Coast.Label(g,choice,92,310,12.5f,Coast.Soft);
             Arcade.Stamp(g,Arcade.Cartridge,677,296,2);
             Coast.Label(g,"Installation",713,291,21,Coast.Light);
             using(var p=new Pen(Coast.Line))
@@ -430,6 +505,7 @@ namespace ViceVisorMods
                 tips.Dispose();
                 panorama.Dispose();
                 if (photo!=null && photo.Photo!=null) photo.Photo.Dispose();
+                foreach(var tile in beachSlots) if(tile!=null && tile.Photo!=null) tile.Photo.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -456,7 +532,7 @@ namespace ViceVisorMods
                 if (args.Length!=0) return 2;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new Manager(store));
+                Application.Run(new ModsHome(store));
                 return 0;
             }
             catch (Exception ex)

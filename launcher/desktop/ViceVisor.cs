@@ -35,14 +35,17 @@ internal static class ViceVisor
         if (!File.Exists(path)) throw new FileNotFoundException("Could not find " + path);
     }
 
-    private static ProcessStartInfo Plan()
+    private static ProcessStartInfo Plan(bool preview=false)
     {
         string config = Path.Combine(Home,"config.json");
-        string exe = Path.Combine(Runner,"vodka.exe");
+        string dir=preview ? Path.Combine(DesktopHome,"preview") : Runner;
+        string exe=Path.Combine(dir,"vodka.exe");
+        if(preview && ViceVisorMods.SourceChoice.ActiveEngine(dir,exe)==null)
+            throw new InvalidDataException("The local preview has changed. Rebuild the preview before starting it.");
         Require(config);
         Require(exe);
-        Require(Path.Combine(Runner,@"mods\ViceHook.dll"));
-        Require(Path.Combine(Runner,@"mods\ViceVisor.asi"));
+        Require(Path.Combine(dir,@"mods\ViceHook.dll"));
+        Require(Path.Combine(dir,@"mods\ViceVisor.asi"));
         Preferences settings = new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(config));
         if (settings==null || string.IsNullOrWhiteSpace(settings.GameExe))
             throw new InvalidDataException("Please set the game path in Americas Launcher.");
@@ -53,7 +56,7 @@ internal static class ViceVisor
             throw new InvalidDataException("Please check the game path in Americas Launcher.");
         Require(game);
         var plan = new ProcessStartInfo(exe, "run \"" + game + "\" --execute");
-        plan.WorkingDirectory = Runner;
+        plan.WorkingDirectory = dir;
         plan.UseShellExecute = false;
         plan.CreateNoWindow = true;
         plan.RedirectStandardOutput = true;
@@ -111,21 +114,22 @@ internal static class ViceVisor
     private static int Main(string[] args)
     {
         string action=args.Length==0 ? "" : args[0];
-        bool maintenance=args.Length!=0 && action!="--home";
-        if (args.Length>1 || (maintenance && action!="--check" && action!="--update" &&
+        bool preview=action=="--preview" || action=="--check-preview";
+        bool maintenance=args.Length!=0 && action!="--home" && action!="--preview";
+        if (args.Length>1 || (maintenance && action!="--check" && action!="--check-preview" && action!="--update" &&
             action!="--apply-pending" && action!="--rollback")) return 2;
         try {
             // Play in the dashboard starts the no-argument path. Only that
             // path should take the game lock and perform launch-time work.
             if (action=="--home") return ViceVisorMods.Home.ShowDashboard(DesktopHome);
-            if (action=="--check") {
-                var plan=Plan();
-                Updates.ForDesktop(Runner,DesktopHome,IsPlaying);
+            if (action=="--check" || action=="--check-preview") {
+                var plan=Plan(preview);
                 Console.WriteLine(plan.FileName);
                 Console.WriteLine(plan.Arguments);
                 Console.WriteLine(plan.WorkingDirectory);
                 Console.WriteLine(plan.EnvironmentVariables["LARP_DATA_DIR"]);
                 Console.WriteLine(plan.EnvironmentVariables["LARP_GAME_DIR"]);
+                Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
                 return 0;
             }
             bool first;
@@ -136,6 +140,9 @@ internal static class ViceVisor
                         "Vice Visor",MessageBoxButtons.OK,MessageBoxIcon.Information);
                     return 0;
                 }
+                // Both channels use the same launch mutex. A local build
+                // cannot consume a signed release or change its receipt.
+                if (preview) return Play(Plan(true));
                 var updater=Updates.ForDesktop(Runner,DesktopHome,IsPlaying);
                 updater.Recover();
                 if (action=="--rollback") {
@@ -145,7 +152,7 @@ internal static class ViceVisor
                 }
                 var plan=Plan();
                 try {
-                    Report(updater.Refresh(action!="--apply-pending"));
+                    Report(maintenance ? updater.Refresh(action!="--apply-pending") : updater.RefreshOnPlay());
                 } catch (Exception e) {
                     Report("Update unavailable. "+e.GetBaseException().Message);
                     if (updater.Interrupted) throw;
