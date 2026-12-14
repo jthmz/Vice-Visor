@@ -203,7 +203,7 @@ pub(super) fn show(s: &State) {
                         let (name,t,c)=PROFILES[i];
                         (name, format!("Traffic {t} / crowds {c}. Saves both together. Restore is available until you exit VODKA."))
                     }
-                    None=>("Custom","Your densities differ from the presets. Enter previews choices. Confirm to save both.".to_owned()),
+                    None=>("Custom","Your densities differ from the presets. {select} previews choices. Confirm to save both.".to_owned()),
                 };
                 ("Street profile", name.to_owned(), details, "choose")
             }

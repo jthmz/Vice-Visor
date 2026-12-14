@@ -65,10 +65,10 @@ fn example(page: &str, group: &str, theme: &str) -> Panel {
         ]
     } else {
         [
-            ("Vehicles", "140 models", "open"),
-            ("Civilian NPCs", "12 models", "open"),
+            ("Vehicles", "205 models", "open"),
+            ("Civilian NPCs", "36 models", "open"),
             ("Props", "12 models", "open"),
-            ("Wildlife", "10 models", "open"),
+            ("Wildlife", "32 models", "open"),
             ("Spawn favorites", "3 saved", "open"),
             ("Placement", "Ahead", "choose"),
             ("Distance", "5 m", "choose"),
@@ -294,5 +294,46 @@ fn supermoto_and_stripes_change_the_illustration_as_well_as_the_title() {
         panel.rows[1].spans.push(field(99, kit));
         assert_ne!(stock, lift(&panel));
         super::super::preview(&panel, true, &format!("f10-{code}"));
+    }
+}
+
+#[test]
+fn controller_prompts_follow_the_active_pad_and_preserve_the_keyboard_layout() {
+    let mut panel = example("Spawn", "Vehicles", "Coast");
+    // A vehicle in Spawn favorites exposes all four face buttons and both triggers.
+    let rides = example("Garage", "Sports & supercars", "Coast");
+    panel.rows[3..11].clone_from_slice(&rides.rows[3..11]);
+    panel.rows[1].spans[0].text = "Spawn / favorites".into();
+    panel.rows[18].spans[0].text = "Review placement or open the Garage studio to customize this vehicle.".into();
+    let legends = "A Review   B Back   Y Pin   RT Studio   LT Garage   LB/RB Tabs   X Spawn";
+    let frame = |p: &Panel| render(p, Look::menu(1)).unwrap().pixels;
+    let keys = frame(&panel);
+    let footer = panel.rows.last_mut().unwrap();
+    assert_eq!(Prompts::from_row(footer), Prompts::Keyboard);
+    footer.spans.push(Span { column: 110, text: "unknown".into(), tone: Tone::Dim });
+    assert_eq!(keys, frame(&panel));
+    let mut render_pad = |name: &str, expected| {
+        let footer = panel.rows.last_mut().unwrap();
+        footer.spans[0].text = legends.into();
+        footer.spans[1].text = name.into();
+        assert_eq!(Menu::from_panel(&panel).unwrap().prompts, expected);
+        super::super::preview(&panel, true, &format!("f10-{name}"));
+        frame(&panel)
+    };
+    let xbox = render_pad("xbox", Prompts::Xbox);
+    let ps = render_pad("playstation", Prompts::PlayStation);
+    let header = 86 * 952;
+    let footer = keys.len() - 54 * 952;
+    assert_ne!(xbox[..header], keys[..header]);
+    assert_ne!(xbox[..header], ps[..header]);
+    assert_ne!(xbox[footer..], ps[footer..]);
+    assert_eq!(xbox[header..footer], ps[header..footer]);
+    assert_eq!(Prompts::PlayStation.name("LB/RB"), "L1/R1");
+    assert_eq!(Prompts::PlayStation.name("RS"), "R3");
+    assert_eq!(Prompts::Xbox.name("LT"), "LT");
+    for button in ["A", "B", "X", "Y"] {
+        assert!(Prompts::PlayStation.face(button).is_some());
+        assert!(Prompts::Xbox.face(button).is_some());
+        assert!(Prompts::Keyboard.face(button).is_none());
     }
 }

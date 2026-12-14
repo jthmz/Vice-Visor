@@ -657,6 +657,17 @@ pub(super) fn act(s: &mut State, a: u32) {
         },
     }
 }
+pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
+    match b.garage.edit {
+        Some(Edit::Spawn) => "A Spawn   B Cancel",
+        Some(Edit::Delete) => "A Remove   B Cancel",
+        Some(Edit::Display | Edit::Clear) => "A Confirm   B Cancel",
+        Some(Edit::Remix(_)) => "Left/Right Reroll   A Apply   B Cancel",
+        Some(_) => "Left/Right Choose   A Confirm   B Cancel",
+        None => "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM",
+    }
+}
+
 pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => "Enter/A spawn    Esc/B cancel    F10 close",
@@ -707,9 +718,9 @@ pub(super) fn show(s: &State) {
                 0=>"Try a supermoto Manchez or Sanchez, mix finishes or send your favorite to a showroom bay.",
                 1=>"Pick three builds. Stand in a wide, empty lot and open your own walkable display. Take any car out for a drive.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
-                3=>"Preview six palettes with the arrows. Confirm to keep one on this PC.",
-                4=>"Save the vehicle you are driving and its supported parts. Press V on a vehicle in Spawn to start a different design.",
-                5=>"Edit your last successful spawn. Press Q in F10 to recall it directly while on foot.",
+                3=>"Preview six palettes with Left or Right. Confirm to keep one on this PC.",
+                4=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
+                5=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
             }.into();
         }
@@ -782,15 +793,15 @@ pub(super) fn show(s: &State) {
             }
             help=match g.edit{
                 Some(Edit::Spawn)=>format!("Spawn {}? {} / {} / {}. Stand on foot with room to spare. Confirm once more.",ride.model.name,SIDE[b.placement[0]],DISTANCE[b.placement[1]],SEAT[b.placement[2]]),
-                Some(Edit::Delete)=>"Remove this saved build? Enter or A confirms. Esc or B cancels.".into(),
+                Some(Edit::Delete)=>"Remove this saved build? {select} confirms. {back} cancels.".into(),
                 _=>match at{
                     0=>"Check placement and spawn this design. The picture previews your colors. The game supplies the vehicle.".into(),
                     1=>"Save this combination. The game chooses the remaining factory parts.".into(),
                     FINISH=>"Preview a complete color treatment. Confirm to apply it to this design. Power and headlights stay as set.".into(),
-                    RANDOM=>"Roll a new finish with the arrows. Confirm to keep it on this draft. Back cancels the preview.".into(),
+                    RANDOM=>"Roll a new finish with Left or Right. Confirm to keep it on this draft. Back cancels the preview.".into(),
                     ASSIGN=>g.assignment_help(),
                     BODY if ride.available_kit().is_some()=>format!(
-                        "Press Enter to switch between {} and factory trim for the next spawn. Keeps factory wheel positions.",
+                        "Press {{select}} to switch between {} and factory trim for the next spawn. Keeps factory wheel positions.",
                         ride.available_kit().unwrap()
                     ),
                     n if n == ride.remove_row()=>"Remove this design without touching a live vehicle.".into(),

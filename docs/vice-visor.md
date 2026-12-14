@@ -51,9 +51,26 @@ With the [story plugin](spawn.md#leonida-road-trips) installed, **Spawn → Leon
 
 This is a **manual stopwatch**. Menus and pauses count. Vice Visor waits for you to mark each point. The timer does not detect your position or change the scene. A slow button press can outweigh a small difference between laps. Use the frame-time data when judging smoothness.
 
+## Controller shortcuts
+
+In the **local preview**, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Release the button when the menu appears. Tap it again to close. During gameplay, a quick tap still opens the game's pause menu when you release the button.
+
+| While Vice Visor is open | Xbox | PlayStation |
+| --- | --- | --- |
+| Move between rows or change a value | D-pad or left stick | D-pad or left stick |
+| Switch tabs while browsing | LB / RB | L1 / R1 |
+| Select or confirm | A | Cross × |
+| Go back or cancel | B | Circle ○ |
+| Go to Spawn | X | Square □ |
+| Pin or unpin a model or setting | Y | Triangle △ |
+| Open Garage | LT | L2 |
+| Edit the highlighted vehicle in Spawn | RT | R2 |
+| Jump to RAM Assist | Click the right stick | R3 |
+| Cycle through compact stats, diagnostics and hidden | View | Create or Share |
+
 ## Make F10 yours
 
-Use **Left / Right** to switch pages while browsing, **Up / Down** to choose a row and **Enter** to edit or confirm. **Esc** backs out. On a controller use the shoulder buttons for pages, the D-pad to move, **A** to confirm and **B** to back out.
+Use **Left / Right** to switch pages while browsing, **Up / Down** to choose a row and **Enter** to edit or confirm. **Esc** backs out.
 
 | With F10 open | What it does |
 | --- | --- |

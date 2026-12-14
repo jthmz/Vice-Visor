@@ -305,6 +305,8 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Fo
 
 ## GTA 6 story mode menu and hotkeys
 
+**Playing on a controller?** In the local preview, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Tap the same button to close it. [See the controller shortcuts for Garage, Spawn and live stats](docs/vice-visor.md#controller-shortcuts).
+
 **285 models** across **205 vehicles** including **17 motorcycles**, **32 animals**, **36 civilian NPCs** and **12 props**. Use the [spawn catalog](docs/catalog.md) to find a ride, a Florida panther or a flamingo.
 
 **Animal Storm** · Open **F10 → Spawn → Wildlife**, then press **Up** from the first group. Try **Checkout crew** for a cat and a Chihuahua, or take **Bird parade** outdoors. Review the mix and confirm one timed wave. **Stop & clear** ends it early. [See the six mixes, timer and cleanup controls](docs/animal-storm.md). This feature needs the matching preview runner and story plugin. The pair appeared together in our outdoor test. Leave room around you for larger waves.

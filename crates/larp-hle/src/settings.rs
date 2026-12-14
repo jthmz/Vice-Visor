@@ -24,6 +24,7 @@
 
 mod file;
 mod menu;
+pub(crate) use menu::{PAD_CLOSE, PAD_STATS, input_devices};
 pub mod visor;
 
 use std::path::{Path, PathBuf};

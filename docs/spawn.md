@@ -10,9 +10,9 @@ Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** me
 
 Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.
 
-1. Press **F10**. The first page is **Spawn**. If you were on another page, press **S** or controller **X** with the menu open.
-2. Choose **Vehicles → Sports & supercars → Banshee**. Press **Enter** or controller **A** to open each row.
-3. Check the placement, distance and seat in the confirmation. Press **Enter** or **A** again to send a single request. **Esc** or **B** cancels. Holding the button cannot repeat the request.
+1. Press **F10** or, in the [local controller preview](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** for about **0.6 seconds**. If you're on another page, press **S**, Xbox **X** or PlayStation **Square** to open **Spawn**.
+2. Choose **Vehicles → Sports & supercars → Banshee**. Press **Enter**, **A** or **Cross** to open each row.
+3. Check the placement, distance and seat. Press the same button again to send one request. **Esc**, **B** or **Circle** cancels. Holding the button cannot repeat the request.
 4. Look at the result near the bottom of the panel. Close F10 and walk over to the car. If you prefer to get in automatically, change **After spawning a vehicle** to **Enter vehicle** before picking your next car.
 
 **No route, timer or RAM preset is required.** The game supplies all models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself. The plugin doesn't check for walls or traffic and won't erase nearby objects to make room.

@@ -1,4 +1,4 @@
-//! The settings menu over the game: toggled with F10, driven by a pad's
+//! The settings menu over the game: opened with F10 or a hold of Menu/Options, driven by a pad's
 //! d-pad or left stick, A and B and the shoulders, or by the keyboard's
 //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
 //! gives the buttons held at each of its polls). While it is open, and
@@ -8,6 +8,7 @@
 mod drive;
 mod fov;
 mod quick;
+mod prompts;
 mod routes;
 mod spawn;
 
@@ -64,6 +65,8 @@ const PAGE_COUNT: usize = 11;
 pub const GARAGE_KEY: u32 = 0x1_0000;
 pub const RECALL_KEY: u32 = 0x2_0000;
 pub const STUDIO_KEY: u32 = 0x4_0000;
+pub(crate) const PAD_CLOSE: u32 = 0x8_0000;
+pub(crate) const PAD_STATS: u32 = 0x10_0000;
 pub const PIN: u32 = 0x400;
 pub const QUICK_KEY: u32 = 0x800;
 pub const ROUTE_KEY: u32 = 0x1000;
@@ -130,6 +133,7 @@ struct Rebind {
 #[derive(Default)]
 pub(super) struct Menu {
     open: bool,
+    prompts: prompts::Device,
     page: usize,
     /// Per page: the option the cursor is on and the first one shown.
     cursor: [usize; PAGE_COUNT],
@@ -210,16 +214,49 @@ pub fn input(held: u32, anything: bool) -> bool {
 /// and `raw_vks` (currently held keyboard virtual keys for live key rebinding).
 /// Returns true if the title is to get no input from this poll.
 pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+    input_devices(held, 0, false, anything, raw_vks)
+}
+
+pub(crate) fn input_devices(keys: u32, pad: u32, ps: bool, anything: bool, raw_vks: &[u8]) -> bool {
+    let held = keys | pad;
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
         return false;
     };
 
     let captured = spawn::garage::capture(s);
+    let pressed = held & !s.menu.held;
+    s.menu.held = held;
+    // Do not switch glyphs just because a controller is connected or drifting.
+    if pressed & keys != 0 {
+        s.menu.prompts = prompts::Device::Keyboard;
+    } else if pressed & pad != 0 {
+        s.menu.prompts = if ps { prompts::Device::PlayStation } else { prompts::Device::Xbox };
+    }
+    // The close button must work even while a keyboard binding is listening.
+    if s.menu.open && pressed & (TOGGLE | PAD_CLOSE) != 0 {
+        close(s);
+        return true;
+    }
+    if s.menu.open && pressed & PAD_STATS != 0 {
+        show(s);
+        drop(guard);
+        overlay::perf::toggle();
+        return true;
+    }
     // While listening for a rebind, capture the next keyboard key or Mouse1..Mouse5 click.
     if s.menu.open
         && let Some(mut rb) = s.menu.rebind
     {
+        if pressed & pad & BACK != 0 {
+            mnk::set_capturing_rebind(false);
+            let _ = mnk::take_rebind_mouse_vk();
+            s.menu.rebind = None;
+            s.menu.rebind_swallow = true;
+            s.menu.note = Some("Rebind cancelled.".into());
+            show(s);
+            return true;
+        }
         if rb.wait_release {
             mnk::set_capturing_rebind(false);
             let _ = mnk::take_rebind_mouse_vk();
@@ -228,7 +265,6 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
                 s.menu.rebind = Some(rb);
                 mnk::set_capturing_rebind(true);
             }
-            s.menu.held = held;
             return true;
         }
         let is_modifier = |vk: u8| matches!(vk, 0x10..=0x12 | 0xA0..=0xA5);
@@ -239,7 +275,6 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             mnk::set_capturing_rebind(false);
             if vk == 0x79 /* VK_F10 */ {
                 close(s);
-                s.menu.held = held;
                 return true;
             }
             s.menu.rebind = None;
@@ -269,7 +304,6 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             }
             show(s);
         }
-        s.menu.held = held;
         return true;
     }
 
@@ -278,12 +312,9 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         if raw_vks.is_empty() && held == 0 {
             s.menu.rebind_swallow = false;
         }
-        s.menu.held = held;
         return true;
     }
 
-    let pressed = held & !s.menu.held;
-    s.menu.held = held;
     if pressed & FIRST_PERSON != 0
         && let Some(o) = s.opts.iter().position(|o| o.def.target == Target::FirstPerson)
     {
@@ -293,15 +324,11 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         }
     }
     if pressed & TOGGLE != 0 {
-        if s.menu.open {
-            close(s);
-        } else {
-            s.menu.open = true;
-            s.menu.swallow = false;
-            s.menu.sweep = Some(Instant::now());
-            s.menu.frame = 0;
-            show(s);
-        }
+        s.menu.open = true;
+        s.menu.swallow = false;
+        s.menu.sweep = Some(Instant::now());
+        s.menu.frame = 0;
+        show(s);
         return true;
     }
     if !s.menu.open {
@@ -313,6 +340,11 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     }
     let now = Instant::now();
     let mut act = pressed;
+    // Resting on a trigger or clicking the stick must not discard a preview.
+    // Let the player finish with A or B before accepting another pad shortcut.
+    if s.menu.spawn.busy() || s.menu.edit.is_some() {
+        act &= !(pad & (GARAGE_KEY | STUDIO_KEY | RAM_KEY | SPAWN_KEY));
+    }
     match s.menu.repeat {
         _ if pressed & DIRECTIONS != 0 => {
             let d = pressed & DIRECTIONS;
@@ -335,7 +367,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         if s.menu.open {
             show(s);
         }
-    } else if captured {
+    } else if captured || pressed & pad != 0 {
         show(s);
     } else if let Some(start) = s.menu.sweep
         && let frame = (now.saturating_duration_since(start).as_millis()/45).min(4) as u8
@@ -698,7 +730,7 @@ fn extra_panel(
         ]));
     }
     rows.push(rule());
-    let mut lines = wrap(help, usize::from(COLUMNS-2));
+    let mut lines = wrap(&s.menu.prompts.help(help), usize::from(COLUMNS-2));
     lines.resize(3, String::new());
     for line in lines { rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)])); }
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Dim)]));
@@ -711,7 +743,7 @@ fn extra_panel(
     } else {
         "Up/Down move   Left/Right page   Enter select   Home Favorites   S Spawn"
     };
-    rows.push(row(Band::Plain, vec![span(1, keys, Tone::Dim)]));
+    rows.push(prompts::footer(s, keys));
     spawn::garage::decorate(s, &mut rows[1].spans);
     overlay::show(Panel { columns: COLUMNS, rows });
 }
@@ -1102,7 +1134,7 @@ fn show_controls(s: &State) {
     } else {
         "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
     };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+    rows.push(prompts::footer(s, hints));
     spawn::garage::decorate(s, &mut rows[1].spans);
     overlay::show(Panel { columns: COLUMNS, rows });
 }
@@ -1133,15 +1165,15 @@ fn show(s: &mut State) {
     let mut rows = Vec::new();
     rows.push(title_bar(page));
     let about_page = match page {
-        QUICK if list.is_empty() => "Use F or pad Y on a Performance or Labs row.",
-        QUICK => "Pinned settings. F or pad Y removes the selected pin.",
+        QUICK if list.is_empty() => "Use {pin} on a Performance or Labs row.",
+        QUICK => "Pinned settings. {pin} removes the selected pin.",
         0 => "Performance and picture settings",
-        _ => "Untested on this host. F or pad Y pins a setting.",
+        _ => "Untested on this host. {pin} pins a setting.",
     };
     rows.push(row(
         Band::Plain,
         vec![
-            span(1, about_page, Tone::Dim),
+            span(1, s.menu.prompts.help(about_page), Tone::Dim),
             span(WHEN_AT + 6, format!("{}/{}", (at + 1).min(list.len()), list.len()), Tone::Dim),
         ],
     ));
@@ -1262,7 +1294,7 @@ fn show(s: &mut State) {
     } else {
         "Up/Down move   Left/Right page   A/Enter edit   F/Y pin   R RAM assist   Esc close"
     };
-    rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+    rows.push(prompts::footer(s, hints));
     spawn::garage::decorate(s, &mut rows[1].spans);
     overlay::show(Panel {
         columns: COLUMNS,

@@ -6,10 +6,12 @@ mod glow;
 mod icons;
 mod midnight;
 mod motors;
+mod prompts;
 mod style;
 #[cfg(test)]
 mod tests;
 use style::{Style, Subject};
+use prompts::Prompts;
 mod monitor;
 
 use super::{Band, Look, Panel, Picture, Row, Span, Tone, blend, palette, size, tone};
@@ -51,6 +53,7 @@ pub(super) struct Menu<'a> {
     rows: &'a [Row],
     details: &'a [Row],
     keys: &'a str,
+    prompts: Prompts,
 }
 
 impl<'a> Menu<'a> {
@@ -68,13 +71,14 @@ impl<'a> Menu<'a> {
             .rposition(|r| !r.spans.is_empty())
             .map_or(0, |n| n + 1);
         let details = parts.next()?;
-        let keys = first(parts.next()?.first()?);
+        let footer = parts.next()?.first()?;
         Some(Self {
             tabs: &nav.spans,
             intro,
             rows: &rows[..count],
             details,
-            keys,
+            keys: first(footer),
+            prompts: Prompts::from_row(footer),
         })
     }
 
@@ -111,11 +115,7 @@ impl<'a> Menu<'a> {
         c.glow(96, 31, 172, 22, 11, 24, style.wordmark(), 0.15);
         c.text("VICE", 92, 13, 77, 58, 31, 900, [248, 250, 255], LEFT);
         c.text("VISOR", 168, 13, 108, 58, 31, 900, style.wordmark(), LEFT);
-        for (x, key, label) in [(698, "F9", "Live stats"), (842, "F10", "Close")] {
-            art::cap(c, style, x, 28, 42, 27, [58, 62, 104]);
-            c.text(key, x, 28, 42, 27, 15, 700, [234, 238, 255], CENTER);
-            c.text(label, x + 51, 29, 86, 28, 16, 600, [223, 229, 248], LEFT);
-        }
+        self.prompts.header(c, style);
         c.fill(
             0,
             86,
@@ -179,7 +179,11 @@ impl<'a> Menu<'a> {
                 CENTER,
             );
             c.text(
-                "Press P, highlight a setting and press F to pin it.",
+                match self.prompts {
+                    Prompts::Keyboard => "Press P, highlight a setting and press F to pin it.",
+                    Prompts::Xbox => "Highlight a Performance setting and press Y to pin it.",
+                    Prompts::PlayStation => "Highlight a Performance setting and press Triangle to pin it.",
+                },
                 42,
                 274,
                 534,
@@ -212,7 +216,11 @@ impl<'a> Menu<'a> {
             color = tone(r.spans[0].tone);
         }
         if status.is_empty() {
-            status = "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark".into();
+            status = match self.prompts {
+                Prompts::Keyboard => "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark",
+                Prompts::Xbox => "D-pad or left stick to move     /     LB and RB to switch tabs     /     Hold Menu in game to reopen",
+                Prompts::PlayStation => "D-pad or left stick to move     /     L1 and R1 to switch tabs     /     Hold Options in game to reopen",
+            }.into();
         }
         let dot = if status.ends_with("/ connected") {
             p.accent
@@ -233,7 +241,7 @@ impl<'a> Menu<'a> {
             blend(p.bg_elevated, p.fg, 0.03),
             blend(p.bg_elevated, p.bg, 0.6),
         );
-        keys(c, style, self.keys, footer + 11);
+        keys(c, style, self.prompts, self.keys, footer + 11);
         // One thin neon frame holds the whole menu together.
         c.ring(1, 1, 950, h - 2, 0, style.wordmark(), style.dusk);
     }
@@ -620,7 +628,11 @@ impl<'a> Menu<'a> {
             art::card(c, style, 642, 404, 272, 114, 8, p.surface);
             c.text("FILE CACHE", 657, 413, 140, 22, 13, 700, p.accent, LEFT);
             c.text(
-                "F9   Live stats",
+                match self.prompts {
+                    Prompts::Keyboard => "F9   Live stats",
+                    Prompts::Xbox => "View   Live stats",
+                    Prompts::PlayStation => "Create   Live stats",
+                },
                 781,
                 413,
                 117,
@@ -683,13 +695,14 @@ impl<'a> Menu<'a> {
     }
 }
 
-fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
+fn keys(c: &mut Canvas, style: Style, prompts: Prompts, keys: &str, y: i32) {
     let p = style.p;
     let groups: Vec<_> = keys
         .split("  ")
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.split_once(' ').unwrap_or((s, "")))
+        .map(|(k, label)| (prompts.name(k), label))
         .collect();
     let slots = (groups.len() as i32 - 1).max(1);
     for font in (13..=15).rev() {
@@ -697,7 +710,7 @@ fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
             .iter()
             .map(|(k, label)| {
                 (
-                    c.measure(k, font - 1, 700) + 20,
+                    if prompts.face(k).is_some() { 30 } else { c.measure(k, font - 1, 700) + 20 },
                     c.measure(label, font, 600) + 5,
                 )
             })
@@ -708,9 +721,16 @@ fn keys(c: &mut Canvas, style: Style, keys: &str, y: i32) {
         }
         let gap = (free / slots).clamp(4, 20);
         let mut x = 23;
+        if prompts != Prompts::Keyboard {
+            x += (free - gap * (groups.len() as i32 - 1)).max(0) / 2;
+        }
         for (&(key, desc), (w, text)) in groups.iter().zip(widths) {
-            art::cap(c, style, x, y, w, 29, p.surface_hover);
-            c.text(key, x, y, w, 29, font - 1, 700, p.fg, CENTER);
+            if let Some(color) = prompts.face(key) {
+                prompts.badge(c, key, color, x, y);
+            } else {
+                art::cap(c, style, x, y, w, 29, p.surface_hover);
+                c.text(key, x, y, w, 29, font - 1, 700, p.fg, CENTER);
+            }
             c.text(desc, x + w + 8, y, text, 30, font, 600, p.fg_muted, LEFT);
             x += w + text + 8 + gap;
         }

@@ -403,7 +403,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                         Some(false) => "Off",
                         None => "Waiting",
                     }.into(),
-                    help: "Press Enter or A to toggle damage protection. It turns off when you change characters or restart.",
+                    help: "Press {select} to toggle damage protection. It turns off when you change characters or restart.",
                     action: Action::GodMode,
                 },
                 choice("Restore health", 33, &["Restore health"],
@@ -427,7 +427,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     action: Action::Option(39, &["Fill all reserves"]),
                 },
                 choice("Weapon sets", 38, SET_NAMES,
-                    "Preview a three-item set with Enter or A. Use Left or Right to browse. Confirm again to add missing items to this character."),
+                    "Preview a three-item set with {select}. Use Left or Right to browse. Confirm again to add missing items to this character."),
             ]
             .into_iter()
             .chain(lead_rows())
@@ -445,13 +445,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 (4, "Wildlife"),
             ] {
                 rows.push(Item{name,value:format!("{} models",MODELS.iter().filter(|m|m.kind==kind).count()),help:match kind {
-                    1=>"Choose a vehicle, then confirm placement. Press V on a model to customize it in the Garage.",
+                    1=>"Choose a vehicle, then confirm placement. Press {studio} on a model to customize it in the Garage.",
                     4=>"Pick one animal or roll a surprise. Open Wildlife and press Up for Animal Storm, a timed group with a shop floor option.",
                     _=>"Choose a category and model. Stand on foot in a clear area and confirm placement."
                 },action:Action::Open(Shelf::Groups(kind))});
             }
             rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
-            rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use F or controller Y on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
+            rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use {pin} on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
             for (i,(name,options,help)) in [
                 ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
                 ("Distance",DISTANCE,"Leave enough room. The game places a model at this offset without checking for obstacles."),
@@ -486,7 +486,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             scene.value = format!("{:02}:00 / {}", trip.hour, WEATHER[trip.weather as usize]);
             rows.push(scene);
             for m in trip.models() {
-                rows.push(Item{name:m.name,value:m.group.into(),help:"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite.",action:Action::Model(m)});
+                rows.push(Item{name:m.name,value:m.group.into(),help:"{select} reviews placement. Press again to spawn. {pin} toggles a favorite.",action:Action::Model(m)});
             }
         }
         Shelf::Groups(k) => {
@@ -494,7 +494,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 .chunk_by(|x, y| x.kind == y.kind && x.group == y.group)
                 .filter(|g| g[0].kind == k)
             {
-                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use F or controller Y on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
+                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use {pin} on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
             }
             if k == 4 {
                 rows.push(Item {
@@ -522,16 +522,16 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     continue;
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
-                    1=>"Review placement with Enter or A. V opens this vehicle in the Garage studio. F or Y saves a favorite.",
+                    1=>"Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite.",
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
-                    _=>"Enter or A reviews placement. Press again to spawn. F or controller Y toggles a favorite."
+                    _=>"{select} reviews placement. Press again to spawn. {pin} toggles a favorite."
                 },action:Action::Model(m)});
             }
             if let Shelf::Models(2, _) = b.shelf {
                 rows.insert(0, Item {
                     name: "Shuffle look",
                     value: b.confirm.map_or("Random preset", |m| m.name).into(),
-                    help: "Preview one random civilian in this group. Enter or A confirms the spawn. Back out and pick again for a different look.",
+                    help: "Preview one random civilian in this group. {select} confirms the spawn. Back out and pick again for a different look.",
                     action: Action::ShuffleCivilian,
                 });
             }
@@ -539,7 +539,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 rows.push(Item {
                     name: "Browse models",
                     value: "Empty".into(),
-                    help: "Choose a model and press F or controller Y to save it here.",
+                    help: "Choose a model and press {pin} to save it here.",
                     action: Action::Back,
                 });
             }
@@ -705,6 +705,26 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
 }
 
+pub(super) fn pad_keys(s: &State) -> &'static str {
+    let b = &s.menu.spawn;
+    if b.confirm.is_some() {
+        return "A Spawn   B Cancel";
+    }
+    if b.choice.is_some() {
+        return "Left/Right Choose   A Confirm   B Cancel";
+    }
+    if s.menu.page == SPAWN
+        && let Some(Item { action: Action::Model(m), .. }) = items(b, SPAWN).get(s.menu.cursor[SPAWN])
+    {
+        return if m.kind == 1 {
+            "A Review   B Back   Y Pin   RT Studio   LT Garage   LB/RB Tabs   X Spawn"
+        } else {
+            "A Review   B Back   Y Pin   LT Garage   LB/RB Tabs   X Spawn   RS RAM"
+        };
+    }
+    "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM"
+}
+
 pub(super) fn keys(b: &Browser) -> &'static str {
     if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
@@ -751,7 +771,7 @@ pub(super) fn show(s: &State) {
             "Stay on foot"
         };
         format!(
-            "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press Enter or A to confirm.",
+            "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press {{select}} to confirm.",
             m.name, SIDE[side], DISTANCE[dist], after
         )
     } else if page == SPAWN && b.shelf == Shelf::Storm {
