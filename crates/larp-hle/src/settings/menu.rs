@@ -67,6 +67,7 @@ pub const RECALL_KEY: u32 = 0x2_0000;
 pub const STUDIO_KEY: u32 = 0x4_0000;
 pub(crate) const PAD_CLOSE: u32 = 0x8_0000;
 pub(crate) const PAD_STATS: u32 = 0x10_0000;
+pub(crate) const PAD_FOV: u32 = 0x20_0000;
 pub const PIN: u32 = 0x400;
 pub const QUICK_KEY: u32 = 0x800;
 pub const ROUTE_KEY: u32 = 0x1000;
@@ -343,7 +344,7 @@ pub(crate) fn input_devices(keys: u32, pad: u32, ps: bool, anything: bool, raw_v
     // Resting on a trigger or clicking the stick must not discard a preview.
     // Let the player finish with A or B before accepting another pad shortcut.
     if s.menu.spawn.busy() || s.menu.edit.is_some() {
-        act &= !(pad & (GARAGE_KEY | STUDIO_KEY | RAM_KEY | SPAWN_KEY));
+        act &= !(pad & (GARAGE_KEY | STUDIO_KEY | RAM_KEY | SPAWN_KEY | PAD_FOV));
     }
     match s.menu.repeat {
         _ if pressed & DIRECTIONS != 0 => {
@@ -759,12 +760,20 @@ fn act_on(s: &mut State, act: u32) {
         if !s.menu.spawn.busy() {spawn::garage::recall(s);}
         return;
     }
-    if s.menu.edit.is_none() && act & RAM_KEY != 0 {
-        if let Some(row) = on_page(s, 0).iter().position(|&o| s.opts[o].def.target == Target::RamAssist) {
+    if s.menu.edit.is_none() && act & (RAM_KEY | PAD_FOV) != 0 {
+        let camera = act & PAD_FOV != 0;
+        let target = if camera { Target::FirstPersonFov } else { Target::RamAssist };
+        if let Some(row) = on_page(s, 0).iter().position(|&o| s.opts[o].def.target == target) {
             s.menu.spawn.cancel();
             s.menu.page = 0;
             s.menu.cursor[0] = row;
             scroll(s);
+            if camera {
+                // Enter the existing slider so preview, cancel, save and locks
+                // match the Drive page. A pressed-in stick may also tilt.
+                s.menu.repeat = None;
+                act_on_standard(s, CONFIRM);
+            }
         }
         return;
     }

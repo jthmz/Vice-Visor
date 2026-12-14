@@ -13,6 +13,7 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
             ])
             .env(CHILD, "1")
             .env_remove("LARP_RAM_ASSIST")
+            .env_remove("LARP_FIRST_PERSON_FOV")
             .output()
             .unwrap();
         assert!(
@@ -51,7 +52,7 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
     tap(CONFIRM, true);
     assert_eq!(legend()[1].text, "playstation");
     assert_eq!(legend()[0].text, "A Spawn   B Cancel");
-    for shortcut in [GARAGE_KEY, STUDIO_KEY, RAM_KEY, SPAWN_KEY] {
+    for shortcut in [GARAGE_KEY, STUDIO_KEY, RAM_KEY, SPAWN_KEY, PAD_FOV] {
         tap(shortcut, true);
         assert!(state().as_ref().unwrap().menu.spawn.busy());
         assert_eq!(page(), SPAWN);
@@ -86,6 +87,29 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
     assert_eq!(legend().len(), 1);
     tap(GARAGE_KEY, false);
     assert_eq!(legend()[1].text, "xbox");
+
+    // A stick click opens the actual slider, preserving its preview and cancel.
+    tap(PAD_FOV, false);
+    assert_eq!(page(), 0);
+    {
+        let g = state();
+        let s = g.as_ref().unwrap();
+        assert_eq!(
+            s.opts[on_page(s, 0)[s.menu.cursor[0]]].def.target,
+            Target::FirstPersonFov
+        );
+        assert!(s.menu.edit.is_some());
+    }
+    assert!(legend()[0].text.contains("Adjust"));
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("pad-fov");
+    tap(RIGHT, false);
+    assert!(crate::settings::first_person_fov().is_some());
+    tap(PAD_FOV, true);
+    assert!(state().as_ref().unwrap().menu.edit.is_some());
+    tap(BACK, true);
+    assert_eq!(crate::settings::first_person_fov(), None);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
     // Never require a keyboard to escape the keyboard-binding page.
     let rebind = || {

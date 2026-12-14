@@ -233,8 +233,8 @@ impl<'a> Menu<'a> {
         if status.is_empty() {
             status = match self.prompts {
                 Prompts::Keyboard => "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark",
-                Prompts::Xbox => "D-pad or left stick to move     /     LB and RB to switch tabs     /     Hold Menu in game to reopen",
-                Prompts::PlayStation => "D-pad or left stick to move     /     L1 and R1 to switch tabs     /     Hold Options in game to reopen",
+                Prompts::Xbox => "LB / RB   Tabs     •     Click LS   First-person FOV     •     In game, hold View for first person",
+                Prompts::PlayStation => "L1 / R1   Tabs     •     L3   First-person FOV     •     In game, hold Create for first person",
             }.into();
         }
         let dot = if status.ends_with("/ connected") {

@@ -5,7 +5,7 @@ use super::*;
 
 #[rustfmt::skip]
 pub(super) const CUSTOMS: &[Special] = &[
-    Special("Violet Hour", "italirsx", [7,8,6,3,7], "Pure Violet over hot pink. Purple glass, race rims and a bright pool of pink light."),
+    Special("Violet Hour", "italirsx", [7,8,6,3,7], "Pure Violet with deep pink accents. Purple glass, race rims and hot pink underglow."),
     Special("Biscayne Blue", "comet7", [6,1,5,1,3], "Harbor Blue with pearl-grey trim, split rims and cool blue neon."),
     Special("Sun King", "coquette4", [3,5,4,2,6], "Racing yellow over midnight blue. Dark glass and white light along the floor."),
     Special("Radio Crush", "cheetah2", [8,6,5,3,1], "Pink bodywork with blue accents. Classic Six rims and cyan glass lean into the 1990s."),

@@ -187,6 +187,7 @@ const HOURS: &[&str] = &[
 const PLACE: u32 = 100;
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
+const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const NOW: u32 = 400;
 const LEAD_MISSING: &str = "Check native mods, mandy-love.asi and protagonist-swap.ini.";
 const LEAD_CHANGED: &str = "Mandy Love settings changed. Reopen the choice to try again.";
@@ -253,6 +254,7 @@ enum Action {
     StopStorm,
     Model(Model),
     Option(u32, &'static [&'static str]),
+    Unavailable,
     Drive,
     Back,
 }
@@ -282,9 +284,31 @@ fn choice(
     }
 }
 
-// Three lines of the Mandy Love mod's settings, shown as they are on disk.
+fn beachwear(now: Option<lead::Lead>) -> Item {
+    let (value, action, help) = match now.map(lead::Lead::beach) {
+        None => ("Not installed", Action::Unavailable, LEAD_MISSING),
+        Some(Err(reason)) => (
+            reason,
+            Action::Unavailable,
+            "Set Play Lucia as to Mandy and Mandy wears to Her own outfit. Beachwear never changes these settings.",
+        ),
+        Some(Ok(pick)) => (
+            pick.map_or("Outside beachwear", |i| lead::BEACHWEAR[i]),
+            Action::Option(BEACHWEAR, lead::BEACHWEAR),
+            "02 Leopard bikini, 05 Red wrap + shorts or 08 Pink bikini top + shorts. Browse with Left or Right. Confirm to save only the outfit number.",
+        ),
+    };
+    Item {
+        name: "Beachwear",
+        value: value.into(),
+        help,
+        action,
+    }
+}
+
+// The last two shortcuts share the ordinary outfit setting.
 fn lead_rows() -> Vec<Item> {
-    let now = lead_file().map(|(_, text)| lead::parse(&text).picks);
+    let now = lead_file().map(|(_, text)| lead::parse(&text));
     [
         ("Play Lucia as", lead::PLAY, "Needs the separate Mandy Love mod, enabled under Mods. Mandy takes Lucia's place in play, missions and cutscenes. Jason stays Jason. Voices do not change."),
         ("Mandy's outfit", lead::LOOKS, "One of Mandy's nine own outfits. She wears it when the game's wardrobe is off in the mod's settings, or when Mandy wears her own outfit."),
@@ -294,7 +318,7 @@ fn lead_rows() -> Vec<Item> {
     .enumerate()
     .map(|(row, (name, options, help))| {
         let mut item = choice(name, LEAD + row as u32, options, help);
-        item.value = now.map_or("Not installed", |picks| options[picks[row]]).into();
+        item.value = now.map_or("Not installed", |lead| options[lead.picks[row]]).into();
         item
     })
     .chain([Item {
@@ -303,6 +327,7 @@ fn lead_rows() -> Vec<Item> {
         help: "Roll another preset and confirm to save. Needs Mandy Love with Her own outfit selected. Leaves your wardrobe settings alone.",
         action: Action::Option(LEAD + 3, lead::LOOKS),
     }])
+    .chain([beachwear(now)])
     .collect()
 }
 
@@ -595,6 +620,9 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     if let Some(i) = b.choice {
         let Action::Option(op, values) = row.action else {
+            if b.lead_edit.is_some() && a & BACK == 0 {
+                s.menu.note = Some(LEAD_CHANGED.into());
+            }
             b.cancel();
             return;
         };
@@ -675,13 +703,22 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         Action::Movies => garage::movies(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
+        Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
             Some(file) => {
-                let picks = lead::parse(&file.1).picks;
-                b.choice = if op == LEAD + 3 {
-                    shuffled(lead::LOOKS.len(), Some(picks[1]))
+                let lead = lead::parse(&file.1);
+                b.choice = if op == BEACHWEAR {
+                    match lead.beach() {
+                        Ok(index) => Some(index.unwrap_or(0)),
+                        Err(reason) => {
+                            s.menu.note = Some(reason.into());
+                            return;
+                        }
+                    }
+                } else if op == LEAD + 3 {
+                    shuffled(lead::LOOKS.len(), Some(lead.picks[1]))
                 } else {
-                    Some(picks[(op - LEAD) as usize])
+                    Some(lead.picks[(op - LEAD) as usize])
                 };
                 b.lead_edit = Some(file);
             }
@@ -812,6 +849,7 @@ pub(super) fn show(s: &State) {
                 Action::StopStorm => "stop",
                 Action::Option(storm::START, _) => "review",
                 Action::Option(..) => "choose",
+                Action::Unavailable => "off",
                 _ => "open",
             };
             (label, value, tag)

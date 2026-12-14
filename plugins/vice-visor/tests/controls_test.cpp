@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 // Remain effective with NDEBUG, including in a release build.
@@ -38,6 +39,10 @@ struct Scene {
     uint32_t part = 0;
     uint64_t model = 0;
     bool can_read_model = true;
+    bool can_read_slots = true, can_read_rgb = true;
+    int part_reads = 0, rgb_reads = 0;
+    std::vector<uint32_t> installed;
+    std::vector<std::string> logs;
     Hash weather = 0;
     std::vector<Rate> rates;
     std::vector<uint32_t> parts;
@@ -56,8 +61,8 @@ struct Scene {
 using fake::scene;
 
 namespace ENTITY {
-bool DOES_ENTITY_EXIST(Entity e) { ++scene.calls; return e.valid() && e != scene.deleted; }
-bool IS_ENTITY_A_VEHICLE(Entity e) { ++scene.calls; return scene.is_vehicle && e.valid() && e != scene.deleted; }
+int DOES_ENTITY_EXIST(Entity e) { ++scene.calls; return e.valid() && e != scene.deleted; }
+int IS_ENTITY_A_VEHICLE(Entity e) { ++scene.calls; return scene.is_vehicle && e.valid() && e != scene.deleted; }
 }
 namespace PED {
 Vehicle GET_VEHICLE_PED_IS_USING(Ped p, bool last) {
@@ -79,7 +84,11 @@ void SET_VEHICLE_FIXED(Vehicle v) { scene.check_car(v); scene.fixed = true; }
 void SET_VEHICLE_BODY_HEALTH(Vehicle v, float h) { scene.check_car(v); scene.body = h; }
 void SET_VEHICLE_ENGINE_HEALTH(Vehicle v, float h) { scene.check_car(v); scene.engine = h; }
 void SET_VEHICLE_PETROL_TANK_HEALTH(Vehicle v, float h) { scene.check_car(v); scene.tank = h; }
-void SET_VEHICLE_DIRT_LEVEL(Vehicle v, float d) { scene.check_car(v); scene.washed = (d == 0); }
+void SET_VEHICLE_DIRT_LEVEL(Vehicle v, float d) {
+    if (v == scene.parked) CHECK(v.valid() && v != scene.deleted);
+    else scene.check_car(v);
+    scene.washed = (d == 0);
+}
 void SET_VEHICLE_LIGHTS(Vehicle v, int state) { scene.check_car(v); scene.lights = state; }
 void SET_VEHICLE_CHEAT_POWER_INCREASE(Vehicle v, float rate) {
     // Returning the previous car to normal after exiting is allowed.
@@ -97,18 +106,46 @@ bool addVehiclePart(Vehicle v, uint32_t id) {
     return scene.allow_parts;
 }
 int getVehicleParts(Vehicle v, uint32_t* out, int cap) {
-    scene.check_car(v); CHECK(cap > 0);
+    if (v == scene.parked) CHECK(v.valid() && v != scene.deleted);
+    else scene.check_car(v);
+    ++scene.part_reads;
+    CHECK(cap > 0);
+    if (!scene.installed.empty()) {
+        const auto n = static_cast<int>(scene.installed.size());
+        for (int i = 0; i < n && i < cap; ++i) out[i] = scene.installed[i];
+        return n;
+    }
     out[0] = scene.part;
     return scene.count;
 }
+void logLine(const char* text) { scene.logs.emplace_back(text); }
 bool nativeExists(uint64_t hash) {
+    if (hash == 0xAC7E989CA0303B7Aull) return scene.can_read_slots;
+    if (hash == 0xCC9674C536710C5Cull) return scene.can_read_rgb;
     CHECK(hash == 0x6DEF2C9A2589560Cull);
     return scene.can_read_model;
 }
 namespace vh {
 template<class T> T invoke(uint64_t hash, Vehicle car) {
-    CHECK(nativeExists(hash) && car == scene.ride);
+    CHECK(nativeExists(hash) && (car == scene.ride || car == scene.parked));
     return static_cast<T>(scene.model);
+}
+template<class T> T invoke(uint64_t hash, uint32_t item) {
+    CHECK(hash == 0xAC7E989CA0303B7Aull && nativeExists(hash));
+    switch (item) {
+    case 10: case 11: return 0xFDB508CB;
+    case 20: return 0x96853611;
+    case 0x1E999670: return 0x6111A819;
+    case 0x1B03E709: return 0x0EE0D415;
+    case 0xD129E425: return 0x805D8F10;
+    default: return 0;
+    }
+}
+template<class T> T invoke(uint64_t hash, uint32_t item, int32_t* r, int32_t* g, int32_t* b) {
+    CHECK(hash == 0xCC9674C536710C5Cull && nativeExists(hash));
+    ++scene.rgb_reads;
+    *r = 31; *g = 89; *b = item == 20 ? 290 : 211;
+    return true;
 }
 }
 namespace CLOCK {
@@ -181,7 +218,7 @@ void garage() {
     scene.count = 1;
     CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x92308469u);
     CHECK(c.restore(joe, car, style));
-    CHECK(scene.lights == 3 && scene.part == 0x7A98FF1A);
+    CHECK(scene.lights == 3 && scene.part == 0x1B03E709 && !scene.washed);
     scene.last_rate(coupe, 5.f);
     scene.count = 513;
     CHECK(c.capture(joe, car, style) == 10);
@@ -214,7 +251,11 @@ void model_trim() {
     CHECK(!c.restore(joe, coupe, kit) && scene.parts.empty());
     scene.can_read_model = true;
     CHECK(c.restore(joe, coupe, 0x9a307121u));
-    CHECK(scene.parts.size() == 10 && scene.parts[5] == 0xD129E425 && scene.parts[6] == 0x9EF04B6F);
+    const std::vector<uint32_t> expected = {
+        0xD129E425, 0x9EF04B6F, 0xEBB33006, 0x9D331A30, 0x11B61978,
+        0x616A4F6A, 0x6B5C3311, 0x568675D0, 0x1E999670, 0x1B03E709
+    };
+    CHECK(scene.parts == expected);
     CHECK(scene.lights == 3 && c.power_multiplier() == 5);
     CHECK(c.apply(14, 0, joe) == 1 && scene.lights == 0);
     Vehicle v{};
@@ -230,6 +271,60 @@ void model_trim() {
     scene.allow_parts = false;
     CHECK(!c.restore(joe, coupe, kit));
     CHECK(c.capture(joe, v, style) == 1 && !(style & kit));
+}
+
+void paint_readback() {
+    constexpr uint64_t elegy = 0xD3A19CECE719C563ull;
+    Controls c;
+    scene = {};
+    scene.parked = coupe;
+    scene.model = elegy;
+    CHECK(!c.restore(joe, coupe, 1, 40, elegy ^ (1ull << 32)));
+    CHECK(scene.parts.empty() && !scene.washed);
+    CHECK(c.restore(joe, coupe, 0x98000001u, 41, elegy));
+    CHECK(scene.washed && scene.logs.empty() && scene.part_reads == 0 && !c.active());
+    // The next frame can report components, including colors the catalog
+    // did not identify. Numeric RGB must never be guessed or clamped.
+    scene.installed = {10, 20, 0x1E999670, 0x1B03E709, 0xD129E425};
+    c.tick(joe);
+    CHECK(scene.part_reads == 1 && scene.rgb_reads == 2 && scene.logs.size() == 3);
+    CHECK(scene.logs[0].find("paint 41 / model D3A19CECE719C563") != std::string::npos);
+    CHECK(scene.logs[1].find("primary 0000000A RGB(31,89,211)") != std::string::npos);
+    CHECK(scene.logs[1].find("secondary 00000014 RGB unavailable") != std::string::npos);
+    CHECK(scene.logs[2].find("1E999670, 1B03E709") != std::string::npos);
+    CHECK(scene.logs[2].find("D129E425 (Twin Stripe)") != std::string::npos);
+    const int calls = scene.calls;
+    c.tick(joe);
+    CHECK(scene.calls == calls && scene.logs.size() == 3 && scene.part_reads == 1);
+
+    scene.can_read_rgb = false;
+    scene.installed.push_back(11);
+    CHECK(c.restore(joe, coupe, 1, 42, elegy));
+    c.tick(joe);
+    CHECK(scene.logs[4].find("primary multiple") != std::string::npos && scene.rgb_reads == 2);
+    scene.allow_parts = false;
+    scene.washed = false;
+    CHECK(!c.restore(joe, coupe, 1, 43, elegy) && !scene.washed);
+    c.tick(joe);
+    CHECK(scene.logs[6].find("fit partial / wash skipped") != std::string::npos);
+
+    // Missing SDK capabilities, a changed player, or a recycled entity
+    // cannot redirect a lookup to a different car or trigger another write.
+    for (int i = 0; i < 5; ++i) {
+        scene = {};
+        scene.ride = coupe;
+        scene.model = elegy;
+        scene.can_read_model = i != 0;
+        scene.can_read_slots = i != 1;
+        CHECK(c.restore(joe, coupe, 1, 44, elegy));
+        CHECK(scene.washed == (i != 0));
+        if (i == 2) scene.model ^= (1ull << 32);
+        if (i == 3) { scene.deleted = coupe; scene.ride = van; }
+        if (i == 4) scene.player = other;
+        c.tick(scene.player);
+        CHECK(scene.part_reads == 0 && scene.parts.size() == 1 && scene.logs.size() == 1);
+        CHECK(scene.logs[0].find("inspection unavailable") != std::string::npos);
+    }
 }
 
 void factory_wheel_positions() {
@@ -255,7 +350,7 @@ void factory_wheel_positions() {
     CHECK(!c.restore(joe, coupe, 15u << 16));
     // A saved position plus a rim and paint still applies both safe parts.
     CHECK(c.restore(joe, coupe, 0x000E7001u));
-    CHECK(scene.parts.size() == 2 && scene.parts[0] == 0x1E999670u && scene.parts[1] == 0x568675D0u);
+    CHECK(scene.parts.size() == 2 && scene.parts[0] == 0x568675D0u && scene.parts[1] == 0x1E999670u);
     CHECK(c.apply(17, 7, joe) == 1 && scene.parts.back() == 0x7A98FF1Au);
 }
 
@@ -470,6 +565,7 @@ int main() {
     reject_bad_commands();
     garage();
     model_trim();
+    paint_readback();
     factory_wheel_positions();
     parked_power();
     bound_power_to_live_rides();
@@ -477,5 +573,5 @@ int main() {
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 10 groups passed, including body kits, factory wheel positions and parked power.");
+    std::puts("Vice Visor offline controls: 11 groups passed, including paint readback, body kits, factory wheel positions and parked power.");
 }

@@ -1,8 +1,8 @@
 //! Controller shortcuts run on joined hardware input, before the keyboard
 //! becomes a virtual pad. Esc and the game's keyboard bindings stay independent.
 use super::{
-    A, B, DOWN, LEFT, LEFT_SHOULDER, MENU, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP, VIEW,
-    X, Y,
+    A, B, DOWN, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER,
+    RIGHT_STICK, UP, VIEW, X, Y,
 };
 use crate::settings as menu;
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ mod tests;
 const OPEN_AFTER: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
-enum Start {
+enum Press {
     #[default]
     Up,
     Pending(Instant),
@@ -22,54 +22,63 @@ enum Start {
 
 #[derive(Default)]
 pub(super) struct Controller {
-    start: Start,
+    start: Press,
+    view: Press,
     triggers: u32,
     stick: u32,
 }
 
-impl Controller {
-    // A quick tap becomes a single game pause on release. State::pause
-    // retains the tap until the game reads it, even on a slow frame.
-    fn menu_button(
+impl Press {
+    // A short tap reaches the game on release. In the menu only a fresh
+    // press may act. A hold never fires again until the button is up.
+    fn sample(
         &mut self,
         pad: &mut PadState,
+        button: u32,
         captured: bool,
         holding: bool,
         now: Instant,
     ) -> u32 {
-        let down = pad.buttons & MENU != 0;
-        pad.buttons &= !MENU;
+        let (long, inside) = if button == MENU {
+            (menu::TOGGLE, menu::PAD_CLOSE)
+        } else {
+            (menu::FIRST_PERSON, menu::PAD_STATS)
+        };
+        let down = pad.buttons & button != 0;
+        pad.buttons &= !button;
         if holding {
-            self.start = if down { Start::Consumed } else { Start::Up };
+            *self = if down { Self::Consumed } else { Self::Up };
             return 0;
         }
         if !down {
-            if let Start::Pending(since) = std::mem::take(&mut self.start)
+            if let Self::Pending(since) = std::mem::take(self)
                 && !captured
             {
                 if now.saturating_duration_since(since) >= OPEN_AFTER {
-                    return menu::TOGGLE;
+                    return long;
                 }
-                pad.buttons |= MENU;
+                pad.buttons |= button;
             }
             return 0;
         }
         if captured {
-            let fresh = matches!(self.start, Start::Up);
-            self.start = Start::Consumed;
-            return if fresh { menu::PAD_CLOSE } else { 0 };
+            let fresh = matches!(self, Self::Up);
+            *self = Self::Consumed;
+            return if fresh { inside } else { 0 };
         }
-        match self.start {
-            Start::Up => self.start = Start::Pending(now),
-            Start::Pending(since) if now.saturating_duration_since(since) >= OPEN_AFTER => {
-                self.start = Start::Consumed;
-                return menu::TOGGLE;
+        match *self {
+            Self::Up => *self = Self::Pending(now),
+            Self::Pending(since) if now.saturating_duration_since(since) >= OPEN_AFTER => {
+                *self = Self::Consumed;
+                return long;
             }
             _ => {}
         }
         0
     }
+}
 
+impl Controller {
     pub(super) fn sample(
         &mut self,
         pad: &mut PadState,
@@ -82,7 +91,11 @@ impl Controller {
             *self = Self::default();
             return 0;
         }
-        let mut actions = self.menu_button(pad, captured, holding, now);
+        let menu_down = pad.buttons & MENU != 0;
+        let mut actions = self.start.sample(pad, MENU, captured, holding, now);
+        // Give a simultaneous Menu press priority over a camera change.
+        let suppress = holding || menu_down || actions != 0 || pad.buttons & MENU != 0;
+        actions |= self.view.sample(pad, VIEW, captured, suppress, now);
         for (button, action) in [
             (X, menu::SPAWN_KEY),
             (Y, menu::PIN),
@@ -91,7 +104,7 @@ impl Controller {
             (LEFT_SHOULDER, menu::PREV_PAGE),
             (RIGHT_SHOULDER, menu::NEXT_PAGE),
             (RIGHT_STICK, menu::RAM_KEY),
-            (VIEW, menu::PAD_STATS),
+            (LEFT_STICK, menu::PAD_FOV),
         ] {
             if pad.buttons & button != 0 {
                 actions |= action;

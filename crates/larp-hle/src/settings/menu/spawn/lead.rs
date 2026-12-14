@@ -11,15 +11,47 @@ pub(super) const LIMIT: usize = 64 * 1024;
 
 pub(super) const PLAY: &[&str] = &["Lucia", "Mandy"];
 pub(super) const LOOKS: &[&str] = &[
-    "Outfit 1", "Outfit 2", "Outfit 3", "Outfit 4", "Outfit 5", "Outfit 6", "Outfit 7",
-    "Outfit 8", "Outfit 9",
+    "Outfit 01",
+    "Outfit 02",
+    "Outfit 03",
+    "Outfit 04",
+    "Outfit 05",
+    "Outfit 06",
+    "Outfit 07",
+    "Outfit 08",
+    "Outfit 09",
 ];
 pub(super) const WEARS: &[&str] = &["Lucia's wardrobe", "Her own outfit"];
+
+// Three photographed looks, in gallery order. The picker has room for 21
+// characters between its arrows. The help text gives the full name of 08.
+pub(super) const BEACH_ROW: usize = 4;
+pub(super) const BEACHWEAR: &[&str] = &[
+    "02 Leopard bikini",
+    "05 Red wrap + shorts",
+    "08 Pink top + shorts",
+];
+const BEACH_LOOKS: [usize; BEACHWEAR.len()] = [1, 4, 7];
 
 /// What the file asks of the mod, as the menu's three choices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Lead {
     pub(super) picks: [usize; 3],
+    wardrobe: bool,
+}
+
+impl Lead {
+    /// A regular outfit outside the shortcut is different from a disabled
+    /// choice. Never change the character or wardrobe to make a preset work.
+    pub(super) fn beach(self) -> Result<Option<usize>, &'static str> {
+        if self.picks[0] == 0 {
+            return Err("Select Mandy first");
+        }
+        if self.wardrobe && self.picks[2] == 0 {
+            return Err("Use her own outfit");
+        }
+        Ok(BEACH_LOOKS.iter().position(|&look| look == self.picks[1]))
+    }
 }
 
 fn entry(line: &str) -> Option<(String, String)> {
@@ -33,6 +65,7 @@ fn entry(line: &str) -> Option<(String, String)> {
 /// Read the file the way the mod does: comments after `;`, the last line wins.
 pub(super) fn parse(text: &str) -> Lead {
     let (mut on, mut mandy, mut look, mut own) = (true, false, 0, false);
+    let mut wardrobe = true;
     for (key, value) in text.lines().filter_map(entry) {
         match key.as_str() {
             "mod" => on = !matches!(value.as_str(), "off" | "0"),
@@ -42,12 +75,14 @@ pub(super) fn parse(text: &str) -> Lead {
                     look = n.min(LOOKS.len() - 1);
                 }
             }
+            "wardrobe" | "lucia_wardrobe" => wardrobe = !matches!(value.as_str(), "off" | "0"),
             "lucia_clothes" => own = matches!(value.as_str(), "off" | "0"),
             _ => {}
         }
     }
     Lead {
         picks: [usize::from(on && mandy), look, usize::from(own)],
+        wardrobe,
     }
 }
 
@@ -91,6 +126,14 @@ pub(super) fn set(text: &str, key: &str, value: &str) -> String {
 /// The new text for one menu choice, with the line shown once it is saved.
 pub(super) fn choose(text: &str, row: usize, pick: usize) -> Option<(String, &'static str)> {
     const RELOAD: &str = "Save your game, then load that save once.";
+    let (row, pick) = if row == BEACH_ROW {
+        if parse(text).beach().is_err() {
+            return None;
+        }
+        (1, *BEACH_LOOKS.get(pick)?)
+    } else {
+        (row, pick)
+    };
     Some(match (row, pick) {
         (0, 0) => (set(text, "mod", "off"), RELOAD),
         (0, 1) => (set(&set(text, "mod", "on"), "lucia", "mandy"), RELOAD),
@@ -173,6 +216,50 @@ mod tests {
                 assert!(note.len() <= 74);
             }
         }
+    }
+
+    #[test]
+    fn beachwear_only_edits_the_matching_numbered_look() {
+        let start = WRITTEN
+            .replace("lucia_clothes = on", "lucia_clothes = off")
+            .replace("lucia_look = 0", "lucia_look = 0 ; keep\r\nlook = 0");
+        assert_eq!(parse(&start).beach(), Ok(None));
+        for (i, raw) in [1, 4, 7].into_iter().enumerate() {
+            let (saved, _) = choose(&start, BEACH_ROW, i).unwrap();
+            assert_eq!(saved, start.replace("look = 0", &format!("look = {raw}")));
+            assert_eq!(parse(&saved).beach(), Ok(Some(i)));
+            assert_eq!(parse(&saved).picks, [1, raw, 1]);
+            assert!(BEACHWEAR[i].starts_with(&format!("{:02} ", raw + 1)));
+            assert!(BEACHWEAR[i].len() <= 21);
+        }
+        assert!(choose(&start, BEACH_ROW, BEACHWEAR.len()).is_none());
+        for raw in 0..9 {
+            let (saved, _) = choose(&start, 1, raw).unwrap();
+            assert_eq!(parse(&saved).picks[1], raw);
+            assert_eq!(
+                parse(&saved).beach().unwrap().is_some(),
+                [1, 4, 7].contains(&raw)
+            );
+        }
+    }
+
+    #[test]
+    fn beachwear_requires_an_active_mandy_look() {
+        for disabled in [
+            WRITTEN,
+            "mod = 0\nlucia = mandy\nwardrobe = off\n",
+            "lucia = lucia\nlucia_clothes = off\n",
+            "lucia = mandy\nwardrobe = off\nlucia_wardrobe = auto\n",
+        ] {
+            assert!(parse(disabled).beach().is_err());
+            assert!(choose(disabled, BEACH_ROW, 0).is_none());
+        }
+        let own = format!("{WRITTEN}lucia_wardrobe = 0\r\n");
+        assert_eq!(parse(&own).beach(), Ok(None));
+        assert_eq!(
+            choose(&own, BEACH_ROW, 2).unwrap().0,
+            own.replace("lucia_look = 0", "lucia_look = 7")
+        );
     }
 
     #[test]

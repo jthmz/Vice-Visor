@@ -85,7 +85,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
             logLine(info);
         }
         if (r.reserved && (result == 1 || result == 8)) {
-            if (local_player() != p || !controls.restore(p, out, r.reserved)) return 9;
+            if (local_player() != p || !controls.restore(p, out, r.reserved, r.id, r.value)) return 9;
         }
         return result;
     }

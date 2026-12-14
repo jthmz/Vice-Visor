@@ -1,4 +1,5 @@
 #pragma once
+#include "paint.hpp"
 
 // Include after ViceHook 0.9.0 main.h and natives.h. Call on the script fiber.
 // Part catalog and example parameters from 0x000NULL/vicehook v0.9.0,
@@ -61,17 +62,30 @@ struct Controls {
 
     // Restore only onto the new entity, never a car selected before a yield.
     // Keep field 4 valid for older saves, but never replay wheel positions.
-    bool restore(Ped p, Vehicle car, uint32_t style) {
+    bool restore(Ped p, Vehicle car, uint32_t style, uint32_t request = 0, uint64_t expected = 0) {
         select_player(p);
-        if (!p.valid() || !valid_style(style) || !live_vehicle(car)) return false;
-        bool complete = true;
-        constexpr unsigned order[] = {0, 7, 1, 2, 3, 6, 5};
+        if (!p.valid() || car == p || !valid_style(style) || !live_vehicle(car)) return false;
+        const bool kit = (style & body_kit) != 0;
+        const bool paint = (style & 0xf000000fu) != 0;
+        const uint64_t model = kit || (request && paint) ? PaintReport::model_key(car) : 0;
+        if (model && expected && model != expected) return false;
+        // Fit the livery and body parts first. Premixes go on last so a kit
+        // cannot replace them. No assumption that a stripe uses paint 2.
+        bool complete = !kit || (model && fit_body(car, model));
+        bool painted = false;
+        constexpr unsigned order[] = {1, 2, 3, 6, 5, 0, 7};
         for (unsigned field : order) {
             const unsigned n = ((style & ~body_kit) >> (4 * field)) & 15;
             if (!n) continue;
             if (!apply_field(p, car, field, n - 1)) complete = false;
+            else if (field == 0 || field == 7) painted = true;
         }
-        if ((style & body_kit) && !fit_body(car)) complete = false;
+        if (request && (paint || kit)) {
+            const bool wash = painted && model && model == expected;
+            if (wash) VEHICLE::SET_VEHICLE_DIRT_LEVEL(car, 0.0f);
+            // The story loop yields once and ticks before the next dispatch.
+            report_ = {p, car, model, request, style, complete, wash};
+        }
         return complete;
     }
 
@@ -116,6 +130,7 @@ struct Controls {
     // Never carry a rate across a character, vehicle or session change.
     // An empty player means the caller has suspended all game operations.
     void tick(Ped player) {
+        if (report_.request) report_.inspect(player);
         select_player(player);
         if (!active() && !count_) return;
         // Amortize parked-car cleanup. A selected ride is always checked now.
@@ -151,16 +166,13 @@ struct Controls {
     }
 
 private:
+    PaintReport report_{};
     Vehicle tracked_{};
     uint32_t look_ = 0;
-    bool fit_body(Vehicle car) {
+    bool fit_body(Vehicle car, uint64_t model) {
         // Model-specific cosmetic items, checked against both Kerosene
         // fa6cc9a/data/vehicle_{model_parts,parts}.txt (MIT, Xbox 1.0.2.1).
         // No wheel layouts, tire presets, untrusted part IDs or whole kits.
-        // Read the *actual* vehicle key, never a 32-bit hash or a menu label.
-        constexpr uint64_t get_model = 0x6DEF2C9A2589560Cull;
-        if (!live_vehicle(car) || !nativeExists(get_model)) return false;
-        const auto model = vh::invoke<uint64_t>(get_model, car);
         struct Trim { uint64_t model; uint32_t items[6]; };
         static constexpr Trim trims[] = {
             // Elegy: twin stripe, race wing, street splitter, skirts, tuner exhaust.

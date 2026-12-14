@@ -155,7 +155,7 @@ struct Showroom {
         for (const auto& other : slots) if (other.ref == car) return 23;
         slot = fresh;
         if (!on_foot(p)) return 7;
-        return !r.reserved || controls.restore(p, car, r.reserved) ? 1 : 9;
+        return !r.reserved || controls.restore(p, car, r.reserved, r.id, r.value) ? 1 : 9;
     }
 };
 

@@ -1,6 +1,7 @@
 //! Illustrated vehicle classes. Paint is a swatch, never sampled from a
 //! player's files. Local coordinates are translated as one piece.
 use super::{Canvas, Color, Style, Subject, blend};
+mod elegy;
 const INK: Color = [7, 10, 24];
 const STEEL: Color = [106, 124, 157];
 const GLOW: Color = [240, 251, 255];
@@ -10,6 +11,7 @@ const LAMP: Color = [255, 68, 124];
 pub(super) enum Kit {
     Stock,
     Supermoto,
+    Elegy,
     Stripes,
 }
 
@@ -17,7 +19,9 @@ impl Kit {
     pub(super) fn from_label(name: &str) -> Self {
         match name {
             "Supermoto" => Self::Supermoto,
-            "Twin stripe" | "Side pipes" => Self::Stripes,
+            // The catalog assigns the Twin stripe kit only to the Elegy.
+            "Twin stripe" => Self::Elegy,
+            "Side pipes" => Self::Stripes,
             _ => Self::Stock,
         }
     }
@@ -84,6 +88,7 @@ pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32
         );
     }
     match subject {
+        Subject::Coupe if s.kit == Kit::Elegy => car.elegy(),
         Subject::Moto if s.kit == Kit::Supermoto => car.supermoto(),
         Subject::Moto => car.motorcycle(false),
         Subject::Cycle => car.motorcycle(true),

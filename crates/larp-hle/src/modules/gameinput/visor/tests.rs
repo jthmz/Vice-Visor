@@ -19,6 +19,7 @@ fn game_poll_captures_controller_only_until_release() {
             .env(CHILD, "1")
             .env_remove("LARP_HIDE_PAD_CURSOR")
             .env_remove("LARP_PERF_OVERLAY")
+            .env_remove("LARP_FIRST_PERSON")
             .output()
             .unwrap();
         assert!(
@@ -41,9 +42,11 @@ fn game_poll_captures_controller_only_until_release() {
     assert_eq!(poll(&mut c, rest), pressed(MENU));
     assert_eq!(poll(&mut c, rest), rest);
     assert!(!f10_open());
-    assert_eq!(poll(&mut c, pressed(VIEW)), pressed(VIEW));
+    assert_eq!(poll(&mut c, pressed(VIEW)), rest);
+    assert_eq!(poll(&mut c, rest), pressed(VIEW));
+    assert_eq!(poll(&mut c, rest), rest);
     assert_eq!(poll(&mut c, pressed(MENU)), rest);
-    c.start = Start::Pending(Instant::now() - OPEN_AFTER);
+    c.start = Press::Pending(Instant::now() - OPEN_AFTER);
     assert_eq!(poll(&mut c, pressed(MENU)), rest);
     assert!(f10_open());
     assert_eq!(poll(&mut c, pressed(MENU)), rest);
@@ -88,6 +91,23 @@ fn game_poll_captures_controller_only_until_release() {
     assert_eq!(poll(&mut c, rest), rest);
     assert!(!f10_open());
     assert_eq!(fs::read_to_string(&path).unwrap(), "[picture]\n");
+    // Exercise the F7 save path once in each direction without opening F10.
+    for expected in [true, false] {
+        assert_eq!(poll(&mut c, pressed(VIEW)), rest);
+        c.view = Press::Pending(Instant::now() - OPEN_AFTER);
+        for _ in 0..3 {
+            assert_eq!(poll(&mut c, pressed(VIEW)), rest);
+        }
+        assert_eq!(poll(&mut c, rest), rest);
+        assert!(!f10_open());
+        assert_eq!(crate::firstperson::on(), expected);
+        let value = if expected { "on" } else { "off" };
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains(&format!("first_person = {value}"))
+        );
+    }
     fs::remove_file(path).unwrap();
     fs::remove_dir(root).unwrap();
 }
@@ -125,8 +145,9 @@ fn tap_reaches_one_game_read_even_if_no_frame_arrives_during_the_press() {
     let hub = Hub::new(Box::new(host::Host::default()));
     {
         let mut s = hub.state();
-        s.pause.poll(up, true, 0);
-        let retained = s.pause.poll(rest, true, 200_000);
+        up.buttons |= VIEW;
+        s.system_taps.poll(up, true, 0);
+        let retained = s.system_taps.poll(rest, true, 200_000);
         assert_eq!(retained, up);
         s.update(
             &hub.devices,
@@ -149,7 +170,7 @@ fn tap_reaches_one_game_read_even_if_no_frame_arrives_during_the_press() {
         S_OK
     );
     reading_release(out.cast());
-    assert_eq!(hub.state().pause.poll(rest, true, 208_000), rest);
+    assert_eq!(hub.state().system_taps.poll(rest, true, 208_000), rest);
 }
 
 #[test]
@@ -186,29 +207,63 @@ fn menu_hold_opens_once_then_a_fresh_press_closes_without_pausing() {
 }
 
 #[test]
-fn keyboard_open_disconnect_and_load_screen_cancel_a_pending_pause() {
-    for (connected, captured, holding) in [
-        (true, true, false),
-        (false, false, false),
-        (true, false, true),
+fn keyboard_open_disconnect_and_load_screen_cancel_pending_buttons() {
+    for button in [MENU, VIEW] {
+        for (connected, captured, holding) in [
+            (true, true, false),
+            (false, false, false),
+            (true, false, true),
+        ] {
+            let mut c = Controller::default();
+            let t = Instant::now();
+            c.sample(&mut pressed(button), true, false, false, t);
+            let mut mid = pressed(if connected { button } else { 0 });
+            assert_eq!(
+                c.sample(
+                    &mut mid,
+                    connected,
+                    captured,
+                    holding,
+                    t + Duration::from_millis(90)
+                ),
+                0
+            );
+            let mut rest = pressed(0);
+            assert_eq!(c.sample(&mut rest, true, false, false, t + OPEN_AFTER), 0);
+            assert_eq!(rest.buttons, 0);
+        }
+    }
+}
+#[test]
+fn view_holds_toggle_once_and_menu_stats_never_reach_the_world() {
+    let mut c = Controller::default();
+    let now = Instant::now();
+    for (ms, buttons, captured, action, game) in [
+        (0, VIEW | A, false, menu::CONFIRM, A),
+        (599, 0, false, 0, VIEW),
+        (650, VIEW, false, 0, 0),
+        (1250, VIEW, false, menu::FIRST_PERSON, 0),
+        (2200, VIEW, false, 0, 0),
+        (2300, VIEW, true, 0, 0),
+        (2400, 0, true, 0, 0),
+        (2500, VIEW, true, menu::PAD_STATS, 0),
+        (3500, VIEW, true, 0, 0),
+        (3600, VIEW, false, 0, 0),
+        (3800, 0, false, 0, 0),
+        (3900, VIEW, false, 0, 0),
+        (4500, 0, false, menu::FIRST_PERSON, 0),
+        (4600, MENU | VIEW, false, 0, 0),
+        (5200, MENU | VIEW, false, menu::TOGGLE, 0),
+        (5300, 0, true, 0, 0),
     ] {
-        let mut c = Controller::default();
-        let t = Instant::now();
-        c.sample(&mut pressed(MENU), true, false, false, t);
-        let mut mid = pressed(if connected { MENU } else { 0 });
+        let mut pad = pressed(buttons);
+        let at = now + Duration::from_millis(ms);
         assert_eq!(
-            c.sample(
-                &mut mid,
-                connected,
-                captured,
-                holding,
-                t + Duration::from_millis(90)
-            ),
-            0
+            c.sample(&mut pad, true, captured, false, at),
+            action,
+            "at {ms}"
         );
-        let mut rest = pressed(0);
-        assert_eq!(c.sample(&mut rest, true, false, false, t + OPEN_AFTER), 0);
-        assert_eq!(rest.buttons, 0);
+        assert_eq!(pad.buttons, game, "at {ms}");
     }
 }
 
@@ -226,7 +281,7 @@ fn dead_zones_and_shortcuts_do_not_rewrite_regular_gameplay() {
         (B, menu::BACK),
         (X, menu::SPAWN_KEY),
         (Y, menu::PIN),
-        (VIEW, menu::PAD_STATS),
+        (LEFT_STICK, menu::PAD_FOV),
         (RIGHT_STICK, menu::RAM_KEY),
         (LEFT_SHOULDER, menu::PREV_PAGE),
         (RIGHT_SHOULDER, menu::NEXT_PAGE),

@@ -1446,7 +1446,7 @@ struct State {
     slots: [Slot; DEVICES],
     taps: taps::Taps,
     /// Short physical Menu presses wait for a game read, separately from keyboard taps.
-    pause: taps::Taps,
+    system_taps: taps::Taps,
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
     pending: Vec<Event>,
@@ -1502,7 +1502,7 @@ impl Hub {
             state: Mutex::new(State {
                 slots: Default::default(),
                 taps: Default::default(),
-                pause: Default::default(),
+                system_taps: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
@@ -1673,9 +1673,11 @@ impl State {
         // track releases, but a menu click must not start the world while
         // the layer compiles pipelines, even on the last poll of the hold.
         let holding = larp_gpu::pipeline::holding_input();
-        let pause = PadState { buttons: pad.buttons & MENU, ..Default::default() };
-        let retained = self.pause.poll(pause, connected && !holding && !f10_open(), now);
-        pad.buttons = (pad.buttons & !MENU) | retained.buttons;
+        // Menu and View taps last one poll, often between game frames.
+        const TAP_MASK: u32 = MENU | VIEW;
+        let taps = PadState { buttons: pad.buttons & TAP_MASK, ..Default::default() };
+        let retained = self.system_taps.poll(taps, connected && !holding && !f10_open(), now);
+        pad.buttons = (pad.buttons & !TAP_MASK) | retained.buttons;
         let (pad, keys) = if holding { (PadState::default(), Vec::new()) } else { (pad, keys) };
         // The keyboard's and mouse's presses on the pad: from bindings.ini
         // when it is on (`mnk`), with a host pad or without; else the fixed
@@ -1856,7 +1858,7 @@ extern "system" fn current_reading(
     let result = hand(out, found);
     if result == S_OK && let Some(pad) = seen {
         state.taps.read(pad);
-        state.pause.read(pad);
+        state.system_taps.read(pad);
     }
     result
 }

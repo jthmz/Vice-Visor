@@ -63,7 +63,7 @@ fn all_positions_and_option_ranges_fit() {
                     NOW => 1,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
-                    LEAD.. => [2, 9, 2, 9][(op - LEAD) as usize],
+                    LEAD.. => [2, 9, 2, 9, 3][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),
@@ -390,7 +390,35 @@ fn offline_menu_to_plugin_and_back() {
     press(CONFIRM);
     let outfit = lead::parse(&fs::read_to_string(&swap).unwrap());
     assert_eq!(outfit.picks[1], roll);
-    keys(&[UP, UP, UP]);
+    // Beachwear is unavailable while Lucia's wardrobe overrides Mandy's look.
+    keys(&[DOWN, CONFIRM]);
+    assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
+    let own = "mod = on\nlucia = mandy\nlucia_clothes = off\nlucia_look = 2 ; keep\n";
+    fs::write(&swap, own).unwrap();
+    assert_eq!(lead_rows().last().unwrap().value, "Outside beachwear");
+    keys(&[CONFIRM, LEFT]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(2));
+    #[cfg(debug_assertions)]
+    preview("beachwear");
+    press(BACK);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), own);
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    let red = own.replace("look = 2", "look = 4");
+    assert_eq!(fs::read_to_string(&swap).unwrap(), red);
+    assert_eq!(lead_rows().last().unwrap().value, "05 Red wrap + shorts");
+    press(CONFIRM);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    let disabled = red.replace("mod = on", "mod = off");
+    fs::write(&swap, &disabled).unwrap();
+    press(CONFIRM);
+    assert_eq!(
+        state().as_ref().unwrap().menu.note.as_deref(),
+        Some(LEAD_CHANGED)
+    );
+    assert_eq!(fs::read_to_string(&swap).unwrap(), disabled);
+    assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
+    assert_eq!(poll().id, 0);
+    keys(&[UP; 4]);
     fs::remove_file(swap).unwrap();
     fs::remove_file(plugin).unwrap();
     keys(&[UP; 10]);

@@ -40,7 +40,7 @@ const RGB: [[u8; 3]; 9] = [
     [36, 53, 95],
     [24, 140, 255],
     [155, 75, 240],
-    [240, 60, 129],
+    [179, 27, 55], // ViceHook's Pink paint (#B31B37), separate from hot pink neon.
     [22, 62, 148],
 ];
 // Low to high nibbles, matching plugins/vice-visor/controls.hpp.
@@ -105,7 +105,7 @@ pub(super) const TIPS: [&str; 8] = [
     "Factory wheel positions are preserved.",
     "Power kicks in when you drive this build. Pick Normal to clear the boost. Actual speed varies by vehicle.",
     "Use normal lighting or keep the headlights on.",
-    "Secondary paint appears on models with a second paint surface.",
+    "Accent paint affects the second paint surface. A stripe or decal can have its own fixed color.",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,7 +215,7 @@ impl Special {
 // Names are references for original builds. No imported film assets.
 #[rustfmt::skip]
 pub(super) const FILMS:&[Special]=&[
-    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"Silver-blue Elegy with twin stripes, a tall race wing, street splitter, side skirts and tuner exhaust."),
+    Special("Skyline / Silver Rush","elegy",[1,9,2,1,7],"Twin stripes over the hood and roof, tall wing, skirts and splitter. Stripe color can vary independently of the blue accent."),
     Special("Supra / Solar Flare","penumbraff",[3,1,1,0,4],"A gold Penumbra FF with a side stripe, vented hood, performance wing and five-spoke rims."),
     Special("Charger / Midnight Run","gauntlet5",[5,5,2,0,4],"A tall triple blower and dual square exhausts on a 1969 Gauntlet Custom. Deep navy paint, no added neon."),
     Special("Tokyo / Drift Signal","futo",[7,8,2,3,3],"A Tokyo Street Racer graphic, GT wing, retro splitter and street exhaust on the Futo."),

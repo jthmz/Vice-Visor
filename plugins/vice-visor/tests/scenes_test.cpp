@@ -168,8 +168,9 @@ bool spawnObject(uint64_t, Vector3, Object*) { CHECK(false); return false; }
 namespace visor {
 struct Controls {
     static bool valid_style(uint32_t style) { return style <= 7; }
-    bool restore(Ped p, Vehicle v, uint32_t style) {
+    bool restore(Ped p, Vehicle v, uint32_t style, uint32_t request, uint64_t key) {
         CHECK(p == joe && game.me == joe && game.get(v).car && style == 7);
+        CHECK(request == 1 && key == game.get(v).key);
         ++game.restores;
         return game.restored;
     }
