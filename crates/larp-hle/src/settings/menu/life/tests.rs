@@ -198,6 +198,18 @@ fn life_pages_fit_and_keep_their_own_cursor() {
         assert!(!s.menu.life.busy());
     }
     jump(&mut s, PageLife::Today, 0);
+    act(&mut s, CONFIRM);
+    act(&mut s, UP);
+    assert!(s.menu.cursor[LIFE] > 0);
+    close_with(&mut s, 0);
+    assert!(!s.menu.life.busy());
+    assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (0, 0));
+    act(&mut s, UP);
+    act(&mut s, CONFIRM);
+    assert_eq!(s.menu.page, PLAYER);
+    assert!(s.menu.cursor[PLAYER] > 0);
+    s.menu.page = LIFE;
+    jump(&mut s, PageLife::Today, 0);
     act(&mut s, RIGHT);
     assert_eq!(s.menu.page, QUICK);
 }

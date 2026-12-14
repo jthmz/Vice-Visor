@@ -13,7 +13,7 @@
 namespace {
 Ped local_player() {
     const Ped p = PLAYER::PLAYER_PED_ID();
-    if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || ENTITY::IS_ENTITY_DEAD(p)) return {};
+    if (!p.valid() || !(ENTITY::DOES_ENTITY_EXIST(p) & 0xff) || (ENTITY::IS_ENTITY_DEAD(p) & 0xff)) return {};
     return p;
 }
 

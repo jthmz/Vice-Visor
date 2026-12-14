@@ -493,7 +493,7 @@ impl Life {
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some() || self.draft.is_some()
     }
-    pub(super) fn cancel(&mut self) {
+    fn cancel(&mut self) {
         self.pending = None;
         self.draft = None;
         self.letter = None;
@@ -605,6 +605,13 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
     }
 }
 
+pub(super) fn close_editor(s: &mut State) {
+    if s.menu.life.draft.is_some() {
+        s.menu.cursor[LIFE] = 0;
+        s.menu.top[LIFE] = 0;
+    }
+    s.menu.life.cancel();
+}
 fn jump(s: &mut State, page: PageLife, at: usize) {
     s.menu.life.cancel();
     s.menu.life.page = page;
@@ -696,7 +703,13 @@ pub(super) fn act(s: &mut State, a: u32) {
                     },
                 );
             }
-            s.menu.note = Some(result.unwrap_or_else(String::from));
+            // The plugin reports placements asynchronously. Leave the status
+            // line free for its result unless the request itself failed.
+            s.menu.note = if matches!(pending, Guest(_) | Furniture(_)) {
+                result.err().map(String::from)
+            } else {
+                Some(result.unwrap_or_else(String::from))
+            };
             scroll_after_action(s);
         }
         return;
@@ -725,7 +738,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         Pick::Do(Garage) => spawn::garage::dream(s),
         Pick::Do(Wardrobe) => {
             s.menu.page = PLAYER;
-            s.menu.cursor[PLAYER] = 0;
+            s.menu.cursor[PLAYER] = spawn::wardrobe_index(&s.menu.spawn);
             scroll(s);
         }
         Pick::Do(Create) => {

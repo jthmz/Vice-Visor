@@ -358,6 +358,13 @@ pub(super) fn life_guest(name: &'static str) -> Result<(), &'static str> {
     visor::submit(m.kind, m.key, 0, m.name)
 }
 
+pub(super) fn wardrobe_index(b: &Browser) -> usize {
+    items(b, PLAYER)
+        .iter()
+        .position(|item| matches!(item.action, Action::Option(op, _) if op == LEAD + 1))
+        .unwrap_or(0)
+}
+
 fn items(b: &Browser, page: usize) -> Vec<Item> {
     let drive = Item {
         name: "Street profile & traffic",

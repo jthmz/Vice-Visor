@@ -460,7 +460,7 @@ fn close(s: &mut State) {
 
 fn close_with(s: &mut State, sources: u32) {
     s.menu.spawn.cancel();
-    s.menu.life.cancel();
+    life::close_editor(s);
     fov::cancel(s);
     drive::return_to_drive(s);
     s.menu.slider = None;
