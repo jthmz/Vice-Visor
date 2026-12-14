@@ -1,8 +1,10 @@
 // Standalone C++17 test with a mock read-only story API.
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <limits>
 
 #define CHECK(x) do { if (!(x)) { \
     std::fprintf(stderr, "life_test.cpp line %d: %s\n", __LINE__, #x); \
@@ -14,12 +16,14 @@ struct Ped {
     uint64_t id = 0, generation = 0;
     bool valid() const { return id || generation; }
 };
-struct Vector3 { float x, y, z; };
+struct Vector3 { float x, y, z, _w = 0; };
 constexpr Ped player{42, 3};
 constexpr Vector3 sample_point{5.f, -1.f, 2.f};
 uint64_t missing = 0;
 int interior = 37, valid = 0x101, ready = 0x101;
+int location = 0, collision = 0, outside = 0x100;
 unsigned probes = 0, validations = 0, checks = 0, old_calls = 0, calls = 0;
+unsigned locations = 0, collisions = 0, outside_checks = 0;
 uint32_t reported_mode = 0, site = 0;
 bool nativeExists(uint64_t id) { return id != missing; }
 namespace INTERIOR {
@@ -28,13 +32,33 @@ int GET_INTERIOR_FROM_ENTITY(Ped p) {
     ++probes;
     return interior;
 }
+void check_position(Vector3 at) {
+    CHECK(at.x == sample_point.x && at.y == sample_point.y && at.z == sample_point.z);
+    CHECK(interior == 0);
+}
+int GET_INTERIOR_AT_COORDS(Vector3 at) {
+    check_position(at);
+    ++locations;
+    return location;
+}
+int GET_INTERIOR_FROM_COLLISION(Vector3 at) {
+    check_position(at);
+    ++collisions;
+    return collision;
+}
+int IS_COLLISION_MARKED_OUTSIDE(Vector3 at) {
+    check_position(at);
+    CHECK(location == collision && location > 0);
+    ++outside_checks;
+    return outside;
+}
 int IS_VALID_INTERIOR(int id) {
-    CHECK(id > 0 && id == interior);
+    CHECK(id > 0 && id == (interior == 0 ? location : interior));
     ++validations;
     return valid;
 }
 int IS_INTERIOR_READY(int id) {
-    CHECK(id > 0 && id == interior && (valid & 0xff) == 1);
+    CHECK(id > 0 && id == (interior == 0 ? location : interior) && (valid & 0xff) == 1);
     ++checks;
     return ready;
 }
@@ -87,11 +111,60 @@ int main() {
     interior = -1;
     reporter.send(player, sample_point, 1);
     CHECK(site == 0 && validations == 3);
+    CHECK(locations == 0 && collisions == 0 && outside_checks == 0);
     interior = 0;
     reporter.v1 = nullptr;
     CHECK(reporter);
     reporter.send(player, sample_point, 1);
     CHECK(site == 1 && validations == 3 && checks == 2 && probes == 5);
     CHECK(old_calls == 1 && calls == 12);
+    CHECK(locations == 1 && collisions == 1 && outside_checks == 0);
+
+    // Never run spatial queries with invalid samples or on behalf of a passenger.
+    const float bad = std::numeric_limits<float>::quiet_NaN();
+    CHECK(life::site(player, {bad, 0, 0}) == life::Unknown);
+    CHECK(life::site(player, {0, bad, 0}) == life::Unknown);
+    CHECK(life::site(player, {0, 0, std::numeric_limits<float>::infinity()}) == life::Unknown);
+    reporter.send(player, sample_point, 3);
+    CHECK(site == life::Unknown && probes == 5 && locations == 1 && collisions == 1);
+
+    valid = ready = 0x101;
+    auto expect = [&](int position_id, int collision_id, life::Site expected) {
+        location = position_id;
+        collision = collision_id;
+        reporter.send(player, sample_point, 1);
+        CHECK(reported_mode == 1 && site == expected);
+    };
+    for (auto id : {0xA3B96F8F322C9361ull, 0xDE705969AFAB2E5Aull}) {
+        missing = id;
+        expect(51, 51, life::Unknown);
+    }
+    CHECK(locations == 1 && collisions == 1);
+    missing = 0xAE81DA4D0D6EC694ull;
+    expect(51, 51, life::Unknown);
+    missing = 0;
+    expect(51, 0, life::Unknown);
+    expect(0, 51, life::Unknown);
+    expect(51, 52, life::Unknown);
+    expect(-1, -1, life::Unknown);
+    CHECK(outside_checks == 0 && validations == 3);
+
+    outside = 0x101;
+    expect(0, 0, life::Outside);
+    expect(51, 51, life::Unknown);
+    outside = 0x102;
+    expect(51, 51, life::Unknown);
+    CHECK(validations == 3 && checks == 2);
+    outside = 0x100;
+    valid = 0x100;
+    expect(51, 51, life::Unknown);
+    CHECK(validations == 4 && checks == 2);
+    valid = 0x101;
+    ready = 0x100;
+    expect(51, 51, life::Unknown);
+    ready = 0x101;
+    expect(51, 51, life::Inside);
+    CHECK(validations == 6 && checks == 4 && outside_checks == 5);
+    expect(0, 0, life::Outside);
     std::puts("Vice Life interior and V1/V2 reporting tests passed.");
 }

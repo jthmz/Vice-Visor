@@ -22,7 +22,9 @@ The launcher reads the last saved resident, day and balance from the Studio prof
 2. **Return to your draft.** Finish in Modmee, close it with F5, and reopen F10. If you pressed Enter on the first row, the panel closes and waits for you to open Modmee with F5. The two editors save their changes separately. Leaving a Life draft does not undo a change made in Modmee.
 3. **Give your resident a name, trait and career.** Read the highlighted job's pay and travel requirement. Select **Begin life**. You can come back through **Life → Create a character**. Finish or cancel an active shift before changing jobs.
 
-**A face slider looks stuck?** On the [tested 0.7.3 build](vice-life-research.md#why-use-a-separate-editor), Modmee disabled live refresh for 17 jaw, chin, cheek, nose and lip sliders. Switching complete looks still changed the visible model. Some outfit combinations may leave out a piece.
+**Try a face edit.** In **F5 → Face**, freeze the pose, move a jaw control and compare the outline. **Ctrl+Z** undoes the change. The current preview runner supports [live refresh for 17 jaw, chin, cheek, nose and lip sliders](vice-life-research.md#face-edits-and-outfit-checks). An older Studio runner can keep showing the previous shape even with the new launcher.
+
+**Try a whole outfit.** Open **Look → Surprise me: everything** and give the preview a few seconds. Rotate the character before keeping the result. The [optional wardrobe build](vice-life-wardrobe.md) checks for overlapping slots and tries alternatives for missing random picks. Manually selected items stay under your control. Some layers can still obscure one another.
 
 Select **Resident** to choose a Lucia, Jason or Mandy profile. They have independent progress. Switching profiles leaves the current story character in place.
 
@@ -37,6 +39,8 @@ Select **Resident** to choose a Lucia, Jason or Mandy profile. They have indepen
 ### An optional portrait for your Life card
 
 ![The portrait editor with a full-length mirror and a face view](art/vice-life-portrait.png)
+
+**If the F5 preview looks empty or doubled**, close it and reopen it outdoors with clear space around your character. In a small motel room the full-body camera went behind a wall. The upper-body view brought the model back, but the original character could overlap it. Check your look before saving.
 
 Open **Portrait** to design the pixel art that appears in menus and home scenes. **Shuffle look** keeps your name and trait. Choose **Use portrait** to return to the creator and save the draft there. These illustrated details are separate from your 3D character.
 

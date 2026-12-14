@@ -1,0 +1,176 @@
+#requires -Version 5.1
+# SPDX-License-Identifier: GPL-3.0-or-later
+<#
+.SYNOPSIS
+Build the optional Vice Life wardrobe changes for Modmee Character Editor 0.31.21.
+.DESCRIPTION
+Offline build from two pinned GitHub source archives. See docs/vice-life-wardrobe.md.
+Always uses a fresh output directory. No installation or game access.
+.EXAMPLE
+.\scripts\Build-ViceLifeWardrobe.ps1 -ArchiveDirectory C:\src -OutputDirectory C:\build\fit
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$ArchiveDirectory,
+    [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$OutputDirectory,
+    [switch]$PrepareOnly
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archives = (Get-Item -LiteralPath $ArchiveDirectory).FullName
+$out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+if (Test-Path -LiteralPath $out) { throw 'Choose a new output directory. Existing builds are never overwritten.' }
+$source = Join-Path $out 'source'
+$src = Join-Path $source 'modmee\source\src'
+
+function Get-WardrobeArchive([string]$Name, [string]$Digest) {
+    $path = Join-Path $archives "$Name.zip"
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Digest) {
+        throw "Unexpected source for $Name. Check the official tagged archive in docs/vice-life-wardrobe.md."
+    }
+    return $path
+}
+
+# Modmee/modmee-character-editor v0.31.21, 5e26cc043afcd8c012a77709fd7e0427e0df55c1
+$editor = Get-WardrobeArchive 'modmee-character-editor-0.31.21' '1700C910CB19C6F076F32283830B90705D2B1F9FE7E51FC4A6F56DCE41B9616F'
+# letilav0/VISE v0.5.2, f817cae2ab812838534d7d5a4d6b139b20a5b031
+$vise = Get-WardrobeArchive 'VISE-0.5.2' '72AF6B04A36FC05FD92B66BB22B8AB12BF376349EF63D0901D0A2D84E87724D5'
+
+function Expand-WardrobeSource([string]$Archive, [string]$Folder, [string]$Allowed) {
+    $prefix = [IO.Path]::GetFileNameWithoutExtension($Archive) + '/'
+    $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        foreach ($entry in $zip.Entries) {
+            if (!$entry.FullName.StartsWith($prefix, [StringComparison]::Ordinal)) { continue }
+            $name = $entry.FullName.Substring($prefix.Length)
+            if ($name -cnotmatch $Allowed) { continue }
+            $path = Join-Path (Join-Path $source $Folder) $name
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $path, $false)
+        }
+    } finally { $zip.Dispose() }
+}
+
+[void](New-Item -ItemType Directory -Path $out)
+Expand-WardrobeSource $editor 'modmee' '^(LICENSE|NOTICE[-a-zA-Z]*\.md|README\.md|source/(CMakeLists\.txt|src/[A-Za-z0-9_]+\.(cpp|h|hpp|inc)))$'
+Expand-WardrobeSource $vise 'VISE' '^(LICENSE|sdk/include/[A-Za-z0-9_]+\.(h|hpp))$'
+$creator = Join-Path $src 'creator.inc'
+if ((Get-FileHash -LiteralPath $creator).Hash -ne '1CEA13AA765DF828D1D737B5A6088D440F31E743341A3C6487B9CC336AB57A89') {
+    throw 'Unexpected editor source. Refusing to modify the staged copy.'
+}
+$tools = Join-Path $source 'scripts\wardrobe'
+[void][IO.Directory]::CreateDirectory($tools)
+Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $source 'scripts')
+foreach ($name in @('vice_life_wardrobe.inc', 'wardrobe_test.cpp')) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wardrobe\$name") -Destination $tools
+}
+Copy-Item -LiteralPath (Join-Path $tools 'vice_life_wardrobe.inc') -Destination $src
+
+# Only the complete Surprise routine is changed. Leave the engine's timeout,
+# interruption, owner, validity, preview and undo checks intact.
+$code = [IO.File]::ReadAllText($creator)
+function Update-WardrobeAnchor([string]$Old, [string]$New) {
+    if (!$script:code.Contains($Old) -or $script:code.IndexOf($Old) -ne $script:code.LastIndexOf($Old)) {
+        throw "Expected one upstream anchor for $Old."
+    }
+    $script:code = $script:code.Replace($Old, $New)
+}
+Update-WardrobeAnchor 'void su_surprise_compose()' @'
+// Modified 2026-12-14 by Vice Visor contributors (GPL-3.0-or-later).
+// Preflight the random set, then inspect the settled editor copy once.
+#include "vice_life_wardrobe.inc"
+void su_surprise_compose()
+'@
+Update-WardrobeAnchor '    su_surprise_clothes();' '    vv_wardrobe::compose();'
+Update-WardrobeAnchor '        if (g_now - s.ready < 0.5)' @'
+        // The model can arrive before its pending outfit. Give the look
+        // writer a bounded head start before submitting random clothes.
+        if (g_now - s.ready < 0.5 || (vv_wardrobe::dressing() && g_now - s.ready < 2.25))
+'@
+Update-WardrobeAnchor '    if (copy && in_owner_script(d.owner) && exists(d.h)) {' @'
+    // During the half-second settle interval do not capture the copy every frame.
+    const bool check_fit = calm && t < 5.8 && g_now - s.at < 7.6;
+    if (copy && check_fit && vv_wardrobe::dressing()) {
+        vv_wardrobe::roll.recheck = 0;
+        return;
+    }
+    if (copy && check_fit && g_now < vv_wardrobe::roll.recheck && vv_wardrobe::same_preview())
+        return;
+    if (copy && in_owner_script(d.owner) && exists(d.h)) {
+'@
+Update-WardrobeAnchor '        for (const auto& kv : wd_cur().kinds)' @'
+        if (check_fit && vv_wardrobe::settling(cur, g_now))
+            return;
+        if (check_fit && t < 4.6 && g_now - s.at < 7.0 && vv_wardrobe::retry(cur)) {
+            s.calm_at = g_now + 0.3;
+            return;
+        }
+        for (const auto& kv : wd_cur().kinds)
+'@
+Update-WardrobeAnchor '                if (contains(cur, i.h))' '                if (vv_wardrobe::equipped(cur, i.h))'
+Update-WardrobeAnchor '    logf("creator: surprise done -' @'
+    vv_wardrobe::report_unresolved(picked - shown, calm, t, g_now - s.at);
+    logf("creator: surprise done -
+'@
+[IO.File]::WriteAllText($creator, $code, [Text.UTF8Encoding]::new($false))
+Write-Host "Prepared Modmee 0.31.21, VISE 0.5.2 headers, original notices and tests in $source"
+if ($PrepareOnly) { return }
+
+function Find-WardrobeTools {
+    $locations = @()
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+        $locations += @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+    }
+    foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        foreach ($year in @('18', '2022', '2019')) {
+            foreach ($edition in @('BuildTools', 'Community', 'Professional', 'Enterprise')) {
+                $locations += Join-Path $base "Microsoft Visual Studio\$year\$edition"
+            }
+        }
+    }
+    foreach ($location in $locations) {
+        $file = Join-Path $location 'VC\Auxiliary\Build\vcvars64.bat'
+        if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+    }
+    throw 'Install Visual Studio x64 C++ Build Tools and a Windows SDK.'
+}
+function Assert-WardrobeIdle {
+    if (Get-Process -Name vodka -ErrorAction SilentlyContinue) {
+        throw 'Close VODKA before compiling. Use -PrepareOnly to inspect the staged source without compiling.'
+    }
+}
+Assert-WardrobeIdle
+$setup = Find-WardrobeTools
+$build = Join-Path $out 'build'
+[void][IO.Directory]::CreateDirectory($build)
+function Invoke-WardrobeCompiler([string]$Command) {
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $info.WorkingDirectory = $build
+    $info.EnvironmentVariables['VV_SETUP'] = $setup
+    $info.Arguments = '/d /v:off /c call "%VV_SETUP%" >nul && ' + $Command
+    $p = [Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $p.StandardOutput.ReadToEndAsync()
+        $stderr = $p.StandardError.ReadToEndAsync()
+        $p.WaitForExit()
+        if ($stdout.Result) { Write-Host $stdout.Result.TrimEnd() }
+        if ($stderr.Result) { Write-Host $stderr.Result.TrimEnd() }
+        if ($p.ExitCode -ne 0) { throw "Wardrobe test or compile failed ($($p.ExitCode))." }
+    } finally { $p.Dispose() }
+}
+$cl = 'cl.exe /nologo /std:c++20 /utf-8 /W3 /MT /I..\source\modmee\source\src'
+Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\wardrobe_test.cpp /Fe:wardrobe_test.exe && .\wardrobe_test.exe"
+Assert-WardrobeIdle
+# Same sources, defines, exception model and runtime as Modmee's CMake core target.
+Invoke-WardrobeCompiler "$cl /O2 /EHa /bigobj /DNDEBUG /DLOOK_ONLY /D_CRT_SECURE_NO_WARNINGS /I..\source\VISE\sdk\include /LD ..\source\modmee\source\src\plugin.cpp ..\source\modmee\source\src\thumbcap.cpp /Fe:modmee_core.dll /link /MACHINE:X64"
+$binary = Join-Path $out 'modmee_core.dll'
+Copy-Item -LiteralPath (Join-Path $build 'modmee_core.dll') -Destination $binary
+Get-FileHash -Algorithm SHA256 -LiteralPath $binary
