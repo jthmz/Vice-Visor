@@ -765,9 +765,9 @@ pub fn ended(object: usize, system: usize) {
 /// `len` bytes of the system copy at `system` go up to `at` bytes into the
 /// piece `id` at `address`, queued for the next submission; dropped if the
 /// piece is gone by then.
-fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
+fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) -> bool {
     if len == 0 {
-        return;
+        return false;
     }
     wait_for_room(len as u64);
     let upload = upload(len as u64);
@@ -775,19 +775,21 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
         add(NO_UPLOAD, 1);
         said_once(&SAID_UPLOAD, "pieces: no upload memory; a piece's bytes did not go up (said once; counted)");
         release_room(len as u64);
-        return;
+        return false;
     };
     // SAFETY: the upload memory cut for these `len` bytes.
     let into = unsafe { std::slice::from_raw_parts_mut(data, len) };
     if !crate::host::read_title(system as *const u8, into) {
         add(UNREADABLE, 1);
+        release_room(len as u64);
+        return false;
     }
     let mut g = state();
     let s = g.get_or_insert_with(State::default);
     let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
     else {
         s.bytes = s.bytes.saturating_sub(len as u64);
-        return;
+        return false;
     };
     let (to, offset_in) = to;
     s.copies.push(crate::host::CopyUp {
@@ -798,6 +800,7 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
         at: offset_in + at,
         len: len as u64,
     });
+    true
 }
 
 /// Waits, if upload bytes over the bound wait for a submission, until one
@@ -845,14 +848,15 @@ pub(crate) fn take() -> Vec<crate::host::CopyUp> {
 /// The title finished writing a vertex copy whose vertex buffer uses `len`
 /// bytes at `system` (`crate::streamed::filled`): those bytes of its pieces
 /// go up again.
-pub(crate) fn filled(system: usize, len: usize) {
+pub(crate) fn filled(system: usize, len: usize) -> bool {
     if RANGE[1].load(Relaxed) == 0 || len == 0 {
-        return;
+        return false;
     }
+    let Some(end) = system.checked_add(len) else { return false };
     let found: Vec<(u64, u64, usize, usize, u64)> = {
         let mut g = state();
-        let Some(s) = g.as_mut() else { return };
-        let (a, b) = (system, system + len);
+        let Some(s) = g.as_mut() else { return false };
+        let (a, b) = (system, end);
         let meeting = s.meeting(a, b);
         meeting
             .into_iter()
@@ -871,12 +875,18 @@ pub(crate) fn filled(system: usize, len: usize) {
     };
     if found.is_empty() {
         add(FILLS_NO_PIECE, 1);
+        return false;
     }
+    let mut complete = true;
     for (address, id, from, n, at) in found {
-        go_up(address, id, from, n, at);
-        add(FILLS, 1);
-        add(FILL_BYTES, n as u64);
+        if go_up(address, id, from, n, at) {
+            add(FILLS, 1);
+            add(FILL_BYTES, n as u64);
+        } else {
+            complete = false;
+        }
     }
+    complete
 }
 
 /// The streaming allocator takes the memory `[system, system + len)` back

@@ -61,6 +61,20 @@ pub extern "C" fn ViceVisorLifeV2(x: f32, y: f32, z: f32, mode: u32, site: u32) 
     larp_hle::settings::visor::publish_life_site(x, y, z, mode, site);
 }
 
+/// Version 1 of the optional renderer refresh contract used by Modmee.
+/// The editor owns the edit. Only the renderer can refresh its cached copies.
+#[unsafe(no_mangle)]
+pub extern "system" fn larp_refresh_version() -> u32 {
+    1
+}
+
+/// A zero result asks the caller to retry once the streamed buffer is ready.
+/// Never retain an address from a previous character or read an arbitrary pointer.
+#[unsafe(no_mangle)]
+pub extern "system" fn larp_refresh(memory: usize, bytes: usize) -> u32 {
+    larp_gpu::streamed::refresh(memory, bytes) as u32
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

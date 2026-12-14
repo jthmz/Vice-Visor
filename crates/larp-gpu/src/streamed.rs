@@ -208,6 +208,27 @@ pub fn filled(windows: Windows, memory: usize, len: usize) {
     crate::pieces::filled(memory, len);
 }
 
+/// Notify the renderer about an edit to a live vertex stream. The requested
+/// interval can include a header. The piece registry clips uploads to the
+/// intersecting live buffers, verifying their generations before submission.
+/// No caller-owned pointers are retained or dereferenced here.
+pub fn refresh(memory: usize, len: usize) -> bool {
+    refresh_range(memory, len, crate::pager::in_arena, crate::pieces::filled)
+}
+
+fn refresh_range(
+    memory: usize,
+    len: usize,
+    contains: impl FnOnce(usize, usize) -> bool,
+    queue: impl FnOnce(usize, usize) -> bool,
+) -> bool {
+    memory != 0
+        && (1..=256 << 20).contains(&len)
+        && memory.checked_add(len).is_some()
+        && contains(memory, len)
+        && queue(memory, len)
+}
+
 /// Which of the title's releases a [`released`] is.
 #[derive(Clone, Copy, Debug)]
 pub enum Release {
@@ -312,6 +333,20 @@ pub(crate) fn report(frames: f64) {
 #[cfg(test)]
 mod tests {
     use super::placement_chunks;
+
+    #[test]
+    fn mesh_refresh_validates_the_entire_range_before_requesting_an_upload() {
+        use super::refresh_range;
+        for (ptr, bytes) in [(0, 8), (1, 0), (1, (256 << 20) + 1), (usize::MAX - 2, 3)] {
+            assert!(!refresh_range(ptr, bytes, |_, _| panic!("invalid range"), |_, _| panic!("invalid upload")));
+        }
+        let inside = |p: usize, n: usize| p >= 256 && p + n <= 4096;
+        for (ptr, bytes) in [(255, 100), (4095, 2), (4096, 1)] {
+            assert!(!refresh_range(ptr, bytes, inside, |_, _| panic!("outside the arena")));
+        }
+        assert!(!refresh_range(256, 128, inside, |_, _| false));
+        assert!(refresh_range(256, 3840, inside, |p, n| (p, n) == (256, 3840)));
+    }
 
     #[test]
     fn placement_chunks_filter_zero_ranges_without_spilling() {
