@@ -4,7 +4,7 @@ use super::{Canvas, Color, Style, Subject, blend};
 
 const INK: Color = [10, 12, 34];
 
-fn palm(c: &Canvas, x: i32, y: i32, lean: i32, ink: Color) {
+pub(super) fn palm(c: &Canvas, x: i32, y: i32, lean: i32, ink: Color) {
     let b = x + lean;
     c.poly([(x, y), (x + 2, y), (b + 4, 86), (b - 3, 86)], ink);
     for d in [-1, 1] {

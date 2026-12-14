@@ -38,9 +38,9 @@ The signed manifest authenticates the runner and plugin. The locally compiled in
 | Fix missing runtime files | **Runtime → Install missing**. The optional **NVIDIA profile** button has its own confirmation. |
 | Browse clothes before installing Mandy Love | **Mods Manager → Outfit gallery**. [Nine included examples and separate albums](mods-manager.md#three-photo-albums) are available offline. |
 | Try a source build | **Updates → Update source → Build**. Or use **Choose folder** for a trusted checkout. See [the build requirements](desktop-updates.md#signed-updates-and-local-builds). |
-| Play Vice Life | Choose **Life preview · 0.7.3** if a [local preview](desktop-updates.md#play-a-local-preview) is installed, load story mode, then open **F10 → Life**. The dashboard’s **Vice Life** tile explains the controls. |
+| Play Vice Life | Choose **Start Vice Life** for [Studio](vice-life-research.md#install-a-local-studio) with separate saves. For a [local preview](desktop-updates.md#play-a-local-preview) with your regular saves, choose **Play Life preview** or **Local preview**. Once the world loads, press **F10 → Life**. |
 
-The development preview uses the [VODKA v0.7.3](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) runner, shaders and runtime scripts with this fork’s changes. **Play Vice Visor · Stable** and **Life preview** use separate runner and mod folders. They share game settings and story saves. Back up the profile before testing.
+The development preview uses the [VODKA v0.7.3](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) runner, shaders and runtime scripts with this fork’s changes. **Play Vice Visor** and **Local preview** use separate runner and mod folders. They share game settings and story saves. Back up the profile before testing. Studio copies saves and settings into its own folder and skips automatic updates.
 
 ## If setup stops
 

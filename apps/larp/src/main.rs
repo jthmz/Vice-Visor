@@ -55,6 +55,12 @@ pub extern "C" fn ViceVisorLifeV1(x: f32, y: f32, z: f32, mode: u32) {
     larp_hle::settings::visor::publish_life(x, y, z, mode);
 }
 
+/// One atomic position and travel sample. Site is 0 unknown, 1 outside, 2 inside.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorLifeV2(x: f32, y: f32, z: f32, mode: u32, site: u32) {
+    larp_hle::settings::visor::publish_life_site(x, y, z, mode, site);
+}
+
 /// The process's allocator: mimalloc v3 (3.3.2), whose per-thread heaps
 /// keep the translation workers and the recording threads from queueing on
 /// the system heap's locks. Only Rust's global allocator goes through

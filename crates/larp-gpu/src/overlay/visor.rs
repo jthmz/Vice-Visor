@@ -2,6 +2,8 @@
 //! Layout is in logical pixels, independent of the game's back buffer.
 mod art;
 mod canvas;
+mod creator;
+mod fitting;
 mod glow;
 mod icons;
 mod life;
@@ -26,15 +28,39 @@ pub(super) fn render(panel: &Panel, look: Look) -> Option<Picture> {
     if menu.is_none() && !panel.rows.first().is_some_and(|r| r.band == Band::Head) {
         return None;
     }
-    let (w, h) = size(panel, &look);
+    let dock = menu.as_ref().and_then(Menu::dock);
+    let (w, h) = dock.map_or_else(|| size(panel, &look), Dock::size);
     let mut c = Canvas::new(look, w, h)?;
     c.rect(0, 0, w as i32, h as i32, palette().bg);
     if let Some(menu) = menu {
-        menu.draw(&mut c, h as i32);
+        match dock {
+            Some(Dock::Fitting) => fitting::draw(&menu, &mut c),
+            Some(Dock::Creator) => creator::draw(&menu, &mut c),
+            None => menu.draw(&mut c, h as i32),
+        }
     } else {
         monitor::draw(&mut c, panel, look, w as i32, h as i32);
     }
     Some(c.finish())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Dock {
+    Fitting,
+    Creator,
+}
+
+impl Dock {
+    fn size(self) -> (u32, u32) {
+        match self {
+            Self::Fitting => fitting::SIZE,
+            Self::Creator => creator::SIZE,
+        }
+    }
+}
+
+pub(super) fn dock_size(panel: &Panel) -> Option<(u32, u32)> {
+    Menu::from_panel(panel)?.dock().map(Dock::size)
 }
 
 fn selected(r: &Row) -> bool {
@@ -87,6 +113,23 @@ impl<'a> Menu<'a> {
 
     fn height(&self) -> i32 {
         LIST_HEIGHT / (self.rows.len() as i32).max(7)
+    }
+
+    // Require the complete picker. Ordinary Life pages, settings sliders
+    // and partial panels must keep their original dimensions and position.
+    fn dock(&self) -> Option<Dock> {
+        if self.page() != "Life" {
+            return None;
+        }
+        let hint = self.intro.spans.iter().find(|s| s.column == 127)?;
+        let dock = match (hint.text.as_str(), self.rows.len()) {
+            ("fitting", 9) => Dock::Fitting,
+            ("creator", 6) => Dock::Creator,
+            _ => return None,
+        };
+        (self.rows.iter().filter(|r| selected(r)).count() == 1
+            && self.rows.iter().all(|r| matches!(r.band, Band::Plain | Band::Selected)))
+            .then_some(dock)
     }
 
     pub(super) fn slider(&self, x: f32, y: f32, dragging: bool) -> Option<f32> {

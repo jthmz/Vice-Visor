@@ -334,3 +334,138 @@ namespace ViceVisorMods
         }
     }
 }
+
+namespace ViceVisorMods
+{
+    // Read the same book as settings/menu/life.rs. A partial book is locked
+    // in game, so never show a balance from just the first readable record.
+    internal sealed class LifeSummary
+    {
+        internal string Name="RESIDENT";
+        internal int Day, Cash;
+        internal bool Started, Unknown;
+
+        internal static LifeSummary Read(string studioRoot)
+        {
+            try
+            {
+                // Never fall back to the regular story or preview profile.
+                if(String.IsNullOrWhiteSpace(studioRoot) || Path.GetPathRoot(studioRoot).Length!=3 ||
+                    studioRoot[1]!=':')
+                    throw new FormatException();
+                string path=Path.Combine(Path.GetFullPath(studioRoot),@"data\7952987A\ram-assist\vice-life.txt");
+                var chain=new System.Collections.Generic.Stack<string>();
+                for(string p=path;p!=null;p=Path.GetDirectoryName(p)) chain.Push(p);
+                foreach(string p in chain)
+                {
+                    var flags=File.GetAttributes(p);
+                    if((flags&FileAttributes.ReparsePoint)!=0) throw new FormatException();
+                    bool folder=(flags&FileAttributes.Directory)!=0;
+                    if(p==path ? folder : !folder) throw new FormatException();
+                }
+
+                using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
+                using(var reader=new BinaryReader(input))
+                {
+                    byte[] bytes=reader.ReadBytes(4097);
+                    if(bytes.Length>4096) throw new FormatException();
+                    return Decode(new System.Text.UTF8Encoding(false,true).GetString(bytes));
+                }
+            }
+            catch(FileNotFoundException) { return new LifeSummary(); }
+            catch(DirectoryNotFoundException) { return new LifeSummary(); }
+            catch(IOException) { }
+            catch(UnauthorizedAccessException) { }
+            catch(System.Security.SecurityException) { }
+            catch(ArgumentException) { }
+            catch(NotSupportedException) { }
+            catch(FormatException) { }
+            return new LifeSummary { Unknown=true };
+        }
+
+        private const int Cap=99999999;
+        // Appearance, cash/day, needs, career, shifts, home, upgrades.
+        private static readonly int[] Limits={
+            5,2,5,4,5,3,3,2,3,2,2, Cap,Cap, 100,100,100, 2, Cap,Cap,Cap, 2, 1,1,1
+        };
+
+        private static int Number(string text,int max)
+        {
+            int value;
+            if(text.StartsWith("+",StringComparison.Ordinal)) text=text.Substring(1);
+            if(!Int32.TryParse(text,System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out value) || value>max)
+                throw new FormatException();
+            return value;
+        }
+
+        private static float[] PointOrNone(string line)
+        {
+            if(line=="-") return null;
+            string[] xyz=line.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            if(xyz.Length!=3) throw new FormatException();
+            float[] point=new float[3];
+            for(int i=0;i<3;i++)
+                if(!Single.TryParse(xyz[i],System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,out point[i]) ||
+                    Single.IsNaN(point[i]) || Math.Abs(point[i])>100000f) throw new FormatException();
+            return point;
+        }
+
+        private static bool Doorway(float[] door,float[] room)
+        {
+            if(room==null) return false;
+            double x=door[0]-room[0], y=door[1]-room[1];
+            return (float)Math.Sqrt(x*x+y*y)<=25f && Math.Abs(door[2]-room[2])<=6f;
+        }
+
+        private static LifeSummary Decode(string text)
+        {
+            if(text.IndexOf('\0')>=0) throw new FormatException();
+            string[] lines=text.Replace("\r\n","\n").Split('\n');
+            bool legacy=lines[0].StartsWith("VV-LIFE-1 ",StringComparison.Ordinal);
+            if(!legacy && !lines[0].StartsWith("VV-LIFE-2 ",StringComparison.Ordinal))
+                throw new FormatException();
+            int active=Number(lines[0].Substring(10),2);
+            int count=lines.Length-(lines[lines.Length-1]=="" ? 1 : 0);
+            if(count!=1+3*(legacy ? 6 : 10)) throw new FormatException();
+
+            var result=new LifeSummary();
+            int line=1;
+            for(int slot=0;slot<3;slot++)
+            {
+                string name=lines[line++];
+                if(name.Length>12 || String.IsNullOrWhiteSpace(name)) throw new FormatException();
+                foreach(char c in name)
+                    if(" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-'".IndexOf(c)<0)
+                        throw new FormatException();
+
+                string[] fields=lines[line++].Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+                if(fields.Length!=Limits.Length) throw new FormatException();
+                int[] values=new int[Limits.Length];
+                for(int i=0;i<values.Length;i++) values[i]=Number(fields[i],Limits[i]);
+                if(values[12]==0) throw new FormatException();
+                if(!legacy) Number(lines[line++],9); // Outfit, zero means none.
+
+                PointOrNone(lines[line++]); // Shift origin.
+                var homes=new float[3][];
+                for(int i=0;i<3;i++) homes[i]=PointOrNone(lines[line++]);
+                for(int i=0;i<3;i++)
+                {
+                    var door=legacy ? null : PointOrNone(lines[line++]);
+                    if((door!=null && !Doorway(door,homes[i])) ||
+                        (values[21+i]!=0 && homes[i]==null) ||
+                        (homes[i]!=null && homes[values[20]]==null)) throw new FormatException();
+                }
+                if(slot==active)
+                {
+                    result.Name=name.Trim().ToUpperInvariant();
+                    result.Cash=values[11];
+                    result.Day=values[12];
+                    result.Started=true;
+                }
+            }
+            return result;
+        }
+    }
+}

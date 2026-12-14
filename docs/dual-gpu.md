@@ -2,7 +2,7 @@
 
 **Experimental · Windows development preview · Off by default**
 
-The [current launcher](desktop-updates.md#install-the-shortcut) can save a mode for the next launch. The texture work and the F9 comparison require the [development runner](../README.md#build-this-fork). Signed Vice Visor 0.3.1 predates Dual GPU. Use **Life preview · 0.7.3** if you have a [separate preview installation](desktop-updates.md#play-a-local-preview).
+The [current launcher](desktop-updates.md#install-the-shortcut) can save a mode for the next regular preview launch. The texture work and the F9 comparison require the [development runner](../README.md#build-this-fork). Signed Vice Visor 0.3.1 predates Dual GPU. Choose **Play Life preview** or **Local preview** for a [shared-settings preview](desktop-updates.md#play-a-local-preview). Studio copies the settings once at setup. Once in Studio, use **F10 → R → ↓** to change its own mode.
 
 The main card still draws the game. When the game reads a texture, it sometimes has to rearrange small blocks of pixels into straight rows. The main card already handles many of those jobs. A second card can try some of the work that would otherwise fall to the CPU. The catch is travel time. Sending the blocks to another card and copying the answer back can take longer than doing the work locally.
 

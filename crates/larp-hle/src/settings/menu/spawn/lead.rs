@@ -10,17 +10,7 @@ pub(super) const FILE: &str = "protagonist-swap.ini";
 pub(super) const LIMIT: usize = 64 * 1024;
 
 pub(super) const PLAY: &[&str] = &["Lucia", "Mandy"];
-pub(super) const LOOKS: &[&str] = &[
-    "Outfit 01",
-    "Outfit 02",
-    "Outfit 03",
-    "Outfit 04",
-    "Outfit 05",
-    "Outfit 06",
-    "Outfit 07",
-    "Outfit 08",
-    "Outfit 09",
-];
+pub(super) const LOOKS: &[&str] = &super::OUTFITS;
 pub(super) const WEARS: &[&str] = &["Lucia's wardrobe", "Her own outfit"];
 
 // Three photographed looks, in gallery order. The picker has room for 21
@@ -41,16 +31,21 @@ pub(super) struct Lead {
 }
 
 impl Lead {
-    /// A regular outfit outside the shortcut is different from a disabled
-    /// choice. Never change the character or wardrobe to make a preset work.
-    pub(super) fn beach(self) -> Result<Option<usize>, &'static str> {
+    /// Never change the character or wardrobe to make a preset work.
+    fn own_outfit(self) -> Result<usize, &'static str> {
         if self.picks[0] == 0 {
             return Err("Select Mandy first");
         }
         if self.wardrobe && self.picks[2] == 0 {
             return Err("Use her own outfit");
         }
-        Ok(BEACH_LOOKS.iter().position(|&look| look == self.picks[1]))
+        Ok(self.picks[1])
+    }
+
+    /// A regular outfit outside the shortcut is different from a disabled choice.
+    pub(super) fn beach(self) -> Result<Option<usize>, &'static str> {
+        let selected = self.own_outfit()?;
+        Ok(BEACH_LOOKS.iter().position(|&look| look == selected))
     }
 }
 
@@ -60,6 +55,27 @@ fn entry(line: &str) -> Option<(String, String)> {
         key.trim().to_ascii_lowercase(),
         value.trim().to_ascii_lowercase(),
     ))
+}
+
+/// The Player picker can display a clamped value so a bad setting can be
+/// repaired there. A reversible fitting needs a valid original outfit.
+pub(super) fn fitting(text: &str) -> Result<usize, &'static str> {
+    for (key, value) in text.lines().filter_map(entry) {
+        let valid = match key.as_str() {
+            "mod" | "lucia_clothes" => matches!(value.as_str(), "0" | "1" | "off" | "on"),
+            "wardrobe" | "lucia_wardrobe" => {
+                matches!(value.as_str(), "0" | "1" | "off" | "on" | "auto")
+            }
+            "lucia" => matches!(value.as_str(), "lucia" | "mandy"),
+            "jason" => value == "jason",
+            "look" | "lucia_look" => value.parse::<usize>().is_ok_and(|n| n < LOOKS.len()),
+            _ => true,
+        };
+        if !valid {
+            return Err("Check Mandy Love settings in Mods Manager.");
+        }
+    }
+    parse(text).own_outfit()
 }
 
 /// Read the file the way the mod does: comments after `;`, the last line wins.
@@ -260,6 +276,29 @@ mod tests {
             choose(&own, BEACH_ROW, 2).unwrap().0,
             own.replace("lucia_look = 0", "lucia_look = 7")
         );
+    }
+
+    #[test]
+    fn fitting_requires_mandy_and_a_recoverable_own_look() {
+        assert!(fitting(WRITTEN).is_err()); // Story wardrobe takes precedence.
+        let own = format!("{WRITTEN}lucia_clothes = off\r\nlook = 6\r\n");
+        assert_eq!(fitting(&own), Ok(6));
+        assert_eq!(fitting(&format!("{WRITTEN}lucia_wardrobe = 0\n")), Ok(0));
+        for setting in [
+            "mod = off",
+            "mod = unknown",
+            "lucia = lucia",
+            "lucia_clothes = on",
+            "lucia_look = 9",
+            "look = -1",
+            "look = nope",
+        ] {
+            assert!(fitting(&format!("{own}{setting}\n")).is_err(), "{setting}");
+        }
+        for (i, label) in LOOKS.iter().enumerate() {
+            assert!(label.len() <= 20);
+            assert!(label.starts_with(&format!("{:02} ", i + 1)));
+        }
     }
 
     #[test]

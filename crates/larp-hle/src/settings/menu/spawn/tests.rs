@@ -167,6 +167,40 @@ fn polar_bear_pins_resolve_without_rewriting_legacy_favorites() {
     fs::remove_dir(root).unwrap();
 }
 
+// Called only by the menu test's child process with an isolated LARP_MODS_DIR.
+fn check_life_fitting(swap: &Path) {
+    assert!(Fitting::open().is_err()); // Previous step disabled Mandy.
+    let initial = "mod = on\r\nlucia = mandy\r\nlucia_clothes = off\r\n\
+                   look = 6\r\nlucia_look = 6 ; keep\r\nlucia_was_swapped = yes\r\n";
+    fs::write(swap, initial).unwrap();
+    let mut fitting = Fitting::open().unwrap();
+    let original = fitting.selected();
+    assert_eq!(original, 6);
+    assert!(fitting.wear(OUTFITS.len()).is_err());
+    assert_eq!(fitting.selected(), original);
+    assert_eq!(fs::read_to_string(swap).unwrap(), initial);
+
+    for index in [1, 8, 0, original] {
+        fitting.wear(index).unwrap();
+        assert_eq!(fitting.selected(), index);
+        assert_eq!(
+            fs::read_to_string(swap).unwrap(),
+            initial.replace("look = 6", &format!("look = {index}"))
+        );
+    }
+
+    // Even an unrelated change invalidates a try-on or undo.
+    fitting.wear(2).unwrap();
+    let external = format!("{}; launcher edit\r\n", fs::read_to_string(swap).unwrap());
+    fs::write(swap, &external).unwrap();
+    assert_eq!(fitting.wear(original), Err(LEAD_CHANGED));
+    assert_eq!(fitting.selected(), 2);
+    assert_eq!(fs::read_to_string(swap).unwrap(), external);
+    let mut reopened = Fitting::open().unwrap();
+    reopened.wear(original).unwrap();
+    assert_eq!(fs::read_to_string(swap).unwrap(), format!("{initial}; launcher edit\r\n"));
+}
+
 #[test]
 fn offline_menu_to_plugin_and_back() {
     const CHILD: &str = "LARP_TEST_VICE_VISOR_MENU";
@@ -417,6 +451,7 @@ fn offline_menu_to_plugin_and_back() {
     );
     assert_eq!(fs::read_to_string(&swap).unwrap(), disabled);
     assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
+    check_life_fitting(&swap);
     assert_eq!(poll().id, 0);
     keys(&[UP; 4]);
     fs::remove_file(swap).unwrap();

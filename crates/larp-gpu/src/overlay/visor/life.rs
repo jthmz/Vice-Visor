@@ -1,5 +1,6 @@
 //! Illustrated postcards for the Life inspector. All state comes from the
 //! active panel. No timers, disk access or independent rendering loop.
+mod realty;
 mod resident;
 use super::{
     CENTER, Canvas, Color, LEFT, Menu, RIGHT, Style, WRAP, art, blend, first, icons::Icon, selected,
@@ -20,6 +21,12 @@ pub(super) fn icon(c: &Canvas, label: &str, y: i32, fg: Color, bg: Color) {
     match label {
         "House party" | "Trait" => basic(Icon::Star),
         "Sunset Courts" | "Marina Lofts" | "Palma House" | "Homes" => basic(Icon::Place),
+        "Walk-in homes" | "Move to a new home" => {
+            line(-10, 0, 0, -9);
+            line(0, -9, 10, 0);
+            c.rect(35, y, 14, 8, fg);
+            c.rect(40, y + 2, 5, 6, bg);
+        }
         "Career" | "Start shift" | "Finish shift" | "Take a breather" => basic(Icon::Bolt),
         "Sleep until morning" => basic(Icon::Clock),
         "Grab a bite" | "Upgrade kitchen" => basic(Icon::Plus),
@@ -45,7 +52,7 @@ pub(super) fn icon(c: &Canvas, label: &str, y: i32, fg: Color, bg: Color) {
             c.rect(35, y - 2, 14, 2, bg);
             c.rect(37, y + 3, 10, 1, fg);
         }
-        "Wardrobe" | "Top" => {
+        "Wardrobe" | "3D fitting room" | "Top" => {
             c.poly(
                 [
                     (32, y - 4),
@@ -137,6 +144,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas, style: Style) -> bool {
             avatar.swatches,
         );
     } else {
+        realty::draw(menu, c, style);
         postcard(c, home.min(2), &avatar, owned == 1);
         meters(c, style, energy, food, social);
     }

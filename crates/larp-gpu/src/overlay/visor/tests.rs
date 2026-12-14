@@ -120,6 +120,124 @@ fn example(page: &str, group: &str, theme: &str) -> Panel {
 }
 
 #[test]
+fn life_creator_docks_on_the_right_and_shows_name_edit_controls() {
+    let mut panel = example("Life", "", "Coast");
+    let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };
+    panel.rows[1].spans.push(span(127, "creator"));
+    let choices = [
+        ("3D appearance", "Face, hair & wardrobe", "open"),
+        ("Name", "Casey", "edit"),
+        ("Trait", "Energizer", "change"),
+        ("Career", "Foot courier", "change"),
+        ("Portrait", "Optional", "open"),
+        ("Begin life", "$1,450", "save"),
+    ];
+    for (i, (label, value, action)) in choices.into_iter().enumerate() {
+        panel.rows[3 + i] = Row {
+            band: if i == 0 { Band::Selected } else { Band::Plain },
+            spans: vec![span(2, label), span(34, value), span(60, action)],
+        };
+    }
+    panel.rows[9..17].fill(Row { band: Band::Plain, spans: vec![] });
+    panel.rows[18].spans[0].text = "Choose a look for the character you control in the world.".into();
+    panel.rows[19].spans[0].text = "You can also choose a name, a trait and a career here.".into();
+    panel.rows[21].spans[0].text = "Your saved home and earnings stay with this resident.".into();
+    let image = render(&panel, Look::menu(1)).unwrap();
+    assert_eq!(dock_size(&panel), Some(creator::SIZE));
+    assert_eq!((image.width, image.height), creator::SIZE);
+    super::super::preview(&panel, true, "f10-life-creator");
+    panel.rows[3].band = Band::Plain;
+    panel.rows[4].band = Band::Selected;
+    panel.rows[4].spans[1].text = "C[a]sey".into();
+    panel.rows[4].spans[2].text = "accept".into();
+    let editing = render(&panel, Look::menu(1)).unwrap().pixels;
+    let footer = 562 * image.width as usize;
+    assert!(image.pixels[footer..] != editing[footer..]);
+    panel.rows.last_mut().unwrap().spans.push(span(110, "playstation"));
+    let pad = render(&panel, Look::menu(1)).unwrap().pixels;
+    assert!(pad[footer..] != editing[footer..]);
+    assert!(pad[..footer] == editing[..footer]);
+    panel.rows[3].band = Band::Selected;
+    assert!(dock_size(&panel).is_none());
+}
+
+#[test]
+fn life_fitting_room_clears_the_center_and_handles_pad_prompts() {
+    let mut panel = example("Life", "", "Coast");
+    let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };
+    panel.rows[1].spans.push(span(127, "fitting"));
+    assert!(dock_size(&panel).is_none(), "incomplete rows must stay in F10");
+    for (i, name) in [
+        "01 Knotted tank", "02 Leopard bikini", "03 Ribbed tank", "04 Clay tee",
+        "05 Red wrap + shorts", "06 Blue hoodie", "07 Grey cami + denim",
+        "08 Pink bikini top", "09 Orange tie tee",
+    ].into_iter().enumerate() {
+        let action = match i { 0 => "saved", 6 => "on", _ => "try" };
+        panel.rows[3 + i] = Row {
+            band: if i == 4 { Band::Selected } else { Band::Plain },
+            spans: vec![span(2, name), span(34, ""), span(60, action)],
+        };
+    }
+    panel.rows[18].spans[0].text.clear();
+    panel.rows[21].spans[0].text = "Try a look on Mandy. Keep it for this resident or undo to go back.".into();
+    panel.rows.last_mut().unwrap().spans.push(span(110, "keyboard"));
+    assert_eq!(dock_size(&panel), Some((380, 594)));
+    assert_eq!(super::super::scale(&panel, 380, 594), 1);
+    assert_eq!(super::super::slider_column(&panel, (380, 594), [0.5; 2], true), None);
+    let mut previous: Option<Vec<[u8; 3]>> = None;
+    for name in ["keyboard", "xbox", "playstation"] {
+        panel.rows.last_mut().unwrap().spans[1].text = name.into();
+        let image = render(&panel, Look::menu(1)).unwrap();
+        assert_eq!((image.width, image.height), fitting::SIZE);
+        if let Some(old) = previous {
+            let footer = 510 * image.width as usize;
+            assert_eq!(old[..footer], image.pixels[..footer]);
+            assert_ne!(old[footer..], image.pixels[footer..]);
+        }
+        previous = Some(image.pixels);
+        super::super::preview(&panel, true, &format!("f10-life-fitting-{name}"));
+    }
+    let image = render(&panel, Look::menu(2)).unwrap();
+    assert_eq!((image.width, image.height), (760, 1188));
+    panel.rows[0] = example("Player", "", "Coast").rows[0].clone();
+    assert!(dock_size(&panel).is_none());
+    assert_eq!(render(&panel, Look::menu(1)).unwrap().width, 952);
+}
+
+#[test]
+fn life_home_tour_card_tracks_the_door_and_budget_without_covering_listings() {
+    let mut panel = example("Life", "", "Coast");
+    let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };
+    panel.rows[1].spans.extend((111..=116).map(|i| span(i, "0")));
+    panel.rows[1].spans[0].text = "Vice Life   /   Lucia   /   Day 1   /   $1450".into();
+    panel.rows[1].spans[1].text = "1/5".into();
+    for (row, label) in panel.rows[3..8].iter_mut().zip([
+        "Sunset Courts", "Marina Lofts", "Palma House", "Move to a new home", "Cancel tour",
+    ]) {
+        row.spans = vec![span(2, label), span(34, ""), span(60, "tour")];
+    }
+    panel.rows[8..17].fill(Row { band: Band::Plain, spans: vec![] });
+    let image = |p: &Panel| render(p, Look::menu(1)).unwrap().pixels;
+    let plain = image(&panel);
+    panel.rows[1].spans.extend([span(128, "marked"), span(129, "After purchase   $250")]);
+    let marked = image(&panel);
+    assert!(plain[..441 * 952] == marked[..441 * 952]);
+    assert!(plain[537 * 952..] == marked[537 * 952..]);
+    assert!(plain != marked);
+    super::super::preview(&panel, true, "f10-life-keys");
+    let set = |p: &mut Panel, n, t: &str| {
+        p.rows[1].spans.iter_mut().find(|a| a.column == n).unwrap().text = t.into();
+    };
+    set(&mut panel, 129, "Moving is free");
+    let moving = image(&panel);
+    assert!(moving != marked);
+    set(&mut panel, 128, "inside");
+    assert!(image(&panel) != moving);
+    set(&mut panel, 128, "unknown");
+    assert!(image(&panel) == plain);
+}
+
+#[test]
 fn life_postcards_show_the_selected_address_and_resident() {
     let mut panel = example("Life", "", "Coast");
     let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };

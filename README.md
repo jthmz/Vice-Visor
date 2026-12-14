@@ -115,7 +115,7 @@ Run this from PowerShell in the extracted folder to build a temporary helper and
 | Per-game settings | `%LOCALAPPDATA%\larp\data\<title-id>\settings.ini` |
 | Desktop shortcut logs | `%LOCALAPPDATA%\ViceVisor\logs` contains dated sessions and `updates.log` |
 
-Regular **Play** checks for signed stable updates before starting the game. The check is skipped when you use **Life preview**, start a runner directly or press Play in Americas Launcher. Only the regular runner and story plugin update together. The launcher, ViceHook, saves and other mods stay separate.
+Regular **Play** checks for signed stable updates before starting the game. The check is skipped in Studio, in the local preview, when you start a runner directly or press Play in Americas Launcher. Only the regular runner and story plugin update together. The launcher, ViceHook, saves and other mods stay separate.
 
 To restore the previous pair, close the game and run this in PowerShell. Rollback pauses automatic updates. There's one rollback copy.
 
@@ -129,7 +129,7 @@ To restore the previous pair, close the game and run this in PowerShell. Rollbac
 
 ## The Vice Visor launcher
 
-![Windows launcher with Play, Mods Manager, a sample 64 GiB RAM reading and the animated pixel mascot](docs/art/vice-visor-launcher.png)
+![Windows launcher with Story mode, Vice Life Studio, a sunset villa and a sample 64 GiB memory reading](docs/art/vice-visor-launcher.png)
 
 **From the current source** · Already have a working Vice Visor setup? Extract the [source ZIP](https://github.com/jthmz/Vice-Visor/archive/refs/heads/main.zip) and open PowerShell beside `Install Vice Visor.cmd`. Run `.\scripts\Install-ViceVisorShortcut.ps1` once. Open **Vice Visor** to see saved RAM Assist and Dual GPU settings, check available system RAM or pick a new cover. The opening animation ends after 2.76 seconds and skips on input. **Play** closes the dashboard.
 
@@ -139,8 +139,9 @@ To restore the previous pair, close the game and run this in PowerShell. Rollbac
 | **Runtime → NVIDIA profile** | Apply VODKA’s per-program shader heap setting. This is a separate persistent driver change. Windows may ask for administrator approval. |
 | **Updates → Check for updates** | Look for a signed Vice Visor release without starting the game. If eligible, review the prompt and choose **Install update** or **Cancel**. |
 | **Updates → Update source → Build** | Download a snapshot of this fork or use **Choose folder** for a local checkout. A yellow dot means it’s ready to build. Follow the **Activity** log and choose **Open builds** to find the separate test copy. |
-| **Life preview · 0.7.3** | Appears beside **Play Vice Visor · Stable** with a [separately installed preview](docs/desktop-updates.md#play-a-local-preview). Back up your story saves first. Both play buttons use the same profile. |
-| **Vice Life** | Read the illustrated guide. Play the [in-game roleplay mode](docs/vice-life.md) under **F10 → Life** in a matching preview. |
+| **Story mode** | **Play Vice Visor** checks signed updates for the runner and story plugin. The dashboard itself updates when you reinstall the shortcut from source. |
+| **Vice Life** | [Set up Studio](docs/vice-life-research.md#install-a-local-studio) to use **Start Vice Life** on a separate save. Later, **Continue Vice Life** shows your resident’s day and balance. [Create your resident](docs/vice-life.md) in the game with **F10**. |
+| **Local preview** | A [developer build](docs/desktop-updates.md#play-a-local-preview) sharing your regular story saves. Back them up first. Without Studio, this button appears as **Play Life preview** in the Vice Life card. |
 | **Dual GPU** | While the game is closed, choose **Off**, **Test** or **Auto** for the next preview launch. |
 | **Garage / Controller** | Preview the five Dream Garage lineups or look up first person, FOV and menu controls. |
 | **Mods Manager → Outfit gallery** | Browse nine included Mandy examples and separate nine-slot albums for Lucia and Jason. Personal photos stay local. |
@@ -149,13 +150,17 @@ To restore the previous pair, close the game and run this in PowerShell. Rollbac
 
 ### Vice Life · Keys to the Coast
 
-**That little place across from your favorite parking lot? Walk up to the door and make it home.** In the development preview, open **F10 → Life** between Player and Favorites. Each of the three residents starts with $1,450 in a separate Life wallet. Design a portrait, pick a trait and choose a career. The portrait appears in Vice Life. Your 3D story character keeps their own face and clothes.
+**Find a house you can walk into. Walk through the door, choose your room and buy your first place.** In the development preview, open **F10 → Life** between Player and Favorites. Each of the three residents starts with $1,450 in a separate Life wallet.
 
-![Vice Life character studio in the F10 story menu](docs/art/vice-life-creator.png)
+**Create a life in the world.** [Set up the experimental Studio](docs/vice-life-research.md#install-a-local-studio), then choose **Start Vice Life**. After the story loads, press **F10**. On **3D appearance**, press **F5** for Modmee’s in-game editor. Close it and press **F10** to pick a name, a trait and a first job. Choose **Begin life**. Studio has its own copy of your saves.
+
+![In-game creator with 3D appearance, name, trait, career and portrait](docs/art/vice-life-studio.png)
+
+Already using [Mandy Love](docs/mods-manager.md)? In the regular **Local preview**, open **Life → Create a character → 3D appearance** with Mandy's own outfit enabled. Try nine outfits on the live character. Press Enter to try, Left to compare, Right to keep or Esc to undo.
 
 1. **Start small.** Choose **Career → Foot courier**, then **Start shift** while on foot. Close F10 and get at least 100 meters from where you started. A loop back to the same spot earns nothing.
 2. **Collect your pay.** Reopen **Life → Finish shift** on foot. Prefer a car? Night drivers start and finish behind the wheel, at least 450 meters apart.
-3. **Pick a door.** Stand on foot at the address you want, then choose **Homes → Sunset Courts** and confirm the $1,200 purchase. Vice Life saves your in-game coordinates. Locked interiors stay locked.
+3. **Pick a door.** Walk inside an accessible home on foot. When **Homes** says **Inside**, select **Sunset Courts** and confirm the $1,200 purchase. Already have an address from the first preview? Use **Move to a new home** for a free transfer. Locked doors stay locked.
 
 Head home for a free meal, invite a friend or put out a garden bench. **Life → Dream Garage** opens your showroom controls for the cars outside. [See the careers, home upgrades and local save file](docs/vice-life.md).
 
@@ -504,6 +509,7 @@ If Vice Visor made your ride smoother, [buy Joe a coffee on PayPal](https://www.
 | [Kerosene by ACDevkit and contributors](https://github.com/ACDevkit/Kerosene) | Saved-place format, catalog labels, wildlife names and model-specific part IDs. [MIT license](third-party/kerosene/LICENSE) |
 | [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) and [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) | Saved-place compatibility and menu inspiration respectively. [WorldSmith attribution](third-party/worldsmith/NOTICE.md) |
 | [Mandy Love by DeathWeaver](https://github.com/UnrisenWeaver/mandy-love-vodka) and [Protagonist Swap by Sweet-Victory](https://github.com/Sweet-Victory/protagonist-swap-mod) | The separate character swap mod behind the manager’s controls. [License and upstream credits](https://github.com/UnrisenWeaver/mandy-love-vodka/tree/e72b195ef71d8f527fcd70b20117cdd44d3de22b#licence-and-credits) |
+| [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor) and [VISE](https://github.com/letilav0/VISE) | Optional in-game 3D editor and script extender for Studio. [Versions, licenses and contributor acknowledgments](docs/vice-life-research.md) |
 | Microsoft, SDL contributors, NVIDIA, AMD, Intel, [sdli1995](https://github.com/sdli1995/dlssg_for_sm86) and [dashdogy](https://github.com/dashdogy/MFG-Unlocker) | Separately sourced runtime files, including the INT8 accelerator and MFG-Unlocker. [Publisher links and checksums](scripts/get-runtimes.ps1) |
 
 The launcher reads the existing Americas Launcher configuration and can reuse matching runtime files. The pixel mascot, dashboard and gallery are Vice Visor artwork. Your custom cover and outfit photos stay on your PC.

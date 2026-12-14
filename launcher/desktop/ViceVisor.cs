@@ -35,11 +35,13 @@ internal static class ViceVisor
         if (!File.Exists(path)) throw new FileNotFoundException("Could not find " + path);
     }
 
-    private static ProcessStartInfo Plan(bool preview=false)
+    private static ProcessStartInfo Plan(bool preview=false,bool studio=false)
     {
         string config = Path.Combine(Home,"config.json");
-        string dir=preview ? Path.Combine(DesktopHome,"preview") : Runner;
+        string dir=studio ? Path.Combine(DesktopHome,"studio") :
+            preview ? Path.Combine(DesktopHome,"preview") : Runner;
         string exe=Path.Combine(dir,"vodka.exe");
+        if(studio) ViceVisorMods.StudioRuntime.Validate(dir);
         if(preview && ViceVisorMods.SourceChoice.ActiveEngine(dir,exe)==null)
             throw new InvalidDataException("The local preview has changed. Rebuild the preview before starting it.");
         Require(config);
@@ -62,7 +64,7 @@ internal static class ViceVisor
         plan.RedirectStandardOutput = true;
         plan.RedirectStandardError = true;
         plan.EnvironmentVariables["LARP_GAME_DIR"] = Path.GetDirectoryName(game);
-        plan.EnvironmentVariables["LARP_DATA_DIR"] = Data;
+        ViceVisorMods.StudioRuntime.Configure(plan,Data,studio);
         return plan;
     }
 
@@ -115,21 +117,25 @@ internal static class ViceVisor
     {
         string action=args.Length==0 ? "" : args[0];
         bool preview=action=="--preview" || action=="--check-preview";
-        bool maintenance=args.Length!=0 && action!="--home" && action!="--preview";
-        if (args.Length>1 || (maintenance && action!="--check" && action!="--check-preview" && action!="--update" &&
+        bool studio=action=="--studio" || action=="--check-studio";
+        bool check=action=="--check" || action=="--check-preview" || action=="--check-studio";
+        bool maintenance=args.Length!=0 && action!="--home" && action!="--preview" && action!="--studio";
+        if (args.Length>1 || (maintenance && !check && action!="--update" &&
             action!="--apply-pending" && action!="--rollback")) return 2;
         try {
-            // Play in the dashboard starts the no-argument path. Only that
-            // path should take the game lock and perform launch-time work.
+            // The dashboard starts a separate launcher process for each game.
             if (action=="--home") return ViceVisorMods.Home.ShowDashboard(DesktopHome);
-            if (action=="--check" || action=="--check-preview") {
-                var plan=Plan(preview);
+            if (check) {
+                var plan=Plan(preview,studio);
                 Console.WriteLine(plan.FileName);
                 Console.WriteLine(plan.Arguments);
                 Console.WriteLine(plan.WorkingDirectory);
                 Console.WriteLine(plan.EnvironmentVariables["LARP_DATA_DIR"]);
                 Console.WriteLine(plan.EnvironmentVariables["LARP_GAME_DIR"]);
-                Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
+                if(studio) {
+                    Console.WriteLine(plan.EnvironmentVariables["LARP_MNK_BINDINGS"]);
+                    Console.WriteLine("Local studio / separate story saves");
+                } else Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
                 return 0;
             }
             bool first;
@@ -140,9 +146,9 @@ internal static class ViceVisor
                         "Vice Visor",MessageBoxButtons.OK,MessageBoxIcon.Information);
                     return 0;
                 }
-                // Both channels use the same launch mutex. A local build
+                // All channels use the same launch mutex. A local build
                 // cannot consume a signed release or change its receipt.
-                if (preview) return Play(Plan(true));
+                if (preview || studio) return Play(Plan(preview,studio));
                 var updater=Updates.ForDesktop(Runner,DesktopHome,IsPlaying);
                 updater.Recover();
                 if (action=="--rollback") {

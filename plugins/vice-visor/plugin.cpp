@@ -21,6 +21,7 @@ Ped local_player() {
 #include "wildlife.hpp"
 #include "loadouts.hpp"
 #include "scenes.hpp"
+#include "life.hpp"
 
 using Poll = Request (*)(uint32_t state, uint32_t finished, int result);
 Poll poll = nullptr;
@@ -33,8 +34,7 @@ using Drive = void (*)(float mps, uint32_t power, uint32_t god);
 Drive drive = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
-using LifeReport = void (*)(float x, float y, float z, uint32_t mode);
-LifeReport life_report = nullptr;
+life::Reporter life_report;
 
 // ViceHook's BOOL results are meaningful in the low byte. Never count a
 // passenger or a character entering a vehicle as an active driver.
@@ -46,8 +46,8 @@ Vehicle driven_vehicle(Ped p) {
     return {};
 }
 
-// Read the current character after any streaming yield. Only a position
-// and travel mode reach the menu, never a game handle or movement command.
+// Read the current character after any streaming yield. No yield between
+// reading coordinates, checking the interior and publishing this sample.
 void report_life() {
     const Ped p = local_player();
     if (p.valid() && !(PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) {
@@ -55,11 +55,11 @@ void report_life() {
         if (scene::finite(at)) {
             const uint32_t mode = (PED::IS_PED_ON_FOOT(p) & 0xff) ? 1u :
                                   driven_vehicle(p).valid() ? 2u : 3u;
-            life_report(at.x, at.y, at.z, mode);
+            life_report.send(p, at, mode);
             return;
         }
     }
-    life_report(0.f, 0.f, 0.f, 0);
+    life_report.send({}, {}, 0);
 }
 
 void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals) {
@@ -177,7 +177,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
-        life_report = reinterpret_cast<LifeReport>(GetProcAddress(app, "ViceVisorLifeV1"));
+        life_report.v1 = reinterpret_cast<life::V1>(GetProcAddress(app, "ViceVisorLifeV1"));
+        life_report.v2 = reinterpret_cast<life::V2>(GetProcAddress(app, "ViceVisorLifeV2"));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

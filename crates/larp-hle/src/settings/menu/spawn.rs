@@ -211,6 +211,48 @@ fn local_hour() -> u64 {
 
 type LeadFile = (std::path::PathBuf, String);
 
+// Same slot order as the launcher's Mandy Love gallery. Leave room in
+// the Life studio value column for the selection arrows.
+pub(super) const OUTFITS: [&str; 9] = [
+    "01 Knotted tank",
+    "02 Leopard bikini",
+    "03 Ribbed tank",
+    "04 Clay tee",
+    "05 Red wrap + shorts",
+    "06 Blue hoodie",
+    "07 Grey cami + denim",
+    "08 Pink bikini top",
+    "09 Orange tie tee",
+];
+
+/// A fitting belongs to a single active Mandy Love configuration. Keep the
+/// exact text we wrote so a later try-on or undo can detect another editor.
+pub(super) struct Fitting {
+    file: LeadFile,
+    selected: usize,
+}
+
+impl Fitting {
+    pub(super) fn open() -> Result<Self, &'static str> {
+        let file = lead_file().ok_or(LEAD_MISSING)?;
+        let selected = lead::fitting(&file.1)?;
+        Ok(Self { file, selected })
+    }
+
+    pub(super) fn selected(&self) -> usize {
+        self.selected
+    }
+
+    pub(super) fn wear(&mut self, index: usize) -> Result<(), &'static str> {
+        if index >= OUTFITS.len() {
+            return Err("Choose a Mandy outfit from 01 to 09.");
+        }
+        change_lead(&mut self.file, 1, index)?;
+        self.selected = index;
+        Ok(())
+    }
+}
+
 fn lead_file() -> Option<LeadFile> {
     let path = lead::path()?;
     let text = read_settings(&path).ok()??;
@@ -219,23 +261,35 @@ fn lead_file() -> Option<LeadFile> {
 
 // Confirm the same file and values the player saw when opening the choice.
 // save() checks the contents again immediately before replacing the file.
-fn set_lead(original: Option<LeadFile>, row: usize, pick: usize) -> &'static str {
-    let Some((path, text)) = original.filter(|file| lead_file().as_ref() == Some(file)) else {
-        return LEAD_CHANGED;
+fn change_lead(
+    file: &mut LeadFile,
+    row: usize,
+    pick: usize,
+) -> Result<&'static str, &'static str> {
+    if lead_file().as_ref() != Some(&*file) {
+        return Err(LEAD_CHANGED);
+    }
+    let (path, text) = file;
+    let Some((next, note)) = lead::choose(text, row, pick) else {
+        return Err("Unknown choice.");
     };
-    let Some((next, note)) = lead::choose(&text, row, pick) else {
-        return "Unknown choice.";
-    };
-    if next == text {
-        return "Already set.";
+    if next == *text {
+        return Ok("Already set.");
     }
     if next.len() > lead::LIMIT {
-        return "Mandy Love settings would exceed 64 KiB. Nothing saved.";
+        return Err("Mandy Love settings would exceed 64 KiB. Nothing saved.");
     }
-    match save(&path, Some(&text), &next) {
-        Ok(()) => note,
-        Err(_) => "Could not save protagonist-swap.ini. Try again in a moment.",
-    }
+    save(path, Some(text), &next)
+        .map_err(|_| "Could not save protagonist-swap.ini. Try again in a moment.")?;
+    *text = next;
+    Ok(note)
+}
+
+fn set_lead(original: Option<LeadFile>, row: usize, pick: usize) -> &'static str {
+    let Some(mut file) = original else {
+        return LEAD_CHANGED;
+    };
+    change_lead(&mut file, row, pick).unwrap_or_else(|error| error)
 }
 const SCENE_HELP: &str = "Set the clock and weather together for a Leonida mood. You stay where you are. Automatic weather clears it. Story scenes may take priority.";
 

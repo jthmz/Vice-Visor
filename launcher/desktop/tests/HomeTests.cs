@@ -24,6 +24,114 @@ internal static class HomeTests
             return BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-","");
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern byte CreateSymbolicLink(string link,string target,uint flags);
+
+    private static void ExpectIsolationFailure(string studio,string reason)
+    {
+        try { StudioRuntime.CheckIsolation(studio); }
+        catch(InvalidDataException) { return; }
+        throw new InvalidOperationException(reason);
+    }
+
+    private static void CheckStudio(string dir,string[] args)
+    {
+        string home=Path.Combine(dir,Guid.NewGuid().ToString("N"));
+        string studio=Path.Combine(home,"studio"), regular=Path.Combine(home,"normal");
+        foreach(bool isolated in new[]{false,true})
+        {
+            var plan=new System.Diagnostics.ProcessStartInfo {
+                WorkingDirectory=isolated ? studio : regular, UseShellExecute=false
+            };
+            var env=plan.EnvironmentVariables;
+            env["VICE_VISOR_STUDIO"]="inherited";
+            env["LARP_MODS_DIR"]="other-mods";
+            env["LARP_NO_MODS"]="1";
+            env["VISE_XINPUT_NO_BOOTSTRAP"]="1";
+            env["LARP_MNK_BINDINGS"]="normal-bindings";
+            StudioRuntime.Configure(plan,regular,isolated);
+            if(isolated)
+                Check(env["VICE_VISOR_STUDIO"]=="1" && env["LARP_MODS_DIR"]==null &&
+                    env["LARP_NO_MODS"]==null && env["VISE_XINPUT_NO_BOOTSTRAP"]==null &&
+                    env["LARP_DATA_DIR"]==Path.Combine(studio,"data") &&
+                    env["LARP_MNK_BINDINGS"]==Path.Combine(studio,"bindings.ini"),
+                    "Studio saves, bindings and mods isolated from parent");
+            else
+                Check(env["VICE_VISOR_STUDIO"]==null && env["LARP_MODS_DIR"]=="other-mods" &&
+                    env["LARP_NO_MODS"]=="1" && env["VISE_XINPUT_NO_BOOTSTRAP"]=="1" && env["LARP_DATA_DIR"]==regular &&
+                    env["LARP_MNK_BINDINGS"]=="normal-bindings","normal and preview preserve existing overrides");
+        }
+        Check(!Directory.Exists(home),"configuring child environments creates no user files");
+        foreach(string name in new[]{"vodka.exe",@"mods\ViceVisor.asi",@"mods\ViceHook.dll",
+            "vise.ini",@"profiles\1.0.2.1.json",@"profiles\natives.1.0.2.1.json",
+            "xinput1_4.dll","vise_core.dll",@"plugins\modmee.asi",@"plugins\modmee_core\modmee_core.dll"})
+        {
+            string file=Path.Combine(studio,name);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllText(file,"fixture");
+        }
+        string settings=Path.Combine(studio,@"data\7952987A\settings.ini");
+        string hash=Digest(Path.Combine(studio,"vodka.exe"));
+        File.WriteAllLines(Path.Combine(studio,"engine-version.txt"),new[]{"0.7.3",hash,hash});
+        Check(!StudioRuntime.Available(studio) && !File.Exists(settings),"never fall back to regular settings");
+        Directory.CreateDirectory(Path.GetDirectoryName(settings));
+        File.WriteAllText(settings,"[picture]");
+        string saves=Directory.CreateDirectory(Path.Combine(studio,@"data\7952987A\saves")).FullName;
+        ExpectIsolationFailure(studio,"Studio needs a seeded saves folder");
+        Directory.CreateDirectory(Path.Combine(saves,"slot"));
+        File.WriteAllText(Path.Combine(saves,@"slot\story.dat"),"fixture");
+        StudioRuntime.CheckIsolation(studio);
+        foreach(string extra in new[]{"ViceHook.dll",@"mods\mandy-love.asi",@"mods\second.DLL",@"plugins\TRAINER.ASI"})
+        {
+            string file=Path.Combine(studio,extra);
+            File.WriteAllText(file,"fixture");
+            try { ExpectIsolationFailure(studio,"unexpected plugin accepted: "+extra); }
+            finally { File.Delete(file); }
+        }
+        // Windows may restrict symlink creation. Both the target and links
+        // live entirely inside this disposable fixture.
+        Directory.CreateDirectory(regular);
+        foreach(string name in new[]{@"saves\linked-slot","ram-assist"})
+        {
+            string link=Path.Combine(Path.GetDirectoryName(settings),name);
+            if(CreateSymbolicLink(link,regular,3)==0 && CreateSymbolicLink(link,regular,1)==0)
+            {
+                Console.WriteLine("Studio link test unavailable on this host: "+name);
+                continue;
+            }
+            try { ExpectIsolationFailure(studio,"Studio accepted linked data: "+name); }
+            finally { Directory.Delete(link); }
+        }
+        StudioRuntime.CheckIsolation(studio);
+        Check(!StudioRuntime.Available(studio),"incompatible ViceHook must be rejected");
+
+        foreach(bool playing in new[]{true,false})
+        using(var guide=new Handbook(false,true,playing) { Opacity=0 })
+        {
+            guide.Show();
+            Check(VisibleTile(guide,"Play studio")==null,"Studio launch only on Vice Life");
+            guide.LifePage();
+            Tile action=VisibleTile(guide,"Play studio");
+            Check(action!=null && action.Enabled!=playing && action.TabStop &&
+                action.AccessibleName.Contains("separate save") && guide.AccessibleDescription.Contains("F5") &&
+                guide.AccessibleDescription.Contains("F10"),"Studio launch status, keys and separate saves");
+            Check(guide.ClientRectangle.Contains(action.Bounds),"Studio button inside guide");
+            foreach(Control control in guide.Controls)
+                Check(control==action || !control.Visible || !action.Bounds.IntersectsWith(control.Bounds),
+                    "Studio button clear of other guide actions");
+            if(!playing && args.Length!=0)
+            using(var image=new Bitmap(guide.Width,guide.Height))
+            {
+                guide.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                using(var client=image.Clone(new Rectangle(guide.PointToScreen(Point.Empty).X-guide.Left,
+                    guide.PointToScreen(Point.Empty).Y-guide.Top,guide.ClientSize.Width,guide.ClientSize.Height),image.PixelFormat))
+                    client.Save(Path.Combine(args[0],"life-studio.png"));
+            }
+            action.PerformClick();
+            Check((guide.DialogResult==DialogResult.OK)==!playing,"only enabled Studio submits the launch");
+        }
+    }
+
     private static void CheckSourceChoice(string root)
     {
         string home=Directory.CreateDirectory(Path.Combine(root,Guid.NewGuid().ToString("N"))).FullName;
@@ -129,11 +237,31 @@ internal static class HomeTests
         Check(sample.Ram=="128 GiB + guard" && sample.Dual=="Test","custom settings");
         Check(File.ReadAllText(config)==saved,"reading the profile must never save it");
         File.Delete(config);
-        for(int i=0;i<3;i++)
+        var refreshed=new Home.Status { Ram=sample.Ram,Dual=sample.Dual };
+        refreshed.ReadSettings(config);
+        Check(refreshed.Ram=="Off" && refreshed.Dual=="Off","missing settings must not show old mode labels");
+        string studio=Directory.CreateDirectory(Path.Combine(dir,Guid.NewGuid().ToString("N"))).FullName;
+        string record=Path.Combine(Directory.CreateDirectory(Path.Combine(studio,@"data\7952987A\ram-assist")).FullName,"vice-life.txt");
+        Check(!LifeSummary.Read(studio).Started && !LifeSummary.Read(studio).Unknown,"new resident");
+        string fields="1 0 3 2 1 2 2 0 0 1 0 1450 1 100 90 65 0 0 0 0 0 0 0 0\n0\n-\n-\n-\n-\n-\n-\n-\n";
+        string book="VV-LIFE-2 1\nLucia\n"+fields+"Joe Wilkes\n"+fields+"Mandy\n"+fields;
+        File.WriteAllText(record,book);
+        LifeSummary summary=LifeSummary.Read(studio);
+        Check(summary.Started && summary.Name=="JOE WILKES" && summary.Day==1 && summary.Cash==1450 &&
+            !summary.Unknown && File.ReadAllText(record)==book,"current resident, no edits");
+        File.WriteAllText(record,book.Substring(0,book.Length-10));
+        Check(LifeSummary.Read(studio).Unknown && !LifeSummary.Read(studio).Started,"do not present broken saves as new");
+        File.WriteAllText(record,new string('x',4097));
+        Check(LifeSummary.Read(studio).Unknown,"reject oversized life profiles");
+        for(int i=0;i<7;i++)
         {
             sample.Playing=i==1;
-            sample.Preview=i==0 ? null : new Version(0,7,3);
-            sample.HasMods=i==0;
+            sample.Studio=i==3 || i==4 || i==6;
+            sample.StudioBroken=i==5;
+            sample.Resident=i==4 ? summary : new LifeSummary();
+            sample.Release="STABLE  0.3.1";
+            sample.Preview=i==0 || i==6 ? null : new Version(0,7,3);
+            sample.HasMods=i==0 || sample.Studio;
             if(i==0) sample.Ram="Auto";
             else sample.Ram="128 GiB + guard";
             using(var form=new Home(dir,sample))
@@ -145,15 +273,33 @@ internal static class HomeTests
                 form.DrawToBitmap(image,new Rectangle(0,0,image.Width,image.Height));
                 var play=(Button)form.AcceptButton;
                 Check(play.Enabled!=sample.Playing,"Play must respect an active game");
-                var preview=VisibleTile(form,"Life preview  ·  0.7.3");
-                Check((preview!=null)==(i!=0),"Show preview only if separately installed");
-                if(preview!=null) Check(preview.Enabled!=sample.Playing,"Offline preview must respect an active game");
+                var preview=VisibleTile(form,"Local preview  ·  0.7.3  ·  Story saves");
+                Check((preview!=null)==(sample.Preview!=null && !sample.UsePreview),"no duplicate play actions");
+                if(preview!=null)
+                {
+                    Check(preview.Enabled!=sample.Playing,"Offline preview must respect an active game");
+                    Check(play!=preview && play.AccessibleName.Contains("STABLE"),"preview never becomes default");
+                    Check(preview.TabStop && preview.AccessibleName==preview.Text &&
+                        preview.AccessibleDescription.Contains("F10") && preview.AccessibleDescription.Contains("story saves"),
+                        "preview keyboard access and save disclosure");
+                }
+                string[] actions={"Open Updates","Game running","Play Life preview","Start Vice Life",
+                    "Continue Vice Life","Check Studio","Start Vice Life"};
+                Tile lifeAction=null;
+                foreach(Control c in form.Controls)
+                    if(c!=play && c.Text==actions[i] && c.Visible) lifeAction=(Tile)c;
+                Check(lifeAction!=null && lifeAction.Enabled!=sample.Playing && lifeAction.TabStop &&
+                    lifeAction.AccessibleName==lifeAction.Text,"Life is a separate accessible non-default action");
+                Check(!sample.Studio || lifeAction.AccessibleDescription.Contains("separate story saves"),"Studio saves explained");
+                Check(!sample.UsePreview || lifeAction.AccessibleDescription.Contains("normal story saves"),"shared saves explained");
+                Check(!sample.StudioBroken || !sample.UsePreview,"broken Studio never redirects players to regular saves");
                 var titles=new System.Collections.Generic.HashSet<string>();
                 foreach(Control a in form.Controls)
                 {
                     titles.Add(a.Text);
                     if(a.Text=="Mods Manager") Check(a.Enabled==sample.HasMods,"manager detection");
-                    if(a.Text=="Vice Life") Check(a.Enabled && a.AccessibleDescription.Contains("F10"),"in-game Life guide");
+                    if(a.Text=="Vice Life") Check(a.Enabled && a.AccessibleDescription.Contains("F10") &&
+                        a.AccessibleDescription.Contains("Studio quick guide")==sample.Studio,"in-game Life guide");
                     if(a.Text=="Dual GPU") Check(a.Enabled!=sample.Playing,"dual GPU settings require an idle game");
                     Check(form.ClientRectangle.Contains(a.Bounds),"control outside form");
                     foreach(Control b in form.Controls)
@@ -169,7 +315,9 @@ internal static class HomeTests
                     if(i==0)
                     using(var g=Graphics.FromImage(client))
                         Opening.DrawFrame(g,new Rectangle(602,62,432,192),1190);
-                    client.Save(Path.Combine(args[0],i==0 ? "home.png" : i==1 ? "home-busy.png" : "home-preview.png"));
+                    client.Save(Path.Combine(args[0],i==0 ? "home.png" : i==1 ? "home-busy.png" :
+                        i==3 ? "home-studio.png" : i==4 ? "home-resume.png" :
+                        i==5 ? "home-repair.png" : i==6 ? "home-only-studio.png" : "home-preview.png"));
                 }
             }
         }
@@ -181,6 +329,10 @@ internal static class HomeTests
                 if(page=="life") VisibleTile(guide,"Vice Life").PerformClick();
                 else guide.Page(page=="controller");
                 Check(VisibleTile(guide,"Vice Life").Selected==(page=="life"),"Life page navigation");
+                if(page=="life")
+                    Check(guide.AccessibleDescription.Contains("Life preview") &&
+                          guide.AccessibleDescription.Contains("F10") && guide.AccessibleDescription.Contains("Menu or Options") &&
+                          guide.AccessibleDescription.Contains("Locked doors"),"Life keyboard, controller and home guide");
                 int shown=0;
                 foreach(Tile a in guide.Controls)
                 {
@@ -202,6 +354,7 @@ internal static class HomeTests
                 }
             }
         }
+        CheckStudio(dir,args);
         CheckSourceChoice(dir);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.3.1"),"Install update","update-confirm",args);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"No signed receipt"),"Install update","update-unknown",args);

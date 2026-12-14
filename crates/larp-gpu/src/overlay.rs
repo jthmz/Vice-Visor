@@ -1,5 +1,5 @@
 //! Panels of text the layer draws over the frame it presents: the settings
-//! menu (`larp_hle::settings`) in the middle, the performance panel
+//! menu (`larp_hle::settings`) in the middle or beside the player, the performance panel
 //! ([`perf`]) in the top left corner, and the pipelines' progress
 //! (`crate::pipeline`) in the middle of the top, each shown and hidden on
 //! its own.
@@ -522,7 +522,7 @@ fn size(panel: &Panel, look: &Look) -> (u32, u32) {
 /// The largest whole scale at which the menu's panel fits the output, from
 /// one for each 1080 rows of it; 0 if it does not fit at 1.
 fn scale(panel: &Panel, width: u32, height: u32) -> u32 {
-    let (w, h) = size(panel, &Look::menu(1));
+    let (w, h) = visor::dock_size(panel).unwrap_or_else(|| size(panel, &Look::menu(1)));
     let mut s = (height / 1080).max(1);
     while s > 0 && (w * s > width || h * s > height) {
         s -= 1;
@@ -543,6 +543,9 @@ pub fn menu_slider_column(output: (u32, u32), cursor: [f32; 2], dragging: bool) 
 }
 
 fn slider_column(panel: &Panel, (width, height): (u32, u32), [x, y]: [f32; 2], dragging: bool) -> Option<f32> {
+    if visor::dock_size(panel).is_some() {
+        return None;
+    }
     let s = scale(panel, width, height);
     if s == 0 {
         return None;
@@ -898,7 +901,31 @@ mod copy {
     pub(super) struct Prepared {
         buffer: ID3D12Resource,
         footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-        inset: u32,
+        anchor: Anchor,
+    }
+
+    // Cache the position with the uploaded pixels. The Life studio shares
+    // F10's slot and copy order but leaves the character in view.
+    #[derive(Clone, Copy)]
+    enum Anchor {
+        Center,
+        Right(u32),
+        Corner(u32),
+        Top(u32),
+    }
+
+    impl Anchor {
+        fn at(self, width: u32, height: u32, w: u32, h: u32) -> Option<(u32, u32)> {
+            let dx = width.checked_sub(w)?;
+            let dy = height.checked_sub(h)?;
+            match self {
+                Self::Center => Some((dx / 2, dy / 2)),
+                Self::Right(inset) => Some((dx.saturating_sub(inset), dy / 2)),
+                Self::Corner(inset) if dx >= inset && dy >= inset => Some((inset, inset)),
+                Self::Top(inset) if dx >= inset && dy >= inset => Some((dx / 2, inset)),
+                _ => None,
+            }
+        }
     }
 
     /// Between the corner's panel and the output's edges, before scaling.
@@ -969,7 +996,7 @@ mod copy {
         picture: &Picture,
         format: DXGI_FORMAT,
         texel: Texel,
-        inset: u32,
+        anchor: Anchor,
     ) -> Option<Prepared> {
         let pitch = (u64::from(picture.width) * texel.bytes() as u64)
             .next_multiple_of(u64::from(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
@@ -986,7 +1013,7 @@ mod copy {
         };
         // SAFETY: the new mapped buffer holds pitch bytes for each row.
         unsafe { encode(picture, texel, data, pitch as usize) };
-        Some(Prepared { buffer, footprint, inset })
+        Some(Prepared { buffer, footprint, anchor })
     }
 
     pub(super) fn prepare_corner(panel: &Panel, output: Output) -> Option<Prepared> {
@@ -994,7 +1021,7 @@ mod copy {
         let format = output.format;
         let look = corner_look(panel, output)?;
         let picture = raster(panel, look);
-        prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
+        prepare(host, &picture, format, texel(format)?, Anchor::Corner(look.px(CORNER_INSET)))
     }
 
     /// Records into `list` the copies of the panels shown into `back` (in
@@ -1034,7 +1061,7 @@ mod copy {
         let output = Output::new(place, width, height, format);
         if place == Place::Corner && perf::off_present() {
             let ready = perf::drawn(output)?;
-            return record_prepared(list, back, width, height, place, &ready);
+            return record_prepared(list, back, width, height, &ready);
         }
         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
         if drawn.as_ref().is_some_and(|d| d.output != output) {
@@ -1054,11 +1081,18 @@ mod copy {
             d.panel = None;
             let look = look_of(&panel)?;
             let picture = raster(&panel, look);
-            let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
-            d.panel = Some(prepare(host, &picture, format, texel, inset)?);
+            let inset = look.px(CORNER_INSET);
+            let anchor = match place {
+                Place::Middle if super::visor::dock_size(&panel)
+                    .is_some_and(|(w, _)| picture.width == look.px(w)) => Anchor::Right(inset),
+                Place::Middle => Anchor::Center,
+                Place::Corner => Anchor::Corner(inset),
+                Place::Top => Anchor::Top(inset),
+            };
+            d.panel = Some(prepare(host, &picture, format, texel, anchor)?);
             d.number = number;
         }
-        record_prepared(list, back, width, height, place, d.panel.as_ref()?)
+        record_prepared(list, back, width, height, d.panel.as_ref()?)
     }
 
     fn record_prepared(
@@ -1066,20 +1100,11 @@ mod copy {
         back: &ID3D12Resource,
         width: u32,
         height: u32,
-        place: Place,
         panel: &Prepared,
     ) -> Option<ID3D12Resource> {
-        let Prepared { buffer, footprint, inset } = panel;
-        let inset = *inset;
+        let Prepared { buffer, footprint, anchor } = panel;
         let f = footprint.Footprint;
-        if f.Width + inset > width || f.Height + inset > height {
-            return None;
-        }
-        let (x, y) = match place {
-            Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
-            Place::Corner => (inset, inset),
-            Place::Top => ((width - f.Width) / 2, inset),
-        };
+        let (x, y) = anchor.at(width, height, f.Width, f.Height)?;
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
             pResource: unsafe { std::mem::transmute_copy(buffer) },
@@ -1103,6 +1128,17 @@ mod copy {
     mod panel_scale_tests {
         use super::super::{Band, Row, Span, Tone, ask_panel_scale, panel_scale};
         use super::*;
+
+        #[test]
+        fn life_fitting_room_anchor_stays_inside_the_output() {
+            assert_eq!(Anchor::Right(16).at(1280, 720, 380, 594), Some((884, 63)));
+            assert_eq!(Anchor::Right(32).at(3840, 2160, 760, 1188), Some((3048, 486)));
+            assert_eq!(Anchor::Right(16).at(380, 594, 380, 594), Some((0, 0)));
+            assert_eq!(Anchor::Right(16).at(380, 590, 380, 594), None);
+            assert_eq!(Anchor::Center.at(1920, 1080, 952, 637), Some((484, 221)));
+            assert_eq!(Anchor::Corner(16).at(1280, 720, 380, 594), Some((16, 16)));
+            assert_eq!(Anchor::Top(16).at(1280, 720, 380, 594), Some((450, 16)));
+        }
 
         #[test]
         fn panel_scale_preserves_default_rounding_and_accounts_for_desktop_scale() {

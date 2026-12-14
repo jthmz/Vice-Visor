@@ -318,10 +318,14 @@ fn poll_devices(
     }
     if pressed & TOGGLE != 0 {
         s.menu.open = true;
+        life::first_open(s);
         s.menu.swallow = None;
         s.menu.sweep = Some(Instant::now());
         s.menu.frame = 0;
         show(s);
+        return true;
+    }
+    if s.menu.open && life::appearance_key(s, raw_vks) {
         return true;
     }
     if s.menu.open && pressed & PAD_STATS != 0 {

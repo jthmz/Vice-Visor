@@ -17,6 +17,22 @@ pub struct Request {
 const FRESH: Duration = Duration::from_secs(2);
 const LIMIT: Duration = Duration::from_secs(20);
 
+/// The desktop's separate Studio session reserves F5 for the installed editor.
+/// Never redirect a normal game session on the basis of a hotkey alone.
+pub(crate) fn studio_mode() -> bool {
+    static STUDIO: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var("VICE_VISOR_STUDIO").as_deref() == Ok("1")
+            && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| {
+                ["vise_core.dll", "plugins/modmee.asi", "plugins/modmee_core/modmee_core.dll"]
+                    .iter().all(|name| d.join(name).is_file())
+            })).unwrap_or(false)
+    });
+    *STUDIO
+}
+
+// Coordinates, travel mode, and the same sample's optional indoor signal.
+type LifeSite = ([f32; 3], u32, Option<bool>);
+
 struct Pending {
     request: Request,
     label: &'static str,
@@ -38,23 +54,30 @@ struct Link {
     captured: Option<(u64, u32)>,
     protection: Option<(Instant, bool)>,
     scene: Option<(Instant, u32, u32, u32)>,
-    life: Option<(Instant, [f32; 3], u32)>,
+    life: Option<(Instant, LifeSite)>,
 }
 
 impl Link {
-    fn publish_life(&mut self, at: [f32; 3], mode: u32, now: Instant) {
+    fn publish_life(&mut self, at: [f32; 3], mode: u32, site: u32, now: Instant) {
+        // Only an on-foot V2 sample can establish an entrance or room.
+        // A V1, unsupported, or loading sample must erase any prior signal.
+        let inside = match (mode, site) {
+            (1, 1) => Some(false),
+            (1, 2) => Some(true),
+            _ => None,
+        };
         // Reject bad native reads before any distance calculations or saves.
         // An invalid report immediately retires the previous good location.
         self.life = (self.unavailable(now).is_none()
             && matches!(mode, 1..=3)
             && at.iter().all(|v| v.is_finite() && v.abs() <= 100_000.0))
-        .then_some((now, at, mode));
+        .then_some((now, (at, mode, inside)));
     }
 
-    fn life_location(&self, now: Instant) -> Option<([f32; 3], u32)> {
-        let (sent, at, mode) = self.life?;
+    fn life_site(&self, now: Instant) -> Option<LifeSite> {
+        let (sent, sample) = self.life?;
         (self.unavailable(now).is_none() && now.saturating_duration_since(sent) <= FRESH)
-            .then_some((at, mode))
+            .then_some(sample)
     }
 
     fn scene(&self, now: Instant) -> Option<(u32, u32, u32)> {
@@ -248,15 +271,20 @@ pub fn publish_scene(bays: u32, live: u32, pending: u32) {
 
 /// One local story sample. 0 clears it, 1 is on foot, 2 driving, 3 other.
 pub fn publish_life(x: f32, y: f32, z: f32, mode: u32) {
-    LINK.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .publish_life([x, y, z], mode, Instant::now());
+    publish_life_site(x, y, z, mode, 0);
 }
 
-pub(super) fn life_location() -> Option<([f32; 3], u32)> {
+/// V2 keeps the interior signal and coordinates together, even across reconnects.
+pub fn publish_life_site(x: f32, y: f32, z: f32, mode: u32, site: u32) {
     LINK.lock()
         .unwrap_or_else(|e| e.into_inner())
-        .life_location(Instant::now())
+        .publish_life([x, y, z], mode, site, Instant::now());
+}
+
+pub(super) fn life_site() -> Option<LifeSite> {
+    LINK.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .life_site(Instant::now())
 }
 
 pub(super) fn scene() -> Option<(u32, u32, u32)> {
@@ -430,28 +458,50 @@ mod tests {
         let mut link = Link::default();
         let now = Instant::now();
         let at = [-42.0, 50.0, 2.0];
-        link.publish_life(at, 1, now);
+        link.publish_life(at, 1, 2, now);
         link.exchange(1, 0, 0, now);
-        assert_eq!(link.life_location(now), None);
+        assert_eq!(link.life_site(now), None);
         for mode in 1..=3 {
-            link.publish_life(at, mode, now);
-            assert_eq!(link.life_location(now + FRESH), Some((at, mode)));
+            link.publish_life(at, mode, 0, now);
+            assert_eq!(link.life_site(now + FRESH), Some((at, mode, None)));
         }
         let later = now + FRESH + Duration::from_millis(1);
-        assert_eq!(link.life_location(later), None);
-        link.publish_life(at, 1, later); // A stale connection cannot be revived by a sample.
+        assert_eq!(link.life_site(later), None);
+        link.publish_life(at, 1, 1, later); // A stale connection cannot be revived by a sample.
         link.exchange(1, 0, 0, later);
-        assert_eq!(link.life_location(later), None);
-        link.publish_life(at, 2, later);
+        assert_eq!(link.life_site(later), None);
+        link.publish_life(at, 1, 2, later);
         link.exchange(1, 0, 0, later + FRESH);
         let reconnect = later + FRESH + Duration::from_millis(1);
-        assert_eq!(link.life_location(reconnect), None);
+        assert_eq!(link.life_site(reconnect), None);
         for state in [2, 3] {
-            link.publish_life(at, 1, reconnect);
-            assert_eq!(link.life_location(reconnect), Some((at, 1)));
+            link.publish_life(at, 1, 2, reconnect);
+            assert_eq!(link.life_site(reconnect), Some((at, 1, Some(true))));
             link.exchange(state, 0, 0, reconnect);
             link.exchange(1, 0, 0, reconnect);
-            assert_eq!(link.life_location(reconnect), None);
+            assert_eq!(link.life_site(reconnect), None);
+        }
+    }
+
+    #[test]
+    fn life_site_never_reuses_an_interior_across_samples() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        link.exchange(1, 0, 0, now);
+        let door = [7., 4., 3.];
+        let room = [7., 9., 3.];
+        for (mode, site, inside) in [
+            (1, 1, Some(false)),
+            (1, 0, None), // V1 or loading
+            (1, 3, None),
+            (1, u32::MAX, None),
+            (2, 2, None),
+            (3, 1, None),
+        ] {
+            link.publish_life(room, 1, 2, now);
+            assert_eq!(link.life_site(now), Some((room, 1, Some(true))));
+            link.publish_life(door, mode, site, now);
+            assert_eq!(link.life_site(now), Some((door, mode, inside)));
         }
     }
 
@@ -462,18 +512,18 @@ mod tests {
         link.exchange(1, 0, 0, now);
         let edge = [-100_000.0, 100_000.0, 0.0];
         for mode in [0, 4, u32::MAX] {
-            link.publish_life(edge, 1, now);
-            assert_eq!(link.life_location(now), Some((edge, 1)));
-            link.publish_life(edge, mode, now);
-            assert_eq!(link.life_location(now), None);
+            link.publish_life(edge, 1, 1, now);
+            assert_eq!(link.life_site(now), Some((edge, 1, Some(false))));
+            link.publish_life(edge, mode, 2, now);
+            assert_eq!(link.life_site(now), None);
         }
         for axis in 0..3 {
             for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 100_001.0, -100_001.0] {
                 let mut bad = edge;
                 bad[axis] = value;
-                link.publish_life(edge, 2, now);
-                link.publish_life(bad, 2, now);
-                assert_eq!(link.life_location(now), None);
+                link.publish_life(edge, 1, 2, now);
+                link.publish_life(bad, 1, 2, now);
+                assert_eq!(link.life_site(now), None);
             }
         }
     }

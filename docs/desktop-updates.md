@@ -2,7 +2,9 @@
 
 Use **Play Vice Visor** for your regular offline game. It checks for a [signed stable release](https://github.com/jthmz/Vice-Visor/releases/latest) before play. The signed public release is [Vice Visor 0.3.1](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1). The new launcher and development features shown here come from the current source.
 
-**Two separate choices** appear when a [development preview](#play-a-local-preview) is installed. **Play Vice Visor · Stable** keeps automatic updates. **Life preview · 0.7.3** starts the local test build and skips those updates. Both use your story saves and settings. Make a backup before testing.
+**Story mode** shows the verified local release and whether automatic updates are paused. The signed updater replaces the runner and story plugin together. Refresh the dashboard itself with the shortcut installer below.
+
+**Vice Life** opens the [local preview](#play-a-local-preview) if it is installed. That preview uses the same story saves as regular play. With [Studio](vice-life-research.md#install-a-local-studio) installed, **Start Vice Life** uses a separate save. The regular preview moves under Story mode. Both preview builds skip signed updates. If Studio fails validation, **Check Studio** reports the issue and keeps the regular saves closed.
 
 ## Install the shortcut
 
@@ -30,9 +32,11 @@ The available RAM reading refreshes when the window regains focus. RAM Assist an
 
 Select the cover beside Play to view or change it. Your copy stays in `%LOCALAPPDATA%\ViceVisor\cover.png`. **Mods Manager → Outfit gallery** opens [three photo albums](mods-manager.md#three-photo-albums). Mandy has nine built-in gameplay examples. Lucia and Jason each have nine slots for your photos. Choose **Characters** to manage Mandy Love.
 
-The **Garage**, **Controller** and **Vice Life** tiles open illustrated guides. To play [Vice Life](vice-life.md), load story mode in the preview and choose **F10 → Life**. Design your portrait, start a job and check in after reaching the required distance. Buy an address where you’re standing using your Life wallet. Your 3D story character retains their appearance.
+**Garage**, **Controller** and **Vice Life guide** explain the shortcuts. For [Vice Life](vice-life.md), choose **Start Vice Life** or **Continue Vice Life**. Press **F10** after the world loads. In Studio, **F5** opens the separate Modmee appearance editor. Set your name, trait and first job in game. Walk inside an accessible building to buy a home with your Life wallet. The regular preview offers a Mandy Love fitting room instead.
 
-### Runtime files and NVIDIA profile
+The RAM reading shows this PC’s available memory. RAM Assist and Dual GPU refer to the regular settings. Studio starts with a copy and keeps subsequent settings changes separate.
+
+### Runtime files### Runtime files and NVIDIA profile
 
 ![Runtime window with an example missing SDL3 package](art/vice-visor-runtime.png)
 
@@ -57,13 +61,15 @@ Select **Runtime** for a local SHA-256 check. The example shows one missing depe
 
 **Build leaves the playable installation untouched.** It uses a private workspace and a separate Cargo cache. A successful compilation creates test files. Running them still requires matching runtime packages, your own game files and ViceHook for story controls.
 
+To turn a completed build into a playable **Vice Life Studio**, use [Studio setup with the build folder](vice-life-research.md#install-a-local-studio). This step installs the optional editor for a separate profile. It also works if the launcher has never shown a **Local preview** button.
+
 Signed builds come from GitHub Releases. Development sources come from GitHub, and runtime packages come from their publishers. Running this setup requires no project-owned download server. It still uses the configured game path from Americas Launcher.
 
 ### Play a local preview
 
 The current development build incorporates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s changes. **0.7.3** identifies the VODKA engine. **0.3.1** identifies the signed Vice Visor release.
 
-The dashboard shows **Life preview · 0.7.3** when it recognizes a separate local installation under `%LOCALAPPDATA%\ViceVisor\preview`. This folder has its own runner, matching shaders and runtime packages, `mods\ViceVisor.asi` and [`mods\ViceHook.dll`](install.md#verify-vicehook-090). Regular Play and the preview share the game path, settings and story saves. Optional mods installed for one runtime stay in that runtime’s `mods` folder.
+The dashboard shows **Play Life preview** or **Local preview · 0.7.3 · Story saves** when it recognizes a separate local installation under `%LOCALAPPDATA%\ViceVisor\preview`. This folder has its own runner, matching shaders and runtime packages, `mods\ViceVisor.asi` and [`mods\ViceHook.dll`](install.md#verify-vicehook-090). Regular Play and the preview share the game path, settings and story saves. Optional mods installed for one runtime stay in that runtime’s `mods` folder.
 
 For developers, the local `preview\engine-version.txt` records three lines in order. The first is the engine version from `apps\larp\Cargo.toml`, the second is the SHA-256 of `vodka.exe` and the third is the SHA-256 of `mods\ViceVisor.asi`. The launcher compares both files with this record. A matching fingerprint identifies the local build. Only the signed release manifest authenticates a publisher.
 
@@ -73,7 +79,7 @@ To check the preview paths and fingerprints without starting VODKA, run the foll
 & "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-preview | Out-String
 ```
 
-The preview skips signed updates and rollback. Regular **Play Vice Visor · Stable** continues to use the normal update path. If the preview check fails after a rebuild, verify the installed pair, its local record and the preview’s own ViceHook copy.
+The preview skips signed updates and rollback. Regular **Play Vice Visor** continues to use the normal update path. If the preview check fails after a rebuild, verify the installed pair, its local record and the preview’s own ViceHook copy.
 
 ### Keep Vice Visor separate from Americas Launcher rebuilds
 
