@@ -14,6 +14,7 @@ inline Site site(Ped p, Vector3 at) {
         !nativeExists(0x2BA240376BEA9F2Dull))   // IS_INTERIOR_READY
         return Unknown;
     int id = INTERIOR::GET_INTERIOR_FROM_ENTITY(p);
+    Site result = Inside;
     if (id == 0) {
         // The entity has no room assignment. Check the exact on-foot sample,
         // never a camera position or a nearby point across a wall.
@@ -23,17 +24,26 @@ inline Site site(Ped p, Vector3 at) {
         const int room_at_point = INTERIOR::GET_INTERIOR_AT_COORDS(at);
         const int floor_room = INTERIOR::GET_INTERIOR_FROM_COLLISION(at);
         if (room_at_point == 0 && floor_room == 0) return Outside;
-        if (room_at_point <= 0 || room_at_point != floor_room ||
-            !nativeExists(0xAE81DA4D0D6EC694ull) || // IS_COLLISION_MARKED_OUTSIDE
-            (INTERIOR::IS_COLLISION_MARKED_OUTSIDE(at) & 0xff) != 0)
+        if (room_at_point <= 0 || (floor_room != 0 && floor_room != room_at_point) ||
+            !nativeExists(0xAE81DA4D0D6EC694ull)) // IS_COLLISION_MARKED_OUTSIDE
             return Unknown;
+        // A building's coordinate bounds can extend over its driveway. With
+        // no floor room, require an explicit outdoor surface and a loaded
+        // building before accepting the point as a potential entrance.
+        const int exterior = INTERIOR::IS_COLLISION_MARKED_OUTSIDE(at) & 0xff;
+        if (floor_room == 0) {
+            if (exterior != 1) return Unknown;
+            result = Outside;
+        } else if (exterior != 0) {
+            return Unknown;
+        }
         id = room_at_point;
     }
     // Invalid or still streaming is inconclusive. Never label it a doorway.
     if (id < 0 || (INTERIOR::IS_VALID_INTERIOR(id) & 0xff) != 1 ||
         (INTERIOR::IS_INTERIOR_READY(id) & 0xff) != 1)
         return Unknown;
-    return Inside;
+    return result;
 }
 
 struct Reporter {

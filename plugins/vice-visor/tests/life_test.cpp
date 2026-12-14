@@ -48,7 +48,7 @@ int GET_INTERIOR_FROM_COLLISION(Vector3 at) {
 }
 int IS_COLLISION_MARKED_OUTSIDE(Vector3 at) {
     check_position(at);
-    CHECK(location == collision && location > 0);
+    CHECK(location > 0 && (collision == location || collision == 0));
     ++outside_checks;
     return outside;
 }
@@ -142,12 +142,13 @@ int main() {
     CHECK(locations == 1 && collisions == 1);
     missing = 0xAE81DA4D0D6EC694ull;
     expect(51, 51, life::Unknown);
+    expect(51, 0, life::Unknown);
     missing = 0;
     expect(51, 0, life::Unknown);
     expect(0, 51, life::Unknown);
     expect(51, 52, life::Unknown);
     expect(-1, -1, life::Unknown);
-    CHECK(outside_checks == 0 && validations == 3);
+    CHECK(outside_checks == 1 && validations == 3);
 
     outside = 0x101;
     expect(0, 0, life::Outside);
@@ -164,7 +165,32 @@ int main() {
     expect(51, 51, life::Unknown);
     ready = 0x101;
     expect(51, 51, life::Inside);
-    CHECK(validations == 6 && checks == 4 && outside_checks == 5);
+    CHECK(validations == 6 && checks == 4 && outside_checks == 6);
     expect(0, 0, life::Outside);
+
+    // Starlet Motel driveway. No assigned interior or indoor floor, but
+    // the coordinate lies within the valid, loaded motel's bounds.
+    constexpr int motel = 339201;
+    outside = 0x101;
+    expect(motel, 0, life::Outside);
+    CHECK(validations == 7 && checks == 5);
+    valid = 0x100;
+    expect(motel, 0, life::Unknown);
+    CHECK(validations == 8 && checks == 5);
+    valid = 0x101;
+    ready = 0x100;
+    expect(motel, 0, life::Unknown);
+    ready = 0x101;
+    // An outdoor flag cannot override an indoor or mismatched floor.
+    expect(motel, motel, life::Unknown);
+    expect(motel, motel + 1, life::Unknown);
+    expect(motel, -1, life::Unknown);
+    expect(-1, 0, life::Unknown);
+    outside = 0x102;
+    expect(motel, 0, life::Unknown);
+    outside = 0x100;
+    expect(motel, 0, life::Unknown);
+    CHECK(validations == 9 && checks == 6);
+    expect(motel, motel, life::Inside);
     std::puts("Vice Life interior and V1/V2 reporting tests passed.");
 }

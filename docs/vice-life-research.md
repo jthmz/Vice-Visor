@@ -50,7 +50,9 @@ Older plugins can still send positions. Unknown, stale and vehicle samples canno
 
 We restored the original outdoor story save and restarted Studio with the regular Vice Visor plugin. **Continue Vice Life** showed the same balance. In F10 the property still read **Owned**. The Homes row gave the distance and compass direction back to the room, sleep was unavailable and meals switched from free cooking to $25 takeout.
 
-The purchase test started inside. It did not establish whether the motel door will open from the street at every point in the story. Check a door both ways before making a room your base. The location shortcuts used in this test are absent from the regular plugin.
+**Street test, same save.** We placed Lucia in the outdoor lot, walked out to the roadworks opposite Taco Bomb, then walked back from the roadside past the office to rooms 07 and 06. The test plugin supplied walking inputs without moving the character across the threshold or changing door collision. The road query returned zero even at the street, so we used the visible barriers and pavement to identify the start. Plywood and police tape covered the entrances. Forward movement and the interaction button left Lucia outside. The nearest recorded sample was 5.71 m from the saved spot. No sample on the walk had a room assigned to the character or an indoor floor. F10 showed **Owned** with sleep still restricted. This tests one story state. The regular plugin has no test positioning or walking controls.
+
+The driveway also exposed an overlap between the building bounds and outdoor paving. When the character and floor both lack an interior, the plugin now accepts a point inside those bounds as **Outside** only if the region is valid and ready and the surface reports outdoors. Loading or inconsistent readings stay inconclusive. Check a door both ways before paying. You can [move an existing home for free](vice-life.md).
 
 ## Install a local Studio
 

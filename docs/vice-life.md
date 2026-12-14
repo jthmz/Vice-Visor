@@ -95,6 +95,10 @@ The three illustrations are price tiers for a building you find. **Sunset Courts
 
 **Tour before buying.** Select a listing outside the front door. Close F10, walk inside and select the same listing again within five minutes. Stay within 25 m of the door and six meters above or below it. Check the price and remaining balance, then confirm while standing in the same room. **Cancel tour** clears the mark for free. You can also start inside and use your room for directions.
 
+**Test the door from the street first.** Walk in, back out and in again during free play. A room can load even when its entrance is boarded up. In our Studio test at the motel opposite Taco Bomb, the rooms behind the police tape were blocked on that save. The closest we got was 5.7 m from a previously saved room. Buying Sunset Courts there did not open the door. If your address is blocked, use the free move below at a place you can enter.
+
+An outdoor walkway can overlap the building on the map. Vice Life now recognizes the walkway when the building is loaded, the player has no assigned interior, the ground reports no indoor room and the surface is marked outdoors. If these checks disagree, let the scene load or move a few steps before trying again.
+
 **Come home.** Select an owned address as your base and follow the distance and compass heading in **Homes**. Enter on foot. Home activities work inside within 12 m of the saved spot and 2.5 m of its height. The preview uses the indoor signal and distance. Adjoining rooms can overlap. Use **Dream Garage** in a clear area outdoors.
 
 **Already bought a place?** Your old pin still works. To move it, select it as your base, walk into the new home, choose **Homes → Move to a new home**, and confirm. The new address replaces the old one. You keep your kitchen upgrade and pay nothing.
