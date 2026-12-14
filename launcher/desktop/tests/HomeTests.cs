@@ -302,12 +302,15 @@ internal static class HomeTests
                     if(a.Text=="Vice Life") Check(a.Enabled && a.AccessibleDescription.Contains("F10") &&
                         a.AccessibleDescription.Contains("Studio quick guide")==sample.Studio,"in-game Life guide");
                     if(a.Text=="Dual GPU") Check(a.Enabled!=sample.Playing,"dual GPU settings require an idle game");
+                    if(a.Text=="Vice Visor website") Check(a.Enabled && a.TabStop && a!=form.AcceptButton &&
+                        a.AccessibleDescription.Contains("https://vice-visor.lovable.app/") &&
+                        a.AccessibleDescription.Contains("F10"),"player site is optional, accessible and separate from Play");
                     Check(form.ClientRectangle.Contains(a.Bounds),"control outside form");
                     foreach(Control b in form.Controls)
                         Check(a==b || !a.Bounds.IntersectsWith(b.Bounds),"overlapping controls");
                 }
                 foreach(var action in new[]{"Mods Manager","Garage","Controller","Vice Life","Runtime","Updates",
-                    "Logs","FPS guide","Credits","Buy Joe a coffee","Dual GPU"})
+                    "Logs","FPS guide","Credits","Buy Joe a coffee","Dual GPU","Vice Visor website"})
                     Check(titles.Contains(action),"missing dashboard action "+action);
                 if(args.Length!=0)
                 using(var client=image.Clone(new Rectangle(form.PointToScreen(Point.Empty).X-form.Left,

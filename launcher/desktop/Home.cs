@@ -741,6 +741,7 @@ namespace ViceVisorMods
     internal sealed class Home : Form
     {
         internal const int W=1040, H=672;
+        internal const string PlayerSite="https://vice-visor.lovable.app/";
         private const string Support="https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6";
         private const string Guide="https://github.com/jthmz/Vice-Visor#low-fps-or-stutter-start-here";
         private const string Credits="https://github.com/jthmz/Vice-Visor#credits";
@@ -928,6 +929,22 @@ namespace ViceVisorMods
             });
             dualStatus.AccessibleDescription="Choose Off, Test or Auto for the next preview launch. Stable 0.3.1 ignores this setting. In the preview, press F10, R, then ↓ once.";
             hints.SetToolTip(dualStatus,dualStatus.AccessibleDescription);
+            var site=Add("Vice Visor website",16,3,184,55,Style.Link,null,delegate { Open(PlayerSite); });
+            site.AccessibleName="Vice Visor website";
+            site.AccessibleDescription="Open the player site and interactive F9 and F10 demo in your browser. "+PlayerSite;
+            hints.SetToolTip(site,site.AccessibleDescription);
+            site.DrawArt=delegate(Graphics g,bool hot) {
+                bool lit=hot || site.Focused;
+                if(lit) Coast.Panel(g,1,1,182,53,10,Deck.Mix(Coast.Mint,10),Coast.Mint);
+                Mascot.Draw(g,8,3,48,state.Playing ? 1 : 0);
+                Coast.Label(g,"Vice Visor",70,4,21,lit ? Coast.Mint : Coast.Light);
+                using(var pen=new Pen(lit ? Coast.Mint : Coast.Soft,1.6f)) {
+                    g.DrawLine(pen,166,21,173,14);
+                    g.DrawLines(pen,new[]{new Point(166,14),new Point(173,14),new Point(173,21)});
+                }
+                Coast.Label(g,"v"+state.Launcher+(state.Paused ? "  PAUSED" : "  AUTO"),
+                    71,32,12,state.Paused ? Coast.Peach : Coast.Mint,"Consolas");
+            };
             RefreshStatus();
             if(!fixture)
             {
@@ -1171,10 +1188,6 @@ namespace ViceVisorMods
             var g=e.Graphics;
             g.TranslateTransform(AutoScrollPosition.X,AutoScrollPosition.Y);
             Coast.Prep(g);
-            Mascot.Draw(g,24,6,48,state.Playing ? 1 : 0);
-            Coast.Label(g,"Vice Visor",86,7,21,Coast.Light);
-            Coast.Label(g,"v"+state.Launcher+(state.Paused ? "  PAUSED" : "  AUTO"),
-                87,35,12,state.Paused ? Coast.Peach : Coast.Mint,"Consolas");
             g.DrawImage(panorama,0,62,W,192);
             Coast.Label(g,"O F F L I N E    /    J O E   M A R T I N",35,85,14,Coast.Mint,"Consolas");
             Wordmark(g);

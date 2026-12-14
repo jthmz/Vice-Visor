@@ -63,6 +63,8 @@ To restore the previous runner and plugin, close the game and run the following 
 
 ![Windows launcher with Story mode, Vice Life Studio, a sunset villa and a sample 64 GiB memory reading](docs/art/vice-visor-launcher.png)
 
+Click the **Vice Visor logo** at the top left to open the [player website](https://vice-visor.lovable.app/). You can [try F9 and F10 in your browser](https://vice-visor.lovable.app/#tools) before starting the game. The demo uses sample readings.
+
 **Already playing Vice Visor?** Close the game. Extract the [current project source](https://github.com/jthmz/Vice-Visor/archive/refs/heads/main.zip) or use a trusted checkout that includes launcher **1.1.0**. Open PowerShell in the folder containing `Install Vice Visor.cmd` and run the shortcut installer once.
 
 ```powershell
