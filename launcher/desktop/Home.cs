@@ -747,7 +747,7 @@ namespace ViceVisorMods
         private readonly string directory;
         private readonly Bitmap panorama=Coast.Panorama(false);
         private readonly Opening opening;
-        private readonly Tile play,mods,logs,localPlay,lifeGuide,lifePlay;
+        private readonly Tile play,mods,logs,updates,localPlay,lifeGuide,lifePlay;
         private readonly Tile dualStatus;
         private readonly ToolTip hints=new ToolTip { InitialDelay=360, AutoPopDelay=10000 };
         private readonly bool fixture;
@@ -769,6 +769,7 @@ namespace ViceVisorMods
             internal double Total,Available;
             internal bool Playing,HasMods,HasLogs,Studio,StudioBroken,Paused;
             internal string Release="LOCAL BUILD";
+            internal string Launcher=typeof(Status).Assembly.GetName().Version.ToString(3);
             internal LifeSummary Resident=new LifeSummary();
             internal bool UsePreview { get { return !Studio && !StudioBroken && Preview!=null; } }
             internal string LifeAction {
@@ -913,7 +914,7 @@ namespace ViceVisorMods
             DockItem("Runtime",207,124,Deck.Chip,Coast.Mint,"Install missing runtime files or apply the NVIDIA profile",delegate {
                 using(var panel=new RuntimePanel(directory)) panel.ShowDialog(this);
             });
-            DockItem("Updates",338,124,Deck.Download,Coast.Pink,"Update Vice Visor or build a test copy",ShowUpdates);
+            updates=DockItem("Updates",338,124,Deck.Download,Coast.Pink,"Update Vice Visor",ShowUpdates);
             logs=DockItem("Logs",469,93,Deck.Folder,Coast.Peach,"Show local session logs",
                 delegate { Open(Path.Combine(directory,"logs")); });
             DockItem("FPS guide",569,126,Deck.Meter,Coast.Mint,"Open performance tips on GitHub",delegate { Open(Guide); });
@@ -954,6 +955,11 @@ namespace ViceVisorMods
 
         private void RefreshStatus()
         {
+            updates.AccessibleDescription="Launcher "+state.Launcher+". "+
+                (state.Paused ? "Automatic updates paused." :
+                    "Signed launcher updates install the next time you open Vice Visor.")+
+                " Open to update the game or build a test copy.";
+            hints.SetToolTip(updates,updates.AccessibleDescription);
             play.Enabled=!state.Playing;
             play.Text=state.Playing ? "Game running" : "Play Vice Visor";
             play.AccessibleName=play.Text+" · "+state.Release;
@@ -1056,12 +1062,23 @@ namespace ViceVisorMods
             return tile;
         }
 
+        internal static ProcessStartInfo ChildPlan(string path,string args="")
+        {
+            var plan=new ProcessStartInfo(path,args) {
+                UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(path)
+            };
+            // Play continues the dashboard session. Leave a new dashboard
+            // download staged and let the child run its regular game update.
+            if(args.Length==0 && String.Equals(path,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))
+                plan.EnvironmentVariables[Updates.LauncherResume]="1";
+            return plan;
+        }
+
         private void StartApp(string path,string args="")
         {
             if(!File.Exists(path)) throw new FileNotFoundException("Run the Vice Visor desktop installer again.");
-            using(var process=Process.Start(new ProcessStartInfo(path,args) {
-                UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(path)
-            })) { if(process==null) throw new IOException("Could not start Vice Visor."); }
+            using(var process=Process.Start(ChildPlan(path,args)))
+                if(process==null) throw new IOException("Could not start Vice Visor.");
         }
 
         private static void Open(string path)
@@ -1155,7 +1172,9 @@ namespace ViceVisorMods
             g.TranslateTransform(AutoScrollPosition.X,AutoScrollPosition.Y);
             Coast.Prep(g);
             Mascot.Draw(g,24,6,48,state.Playing ? 1 : 0);
-            Coast.Label(g,"Vice Visor",86,16,21,Coast.Light);
+            Coast.Label(g,"Vice Visor",86,7,21,Coast.Light);
+            Coast.Label(g,"v"+state.Launcher+(state.Paused ? "  PAUSED" : "  AUTO"),
+                87,35,12,state.Paused ? Coast.Peach : Coast.Mint,"Consolas");
             g.DrawImage(panorama,0,62,W,192);
             Coast.Label(g,"O F F L I N E    /    J O E   M A R T I N",35,85,14,Coast.Mint,"Consolas");
             Wordmark(g);

@@ -260,6 +260,7 @@ internal static class HomeTests
             sample.StudioBroken=i==5;
             sample.Resident=i==4 ? summary : new LifeSummary();
             sample.Release="STABLE  0.3.1";
+            sample.Launcher="1.1.0";
             sample.Preview=i==0 || i==6 ? null : new Version(0,7,3);
             sample.HasMods=i==0 || sample.Studio;
             if(i==0) sample.Ram="Auto";
@@ -354,6 +355,15 @@ internal static class HomeTests
                 }
             }
         }
+        string resume=Updates.LauncherResume;
+        string inherited=Environment.GetEnvironmentVariable(resume);
+        Check(Home.ChildPlan(Application.ExecutablePath).EnvironmentVariables[resume]=="1",
+            "Play continues the dashboard session without checking the launcher twice");
+        foreach(string mode in new[]{"--preview","--studio"})
+            Check(Home.ChildPlan(Application.ExecutablePath,mode).EnvironmentVariables[resume]==inherited,
+                "only regular Play marks the dashboard handoff");
+        Check(Home.ChildPlan(Path.Combine(dir,"ViceVisor-Mods.exe")).EnvironmentVariables[resume]==inherited &&
+            Environment.GetEnvironmentVariable(resume)==inherited,"no marker leaked to Mods Manager or the user's session");
         CheckStudio(dir,args);
         CheckSourceChoice(dir);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.3.1"),"Install update","update-confirm",args);

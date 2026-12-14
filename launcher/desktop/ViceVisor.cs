@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Offline VODKA shortcut for Vice Visor")]
 [assembly: AssemblyProduct("Vice Visor")]
 [assembly: AssemblyCompany("Joe Martin")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 internal static class ViceVisor
 {
@@ -112,10 +112,168 @@ internal static class ViceVisor
           catch (UnauthorizedAccessException) { }
     }
 
+    private static readonly Version LauncherVersion=Assembly.GetExecutingAssembly().GetName().Version;
+    private const string DashboardLock=@"Local\ViceVisor.LauncherUpdate";
+    private const string GameLock=@"Local\ViceVisor.OfflineLaunch";
+
+    private static bool At(string name)
+    {
+        return String.Equals(Assembly.GetExecutingAssembly().Location,
+            Path.Combine(DesktopHome,name),StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ProcessStartInfo LocalProcess(string path,string args)
+    {
+        return new ProcessStartInfo(path,args) {
+            UseShellExecute=false,WorkingDirectory=DesktopHome,CreateNoWindow=true
+        };
+    }
+
+    private static bool Probe(string path,Version version,string pin)
+    {
+        AssemblyName name=AssemblyName.GetAssemblyName(path);
+        if (name.Name!="ViceVisor-Launch" || name.Version!=version) return false;
+        using (var child=Process.Start(LocalProcess(path,"--probe-launcher "+pin))) {
+            if (child==null) return false;
+            if (child.WaitForExit(8000)) return child.ExitCode==0;
+            child.Kill();
+            child.WaitForExit(2000);
+            return false;
+        }
+    }
+
+    private static int RefreshDashboard(bool stage)
+    {
+        try {
+            if (stage && !At(Updates.LauncherFile)) throw new IOException("Run the installed launcher to stage an update.");
+            bool first;
+            using (var guard=new Mutex(true,DashboardLock,out first)) {
+                if (!first) { Report("Launcher update already in progress."); return 3; }
+                string status=Updates.ForDesktop(Runner,DesktopHome,IsPlaying).RefreshLauncher(LauncherVersion,stage);
+                if (stage) Report(status);
+                else Console.WriteLine(status);
+            }
+            return 0;
+        } catch (Exception error) {
+            string message="Launcher update unavailable. "+error.GetBaseException().Message;
+            if (stage) Report(message);
+            else Console.Error.WriteLine(message);
+            return 4;
+        }
+    }
+
+    // Normal launches do no synchronous network I/O for the dashboard.
+    // A staged update is applied before showing the window or taking the
+    // game mutex. Studio and preview launches never run the swap.
+    private static bool StartDashboardUpdate(bool dashboard)
+    {
+        // The swap helper and the open dashboard already checked this launch.
+        // Consume the marker before creating any other child, including VODKA.
+        if (Environment.GetEnvironmentVariable(Updates.LauncherResume)=="1") {
+            Environment.SetEnvironmentVariable(Updates.LauncherResume,null);
+            return false;
+        }
+        if (!At(Updates.LauncherFile) || IsPlaying()) return false;
+        try {
+            bool first;
+            using (var guard=new Mutex(true,DashboardLock,out first)) {
+                if (!first) return false;
+                var update=Updates.ForDesktop(Runner,DesktopHome,IsPlaying);
+                if (update.PrepareHelper(LauncherVersion)) {
+                    string path=Path.Combine(DesktopHome,Updates.HelperFile);
+                    using (File.OpenRead(path)) {
+                        Updates.VerifyCopy(path,Assembly.GetExecutingAssembly().Location);
+                        string action=dashboard ? "--finish-launcher-home " : "--finish-launcher-play ";
+                        using (var self=Process.GetCurrentProcess())
+                        using (var helper=Process.Start(LocalProcess(path,action+self.Id)))
+                            if (helper!=null) return true;
+                    }
+                }
+            }
+        } catch (Exception error) {
+            Report("Launcher replacement deferred. "+error.GetBaseException().Message);
+        }
+        // Keep this one worker alive long enough to finish staging if the
+        // player immediately clicks Play or closes the dashboard. The UI and
+        // game never wait for it. The game lock is held only during a swap.
+        var worker=new Thread(new ThreadStart(delegate { RefreshDashboard(true); }));
+        worker.Name="Vice Visor launcher check";
+        worker.Start();
+        return false;
+    }
+
+    private static void Restart(Updates update,string applied,bool dashboard)
+    {
+        string path=Path.Combine(DesktopHome,Updates.LauncherFile);
+        using (File.OpenRead(path)) {
+            update.CheckRestart(applied);
+            var start=LocalProcess(path,dashboard ? "--home" : "");
+            start.EnvironmentVariables[Updates.LauncherResume]="1";
+            using (var child=Process.Start(start))
+                if (child==null) throw new IOException("Could not reopen Vice Visor.");
+        }
+    }
+
+    // The parent copied itself to a fixed helper name. Wait for its Windows
+    // image lock to disappear, then repeat the signature, version and hash
+    // checks. Only relaunch the original mode. No executable paths are inputs.
+    private static int FinishDashboardUpdate(bool dashboard,string parent)
+    {
+        int pid;
+        if (!At(Updates.HelperFile) || !Int32.TryParse(parent,out pid) || pid<=0) return 2;
+        string applied=null;
+        var update=Updates.ForDesktop(Runner,DesktopHome,IsPlaying);
+        try {
+            try {
+                using (var process=Process.GetProcessById(pid))
+                    if (!process.WaitForExit(10000)) throw new IOException("Launcher is still busy.");
+            } catch (ArgumentException) { /* parent already exited */ }
+            bool first,idle;
+            using (var desk=new Mutex(true,DashboardLock,out first))
+            using (var play=new Mutex(true,GameLock,out idle)) {
+                if (!first || !idle) throw new IOException("Another session is active.");
+                Report(update.ApplyLauncher(LauncherVersion,
+                    (file,version)=>Probe(file,version,update.PinDigest),out applied));
+            }
+        } catch (Exception error) {
+            Report("Launcher update deferred. "+error.GetBaseException().Message);
+        }
+        try {
+            try { Restart(update,applied,dashboard); }
+            catch {
+                if (applied==null || IsPlaying()) throw;
+                bool first,idle;
+                using (var desk=new Mutex(true,DashboardLock,out first))
+                using (var play=new Mutex(true,GameLock,out idle)) {
+                    if (!first || !idle) throw;
+                    update.RestoreLauncher(applied);
+                }
+                Report("Reverted launcher after restart failed.");
+                Restart(update,null,dashboard);
+            }
+            return 0;
+        } catch (Exception error) {
+            Report("Could not reopen Vice Visor. "+error.GetBaseException().Message);
+            return 1;
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
         string action=args.Length==0 ? "" : args[0];
+        if (args.Length==2 && action=="--probe-launcher") {
+            try {
+                // Mascot.ReadSheet needs all four 32 x 32 RGBA frames on first paint.
+                using (var art=Assembly.GetExecutingAssembly().GetManifestResourceStream("mascot.rgba"))
+                    return art!=null && art.Length==16384 &&
+                        args[1]==Updates.ForDesktop(Runner,DesktopHome,IsPlaying).PinDigest ? 0 : 1;
+            } catch (Exception) { return 1; }
+        }
+        if (args.Length==2 && (action=="--finish-launcher-home" || action=="--finish-launcher-play"))
+            return FinishDashboardUpdate(action=="--finish-launcher-home",args[1]);
+        if (args.Length==1 && (action=="--check-launcher" || action=="--update-launcher"))
+            return RefreshDashboard(action=="--update-launcher");
         bool preview=action=="--preview" || action=="--check-preview";
         bool studio=action=="--studio" || action=="--check-studio";
         bool check=action=="--check" || action=="--check-preview" || action=="--check-studio";
@@ -124,6 +282,7 @@ internal static class ViceVisor
             action!="--apply-pending" && action!="--rollback")) return 2;
         try {
             // The dashboard starts a separate launcher process for each game.
+            if ((args.Length==0 || action=="--home") && StartDashboardUpdate(action=="--home")) return 0;
             if (action=="--home") return ViceVisorMods.Home.ShowDashboard(DesktopHome);
             if (check) {
                 var plan=Plan(preview,studio);
@@ -139,7 +298,7 @@ internal static class ViceVisor
                 return 0;
             }
             bool first;
-            using (var guard=new Mutex(true,@"Local\ViceVisor.OfflineLaunch",out first)) {
+            using (var guard=new Mutex(true,GameLock,out first)) {
                 if (!first || IsPlaying()) {
                     if (maintenance) { Report("Update deferred while VODKA is open."); return 3; }
                     MessageBox.Show("VODKA is already running. Switch to the open game with Alt + Tab.",

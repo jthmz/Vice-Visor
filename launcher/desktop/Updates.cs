@@ -9,10 +9,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-// The desktop shortcut owns the launch mutex throughout the update and
-// game session. Only these two files belong to Vice Visor. No extraction,
-// remote commands, downloads from manifest URLs or third-party updates.
-internal sealed class Updates
+// The runner and plugin are always one transaction. The dashboard has its
+// own signed feed and stages separately. Neither accepts URLs or commands.
+internal sealed partial class Updates
 {
     private const string Releases = "https://github.com/jthmz/Vice-Visor/releases/";
     private const string Descriptor = "vice-visor.json";
@@ -76,7 +75,8 @@ internal sealed class Updates
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         using (var client = new HttpClient()) {
             client.DefaultRequestHeaders.UserAgent.ParseAdd("ViceVisor-Desktop/1.0");
-            client.Timeout = TimeSpan.FromSeconds(maximum==MaxDescriptor ? 4 : 90);
+            client.Timeout = TimeSpan.FromSeconds(maximum==MaxDescriptor ? 4 :
+                url.EndsWith("/"+LauncherFile,StringComparison.Ordinal) ? 20 : 90);
             // Applies to buffered responses, including chunked transfers.
             client.MaxResponseContentBufferSize=maximum;
             using (var response=client.GetAsync(url).GetAwaiter().GetResult()) {
@@ -99,12 +99,14 @@ internal sealed class Updates
         }
     }
 
-    private Release Authenticate(byte[] bytes)
+    private T Signed<T>(byte[] bytes) where T : class
     {
         if (bytes==null || bytes.Length==0 || bytes.Length>MaxDescriptor)
             throw new InvalidDataException("Invalid release descriptor.");
         var json = new JavaScriptSerializer { MaxJsonLength=MaxDescriptor, RecursionLimit=5 };
         var envelope = json.Deserialize<Envelope>(Encoding.UTF8.GetString(bytes));
+        if (envelope==null || envelope.payload==null || envelope.signature==null)
+            throw new InvalidDataException("Missing signed release descriptor.");
         var payload = Convert.FromBase64String(envelope.payload);
         var signature = Convert.FromBase64String(envelope.signature);
         using (var rsa = new RSACryptoServiceProvider(new CspParameters(24))) {
@@ -113,7 +115,14 @@ internal sealed class Updates
             if (!rsa.VerifyData(payload, "SHA256", signature))
                 throw new InvalidDataException("Release signature does not match the publisher.");
         }
-        var release = json.Deserialize<Release>(Encoding.UTF8.GetString(payload));
+        var obj=json.Deserialize<T>(Encoding.UTF8.GetString(payload));
+        if (obj==null) throw new InvalidDataException("Empty release descriptor.");
+        return obj;
+    }
+
+    private Release Authenticate(byte[] bytes)
+    {
+        var release=Signed<Release>(bytes);
         Version parsed;
         if (release.schema!=1 || !Version.TryParse(release.version,out parsed)
             || parsed.Build<0 || parsed.Revision>=0 || parsed.ToString()!=release.version
@@ -370,5 +379,212 @@ internal sealed class Updates
             throw;
         }
         return "Installed "+next.version+" from "+next.commit+".";
+    }
+}
+
+// A signed launcher release is optional. Even a release without this file
+// can still update the game. Version follows AssemblyVersion (X.Y.Z.0),
+// independent of the game tag to which the asset was attached.
+internal sealed partial class Updates
+{
+    internal const string LauncherFile="ViceVisor-Launch.exe";
+    internal const string HelperFile="launcher-swap.exe";
+    internal const string LauncherResume="VICE_VISOR_LAUNCHER_RESUME";
+    private const long MaxLauncher=16*1024*1024;
+    private const string TagPrefix="vice-visor-v";
+    private sealed class LauncherRelease
+    {
+        public int schema { get; set; }
+        public string version { get; set; }
+        public string commit { get; set; }
+        public string tag { get; set; }
+        public long launcherBytes { get; set; }
+        public string launcherSha256 { get; set; }
+    }
+
+    private static bool ValidVersion(string text)
+    {
+        Version v;
+        return Version.TryParse(text,out v) && v.Build>=0 && v.Revision<0 && v.ToString()==text;
+    }
+
+    private LauncherRelease LauncherManifest(byte[] data)
+    {
+        var r=Signed<LauncherRelease>(data);
+        if (r.schema!=1 || !ValidVersion(r.version) ||
+            !(r.tag??"").StartsWith(TagPrefix,StringComparison.Ordinal) ||
+            !ValidVersion(r.tag.Substring(TagPrefix.Length)) ||
+            !Regex.IsMatch(r.commit??"", @"\A[0-9a-f]{40}\z") ||
+            !Regex.IsMatch(r.launcherSha256??"", @"\A[0-9a-f]{64}\z") ||
+            r.launcherBytes<1 || r.launcherBytes>MaxLauncher)
+            throw new InvalidDataException("Unsupported launcher descriptor.");
+        return r;
+    }
+
+    // Every target is a fixed leaf directly under the installed dashboard.
+    // Never swap through a link into a different installation.
+    private string LocalFile(string name)
+    {
+        string path=Path.Combine(home,name);
+        for(string p=path;p!=null;p=Path.GetDirectoryName(p)) {
+            try {
+                if ((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)
+                    throw new InvalidDataException("Linked launcher paths are not supported.");
+            } catch (FileNotFoundException) { if (p!=path) throw; }
+        }
+        return path;
+    }
+
+    private bool Paused { get { return File.Exists(Path.Combine(home,"updates-off")); } }
+    private byte[] CurrentLauncher() { return ReadLimited(LocalFile(LauncherFile),MaxLauncher); }
+    private bool Rejected(string hash)
+    {
+        string path=LocalFile("launcher-rejected.sha256");
+        return File.Exists(path) && Encoding.ASCII.GetString(ReadLimited(path,64))==hash;
+    }
+
+    private LauncherRelease PendingLauncher(Version installed,out byte[] candidate)
+    {
+        candidate=null;
+        string path=LocalFile("launcher-pending.json");
+        if (!File.Exists(path)) return null;
+        var release=LauncherManifest(ReadLimited(path,MaxDescriptor));
+        if (new Version(release.version)<=installed || Rejected(release.launcherSha256)) return null;
+        var origin=ReadLimited(LocalFile("launcher-origin.sha256"),64);
+        if (Encoding.ASCII.GetString(origin)!=Digest(CurrentLauncher()))
+            throw new InvalidDataException("The launcher was rebuilt after staging.");
+        candidate=ReadLimited(LocalFile("launcher-pending.bin"),release.launcherBytes);
+        Verify(candidate,release.launcherBytes,release.launcherSha256);
+        return release;
+    }
+
+    internal string RefreshLauncher(Version installed,bool stage)
+    {
+        string status="Launcher "+installed.ToString(3)+". ";
+        if (Paused) return status+"Updates paused.";
+        if (stage) RequireIdle();
+        // A valid newer staged file always wins over an older feed. A damaged
+        // staging area can be repaired from an authenticated online release.
+        byte[] cached;
+        LauncherRelease pending=null;
+        try { pending=PendingLauncher(installed,out cached); }
+        catch (Exception) { /* never execute an unverified local candidate */ }
+        if (pending!=null) return status+"Launcher "+pending.version+" staged for next start.";
+        string before=stage ? Digest(CurrentLauncher()) : null;
+        var envelope=fetch(Releases+"latest/download/launcher.json",MaxDescriptor);
+        if (envelope==null) return status+"No launcher update published.";
+        var next=LauncherManifest(envelope);
+        if (new Version(next.version)<=installed) return status+"Up to date.";
+        if (Rejected(next.launcherSha256)) return status+"Skipped launcher "+next.version+" after a failed startup check.";
+        if (!stage) return status+"Available "+next.version+" from GitHub.";
+        byte[] binary=fetch(Releases+"download/"+next.tag+"/"+LauncherFile,next.launcherBytes);
+        Verify(binary,next.launcherBytes,next.launcherSha256);
+        if (Paused || before!=Digest(CurrentLauncher()))
+            return status+"Update deferred. Local settings or launcher changed.";
+        // The executable remains inert until the next start. The signed
+        // descriptor is written last, after both payload and origin are durable.
+        Replace(LocalFile("launcher-pending.bin"),binary);
+        Replace(LocalFile("launcher-origin.sha256"),Encoding.ASCII.GetBytes(before));
+        Replace(LocalFile("launcher-pending.json"),envelope);
+        return status+"Launcher "+next.version+" staged for next start.";
+    }
+
+    internal bool PrepareHelper(Version installed)
+    {
+        if (Paused || running()) return false;
+        byte[] candidate;
+        if (PendingLauncher(installed,out candidate)==null) return false;
+        // Start only a fresh copy of the running launcher. Never execute a
+        // helper delivered by a release, or trust an old helper left on disk.
+        var currentBytes=CurrentLauncher();
+        Replace(LocalFile(HelperFile),currentBytes);
+        return true;
+    }
+
+    internal static void VerifyCopy(string path,string original)
+    {
+        byte[] source=ReadLimited(original,MaxLauncher);
+        Verify(ReadLimited(path,MaxLauncher),source.Length,Digest(source));
+    }
+
+    internal string PinDigest { get { return Digest(Encoding.UTF8.GetBytes(key.Trim())); } }
+
+    private void RequireProbe(string path,LauncherRelease next,Func<string,Version,bool> check)
+    {
+        try {
+            if (!check(path,new Version(next.version+".0")))
+                throw new InvalidDataException("Launcher failed the startup check.");
+        } catch {
+            // Do not retry a broken binary on every subsequent opening.
+            Replace(LocalFile("launcher-rejected.sha256"),Encoding.ASCII.GetBytes(next.launcherSha256));
+            throw;
+        }
+    }
+
+    // A helper may only restart the exact image it just verified or its
+    // own byte-for-byte predecessor, never a changed file at the same path.
+    internal void CheckRestart(string expected)
+    {
+        if (expected==null) VerifyCopy(LocalFile(LauncherFile),LocalFile(HelperFile));
+        else if (!String.Equals(Digest(CurrentLauncher()),expected,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Launcher changed before restart.");
+    }
+
+    internal void RestoreLauncher(string expected)
+    {
+        if (expected==null) throw new InvalidOperationException("No installed launcher to undo.");
+        CheckRestart(expected);
+        var saved=ReadLimited(LocalFile("launcher-previous.bin"),MaxLauncher);
+        Verify(ReadLimited(LocalFile(HelperFile),MaxLauncher),saved.Length,Digest(saved));
+        Replace(LocalFile(LauncherFile),saved);
+        Replace(LocalFile("launcher-rejected.sha256"),Encoding.ASCII.GetBytes(expected));
+    }
+
+    // Run only under the launch and dashboard locks after the parent exits.
+    // Probe both an isolated copy and the installed file. A replacement is
+    // a single same-volume operation and the old bytes survive a failed probe.
+    internal string ApplyLauncher(Version installed,Func<string,Version,bool> probeLauncher,out string applied)
+    {
+        applied=null;
+        if (Paused) return "Launcher updates paused.";
+        RequireIdle();
+        string live=LocalFile(LauncherFile);
+        string helper=LocalFile(HelperFile);
+        VerifyCopy(live,helper);
+        byte[] binary;
+        var next=PendingLauncher(installed,out binary);
+        if (next==null) return "No newer staged launcher.";
+        string trial=LocalFile("launcher-"+Guid.NewGuid().ToString("N")+".exe");
+        try {
+            Replace(trial,binary,true);
+            using (File.OpenRead(trial)) {
+                Verify(ReadLimited(trial,MaxLauncher),next.launcherBytes,next.launcherSha256);
+                RequireProbe(trial,next,probeLauncher);
+            }
+            RequireIdle();
+            if (Paused) return "Launcher updates paused.";
+            var before=CurrentLauncher();
+            VerifyCopy(live,helper);
+            Replace(LocalFile("launcher-previous.bin"),before);
+            Replace(live,binary);
+            try {
+                using (File.OpenRead(live)) {
+                    Verify(CurrentLauncher(),next.launcherBytes,next.launcherSha256);
+                    RequireProbe(live,next,probeLauncher);
+                }
+                applied=next.launcherSha256;
+            } catch {
+                // Never restore over an unrelated edit made during a check.
+                Verify(CurrentLauncher(),next.launcherBytes,next.launcherSha256);
+                Replace(live,before);
+                throw;
+            }
+        } finally {
+            File.Delete(trial);
+        }
+        File.Delete(LocalFile("launcher-pending.json"));
+        File.Delete(LocalFile("launcher-pending.bin"));
+        File.Delete(LocalFile("launcher-origin.sha256"));
+        return "Installed launcher "+next.version+" from "+next.commit+".";
     }
 }

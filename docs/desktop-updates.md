@@ -2,7 +2,7 @@
 
 Use **Play Vice Visor** for your regular offline game. It checks for a [signed stable release](https://github.com/jthmz/Vice-Visor/releases/latest) before play. The signed public release is [Vice Visor 0.3.1](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1). The new launcher and development features shown here come from the current source.
 
-**Story mode** shows the verified local release and whether automatic updates are paused. The signed updater replaces the runner and story plugin together. Refresh the dashboard itself with the shortcut installer below.
+**Story mode** shows the verified game release and whether updates are paused. Regular Play updates the runner and story plugin together. **The launcher also checks for its own signed updates.** If your shortcut predates launcher 1.1.0, [install the new dashboard once](#install-the-shortcut) to get this feature.
 
 **Vice Life** opens the [local preview](#play-a-local-preview) if it is installed. That preview uses the same story saves as regular play. With [Studio](vice-life-research.md#install-a-local-studio) installed, **Start Vice Life** uses a separate save. The regular preview moves under Story mode. Both preview builds skip signed updates. If Studio fails validation, **Check Studio** reports the issue and keeps the regular saves closed.
 
@@ -36,7 +36,7 @@ Select the cover beside Play to view or change it. Your copy stays in `%LOCALAPP
 
 The RAM reading shows this PC’s available memory. RAM Assist and Dual GPU refer to the regular settings. Studio starts with a copy and keeps subsequent settings changes separate.
 
-### Runtime files### Runtime files and NVIDIA profile
+### Runtime files and NVIDIA profile
 
 ![Runtime window with an example missing SDL3 package](art/vice-visor-runtime.png)
 
@@ -91,7 +91,17 @@ To check the selected path without launching the game or downloading an update, 
 
 ## What happens on launch?
 
-The following sequence applies to regular **Play Vice Visor**. Starting a runner directly or pressing Play in Americas Launcher skips this update check.
+### Dashboard updates
+
+Opening the installed **Vice Visor** shortcut checks the dashboard in the background. This also works with [direct play](#the-desktop-dashboard). You can close the dashboard while the download finishes. A verified update takes effect on the next normal start while the game is closed. There is no need to rebuild or download a new installer for each release.
+
+The launcher reads `launcher.json` from the latest stable GitHub release and checks its signature using the [embedded publisher key](../launcher/ReleaseKey.xml). The descriptor names the release tag, launcher version, exact byte count and SHA-256. The only accepted download is **ViceVisor-Launch.exe** from that tag. A missing descriptor means the release has no dashboard update. Versions are compared separately from game releases. A newer game release can carry the same dashboard version.
+
+The current launcher checks the staged file again before installing it. A temporary copy of the installed launcher runs a startup check on the candidate, backs up the working executable as `launcher-previous.bin`, replaces the old file and checks the installed copy. A failed startup check keeps or restores the old version and marks that specific download so it is skipped on later starts. Rebuilding the launcher between download and restart invalidates that staged copy. An offline start can still use an already verified download.
+
+### Game updates
+
+The following sequence applies to regular **Play Vice Visor**. Starting a runner directly or pressing Play in Americas Launcher skips both update checks.
 
 1. The launcher refuses a duplicate start if VODKA is already running. It checks for an interrupted install before proceeding.
 2. It checks for a locally staged signed package, then queries [GitHub's latest release asset](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). A draft, a normal push or a release missing the signed descriptor cannot install an update.
@@ -99,7 +109,7 @@ The following sequence applies to regular **Play Vice Visor**. Starting a runner
 4. It backs up the existing runner and plugin, installs the pair, checks both files again and runs `vodka.exe config`. A failed install triggers recovery. If recovery itself fails, the launcher stops to avoid starting a mixed pair. Keep the backup and check the update log.
 5. If the network is offline or a package fails verification, the existing working version stays available.
 
-**Only** `vodka.exe` and `mods\ViceVisor.asi` update. Your game files, saves, settings, ViceHook, other mods and the launcher itself stay separate. After your first signed update, a local change to either managed file blocks automatic replacement. Rebuilding the shortcut from reviewed source is how you update the launcher or change its trusted key.
+The game update changes `vodka.exe` and `mods\ViceVisor.asi`. After your first signed game update, a local edit to either file blocks automatic replacement. Both update paths leave your game archives, saves, settings, ViceHook, Mods Manager, other mods and Studio installation alone. Changing the trusted key requires a manual installation from reviewed source.
 
 The network check contacts GitHub and its asset delivery service. No GitHub login or game telemetry upload is needed. Local logs live under `%LOCALAPPDATA%\ViceVisor\logs`. Read `updates.log` for installation results. A successful configuration check does not test gameplay.
 
@@ -109,25 +119,31 @@ Close the game first. Use these commands in PowerShell as needed.
 
 | Action | Command |
 | --- | --- |
-| Pause updates | `New-Item "$env:LOCALAPPDATA\ViceVisor\updates-off" -ItemType File -Force` |
+| Pause both kinds of updates | `New-Item "$env:LOCALAPPDATA\ViceVisor\updates-off" -ItemType File -Force` |
 | Resume | `Remove-Item -LiteralPath "$env:LOCALAPPDATA\ViceVisor\updates-off"` |
-| Check and install eligible updates without playing | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --update \| Out-String` |
+| Check the dashboard version and signed availability | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-launcher \| Out-String` |
+| Download a dashboard update for the next normal start | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --update-launcher \| Out-String` |
+| Check and install an eligible game update without playing | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --update \| Out-String` |
 | Restore the previous pair and pause | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --rollback \| Out-String` |
 
-The previous pair is under `%LOCALAPPDATA%\ViceVisor\previous`. One successful installation replaces the prior rollback copy. Resume updates after you are ready to accept the current release again.
+The previous game pair is under `%LOCALAPPDATA%\ViceVisor\previous`. One successful game installation replaces the prior rollback copy. The rollback command leaves the dashboard installed. For repeated launcher errors, pause updates, close all launcher and game windows, and [reinstall the shortcut](#install-the-shortcut) from a reviewed checkout. Resume updates when ready.
 
 ## Publish a stable update
 
 These steps are for the maintainer. Players never need a private key. Sign from the original Windows signing profile. Its non-exportable private key stays in the Windows key container. Losing the profile or signing key requires a new trust pin and a manual launcher update for players. Keep the signing system protected.
 
-1. Build and test the runner and story plugin from the same clean commit. Run `.\scripts\Test-ViceVisorUpdates.ps1` and `.\scripts\check-ram-assist.ps1`. Review the binaries and publish their corresponding source and license information. The packager records the commit and checks file format. It cannot prove which source produced a binary.
-2. In the repository root, choose a new version. Adjust the build output paths below to match your build. The destination must be a new directory.
+1. For a new dashboard, increase `AssemblyVersion` in [ViceVisor.cs](../launcher/desktop/ViceVisor.cs). Use four numeric components ending in zero. For example, `1.1.0.0` ships as launcher **1.1.0**. Each changed dashboard needs a higher version. Commit this change first.
+2. Build and test the runner, story plugin and any dashboard from the same clean commit. Run `.\scripts\Test-ViceVisorUpdates.ps1`, `.\scripts\Test-ViceVisorInstall.ps1` and `.\scripts\check-ram-assist.ps1`. Review the binaries and preserve the matching source and license information. The packager records the commit and checks file formats. It cannot prove which source produced a binary.
+3. In the repository root, choose a new **game release** version and a new output directory. To ship the dashboard too, build it, run the offline packaging checks and include `-LauncherPath`. That option writes an independent signed descriptor and verifies the embedded public key and assembly version.
 
 ```powershell
-.\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -OutputDirectory ..\vice-visor-v1.2.3
+$ErrorActionPreference = 'Stop'
+.\scripts\Install-ViceVisorShortcut.ps1 -BuildOnly
+.\scripts\Test-ViceVisorLauncherPackage.ps1
+.\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -LauncherPath .\target\vice-visor\desktop\ViceVisor-Launch.exe -OutputDirectory ..\vice-visor-v1.2.3
 ```
 
-3. Create a [GitHub release](https://github.com/jthmz/Vice-Visor/releases/new) at the exact commit printed by the packager. Use the printed tag, here **vice-visor-v1.2.3**. Attach **vice-visor.json**, **vodka.exe** and **ViceVisor.asi** from the same package. Keep ViceHook and game files out of the release.
-4. Attach the matching source ZIP from that exact commit and `THIRD-PARTY-NOTICES.txt` alongside the three updater assets, following [the 0.3.1 release](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1). Preserve upstream license texts and attribution files. Verify all five assets, the notes and supported story build before publishing as the latest stable release. Launchers check on their next start. To ship a fix, publish a higher signed version.
+4. Create a [GitHub release](https://github.com/jthmz/Vice-Visor/releases/new) at the exact commit and tag printed by the packager, here **vice-visor-v1.2.3**. Attach **vice-visor.json**, **vodka.exe** and **ViceVisor.asi** from the same package. With `-LauncherPath`, also attach **launcher.json** and **ViceVisor-Launch.exe**. Keep these two assets together. Older game updaters ignore them. Keep ViceHook, third-party mods, private keys, user data and game files out of the release.
+5. Attach the matching source ZIP and `THIRD-PARTY-NOTICES.txt` following [the 0.3.1 release](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1). Preserve upstream licenses and attribution files. Verify all seven assets, notes and supported story build before publishing as latest stable. The launcher looks only at the latest stable release. Include the current dashboard pair with each release if players on older versions should keep receiving it. Omitting `-LauncherPath` preserves the original five-asset game release workflow.
 
-For offline testing, copy the three files together to an empty `%LOCALAPPDATA%\ViceVisor\pending` directory, then run the launcher with `--apply-pending`. This uses the same signature, version and file checks without contacting GitHub.
+For offline game testing, copy **vice-visor.json**, **vodka.exe** and **ViceVisor.asi** together to an empty `%LOCALAPPDATA%\ViceVisor\pending` directory, then run the launcher with `--apply-pending`. This uses the same signature, version and file checks without contacting GitHub. For dashboard checks, run the two offline test scripts above. `--check-launcher` can verify public availability after a release goes live.

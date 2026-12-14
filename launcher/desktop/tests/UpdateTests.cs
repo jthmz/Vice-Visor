@@ -36,6 +36,7 @@ internal static class UpdateTests
         internal readonly string Home, Plugin, Pause;
         internal byte[] RunnerBytes, PluginBytes;
         private byte[] manifest;
+        internal byte[] NewGameDescriptor() { return (byte[])manifest.Clone(); }
         internal bool Running, FailProbe;
         internal int Manifests, Runners, Plugins, Probes;
         internal bool SawNewPair;
@@ -302,6 +303,184 @@ internal static class UpdateTests
         }
     }
 
+    private sealed class Dashboard
+    {
+        private const string Base="https://github.com/jthmz/Vice-Visor/releases/";
+        internal readonly Fixture Game=new Fixture();
+        internal readonly string FileName;
+        internal readonly byte[] Previous=Encoding.UTF8.GetBytes("old launch");
+        internal readonly Version Installed=new Version(1,1,0,0);
+        internal byte[] Descriptor,Image;
+        internal int Checks,Downloads,Probes;
+        internal bool Playing,Offline;
+        internal string Applied;
+        internal Dashboard()
+        {
+            FileName=Path.Combine(Game.Home,Updates.LauncherFile);
+            File.WriteAllBytes(FileName,Previous);
+            Publish("1.1.1");
+        }
+        internal void Publish(string version,string tag="vice-visor-v0.3.2",int? length=null)
+        {
+            Image=Encoding.UTF8.GetBytes("launcher "+version);
+            var body=Encoding.UTF8.GetBytes(Json.Serialize(new {
+                schema=1,version=version,tag=tag,commit=new string('d',40),
+                launcherSha256=Digest(Image),launcherBytes=length??Image.Length
+            }));
+            Descriptor=Encoding.UTF8.GetBytes(Json.Serialize(new {
+                payload=Convert.ToBase64String(body),
+                signature=Convert.ToBase64String(key.SignData(body,CryptoConfig.MapNameToOID("SHA256")))
+            }));
+        }
+        private byte[] Fetch(string url,long cap)
+        {
+            if (Offline) throw new IOException("offline");
+            if (url==Base+"latest/download/launcher.json") {
+                Checks++;
+                Check(cap==16384,"launcher descriptor size bound");
+                return Descriptor;
+            }
+            Check(url==Base+"download/vice-visor-v0.3.2/ViceVisor-Launch.exe",
+                "unexpected launcher fetch target "+url);
+            Check(cap==Image.Length,"launcher download size bound");
+            Downloads++;
+            return Image;
+        }
+        internal Updates Open()
+        {
+            return new Updates(Game.Home,Game.Home,Fetch,()=>Playing,
+                delegate { throw new Exception("Dashboard update touched the game"); },key.ToXmlString(false));
+        }
+        internal void Stage()
+        {
+            Check(Open().RefreshLauncher(Installed,true).Contains("staged"),"launcher not staged");
+            Same(FileName,Previous);
+            Check(Open().PrepareHelper(Installed),"no launcher handoff");
+            Same(Path.Combine(Game.Home,Updates.HelperFile),Previous);
+        }
+        internal void Apply(int fail=0)
+        {
+            Open().ApplyLauncher(Installed,delegate(string file,Version version) {
+                Check(version==new Version(1,1,1,0),"launcher version confused with game tag");
+                Same(file,Image);
+                Check((++Probes==2)==(file==FileName),"wrong launcher probe order");
+                return Probes!=fail;
+            },out Applied);
+        }
+    }
+
+    private static void Reject<T>(Action work) where T:Exception
+    {
+        try { work(); }
+        catch(T) { return; }
+        throw new Exception("Expected "+typeof(T).Name);
+    }
+
+    private static void LauncherUpgrade()
+    {
+        var d=new Dashboard();
+        Check(d.Open().RefreshLauncher(d.Installed,false).Contains("Available 1.1.1") &&
+            d.Checks==1 && d.Downloads==0,"read-only launcher check");
+        d.Stage();
+        d.Offline=true;
+        Check(d.Open().RefreshLauncher(d.Installed,true).Contains("staged"),"cannot resume offline");
+        d.Apply();
+        Same(d.FileName,d.Image);
+        Same(Path.Combine(d.Game.Home,"launcher-previous.bin"),d.Previous);
+        d.Open().CheckRestart(d.Applied);
+        Check(d.Applied==Digest(d.Image) && d.Checks==2 && d.Downloads==1 && d.Probes==2,
+            "launcher did not verify the exact published file");
+        Check(!d.Open().PrepareHelper(new Version(1,1,1,0)),"repeated successful handoff");
+        d.Open().RestoreLauncher(d.Applied);
+        d.Open().CheckRestart(null);
+        Same(d.FileName,d.Previous);
+        d.Game.Verify(OldRunner,OldPlugin);
+    }
+
+    private static void LauncherTrust()
+    {
+        var d=new Dashboard();
+        d.Descriptor=d.Game.NewGameDescriptor();
+        Reject<InvalidDataException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        d.Publish("1.1.2","vice-visor-v1.0.0/../../other");
+        Reject<InvalidDataException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        d.Publish("1.1.1",length:16777217);
+        Reject<InvalidDataException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        d.Publish("1.1.1");
+        string descriptor=Encoding.UTF8.GetString(d.Descriptor);
+        int index=descriptor.IndexOf("\"signature\":\"",StringComparison.Ordinal)+13;
+        d.Descriptor[index]=(byte)(d.Descriptor[index]=='A' ? 'B' : 'A');
+        Reject<InvalidDataException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        Check(d.Downloads==0,"download before authenticating the launcher manifest");
+        d.Publish("1.1.1");
+        d.Image[0]^=1;
+        Reject<InvalidDataException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        Check(!d.Open().PrepareHelper(d.Installed),"tampered installer staged");
+        Same(d.FileName,d.Previous);
+    }
+
+    private static void LauncherVersions()
+    {
+        var d=new Dashboard();
+        File.WriteAllText(d.Game.Pause,"");
+        Check(d.Open().RefreshLauncher(d.Installed,true).Contains("paused") && d.Checks==0,"ignored pause");
+        File.Delete(d.Game.Pause);
+        d.Playing=true;
+        Reject<InvalidOperationException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        Check(d.Checks==0,"launcher checked during gameplay");
+        d.Playing=false;
+        d.Descriptor=null;
+        Check(d.Open().RefreshLauncher(d.Installed,true).Contains("No launcher"),"legacy release must remain usable");
+        foreach(string old in new[]{"1.0.9","1.1.0"}) {
+            d.Publish(old);
+            Check(d.Open().RefreshLauncher(d.Installed,true).Contains("Up to date"),"launcher downgrade");
+        }
+        Check(d.Downloads==0,"unnecessary downloads");
+        d.Offline=true;
+        Reject<IOException>(()=>d.Open().RefreshLauncher(d.Installed,true));
+        Same(d.FileName,d.Previous);
+    }
+
+    private static void LauncherCorruptStage()
+    {
+        var d=new Dashboard();
+        d.Stage();
+        byte[] userBuild=Encoding.ASCII.GetBytes("local application");
+        File.WriteAllBytes(d.FileName,userBuild);
+        Reject<InvalidDataException>(()=>d.Open().PrepareHelper(d.Installed));
+        Reject<InvalidDataException>(()=>d.Apply());
+        Same(d.FileName,userBuild);
+        File.WriteAllBytes(d.FileName,d.Previous);
+        File.WriteAllBytes(Path.Combine(d.Game.Home,"launcher-pending.bin"),userBuild);
+        Reject<InvalidDataException>(()=>d.Apply());
+        d.Stage();
+        d.Playing=true;
+        Check(!d.Open().PrepareHelper(d.Installed),"helper launched while playing");
+        Reject<InvalidOperationException>(()=>d.Apply());
+        d.Playing=false;
+        File.WriteAllText(d.Game.Pause,"");
+        d.Apply();
+        Check(!d.Open().PrepareHelper(d.Installed) && d.Probes==0,"probe despite pause");
+        Same(d.FileName,d.Previous);
+    }
+
+    private static void LauncherProbeFailure()
+    {
+        foreach(int failed in new[]{1,2}) {
+            var d=new Dashboard();
+            d.Stage();
+            Reject<InvalidDataException>(()=>d.Apply(failed));
+            Check(d.Applied==null && d.Probes==failed,"failed probe was accepted");
+            d.Open().CheckRestart(null);
+            Same(d.FileName,d.Previous);
+            Check(!d.Open().PrepareHelper(d.Installed) &&
+                d.Open().RefreshLauncher(d.Installed,true).Contains("Skipped"),"infinite launcher retry");
+            d.Publish("1.1.2");
+            d.Stage();
+            d.Game.Verify(OldRunner,OldPlugin);
+        }
+    }
+
     private static int Main()
     {
         try {
@@ -312,7 +491,8 @@ internal static class UpdateTests
                 key.PersistKeyInCsp = false;
                 Action[] tests = { ReadOnlyCheck, InstallAndRollback, SignatureChecks, DownloadChecks,
                     Downgrade, ProbeFailure, FileInUse, OfflineAndRunning, LocalChanges, StagedInstall,
-                    RecoverInterruptedPair, DamagedRollback };
+                    RecoverInterruptedPair, DamagedRollback, LauncherUpgrade, LauncherTrust,
+                    LauncherVersions, LauncherCorruptStage, LauncherProbeFailure };
                 foreach (Action test in tests) {
                     test();
                     Console.WriteLine("PASS " + test.Method.Name);
