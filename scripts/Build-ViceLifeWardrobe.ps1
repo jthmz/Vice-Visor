@@ -88,6 +88,10 @@ Update-WardrobeAnchor 'void su_surprise_compose()' @'
 void su_surprise_compose()
 '@
 Update-WardrobeAnchor '    su_surprise_clothes();' '    vv_wardrobe::compose();'
+Update-WardrobeAnchor '    logf("creator: surprise me - the whole character:' @'
+    vv_wardrobe::track_note();
+    logf("creator: surprise me - the whole character:
+'@
 Update-WardrobeAnchor '        if (g_now - s.ready < 0.5)' @'
         // The model can arrive before its pending outfit. Give the look
         // writer a bounded head start before submitting random clothes.
@@ -116,6 +120,7 @@ Update-WardrobeAnchor '        for (const auto& kv : wd_cur().kinds)' @'
 Update-WardrobeAnchor '                if (contains(cur, i.h))' '                if (vv_wardrobe::equipped(cur, i.h))'
 Update-WardrobeAnchor '    logf("creator: surprise done -' @'
     vv_wardrobe::report_unresolved(picked - shown, calm, t, g_now - s.at);
+    vv_wardrobe::finish_note(shown, picked, left, calm);
     logf("creator: surprise done -
 '@
 [IO.File]::WriteAllText($creator, $code, [Text.UTF8Encoding]::new($false))

@@ -45,7 +45,67 @@ struct Roll {
     uintptr_t owner = 0;
     uint64_t look = 0;
     bool pending = false;
+    std::string progress;
+    uint32_t note_generation = 0;
+    size_t note_undo = 0;
+    bool settled = false;
 } roll;
+
+// A whole roll owns exactly one existing progress message. A page change,
+// Undo, another selection or a newer message always takes precedence.
+void track_note()
+{
+    roll.progress = g_cc_note;
+    roll.note_generation = g_wd_gen;
+    roll.note_undo = g_cc_undo.size();
+    roll.settled = false;
+}
+
+std::string result_note(int shown, int total, std::string label, bool stable, bool undo)
+{
+    const char* again = undo ? " Try again or Undo." : " Try again.";
+    if (total <= 0 || shown < 0 || shown > total)
+        return std::string("Couldn't check the outfit.") + again;
+    const std::string count = std::to_string(shown) + "/" + std::to_string(total);
+    if (shown == total && stable)
+        return count + " pieces matched." + (undo ? " Undo to go back." : "");
+    if (shown == total)
+        return count + " at last check. Fit unconfirmed." + again;
+
+    // Keep a long variant from pushing the action out of the two-line footer.
+    if (label.find_first_of("\r\n\t") != std::string::npos) label.clear();
+    if (label.size() > 26) {
+        const auto variant = label.find(" - ");
+        if (variant != std::string::npos) label.resize(variant);
+        if (label.size() > 26) {
+            size_t n = 23;
+            while (n && (static_cast<unsigned char>(label[n]) & 0xc0) == 0x80) --n;
+            label = label.substr(0, n) + "...";
+        }
+    }
+    const int left = total - shown;
+    std::string out = count + (stable ? " matched. " : " at last check. ");
+    if (left == 1 && !label.empty())
+        out += label + (stable ? " is missing" : " unconfirmed");
+    else {
+        out += std::to_string(left) + (stable ? " missing" : " unconfirmed");
+        if (!label.empty()) out += ", including " + label;
+    }
+    if (out.back() != '.') out += '.';
+    return out + again;
+}
+
+void finish_note(int shown, int total, const std::vector<uint32_t>& left, bool calm)
+{
+    if (roll.progress.empty() || roll.progress != g_cc_note || !g_cc.open || g_cc.cmp ||
+        g_pe.on || su_tryon_on() || g_wd_gen != roll.note_generation || g_cc_undo.size() != roll.note_undo)
+        return;
+    std::string label;
+    if (!left.empty())
+        if (const auto* p = wd_find(left.front()); p && p->name) label = wd_label(*p);
+    g_cc_note = result_note(shown, total, label, calm && roll.settled, !g_cc_undo.empty());
+    roll.progress.clear();
+}
 
 // Only these categories are assigned by the whole-look action. Preserve the
 // editor's special rules for hair, body layers and saved clothes.
@@ -274,6 +334,7 @@ bool settling(const std::vector<Item>& actual, double now)
         roll.recheck = now + 0.50;
         return true;
     }
+    roll.settled = true;
     if (missing.empty() && actual == roll.prior && owns_copy()) {
         roll.verified = actual;
         logf("vice wardrobe: verified %zu pieces on Lucia's unchanged preview", actual.size());
@@ -332,6 +393,7 @@ bool retry(const std::vector<Item>& actual)
     if (!changed) return false;
     g_su_reselect = true;
     wd_changed("Surprise: trying another fit for missing pieces. Undo goes back.");
+    track_note();
     roll.generation = g_wd_gen;
     roll.planned = rows;
     roll.recheck = 0;

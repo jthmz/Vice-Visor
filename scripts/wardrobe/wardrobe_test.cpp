@@ -60,6 +60,8 @@ const wd::Piece* wd_find(uint32_t id) {
     for (const auto& piece : wd::PIECES) if (piece.h == id) return &piece;
     return nullptr;
 }
+std::string g_cc_note;
+std::string wd_label(const wd::Piece&) { return "Soft E-Girl"; }
 bool contains(const std::vector<Item>& v, uint32_t id) {
     return std::any_of(v.begin(), v.end(), [=](const Item& i) { return i.h == id; });
 }
@@ -68,7 +70,7 @@ int wd_body_sex() { return 1; }
 bool wd_kits_ready() { return true; }
 bool su_tryon_on() { return trying; }
 void su_surprise_clothes() { set = next; }
-void wd_changed(const std::string&) { ++g_wd_gen; }
+void wd_changed(const std::string& note) { g_cc_note = note; ++g_wd_gen; }
 Item wd_catalog_item(uint32_t id) { return {id}; }
 void logf(const char*, ...) {}
 std::map<int, std::vector<uint16_t>> pools = {{0,{0,1}},{2,{2,3}},{36,{4,5}},{15,{6,7}},{38,{8,9,10}},{37,{11,12}}};
@@ -191,5 +193,32 @@ int main() {
     assert(!preserve({{99},{72,1}}) && !preserve(fit));
     roll.verified = fit; ++g_load_over_gen;
     assert(!preserve(fit));
-    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, copy ownership and release");
+    assert(result_note(14,14,"",true,true) == "14/14 pieces matched. Undo to go back.");
+    assert(result_note(13,14,"Soft E-Girl",true,true) ==
+           "13/14 matched. Soft E-Girl is missing. Try again or Undo.");
+    assert(result_note(12,14,"T-shirt - A very long name for a variant",true,false) ==
+           "12/14 matched. 2 missing, including T-shirt. Try again.");
+    assert(result_note(12,14,"",false,true) == "12/14 at last check. 2 unconfirmed. Try again or Undo.");
+    assert(result_note(14,14,"",false,true).find("unconfirmed") != std::string::npos);
+    assert(result_note(0,0,"",false,false) == "Couldn't check the outfit. Try again.");
+    assert(result_note(1,2,"bad\nlabel",true,false) == "1/2 matched. 1 missing. Try again.");
+    const std::string utf8 = std::string(22, 'A') + "\xc3\xa9long";
+    assert(result_note(1,2,utf8,true,false).find(std::string(22,'A') + "...") != std::string::npos);
+    g_cc_undo.assign(1, 1);
+    g_cc_note = "Trying another fit";
+    track_note();
+    roll.settled = true;
+    finish_note(13,14,{30},true);
+    assert(g_cc_note == "13/14 matched. Soft E-Girl is missing. Try again or Undo.");
+    finish_note(14,14,{},true);
+    assert(g_cc_note.find("Soft E-Girl") != std::string::npos);
+    track_note();
+    g_cc_note = "New manual pick";
+    finish_note(0,0,{},false);
+    assert(g_cc_note == "New manual pick");
+    track_note();
+    ++g_wd_gen;
+    finish_note(0,0,{},false);
+    assert(g_cc_note == "New manual pick");
+    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, copy ownership and release, result notes");
 }

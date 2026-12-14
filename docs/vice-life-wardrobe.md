@@ -4,6 +4,8 @@ This is an optional local build of [Modmee Character Editor 0.31.21](https://git
 
 ## What changed
 
+After **Surprise me**, the note at the bottom of F5 shows how many pieces matched. For example, **13/14 matched. Soft E-Girl is missing. Try again or Undo.** The note names the first missing design when the catalog provides a name. **Unconfirmed** means the editor ran out of time or could not confirm the result. A newer menu action keeps its own message.
+
 - The game sometimes replaces one shop kit with several different item IDs. The preview now counts all the parts together. A partial kit still shows up as incomplete.
 - Some jackets and tops want the same spot on the character. The randomizer checks the slots of known items first. It gives the main clothing priority, tries another item of the same kind, and skips an optional layer if no fit turns up. It keeps a main garment even if a better alternative is unavailable.
 - A new face and its clothing can arrive separately. Lucia's preview gives the character's original outfit up to 2.25 seconds after model selection to finish loading before it sends new clothes. A second request arriving out of order could otherwise undo a fresh outfit.
@@ -16,6 +18,12 @@ This is an optional local build of [Modmee Character Editor 0.31.21](https://git
 - The extra pass stops if the preview changes, the editor closes, a try-on begins, or the wardrobe has been edited. The original Surprise action still replaces your look. Back up the preview profile first.
 
 A match means the editor read the requested IDs back from the preview character. An item can still be hidden by another garment or fail to render. Unknown slots, a catalog still loading, an incompatible model or a slow preview can prevent a substitution. A retry cannot start while Lucia's separate outfit request is active, after 4.6 seconds from the wardrobe write, or after 7 seconds from the button press. The log records remaining misses and the reason the checks stopped under `vice wardrobe: ... unresolved`.
+
+## What we saw in Studio
+
+In one outdoor session on VODKA 0.7.3, six full looks matched **82 of 86** requested pieces. The counts were 14/15, 10/10, 14/14, 16/17, 16/16 and 12/14. Three looks matched completely. The four misses were Gold Tiger Print, High Top Knot & Bangs, Basic Sweatshirt - Black and Kitsch Illustration. These are results for one character in one session. They describe the items the game reported, so check the mirror too.
+
+If a small room blocks the camera or you see two characters, close F5 and try again outside. A clear view makes it easier to tell a missing piece from a hidden one.
 
 ## Build in a separate folder
 
