@@ -23,6 +23,10 @@ A match means the editor read the requested IDs back from the preview character.
 
 In one outdoor session on VODKA 0.7.3, six full looks matched **82 of 86** requested pieces. The counts were 14/15, 10/10, 14/14, 16/17, 16/16 and 12/14. Three looks matched completely. The four misses were Gold Tiger Print, High Top Knot & Bangs, Basic Sweatshirt - Black and Kitsch Illustration. These are results for one character in one session. They describe the items the game reported, so check the mirror too.
 
+**Check the sleeves in the mirror.** A later test matched all 15 item IDs, but the arms vanished between the cuffs and wrists. We saw this on the **Vagrant Shirtless Mixed Low AA woman 00** look with two prints of the Hawaiian Shirt and two of the Cuban Shirt. Trying the **Cruz 11 Jersey** in Pewter & Hot Pink brought both arms back on that same look.
+
+The whole-character randomizer now tries that jersey first when it picks either shirt design for this look on Lucia. If the jersey conflicts with another piece, the editor looks for another compatible shirt. It keeps the original if nothing fits. You can still select any of the shirts by hand. If an older saved look has this problem, open **Clothes → Shirts** and try the jersey. Changing the print alone did not help in our tests.
+
 If a small room blocks the camera or you see two characters, close F5 and try again outside. A clear view makes it easier to tell a missing piece from a hidden one.
 
 ## Build in a separate folder

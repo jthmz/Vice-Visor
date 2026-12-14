@@ -68,7 +68,7 @@ std::string result_note(int shown, int total, std::string label, bool stable, bo
         return std::string("Couldn't check the outfit.") + again;
     const std::string count = std::to_string(shown) + "/" + std::to_string(total);
     if (shown == total && stable)
-        return count + " pieces matched." + (undo ? " Undo to go back." : "");
+        return count + " IDs matched. Check the mirror." + (undo ? " Undo to go back." : "");
     if (shown == total)
         return count + " at last check. Fit unconfirmed." + again;
 
@@ -129,6 +129,21 @@ bool unnamed_nails(int k, uint32_t id)
     return p && !p->name;
 }
 
+// Two short-sleeved shirts left gaps between cuffs and wrists on the
+// Vagrant Shirtless Mixed Low AA donor. Prints share a catalog design.
+// No restriction on other models, individual page rolls or hand picks.
+bool sleeve_conflict(int k, uint32_t id)
+{
+    if (k != 1 || g_cc_who != PERSCHAR_LUCIA || !g_subj.on || g_subj.cross ||
+        wd_body_sex() != 1 || g_src_active != 0xbd08a3fb1a6619e2ull || g_cfg.src_model != g_src_active)
+        return false;
+    const auto* piece = wd_find(id);
+    const auto* hawaiian = wd_find(0xdab7309au); // Teal Cow Print
+    const auto* cuban = wd_find(0xf11c5d68u); // Blue & White Stripes
+    return piece && piece->name && ((hawaiian && piece->name == hawaiian->name) ||
+                                    (cuban && piece->name == cuban->name));
+}
+
 // Prefer other choices for this body after a confirmed miss. Keep the
 // history in RAM and never touch the manual catalog or any save file.
 std::unordered_set<uint32_t> missed[3];
@@ -167,6 +182,7 @@ struct Slots {
         if (pool.empty()) return 0;
         const auto allowed = [&](uint32_t id) {
             if (!id || id == old || roll.picked.count(id) || unreliable(id)) return false;
+            if (sleeve_conflict(k, id)) return false;
             if (unnamed_nails(k, id) || (k == 31 && displaced_cut(id))) return false;
             if (k == 31) {
                 const auto* p = wd_find(id);
@@ -180,6 +196,15 @@ struct Slots {
         // Prior successes are evidence for a retry, never a reason to
         // alter an ordinary roll. Revalidate each against today's pool.
         size_t budget = 32;
+        if (sleeve_conflict(k, old)) {
+            // This jersey restored both arms on the affected preview.
+            constexpr uint32_t jersey = 0x6e2948afu; // Cruz 11, Pewter & Hot Pink
+            const auto* p = wd_find(jersey);
+            --budget;
+            if (p && allowed(jersey) &&
+                std::find(pool.begin(), pool.end(), size_t(p - wd::PIECES)) != pool.end())
+                return jersey;
+        }
         const int sex = wd_body_sex();
         if (repair && sex >= 1 && sex <= 2) {
             for (auto id : confirmed[sex][k]) {
@@ -232,9 +257,10 @@ void compose()
             for (auto it = items.begin(); it != items.end();) {
                 if (!roll.picked.count(it->h)) { ++it; continue; }
                 const bool collision = wd_share_place(wd_places(it->h), occupied.used);
-                if (collision || unreliable(it->h) || unnamed_nails(k, it->h)) {
+                const bool sleeve = sleeve_conflict(k, it->h);
+                if (collision || sleeve || unreliable(it->h) || unnamed_nails(k, it->h)) {
                     const auto replacement = occupied.alternate(k, it->h);
-                    logf("vice wardrobe: %s in kind %d, %08x -> %08x", collision ? "conflict" :
+                    logf("vice wardrobe: %s in kind %d, %08x -> %08x", sleeve ? "sleeve conflict" : collision ? "conflict" :
                          unnamed_nails(k, it->h) ? "unnamed design" : "prior miss", k, it->h,
                          !replacement && (base || !collision) ? it->h : replacement);
                     if (replacement) {

@@ -50,12 +50,16 @@ std::vector<int> g_cc_undo;
 namespace wd {
 struct Piece { uint32_t h; uint16_t name = 1; };
 constexpr Piece PIECES[] = {{10}, {11}, {20}, {21}, {30}, {31}, {40}, {41}, {60}, {61}, {62}, {70}, {71},
-                            {0xf37f3a4bu}, {0xfc0bf729u}, {80}, {81}, {0x2803c610u, 0}, {72}};
+                            {0xf37f3a4bu}, {0xfc0bf729u}, {80}, {81}, {0x2803c610u, 0}, {72},
+                            {0xdab7309au, 7}, {0x0300020bu, 7}, {102, 8},
+                            {0xf11c5d68u, 9}, {0x6ba65356u, 9}, {0x6e2948afu, 10}};
 }
 struct Kit { std::vector<uint32_t> items; };
 std::vector<Kit> g_wd_kits = {{{50, 51}}, {{11}}, {{20}}, {{21}}, {{30, 33}}, {{31}}, {{}}, {{41}},
                              {{60}}, {{61}}, {{62}}, {{70}}, {{71}},
-                             {{0xf37f3a4bu}}, {{0xfc0bf729u, 999}}, {{80, 82}}, {{81}}, {{0x2803c610u}}, {{72}}};
+                             {{0xf37f3a4bu}}, {{0xfc0bf729u, 999}}, {{80, 82}}, {{81}}, {{0x2803c610u}}, {{72}},
+                             {{0xdab7309au}}, {{0x0300020bu}}, {{102}},
+                             {{0xf11c5d68u}}, {{0x6ba65356u}}, {{0x6e2948afu}}};
 const wd::Piece* wd_find(uint32_t id) {
     for (const auto& piece : wd::PIECES) if (piece.h == id) return &piece;
     return nullptr;
@@ -193,7 +197,7 @@ int main() {
     assert(!preserve({{99},{72,1}}) && !preserve(fit));
     roll.verified = fit; ++g_load_over_gen;
     assert(!preserve(fit));
-    assert(result_note(14,14,"",true,true) == "14/14 pieces matched. Undo to go back.");
+    assert(result_note(15,15,"",true,true) == "15/15 IDs matched. Check the mirror. Undo to go back.");
     assert(result_note(13,14,"Soft E-Girl",true,true) ==
            "13/14 matched. Soft E-Girl is missing. Try again or Undo.");
     assert(result_note(12,14,"T-shirt - A very long name for a variant",true,false) ==
@@ -220,5 +224,47 @@ int main() {
     ++g_wd_gen;
     finish_note(0,0,{},false);
     assert(g_cc_note == "New manual pick");
-    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, copy ownership and release, result notes");
+    pools[1] = {19, 20, 21};
+    const uint32_t shirt = 0xdab7309au;
+    next.kinds = {{1,{{shirt}}}};
+    set = {};
+    compose_preview();
+    assert(set.kinds[1][0].h == shirt); // same shirt on a different donor
+    g_src_active = g_cfg.src_model = 0xbd08a3fb1a6619e2ull;
+    compose_preview();
+    assert(set.kinds[1][0].h == shirt && !retry({{99}})); // unchanged manual choice
+    set = {};
+    compose_preview();
+    assert(set.kinds[1][0].h == 102); // different shirt, not just a different print
+    pools[1] = {19, 20, 22, 23};
+    assert(!Slots{}.alternate(1, 102, true)); // a retry cannot reintroduce it
+    pools[1] = {19, 20, 21, 22, 23, 24};
+    // Reproduce the 15-ID look that matched but had invisible arms, plus
+    // the other three prints verified on that donor in the live editor.
+    next.kinds = {{11,{{0xc28ba9a8u}}}, {15,{{0x6deb7b70u}}}, {17,{{0x0b733d3eu}}},
+                  {23,{{0x1dbc24acu}}}, {31,{{0x1b4dbfc8u}}}, {32,{{0x263707e6u}}},
+                  {35,{{0xc5853363u}}}, {36,{{0x1b3fcbddu}}}, {37,{{0xf427741bu}}},
+                  {38,{{0x2f55fe3eu}, {0xf6d91d40u}, {0x322d7907u}, {0xece9acbbu}, {0x3ec75579u}}}};
+    for (auto top : {shirt, 0x0300020bu, 0xf11c5d68u, 0x6ba65356u}) {
+        next.kinds[1] = {{top}};
+        auto expected = next;
+        expected.kinds[1] = {{0x6e2948afu}};
+        set = {};
+        compose_preview();
+        assert(set.kinds == expected.kinds);
+    }
+    roll.picked.clear();
+    Slots unavailable;
+    assert(unavailable.alternate(1, shirt) == 0x6e2948afu);
+    unavailable.keep(0x6e2948afu);
+    assert(unavailable.alternate(1, shirt) == 102);
+    g_subj.cross = true;
+    assert(!sleeve_conflict(1, shirt));
+    g_subj.cross = false;
+    pools[1] = {19};
+    next.kinds = {{1,{{shirt}}}};
+    set = {};
+    compose_preview();
+    assert(set.kinds[1].size() == 1 && set.kinds[1][0].h == shirt); // never drop a base layer
+    std::puts("PASS: kits, collisions, readback, retry budget, manual/stale preview, writer ordering, prior successes, haircuts, dyes, nails, copy ownership and release, result notes, sleeve pairing");
 }
