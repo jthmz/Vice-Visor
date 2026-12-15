@@ -37,6 +37,8 @@ struct World {
     int hit = 0x101, ground_queries = 0, spin_queries = 0;
     float ground = 4.52f;
     bool paired = false, miss_front = false;
+    bool center_probe = false, unloaded = false, flooded = false;
+    int patch_interior = 0;
     float step_front = 0.f;
     Vector3 normal{0, 0, 1};
     uint32_t ms = 100;
@@ -58,6 +60,7 @@ int IS_ENTITY_DEAD(Vehicle) { return world.dead; }
 int IS_ENTITY_OCCLUDED(Vehicle) { ++world.occlusion_queries; return world.occluded; }
 int IS_ENTITY_IN_WATER(Vehicle v) { CHECK(v == ride); return world.water; }
 int IS_ENTITY_IN_AIR(Vehicle v) { CHECK(v == ride); return world.air; }
+int HAS_COLLISION_LOADED_AROUND_POSITION(Vector3) { return world.unloaded ? 0x100 : 0x101; }
 float GET_ENTITY_SPEED(Vehicle) { return world.speed; }
 Vector3 GET_ENTITY_COORDS(Vehicle, int flag) { CHECK(flag == FALSE); return world.bike; }
 Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Vehicle, Vector3 local) {
@@ -86,7 +89,8 @@ float GET_FRAME_TIME() { return world.frame; }
 int GET_GAME_TIMER() { return static_cast<int>(world.ms); }
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
     if (world.paired) {
-        const float offset = p.y > world.bike.y ? .63f : -.63f;
+        const float offset = world.center_probe && p.y == world.bike.y ? 0.f :
+            p.y > world.bike.y ? .63f : -.63f;
         CHECK(p.x == world.bike.x && std::abs(p.y - world.bike.y - world.forward.y * offset) < .00001f &&
               std::abs(p.z - world.bike.z - world.forward.z * offset) < .00001f);
     } else CHECK(p.x == world.bike.x && p.y == world.bike.y && p.z == world.bike.z);
@@ -103,6 +107,15 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
 }
 namespace INTERIOR {
 int GET_INTERIOR_FROM_ENTITY(Vehicle v) { CHECK(v == ride); return world.interior; }
+int GET_INTERIOR_AT_COORDS(Vector3) { return world.patch_interior; }
+int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
+}
+namespace WATER {
+int GET_WATER_HEIGHT_NO_WAVES(Vector3 p, Any height) {
+    CHECK(height && (height % 16) == 0 && world.missing != 0x5D9D3FC0230C96F5ull);
+    *reinterpret_cast<float*>(height) = world.ground + .2f;
+    return world.flooded && p.y == world.bike.y ? 0x101 : 0x100;
+}
 }
 
 #include "../emoto.hpp"
@@ -838,6 +851,105 @@ void parked_lean_contact() {
     CHECK(session.apply(stock, player) == 1);
 }
 
+void parked_spawn_support() {
+    auto start = [](emoto::Session& session, unsigned bike) {
+        world = {};
+        lab = {};
+        world.speed = 0;
+        world.model = bike == 2 ? ultra : light;
+        world.ground = 4.1f;
+        world.wheels = 0x100;
+        world.paired = world.center_probe = true;
+        lab.expected_bike = bike;
+        session.bind(publish, publish_v2, publish_v3, publish_v3);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+    };
+    auto read = [](emoto::Session& session) {
+        world.ms += 110;
+        step(session);
+        // All later probes still use the original game coordinates.
+        CHECK(world.bike.z == 5.f);
+    };
+    for (unsigned bike : {1u, 2u}) {
+        emoto::Session session;
+        start(session, bike);
+        step(session);
+        CHECK(!lab.road.grounded && world.ground_queries == 3);
+        read(session);
+        const float height = bike == 2 ? .44f : .36f;
+        CHECK(lab.road.grounded && world.ground_queries == 6);
+        CHECK(close_to(lab.sample.pose.bike[2], world.ground + height));
+        CHECK(close_to(lab.sample.floor_m, -height));
+        step(session);
+        CHECK(world.ground_queries == 6 && !lab.sample.floor_m && lab.road.grounded);
+        CHECK(close_to(lab.sample.pose.bike[2], world.ground + height));
+        read(session);
+        CHECK(world.ground_queries == 9 && close_to(lab.sample.floor_m, -height));
+        world.ms += 250;
+        step(session);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        read(session);
+        CHECK(lab.road.grounded);
+        CHECK(session.suspend());
+        read(session);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        read(session);
+        CHECK(lab.road.grounded);
+        // Mounting immediately restores the untouched original datum.
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        step(session);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        lab.foot = true;
+        lab.driver = lab.mounted = {};
+        for (int n = 0; n < 3; ++n) read(session);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        CHECK(session.apply(stock, player) == 1);
+    }
+    // A frozen spawn with the airborne flag needs three stable reads.
+    emoto::Session frozen;
+    start(frozen, 2);
+    world.air = 0x101;
+    world.ground = 3.98f;
+    read(frozen);
+    read(frozen);
+    CHECK(!lab.road.grounded);
+    read(frozen);
+    CHECK(lab.road.grounded && close_to(lab.sample.pose.bike[2], 4.45f));
+    CHECK(close_to(lab.sample.floor_m, -.47f));
+    world.bike.x += .02f;
+    step(frozen);
+    CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+    CHECK(frozen.apply(stock, player) == 1);
+
+    for (int fault = 0; fault < 13; ++fault) {
+        emoto::Session session;
+        start(session, 2);
+        step(session);
+        read(session);
+        CHECK(lab.road.grounded);
+        switch (fault) {
+        case 0: world.flooded = true; break; // only the center is wet
+        case 1: world.interior = 1; break;
+        case 2: world.patch_interior = 1; break;
+        case 3: world.water = 0x101; break;
+        case 4: world.unloaded = true; break;
+        case 5: world.miss_front = true; break;
+        case 6: world.step_front = .10f; break;
+        case 7: world.ground = 3.80f; break;
+        case 8: world.ground = 4.90f; break;
+        case 9: world.ground = nan_value; break;
+        case 10: world.speed = .02f; break;
+        case 11: world.missing = 0x5D9D3FC0230C96F5ull; break;
+        case 12: world.ground += .05f; break; // two individually level but mismatched reads
+        }
+        read(session);
+        CHECK(!lab.road.grounded && !lab.sample.floor_m && lab.sample.pose.bike[2] == 5.f);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
 void floor_readings() {
     world = {};
     lab = {};
@@ -1059,6 +1171,7 @@ int main() {
     wheel_contact();
     rolling_contact();
     parked_lean_contact();
+    parked_spawn_support();
     floor_readings();
     restoration();
     const float right = corner(light, .04f, .2f);

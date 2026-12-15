@@ -95,6 +95,7 @@ struct Session {
     }
 
     bool suspend() {
+        support_ = {};
         if (!active()) return true;
         if (ending_ || !publish || !matches(car_, model_) || !pause_renderer()) return stop();
         return restore();
@@ -206,6 +207,15 @@ private:
     bool extended_ = false, contact_ = false, moving_contact_ = false;
     uint64_t next_floor_ms_ = 0;
     unsigned parked_reports_ = 0;
+    struct ParkedSupport {
+        Vector3 position{}, forward{}, up{};
+        float height = 0.f, slope = 0.f;
+        uint64_t measured = 0;
+        unsigned matches = 0;
+        bool airborne = false;
+    } support_{};
+    uint64_t next_support_ms_ = 0;
+    bool ridden_ = false;
 
     // At most one line per outcome per bike. A missing upright calibration
     // by itself says nothing about the stand or the parked surface sample.
@@ -222,7 +232,7 @@ private:
     // V4 uses the same packet as V3. Measure near each axle in this
     // chassis pose. Compression at the back and extension at the front
     // can move in opposite directions when the throttle opens.
-    static bool axle_plane(const Sample& s, float& height_out, float& slope_out) {
+    static bool axle_plane(const Sample& s, float& height_out, float& slope_out, bool parked_probe = false) {
         constexpr float span = .63f; // half the measured 1255 / 1270 mm wheelbases
         const Vector3 up{s.up[0], s.up[1], s.up[2]};
         auto query = [&](float offset, float& local, Vector3& n) {
@@ -240,6 +250,18 @@ private:
             // pavement. Keep the world-normal/curb checks above and below.
             if (!(projection > .82f)) return false;
             local = (h[0] - at.z) * n.z / projection;
+            if (parked_probe) {
+                // The donor itself can be dry above a flooded ditch. Probe
+                // the supporting surface at both axles and the midpoint.
+                if (!(local >= -1.10f && local <= -.23f) || n.z < .99f) return false;
+                const Vector3 floor{at.x, at.y, h[0] + .1f};
+                if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(floor) & 0xff) ||
+                    INTERIOR::GET_INTERIOR_AT_COORDS(floor) != 0 ||
+                    INTERIOR::GET_INTERIOR_FROM_COLLISION(floor) != 0) return false;
+                alignas(16) float water[4]{5000.f};
+                return !(WATER::GET_WATER_HEIGHT_NO_WAVES(at, reinterpret_cast<Any>(water)) & 0xff) ||
+                    (std::isfinite(water[0]) && water[0] < h[0] - .1f);
+            }
             return local >= -.64f && local <= -.23f;
         };
         float front = 0, rear = 0;
@@ -248,7 +270,14 @@ private:
             detail::dot(nf,nr) < .97f) return false;
         const float slope = (front - rear) / (2.f * span);
         const float center = .5f * (front + rear);
-        if (std::abs(slope) > .12f || center < -.62f || center > -.28f) return false;
+        if (std::abs(slope) > .12f || center > -.28f) return false;
+        if (parked_probe) {
+            float mid{};
+            Vector3 nm{};
+            if (center < -1.05f || std::abs(slope) > .07f || !query(0, mid, nm) ||
+                std::abs(mid - center) > .025f || detail::dot(nm,nf) < .99f ||
+                detail::dot(nm,nr) < .99f) return false;
+        } else if (center < -.62f) return false;
         // A curb can give two flat normals at different heights. Reject
         // steps that disagree with both local surface tangents.
         const Vector3 f{s.forward[0], s.forward[1], s.forward[2]};
@@ -260,8 +289,66 @@ private:
         return true;
     }
 
+    // At spawn a stationary, empty donor can be held at the player's
+    // elevation without a wheel flag. Correct only the outgoing V4 pose.
+    // Neither the donor nor Tracker ever sees the shifted coordinates.
+    void parked_support(SampleV3& road, bool air, uint64_t now) {
+        auto& s = road.v2.pose;
+        const Vector3 pos{s.bike[0], s.bike[1], s.bike[2]};
+        const Vector3 f{s.forward[0], s.forward[1], s.forward[2]};
+        const Vector3 up{s.up[0], s.up[1], s.up[2]};
+        const auto delta = detail::sub(pos, support_.position);
+        if (support_.matches && (now < support_.measured || now - support_.measured > 220 ||
+            support_.airborne != air || detail::dot(delta, delta) > .000025f ||
+            detail::dot(f, support_.forward) < .99995f || detail::dot(up, support_.up) < .99995f))
+            support_ = {};
+        bool fresh = false;
+        if (now >= next_support_ms_) {
+            next_support_ms_ = now + 125;
+            float height{}, slope{};
+            if (!nativeExists(0xEC63BA54940423B9ull) || !nativeExists(0xA3B96F8F322C9361ull) ||
+                !nativeExists(0xDE705969AFAB2E5Aull) || !nativeExists(0x5D9D3FC0230C96F5ull) ||
+                !axle_plane(s, height, slope, true)) {
+                support_ = {};
+                parked_report(16, "support rejected", s, road);
+                return;
+            }
+            if (std::abs(height - support_.height) > .015f || std::abs(slope - support_.slope) > .015f)
+                support_ = {};
+            if (!support_.matches) support_ = {pos, f, up, height, slope, now, 1, air};
+            else {
+                support_.measured = now;
+                if (support_.matches < 3) ++support_.matches;
+            }
+            fresh = true;
+        }
+        // At zero velocity the air flag can also describe a frozen spawn.
+        // Require a third independent read and never infer this after a ride.
+        if (support_.matches < (air ? 3u : 2u)) return;
+        const float datum = bike_ == 2 ? -.44f : -.36f;
+        const float excess = support_.height - datum;
+        const float shift = excess < -.55f ? -.55f : excess < 0.f ? excess : 0.f;
+        for (int i = 0; i < 3; ++i) s.bike[i] += s.up[i] * shift;
+        road.grounded = 1.f;
+        if (fresh) {
+            // Respect the renderer's [-.62, -.28] envelope. Publish the
+            // plane only on actual reads, never renew it from an old pose.
+            road.v2.floor_m = support_.height - shift;
+            road.slope = support_.slope;
+            if (!(parked_reports_ & 32)) {
+                parked_reports_ |= 32;
+                char msg[160]{};
+                std::snprintf(msg, sizeof(msg),
+                    "Vice Visor / E-Moto / parked support verified / raw %.3f shift %.3f floor %.3f slope %.3f",
+                    support_.height, shift, road.v2.floor_m, road.slope);
+                logLine(msg);
+            }
+        }
+    }
+
     void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road) {
         const Sample& s = out.pose;
+        if (mounted) ridden_ = true;
         out.rear_travel_m = s.travel_m;
         if (mounted && nativeExists(0x03F9F3B7C0AFD657ull) &&
             (VEHICLE::IS_VEHICLE_IN_BURNOUT(car_) & 0xff)) {
@@ -285,14 +372,22 @@ private:
             !nativeExists(0xD69AB11FF2A2EE6Aull) || // on all wheels
             !nativeExists(0xA89B909E4BE89767ull) || // interior
             (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff) ||
-            (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff)) return;
-        const bool parked = road && moving_contact_ && !mounted && s.speed_mps <= .10f &&
-                            std::abs(s.travel_m) <= .01f;
-        if (!(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car_) & 0xff)) {
-            if (parked) parked_report(1, "wheel contact unavailable", s, *road);
+            INTERIOR::GET_INTERIOR_FROM_ENTITY(car_) != 0) {
+            support_ = {};
             return;
         }
-        if (INTERIOR::GET_INTERIOR_FROM_ENTITY(car_) != 0) return;
+        const bool parked = road && moving_contact_ && !mounted && s.speed_mps <= .10f &&
+                            std::abs(s.travel_m) <= .01f;
+        const bool air = (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) != 0;
+        if (air || !(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car_) & 0xff)) {
+            if (parked) parked_report(1, "wheel contact unavailable", s, *road);
+            if (parked && !ridden_ && s.speed_mps <= .01f && std::abs(s.travel_m) <= .001f &&
+                s.up[2] >= .99f && std::abs(s.forward[2]) <= .05f)
+                parked_support(*road, air, now_ms);
+            else support_ = {};
+            return;
+        }
+        support_ = {};
 
         if (road) {
             const bool riding = moving_contact_ && mounted && s.speed_mps > .5f;
