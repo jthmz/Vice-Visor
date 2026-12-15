@@ -30,6 +30,7 @@ struct World {
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
     float road_height = 2.f;
+    bool road = false, edge = false;
     float speed = 0;
     unsigned logs = 0, script_checks = 0;
     char last[128]{};
@@ -88,6 +89,9 @@ int GET_INTERIOR_AT_COORDS(Vector3) { return w.blocked; }
 int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
 }
 namespace PATHFIND {
+int IS_POINT_ON_ROAD(Vector3 at, Ped) {
+    return w.road || (w.edge && std::abs(at.x - 80.f) < 3.f);
+}
 int GET_SAFE_COORD_FOR_PED(Vector3 target, int, Any output, int) {
     target.z = 2.f;
     if (w.unstable && w.requests % 2) target.x += 1.f;
@@ -209,5 +213,20 @@ int main() {
     trip.observe(w.player);
     w.loading = false;
     CHECK(run(Visit) == NoPin);
+    w = {};
+    trip = {};
+    w.no_path = true;
+    w.waypoint = {80, 25, 0};
+    for (auto flag : {&w.road, &w.occupied, &w.unloaded, &w.no_floor, &w.slope, &w.blocked, &w.flooded}) {
+        *flag = true;
+        CHECK(run(Waypoint) == NoLanding && w.writes == 0);
+        *flag = false;
+    }
+    w.road_height = 6.f;
+    CHECK(run(Waypoint) == NoLanding && !w.writes);
+    w.road_height = 2.f;
+    w.edge = true;
+    CHECK(run(Waypoint) == Arrived && w.writes == 1 && w.position.x == 86);
+    CHECK(run(Return) == Arrived && w.position.x == 20);
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
 }

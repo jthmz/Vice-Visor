@@ -92,15 +92,47 @@ inline const char* ground_issue(Vector3 probe, float& floor_z) {
     floor_z = height[0];
     return nullptr;
 }
-inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, float saved_floor, Vector3& spot) {
+// Some highway shoulders have collision and a level verge but no pedestrian
+// paths. Only inspect a nearby, loaded outdoor surface at the player's level.
+// Try a single candidate per tick and sample its footprint again before use.
+inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_floor, int attempt, Vector3& nav) {
+    if (distance(start, target) > 90.f || !nativeExists(0x03AC94F6EDA40B54ull))
+        return "no pedestrian path";
+    constexpr float offsets[][2] = {
+        {0,0}, {6,0}, {-6,0}, {0,6}, {0,-6}, {4.75f,4.75f}, {-4.75f,-4.75f},
+        {4.75f,-4.75f}, {-4.75f,4.75f}, {3,0}, {-3,0}, {0,3}, {0,-3}
+    };
+    const auto& delta = offsets[(attempt / 2) % 13];
+    nav = Vector3{target.x + delta[0], target.y + delta[1], origin_floor + 2.f};
+    if (!valid(nav) || !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff))
+        return "verge unloaded";
+    float z;
+    if (const char* reason = ground_issue(nav, z)) return reason;
+    if (std::abs(z - origin_floor) > 2.f) return "verge elevation";
+    nav.z = z + .1f;
+    if (PATHFIND::IS_POINT_ON_ROAD(nav, {}) & 0xff) return "traffic lane";
+    constexpr float edge[][2] = {{.72f,0}, {-.72f,0}, {0,.72f}, {0,-.72f}};
+    for (const auto& d : edge) {
+        Vector3 sample{nav.x + d[0], nav.y + d[1], nav.z};
+        float h;
+        if (ground_issue(sample, h) || std::abs(h - z) > .12f ||
+            (PATHFIND::IS_POINT_ON_ROAD(sample, {}) & 0xff) ||
+            INTERIOR::GET_INTERIOR_AT_COORDS(sample) != 0 ||
+            INTERIOR::GET_INTERIOR_FROM_COLLISION(sample) != 0) return "uneven or blocked verge";
+    }
+    return nullptr;
+}
+inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, float saved_floor,
+                                 Vector3 start, float origin_floor, int attempt, Vector3& spot) {
     // A walkable roadside shoulder may have no pedestrian navmesh. A pin
     // records the floor where this exact player already stood. Revalidate
     // that surface instead of snapping to an unrelated path across the road.
     alignas(16) Vector3 nav = target;
     if (map) {
         nav = Vector3{100000.f, 100000.f, 5000.f};
-        if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff))
-            return "no pedestrian path";
+        if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
+            if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
+        }
         if (!valid(nav) || distance(target, nav) > 7.f) return "path outside target";
     }
     if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return "collision unloaded";
@@ -174,7 +206,8 @@ struct Session {
                 return rejected(Changed, "waypoint changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
             issue = landing_issue(p, target, r.value == Waypoint, lift,
-                                  r.value == Return ? previous_floor : pin_floor, spot);
+                                  r.value == Return ? previous_floor : pin_floor,
+                                  start, floor_z, i, spot);
             if (!issue) {
                 if (distance(start, spot) < 2.f) return AlreadyHere;
                 if (seen && distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f) {
