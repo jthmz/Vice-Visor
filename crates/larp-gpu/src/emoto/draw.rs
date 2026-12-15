@@ -20,6 +20,9 @@ const WORDS: u32 = 40;
 // Including the descriptor table this uses 61 of 64 root DWORDs.
 const LIGHT_WORDS: u32 = 20;
 const CAST_SIZE: u32 = 256;
+// draw.hlsl uses a fixed 256-texel grid for road coverage, bilinear
+// blockage and the half-texel border around its four integer taps.
+const _: () = assert!(CAST_SIZE == 256);
 const CAST_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8_UNORM;
 type Constants = [[f32; 4]; 10];
 type Lighting = [[f32; 4]; 5];
@@ -872,8 +875,12 @@ impl Flight {
                 }]);
                 list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }]);
             };
-            let geometry = |matrices: &[Constants;4]| {
-                for (part, words) in frame.mesh.ranges.iter().zip(matrices) {
+            let geometry = |matrices: &[Constants;4], surface_cast: Option<&shadow::Cast>| {
+                for (i, (part, words)) in frame.mesh.ranges.iter().zip(matrices).enumerate() {
+                    if let Some(c) = surface_cast {
+                        let surface = c.surface(i);
+                        list.SetGraphicsRoot32BitConstants(1, 12, surface.as_ptr().cast(), WORDS + 8);
+                    }
                     list.SetGraphicsRoot32BitConstants(1, WORDS, words.as_ptr().cast(), 0);
                     list.IASetVertexBuffers(0, Some(std::slice::from_ref(&part.vertex)));
                     list.IASetIndexBuffer(Some(&part.index));
@@ -890,7 +897,7 @@ impl Flight {
                 list.ClearRenderTargetView(mask, &[0.;4], None);
                 list.OMSetRenderTargets(1, Some(&mask), false, None);
                 viewport(CAST_SIZE, CAST_SIZE);
-                geometry(&c.parts);
+                geometry(&c.parts, None);
                 list.OMSetRenderTargets(0, None, false, None);
                 list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_RENDER_TARGET,
                     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
@@ -904,7 +911,7 @@ impl Flight {
             // Query the actual mesh, not its bounding box. Only samples
             // surviving the shader's world-depth discard and our D32 count.
             list.BeginQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
-            geometry(parts);
+            geometry(parts, cast.as_ref());
             list.EndQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
             list.ResolveQueryData(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0, 1, &self.samples, 0);
             // Outside the query: a contact patch cannot authorize hiding
@@ -912,6 +919,8 @@ impl Flight {
             // vertices of the already-bound rear wheel, a validated minimum.
             if let Some(c) = &cast {
                 // Resolve the cast and all three contact terms in one blend.
+                // Restore the patch bounds and feet after the mesh reused them.
+                list.SetGraphicsRoot32BitConstants(1, 12, c.lighting[2..].as_ptr().cast(), WORDS + 8);
                 list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
                 list.DrawInstanced(3, 2, 0, 0);
             } else if grounded {

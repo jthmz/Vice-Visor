@@ -105,6 +105,8 @@ The renderer draws four separate parts onto a private copy of the scene before t
 
 The V5 renderer projects the fitted mesh along an estimated sun direction onto the local road slope. One shared mask keeps the frame, fork and wheels from darkening the same spot several times. The estimate uses story time, weather and interior checks. Older plugins and unavailable readings fall back to contact shadows. Compare a clear morning with late afternoon and night on the same patch of road.
 
+In the current source build, the bike can also shade itself. Watch the side of the battery behind the fork. When a higher part blocks direct sun, that patch should lose the bright sun highlight but keep the softer sky reflection. The bike reuses the road silhouette's height channel for this. It needs a current daytime cast and a usable road reading. Tiny details closer than a few centimeters can still blend together.
+
 For calibration, we parked at one spot and compared the rider's shadow at six times between 10 a.m. and 5 p.m. The current arc reaches its highest point around 1:20 p.m. Outside those hours the angle is an estimate. Check for a detached front wheel shadow on a bank, a fading shadow at sunset and a clipped tail on a low camera. The road can drop out under the wheels on uneven terrain.
 
 This projection has limits. The game can place its sun differently. The bike does not enter the game's shadow maps or reflections. Walls, steps, tunnels and sharp changes of grade can break the projection. Passing headlights may affect the light estimate. Check for ghosting with frame generation because the model has no motion vectors.

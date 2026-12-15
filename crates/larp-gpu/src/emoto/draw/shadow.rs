@@ -13,6 +13,21 @@ pub(super) struct Cast {
     pub lighting: Lighting,
 }
 
+impl Cast {
+    /// Reuse the three road-only float4 lanes for the current part's
+    /// light-space position. This is the same orthographic fit used by
+    /// castBike, including the D3D viewport Y flip and the R8 height scale.
+    /// Object coordinates enter after the very same suspension and fit.
+    pub(super) fn surface(&self, part: usize) -> [[f32; 4]; 3] {
+        let m = &self.parts[part];
+        [
+            std::array::from_fn(|j| 0.5 * (m[j][0] + m[j][3])),
+            std::array::from_fn(|j| 0.5 * (m[j][3] - m[j][1])),
+            std::array::from_fn(|j| 1.2 * (m[j][2] - 0.125 * m[j][3])),
+        ]
+    }
+}
+
 // The old studio key is useful for highlights when the sky is unavailable.
 // Only a live daytime sample can enable a projected shadow.
 pub(super) fn key(sun: Option<[f32; 3]>, strength: f32) -> [f32; 4] {
@@ -238,6 +253,23 @@ mod tests {
             let cast = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
             assert_eq!(cast.receiver[6][3], -3.);
             assert!((cast.receiver[6][1]-0.1).abs() < 0.0001);
+            // A blocker and a surface point on the same sun ray hit the
+            // same texel. Only the former may darken the latter. Check the
+            // viewport orientation on all four distinct geometry draws.
+            for i in 0..4 {
+                let surface = cast.surface(i);
+                let at = |p: [f32; 4]| surface.map(|axis| {
+                    axis.into_iter().zip(p).map(|(x,y)| x*y).sum::<f32>()
+                });
+                let low = at([0., 0., 0., 1.]);
+                let high = at([0.3, 0.4, 0., 1.]);
+                assert!((high[0] - low[0]).abs() < 1e-6);
+                assert!((high[1] - low[1]).abs() < 1e-6);
+                assert!((high[2] - low[2] - 0.24).abs() < 1e-6);
+                assert!(at([0.,0.,0.1,1.])[1] > low[1]);
+                assert_eq!(low[0], 0.5 * (cast.parts[i][3][0] + 1.));
+                assert_eq!(low[1], 0.5 * (1. - cast.parts[i][3][1]));
+            }
             let footprint = |part: usize, height: f32| {
                 let [cx,cy,sx,sy] = cast.lighting[2];
                 let c = &cast.parts[part];

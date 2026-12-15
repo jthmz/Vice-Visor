@@ -14,6 +14,7 @@ cbuffer Bike : register(b0) {
     float4 jitterAndReverse; // w = signed grip height adjustment
     float4 meter; // common display-space center and stride, zero for copy-only targets
     float4 sun; // toward the sun in world space, effective direct strength
+    // Mesh draws alias these last three road constants as object-to-mask UV and height.
     float4 shadowRect; // road-space center and reciprocal dimensions
     float4 frontFoot; // tire contact and horizontal axle direction
     float4 rearFoot;
@@ -26,6 +27,7 @@ struct Varyings {
     float4 paint : TEXCOORD0; // stripe position, decal ID, specular weight, edge weight
     float4 finish : TEXCOORD1; // highlight exponent, metal response, lamp fill, clear coat
     float3 toEye : TEXCOORD4;
+    float3 lightSpace : TEXCOORD5;
 };
 
 // Hub-local YZ radius. The measured rotors stop at 120.4 mm, the rim
@@ -317,6 +319,7 @@ float3 surfaceEye(float3 p) {
 Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint : COLOR, float joint : TRAVEL,
                      uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID) {
     Varyings v;
+    v.lightSpace = 0.0;
     v.finish = float4(42.0,0.0,0.0,0.0);
     v.toEye = eyeAndWhite.xyz;
     if (normalZ.w < 0.0) {
@@ -346,6 +349,8 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         stabilizeControls(objectPos, n);
     }
     if (normalZ.w > .5) v.toEye = surfaceEye(objectPos);
+    float4 fitted = float4(objectPos, 1.0);
+    v.lightSpace = float3(dot(shadowRect,fitted),dot(frontFoot,fitted),dot(rearFoot,fitted));
     v.clipPos = mul(float4(objectPos, 1.0), toClip);
     // Our D32 is always reverse-Z. Preserve the scene's actual convention
     // separately so the comparison also works with forward-Z guides.
@@ -600,6 +605,28 @@ float3 streetLight(out float3 bounce, out float day) {
     return lerp(.046,1.09,day) * (1.0+tint);
 }
 
+// Compare the surface with the highest part along its sunlight ray.
+// Filter visibility instead of heights so a cable never smears a false
+// blocker across a nearby open pixel. R8 height units are 0.60 per metre.
+float partSunlight(float3 q, float nl) {
+    [branch] if (sun.w <= 0.0 || nl <= 0.0 || q.z >= 1.0 ||
+                 any(q.xy <= .002) || any(q.xy >= .998)) return 1.0;
+    float2 grid = q.xy * 256.0 - .5;
+    int2 t = int2(floor(grid));
+    float2 blend = frac(grid);
+    float4 height = float4(bikeMask.Load(int3(t,0)).y,
+        bikeMask.Load(int3(t + int2(1,0),0)).y,
+        bikeMask.Load(int3(t + int2(0,1),0)).y,
+        bikeMask.Load(int3(t + int2(1,1),0)).y);
+    // Leave clearance for neighboring texels on sloped sheets and the
+    // quantized surface itself. A clear texel has no positive height.
+    float bias = .012 + .025 * (1.0 - saturate(nl));
+    float4 blocked = smoothstep(bias, bias + .028, height - max(q.z,0.0));
+    float2 rows = lerp(blocked.xz, blocked.yw, blend.x);
+    float shade = lerp(rows.x,rows.y,blend.y);
+    return 1.0 - .82 * sun.w * shade * smoothstep(.0,.24,nl);
+}
+
 float4 shadeBike(Varyings v) : SV_Target {
     float footprint = fwidth(v.paint.x);
     [branch] if (normalZ.w < 0.0)
@@ -650,7 +677,8 @@ float4 shadeBike(Varyings v) : SV_Target {
                                         : saturate(.56 + metal + coat);
         sky += float3(.24,.267,.32) * (skyReturn * scatter);
         float3 keyColor = lerp(float3(.24,.26,.32),float3(.888,.804,.683),day);
-        float3 diffuse = sky * (ao * ao) + keyColor * (saturate((nl + .04) / 1.04) * ao);
+        float sunshine = partSunlight(v.lightSpace, nl);
+        float3 diffuse = sky * (ao * ao) + keyColor * (saturate((nl + .04) / 1.04) * ao * sunshine);
         radiance = base * diffuse * (1.0 - (.51 - .24*skyReturn) * metal);
 
         // Brushed spokes, machined fork tubes, painted plastics and rubber
@@ -660,7 +688,7 @@ float4 shadeBike(Varyings v) : SV_Target {
         float sharpness = rcp(1.0 + .12 * v.finish.x * min(variance, 1.0));
         float spec = pow(nh, max(4.0, v.finish.x * sharpness)) * sharpness;
         float3 specTint = lerp(float3(1.0,1.0,1.0), .12 + paint * 1.08, metal);
-        float3 highlight = float3(1.0,.942,.875) * (spec * saturate(nl * 4.0) * (.36 + .94*day));
+        float3 highlight = float3(1.0,.942,.875) * (spec * saturate(nl * 4.0) * (.36 + .94*day) * sunshine);
 
         // Weighted road, horizon and sky reflection. Narrower polished
         // surfaces pick up the cool horizon, satin finishes stay diffuse.
