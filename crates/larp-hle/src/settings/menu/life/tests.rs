@@ -1408,27 +1408,35 @@ fn life_back_returns_to_the_selected_row_with_or_without_studio() {
             .join("settings.ini"),
     );
     s.menu.page = LIFE;
-    for (studio_mode, story_editor) in [(false, false), (true, false), (false, true)] {
+    for (studio_mode, story_editor, life_story, count, save_hint) in [
+        (false, false, false, 16, None),
+        (false, true, false, 17, Some("regular story save")),
+        (true, false, false, 17, Some("separate Studio save")),
+        (true, false, true, 18, Some("separate Vice Life save")),
+    ] {
         s.menu.life = Life {
             studio_mode,
             story_editor,
+            life_story,
             ..Default::default()
         };
         s.menu.life.book.people[0].start = Some([0.; 3]);
         let rows = options(&s.menu.life, None);
-        let editor = studio_mode || story_editor;
-        assert_eq!(rows.len(), if editor { 17 } else { 16 });
+        assert_eq!(rows.len(), count);
+        assert_eq!(rows.iter().any(|r| r.4 == Pick::Go(PageLife::Gigs)), life_story);
         assert_eq!(
             rows.iter().filter(|r| r.4 == Pick::Do(Action::RandomOutfit)).count(),
-            usize::from(editor)
+            usize::from(save_hint.is_some())
         );
-        if editor {
-            s.menu.cursor[LIFE] = 0;
-            act_on(&mut s, UP);
-            assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (16, 17 - VISIBLE));
-            act_on(&mut s, DOWN);
-            assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (0, 0));
+        if let Some(hint) = save_hint {
+            assert!(s.menu.life.outfit_save_hint().contains(hint));
         }
+        s.menu.cursor[LIFE] = 0;
+        act_on(&mut s, UP);
+        assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (count - 1, count - VISIBLE));
+        assert!(rows[s.menu.cursor[LIFE]].4 == Pick::Go(PageLife::Wallet));
+        act_on(&mut s, DOWN);
+        assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (0, 0));
         for (index, row) in rows.iter().enumerate() {
             if !matches!(row.4, Pick::Go(_) | Pick::Do(Action::Create)) {
                 continue;
@@ -1442,5 +1450,9 @@ fn life_back_returns_to_the_selected_row_with_or_without_studio() {
         }
         assert_eq!(rows[rows.len() - 2].0, "Cancel shift");
         assert_eq!(rows.last().unwrap().0, "Add Life money");
+        s.menu.life.book.people[0].start = None;
+        scroll_after_action(&mut s);
+        assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (count - 2, count - 1 - VISIBLE));
+        assert!(options(&s.menu.life, None)[s.menu.cursor[LIFE]].4 == Pick::Go(PageLife::Wallet));
     }
 }

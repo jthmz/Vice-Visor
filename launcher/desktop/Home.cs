@@ -322,6 +322,14 @@ namespace ViceVisorMods
         }
         internal void Page(bool pad) { SelectPage(pad,false); }
         internal void LifePage() { SelectPage(false,true); }
+        private string LifeSaves()
+        {
+            if(dedicatedLife) return "Play Vice Life has separate saves and a Life wallet of its own.";
+            if(studio!=null && storyWardrobe) return "Play Vice Visor uses your regular save. Studio uses a separate save and Life wallet.";
+            if(studio!=null) return "Studio uses a separate save and Life wallet. Your regular save stays untouched.";
+            return (storyTools || storyWardrobe ? "Play Vice Visor" : "Life preview")+
+                " uses your regular story save. Life money stays separate.";
+        }
         private void SelectPage(bool pad,bool guide)
         {
             shortcuts=pad;
@@ -334,18 +342,19 @@ namespace ViceVisorMods
             if(padEffects!=null) padEffects.Visible=pad;
             if(studioUpdates!=null) studioUpdates.Visible=guide;
             foreach(Tile b in tours) b.Visible=!pad && !guide;
-            string creator=dedicatedLife ? "Play Vice Life has separate saves. Start on foot. Choose 3D appearance, save your look and Begin life in F10. " : storyWardrobe ?
-                "Choose Play Vice Visor for your regular save. Press F10, then Life, then Change clothes. No resident required. "+
-                (studio!=null ? "Studio uses a separate save. " : "") :
+            string creator=dedicatedLife ? "Start on foot. Choose 3D appearance, save your look and Begin life in F10. " : storyWardrobe ?
+                "Choose Play Vice Visor. Press F10, then Life, then Change clothes. No resident required. "+
+                "From gameplay, press F5 or hold RB or R1 and tap D-pad Right for the full editor. " :
                 studio!=null ?
-                "Studio uses a separate save. Choose F10, Life, Change clothes. Close F10 and press F5 or hold RB and tap D-pad Right for Modmee. " :
+                "Choose F10, Life, Change clothes. From gameplay, press F5 or hold RB or R1 and tap D-pad Right for Modmee. " :
                 (storyTools ? "Choose Play Vice Visor. " : "Launch Life preview. ")+
                 "In story mode press F10 and choose Life between Player and Favorites. "+
                 "Choose Create a character to set your name, portrait and first job. ";
-            AccessibleDescription=guide ? creator+
-                "Start a shift, travel and check back in for pay. Walk inside an accessible home to buy it. "+
-                "Under Homes, move an old address indoors for free. Locked doors stay locked. "+
-                "Eat, rest and socialize. Vice Life uses a separate save and wallet. "+
+            AccessibleDescription=guide ? LifeSaves()+" "+creator+
+                (dedicatedLife ? "In Side gigs, finish two market deliveries on foot to afford Sunset Courts. " :
+                    "Start a shift, travel and check back in for pay. ")+
+                "Choose Homes. Follow the door check if shown, then review and confirm inside. "+
+                "Move an old address for free. Locked doors stay locked. "+
                 "On a controller hold Menu or Options, then switch tabs with the shoulder buttons." :
                 pad ? (storyTools ? (localStory ? "On your local story build, " : "In Play Vice Visor, ")+
                     "press F10 or hold Menu or Options for 0.6 seconds. " :
@@ -399,21 +408,19 @@ namespace ViceVisorMods
             else LifeStep(g,278,Coast.Peach,2,"Earn your first pay",
                 "Start a shift. Travel the listed","distance, then choose","Finish shift to collect your pay.");
             LifeStep(g,532,Coast.Pink,3,"Buy a home",
-                "Walk inside an open house.","Under Homes, buy it or move","an old address here for free.");
+                "Open Homes. Pick a place.","Follow any door check.","Confirm inside. Moves are free.");
             Arcade.Stamp(g,Arcade.Heart,29,456,2);
             if(studioUpdates!=null) {
                 Coast.Label(g,updateHint,62,451,16,Coast.Light);
                 Arcade.Stamp(g,Arcade.Cartridge,25,484,2);
-                Coast.Label(g,studio.Enabled ? "Separate saves. Only signed Studio updates install." :
+                Coast.Label(g,studio.Enabled ? "Studio saves separately. Only signed Studio updates install." :
                     "Close the game to change Studio updates.",62,483,15,Coast.Soft,"Segoe UI");
                 return;
             }
-            Coast.Label(g,"Eat, rest and meet friends at home. Locked doors stay locked.",62,451,16,Coast.Light);
+            Coast.Label(g,studio!=null && !studio.Enabled ? "Close the running game before switching saves." :
+                "Eat, rest and meet friends at home. Locked doors stay locked.",62,451,16,Coast.Light);
             Arcade.Stamp(g,Arcade.Cartridge,25,484,2);
-            string saves=dedicatedLife ? "Vice Life keeps your character, progress and wallet separate from regular Play." : studio==null ? "Vice Life uses its own save and wallet. Your story money stays separate." :
-                studio.Enabled ? "Studio has separate story saves and a Vice Life wallet. Your regular save stays where it is." :
-                "Studio uses a separate save and Vice Life wallet. Close the running game before launching.";
-            Coast.Label(g,saves,62,483,15,Coast.Soft,"Segoe UI");
+            Coast.Label(g,LifeSaves(),62,483,15,Coast.Soft,"Segoe UI");
         }
 
         private static void LifeStep(Graphics g,int x,Color tint,int number,string title,string a,string b,string c)

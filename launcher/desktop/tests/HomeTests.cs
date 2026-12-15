@@ -74,6 +74,11 @@ internal static class HomeTests
                 Check((VisibleTile(guide,"Play studio")!=null)==hasStudio &&
                     guide.AccessibleDescription.Contains(hasStudio ? "Studio uses a separate save" : "Choose Play Vice Visor"),
                     "Life guide keeps the two save locations distinct");
+                string life=guide.AccessibleDescription;
+                Check(life.Contains(hasStudio ? "a separate save and Life wallet" : "your regular story save. Life money stays separate") &&
+                    life.Contains("F5")==hasStudio && !life.Contains("Side gigs") &&
+                    life.Contains("door check") && life.Contains("confirm inside"),
+                    "regular Play and classic Studio use the right save, editor, work and home instructions");
             }
         }
         s.Studio=true;
@@ -88,6 +93,14 @@ internal static class HomeTests
                 VisibleTile(form,"Vice Life").AccessibleDescription.Contains("Change clothes") &&
                 guide.AccessibleDescription.Contains("regular save") && guide.AccessibleDescription.Contains("Change clothes") &&
                 guide.AccessibleDescription.Contains("Studio uses a separate save"),"direct clothes path beside separate Studio");
+        }
+        using(var guide=new Handbook(false,false,false,false,true,true))
+        {
+            guide.LifePage();
+            string life=guide.AccessibleDescription;
+            Check(life.Contains("your regular story save") && life.Contains("Life money stays separate") &&
+                life.Contains("Change clothes") && life.Contains("F5") && life.Contains("D-pad Right") &&
+                !life.Contains("separate save"),"regular story wardrobe keeps the story save and offers the full editor");
         }
         s.StoryWardrobe=false;
         s.Studio=s.Paused=false;
@@ -236,6 +249,10 @@ internal static class HomeTests
             book.LifePage();
             Check(book.AccessibleDescription.Contains("3D appearance") && VisibleTile(book,"Play Vice Life")!=null &&
                 VisibleTile(book,"Play studio")==null,"the Life guide uses its own onboarding and action");
+            Check(book.AccessibleDescription.Contains("Play Vice Life has separate saves") &&
+                book.AccessibleDescription.Contains("Side gigs") && book.AccessibleDescription.Contains("door check") &&
+                !book.AccessibleDescription.Contains("Choose Play Vice Visor"),
+                "the dedicated guide follows the isolated profile even when regular Play has the editor");
             if(args.Length!=0)
             foreach(Form window in new Form[]{form,book})
             using(var image=new Bitmap(window.Width,window.Height))
@@ -677,6 +694,8 @@ internal static class HomeTests
                 Check(VisibleTile(guide,"Vice Life").Selected==(page=="life"),"Life page navigation");
                 if(page=="life")
                     Check(guide.AccessibleDescription.Contains("Life preview") &&
+                          guide.AccessibleDescription.Contains("your regular story save") &&
+                          guide.AccessibleDescription.Contains("Life money stays separate") &&
                           guide.AccessibleDescription.Contains("F10") && guide.AccessibleDescription.Contains("Menu or Options") &&
                           guide.AccessibleDescription.Contains("Locked doors"),"Life keyboard, controller and home guide");
                 int shown=0;

@@ -568,6 +568,16 @@ impl Life {
         self.studio_mode || self.story_editor
     }
 
+    fn outfit_save_hint(&self) -> &'static str {
+        if self.life_story {
+            "Outfit changes stay in your separate Vice Life save."
+        } else if self.studio_mode {
+            "Outfit changes stay in your separate Studio save."
+        } else {
+            "Outfit changes may carry into your regular story save."
+        }
+    }
+
     fn path(ini: &Path) -> std::path::PathBuf {
         ini.with_file_name("ram-assist").join("vice-life.txt")
     }
@@ -767,7 +777,7 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
         Decor=>(0..3).map(|i|Line(DECOR[i],"5 m ahead".into(),"place",
             "Stand at home on foot, face an empty spot and confirm. The physical prop lasts for this scene. Your address stays saved.".into(),Do(Furniture(i)))).collect(),
         Today=>{
-            let mut v=Vec::with_capacity(17);
+            let mut v=Vec::with_capacity(18);
             if l.has_editor() {
                 let hint = if l.story_editor {
                     "Press {select} for Clothes. Use {editor_tabs} to find Outfits. Changes may carry into your regular save."
@@ -1095,8 +1105,10 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     }
 }
 fn scroll_after_action(s: &mut State) {
-    let max = options(&s.menu.life, None).len() - 1;
-    s.menu.cursor[LIFE] = s.menu.cursor[LIFE].min(max);
+    let len = options(&s.menu.life, None).len();
+    s.menu.cursor[LIFE] = s.menu.cursor[LIFE].min(len.saturating_sub(1));
+    // Finishing a shift removes a row. Keep the last page filled after it shrinks.
+    s.menu.top[LIFE] = s.menu.top[LIFE].min(len.saturating_sub(VISIBLE));
     scroll(s);
 }
 pub(super) fn keys(s: &State, pad: bool) -> &'static str {
@@ -1245,11 +1257,7 @@ pub(super) fn show(s: &State) {
         .get(at)
         .is_some_and(|r| r.4 == Pick::Do(Action::RandomOutfit))
     {
-        if l.life_story {
-            "Outfit changes stay in your separate Vice Life save.".into()
-        } else {
-            "Outfit changes may carry into your regular story save.".into()
-        }
+        l.outfit_save_hint().into()
     } else if l.has_editor()
         && lines
             .get(at)
