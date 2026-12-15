@@ -11,7 +11,9 @@ We verified Lucia riding both bikes solo after changing clothes. The first Light
 | Light Bee X | Sanchez | Body, fork, handlebars and rolling wheels |
 | Ultra Bee | Manchez | A separate body, steering assembly and wheel pair |
 
-Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations, controls and engine sound. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
+Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
+
+**Want just the electric whine?** On either manual-fit Surron, scroll to **Motor sound** and press **Left** once from **Off**. **Whine only** silences the entire game soundtrack while riding, including traffic and dialogue. Press **Left** again for **Strong** to hear the world alongside the electric motor. [Compare all four sound settings](#motor-sound).
 
 ## Fit a bike
 
@@ -39,16 +41,33 @@ The numbers indicate where assist fades out. They are not measured top speeds. T
 
 ## Wheels, paint and motor sound
 
-Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. These settings are temporary and affect the selected bike only.
+Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. These settings last for this bike session.
 
 | Control | What to try |
 | --- | --- |
 | Front rim / Rear rim | Mix either front (19 or 21 inches) with either rear (16 or 17 inches). **Reset fit** restores **21/17** on the Ultra Bee and **19/16** on the Light Bee X. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
-| Motor sound | Select to cycle **Off → Soft → Strong**. Press Left once from Off to jump to Strong. Soft adds a higher whine on the Light Bee X and a deeper hum on the Ultra Bee. Strong adds a continuous winding and a chain tone that rise with road speed above the steady CVT note. Lift off for a deeper coast sound. Each new bike starts Off. The synthesized layer fades when ride updates stop. It plays alongside the original engine on the default Windows playback device and leaves game and system volume alone. |
+| Motor sound | Select or press Right to cycle **Off → Soft → Strong → Whine only → Off**. Press Left to go back. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
 
-**Sound references.** Strong is an original synthesizer. The reference was [Stark Future's onboard VARG ride](https://www.youtube.com/watch?v=6nBO6CeRR3k). We used [Stark's sprocket options](https://starkfuture.com/parts-and-accessories/product/rear-sprocket) and [an independent primary reduction estimate](https://www.electricmotiontech.com/home/stark-varg) to model a 14/47 drive. The pitch and mix are artistic choices. No recording from the video ships with Vice Visor.
+### Motor sound
+
+Open **F10 → Garage → Movie bikes**, return to your active Surron and scroll to **Motor sound**. The same controls work on the D-pad. You can compare sounds mid-ride without restarting the trial.
+
+| Setting | What you hear |
+| --- | --- |
+| **Off** | The original gas engine and the rest of the game. |
+| **Soft** | A higher whine on the Light Bee X or a deeper hum on the Ultra Bee, over the original game sounds. |
+| **Strong** | A rising electric winding and chain tone with a deeper coast sound when you lift. The gas engine and surrounding sounds remain audible. |
+| **Whine only** | The electric motor alone. The game sends engine, tires, traffic, music and dialogue together, so this setting mutes them all. |
+
+**Whine only** takes effect when you mount the custom bike and the electric sound is ready. The fitting bay reads **Other game audio muted** while it is active. If it reads **Game audio still on**, check that you're riding the custom model and that your default Windows playback device works. The game sound returns when you get off, switch to another sound, show the original model or lose the live ride or audio feed. Windows volume and other apps stay unchanged.
+
+Manual-fit bikes normally start **Off**. If the runner lacks audio isolation, the control skips **Whine only**. Fixed and parked-only packs keep their original sound.
+
+**Sound references.** Strong and Whine only use an original synthesizer inspired by [Stark Future's onboard VARG ride](https://www.youtube.com/watch?v=6nBO6CeRR3k). We used [Stark's sprocket options](https://starkfuture.com/parts-and-accessories/product/rear-sprocket) and [an independent primary reduction estimate](https://www.electricmotiontech.com/home/stark-varg) to model a 14/47 drive. The pitch and mix are artistic choices. No recording from the video ships with Vice Visor.
+
+### Check the finish and tire contact
 
 **For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.
 
@@ -98,6 +117,8 @@ e-moto/
 
 Use the matching [story plugin and ViceHook runtime](spawn.md) with a separate save profile. Set `VICE_VISOR_BIKE_LAB=1` only for the test process. This switch enables the lab in that process. Save isolation is a separate step. Keep other replacement tools disabled there. Without the switch the lab stays off. Never include private models, game data or runtime binaries in source control.
 
-For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release.
+To start the two measured manual rigs with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to start **Off**. This option requires a runner with audio isolation.
+
+For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release. For audio, compare **Strong** and **Whine only** while stopped near traffic and again under acceleration. Check that the traffic sound returns on dismount and when you switch back to **Strong**.
 
 Vice Visor and E-Moto by Joe Martin. See the [SDK and community credits](spawn.md) and [model sources](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md).

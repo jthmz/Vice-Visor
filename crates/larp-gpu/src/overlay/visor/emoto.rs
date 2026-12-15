@@ -115,12 +115,15 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
         let fg = if active { p.bg } else { p.fg };
         c.tile(22,y+4,30,28,6,p.bg);
         if first(row) == "Motor sound" {
-            let ink = match field(row,34) {
-                "Strong" => accent,
-                "Soft" => blend(accent,p.bg,0.35),
-                _ => blend(accent,p.bg,0.7),
+            // The centered peak marks an isolated motor. Keep each level
+            // distinct even when the highlight changes the text color.
+            let (levels,ink) = match field(row,34) {
+                "Whine only" => ([2,5,11,11,5,2],accent),
+                "Strong" => ([3,7,10,5,8,3],accent),
+                "Soft" => ([2,4,6,3,5,2],blend(accent,p.bg,0.35)),
+                _ => ([1; 6],blend(accent,p.bg,0.7)),
             };
-            for (j,half) in [3,7,10,5,8,3].into_iter().enumerate() {
+            for (j,half) in levels.into_iter().enumerate() {
                 c.rect(26+4*j as i32,y+18-half,2,2*half,ink);
             }
         } else {
@@ -181,6 +184,13 @@ mod tests {
         let after = render(&panel,Look::menu(1)).unwrap();
         // The wheel choice changes the silhouette above the rows too.
         assert!(before.pixels[..88*428] != after.pixels[..88*428]);
+        panel.rows[7].spans[1].text = "Whine only".into();
+        let solo = render(&panel,Look::menu(1)).unwrap();
+        let changed = (102+4*40..102+5*40).any(|y| {
+            let icon = y*428+22..y*428+52;
+            after.pixels[icon.clone()] != solo.pixels[icon]
+        });
+        assert!(changed, "The motor icon must distinguish Whine only from Strong");
     }
 
     #[test]

@@ -175,16 +175,35 @@ pub enum Adjustment {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MotorMix { Off, Soft, Strong }
+pub enum MotorMix { Off, Soft, Strong, Solo }
+
+// The host registers the existing game audio output path. A missing or
+// disabled mixer must never be advertised as a working solo control.
+static SOLO_AVAILABLE: AtomicBool = AtomicBool::new(false);
+pub fn register_solo_output() { SOLO_AVAILABLE.store(true, Ordering::Release); }
+pub fn solo_available() -> bool { SOLO_AVAILABLE.load(Ordering::Acquire) }
+
+/// Called by the host's audio thread. No locks, device calls or allocation.
+pub fn solo_active() -> bool { motor::solo_active() }
+
+static SOLO_BLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn record_solo_block() { SOLO_BLOCKS.fetch_add(1, Ordering::Relaxed); }
 
 impl MotorMix {
     pub fn label(self) -> &'static str {
-        match self { Self::Off => "Off", Self::Soft => "Soft", Self::Strong => "Strong" }
+        match self {
+            Self::Off => "Off", Self::Soft => "Soft", Self::Strong => "Strong",
+            Self::Solo => "Whine only",
+        }
     }
 
     fn step(self, direction: i32) -> Self {
-        let choices = [Self::Off, Self::Soft, Self::Strong];
-        choices[(self as i32 + direction.signum()).rem_euclid(3) as usize]
+        let choices = [Self::Off, Self::Soft, Self::Strong, Self::Solo];
+        choices[(self as i32 + direction.signum()).rem_euclid(choices.len() as i32) as usize]
+    }
+
+    fn initial(measured: bool, available: bool, requested: bool) -> Self {
+        if measured && available && requested { Self::Solo } else { Self::Off }
     }
 }
 
@@ -241,7 +260,8 @@ impl Status {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: MotorMix::Off,
+            motor_sound: MotorMix::initial(tested_ultra || tested_light, solo_available(),
+                std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1")),
             style: 0,
             forward_cm: 0,
             height_cm,
@@ -351,7 +371,10 @@ impl Session {
             // The mix is local to this custom ride. A/B it without
             // invalidating the last rendered pose or resetting the wheels.
             if what == Adjustment::MotorSound && (current.trial || current.stationary) {
-                self.fit.motor_sound = current.motor_sound.step(step);
+                let next = current.motor_sound.step(step);
+                self.fit.motor_sound = if next == MotorMix::Solo && !solo_available() {
+                    next.step(step)
+                } else { next };
                 return Ok(());
             }
             if !current.stationary {
@@ -474,6 +497,7 @@ impl Session {
             {
                 *last = Some(now);
                 tracing::info!(bike=?self.bike, mounted, contact, plane=self.road.is_some(),
+                    solo=solo_active(), solo_blocks=SOLO_BLOCKS.load(Ordering::Relaxed),
                     sound=self.fit.motor_sound != MotorMix::Off, speed_mps=s.speed_mps, pitch=s.forward[2],
                     mix=?self.fit.motor_sound,
                     up=s.up[2], steer=s.steer_rad, heading=s.forward[1].atan2(s.forward[0]).to_degrees(),
@@ -608,8 +632,15 @@ pub fn status(bike: Bike) -> Option<Status> {
 }
 pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str> {
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    guard.as_mut().filter(|s| s.bike == bike)
-        .ok_or("Spawn this bike first.")?.edit(what, step, Instant::now())
+    let session = guard.as_mut().filter(|s| s.bike == bike)
+        .ok_or("Spawn this bike first.")?;
+    let prior = session.fit.motor_sound;
+    session.edit(what, step, Instant::now())?;
+    if !session.fit.trial || session.fit.stock ||
+        (prior == MotorMix::Solo && session.fit.motor_sound != prior) {
+        motor::stop();
+    }
+    Ok(())
 }
 
 /// Commands 0,1 validate the package and bind an explicit spawn, respectively.
@@ -632,8 +663,9 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         if draw::unavailable() { return 0; }
         let Ok(model) = asset(bike) else { return 0 };
         if command == 1 {
+            let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
             motor::stop();
-            *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Session::new(bike, generation, model));
+            *guard = Some(Session::new(bike, generation, model));
             ACTIVE.store(true, Ordering::Release);
         }
         return 1;
@@ -661,7 +693,8 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         let accepting = draw::accepting();
         if session.asset.mode != Mode::Parked && accepting && session.status(now).drawing {
             session.confirmed = true;
-            drop(guard);
+            // Serialize the command with release, replacement and live edits.
+            // The audio worker never locks LIVE.
             motor::drive(sound, mix);
             return 2;
         }
@@ -679,7 +712,6 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         if matches!(command, 2 | 3) { session.report_interruption(4, "invalid pose"); }
         session.invalidate();
     }
-    drop(guard);
     motor::stop();
     1
 }

@@ -1,6 +1,6 @@
 //! Optional winding, belt and coast tones for the private ride trial.
-//! Inspired by the original E-Moto-Sounds motor.cjs voices. The donor engine
-//! remains audible. Nothing touches the game's mixer or Windows volume.
+//! Inspired by the original E-Moto-Sounds motor.cjs voices. Only Solo
+//! requests a pause of the native game mix. Windows volume is untouched.
 
 use super::{Bike, FRESH, MotorMix};
 use std::f32::consts::TAU;
@@ -22,19 +22,39 @@ const RELEASE: u32 = RATE / 200; // 5 ms
 const QUEUE: u32 = RATE / 40; // at most 25 ms ahead
 static WORKER: OnceLock<Option<(Instant, Thread)>> = OnceLock::new();
 static LATEST: AtomicU64 = AtomicU64::new(0);
-const STAMP: u32 = 19;
+const SOLO: u64 = 1 << 19;
+const STAMP: u32 = 20;
+// A fresh rider sample alone is insufficient. The independent electric
+// output must also be successfully accepting buffers, even at a standstill.
+static SUBMITTED: AtomicU64 = AtomicU64::new(0);
+
+fn live_solo(command: u64, submitted: u64, now: u64) -> bool {
+    let stamp = command >> STAMP;
+    command & SOLO != 0 && stamp != 0 && submitted != 0
+        && now.saturating_sub(stamp) < FRESH.as_millis() as u64
+        && now.saturating_sub(submitted) < 80
+}
+
+pub(super) fn solo_active() -> bool {
+    let command = LATEST.load(Ordering::Acquire);
+    if command & SOLO == 0 { return false; }
+    let Some(Some((epoch, _))) = WORKER.get() else { return false };
+    live_solo(command, SUBMITTED.load(Ordering::Acquire), epoch.elapsed().as_millis() as u64 + 1)
+}
 
 pub(super) fn stop() {
-    LATEST.store(0, Ordering::Relaxed);
+    LATEST.store(0, Ordering::Release);
 }
 
 // Publish the mix with the note. A new ride cannot inherit a louder
 // setting from a second, independently updated control channel.
 fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
-    if mix == MotorMix::Off || !(0.0..=220.0).contains(&speed) || (!spin && speed <= 0.15) {
+    if mix == MotorMix::Off || !(0.0..=220.0).contains(&speed)
+        || (mix != MotorMix::Solo && !spin && speed <= 0.15) {
         return None;
     }
-    Some((u64::from(mix == MotorMix::Strong) << 18)
+    Some((if mix == MotorMix::Solo { SOLO } else { 0 })
+        | (u64::from(matches!(mix, MotorMix::Strong | MotorMix::Solo)) << 18)
         | (u64::from(bike == Bike::Ultra) << 17) | (u64::from(spin) << 16)
         | (speed * 100.).round() as u64)
 }
@@ -53,7 +73,7 @@ pub(super) fn drive(input: Input, mix: MotorMix) {
         }
     }) else { return };
     let value = ((epoch.elapsed().as_millis() as u64 + 1) << STAMP) | bits;
-    if LATEST.swap(value, Ordering::Relaxed) == 0 {
+    if LATEST.swap(value, Ordering::Release) == 0 {
         worker.unpark();
     }
 }
@@ -90,6 +110,7 @@ fn run(epoch: Instant) {
             unsafe { CoUninitialize() };
             result
         });
+        SUBMITTED.store(0, Ordering::Release);
         if let Err(error) = result {
             tracing::warn!(%error, "E-Moto sound unavailable on default playback device");
             thread::sleep(Duration::from_secs(3));
@@ -187,7 +208,10 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                 } else {
                     for (i, out) in frames[..count as usize].iter_mut().enumerate() {
                         let note = input.filter(|&(_, _, left)| queued + i as u32 + RELEASE < left);
-                        *out = voice.tick(note.map(|(note, _, _)| note));
+                        // Solo at a stop means silence, not a static oscillator
+                        // or a return to petrol idle. Burnouts still spin.
+                        *out = voice.tick(note.map(|(note, _, _)| note)
+                            .filter(|&(_, speed, spin)| spin || speed > 0.15));
                     }
                 }
                 // GetBuffer grants exactly count writable stereo frames.
@@ -203,6 +227,7 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                     playing = true;
                     tracing::info!(strong, "E-Moto motor stream started");
                 }
+                SUBMITTED.store(epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
                 if !silent { meter.record(&frames[..count as usize], strong); }
             }
             thread::sleep(Duration::from_millis(4));
@@ -407,14 +432,35 @@ mod tests {
             for speed in [f32::NAN, -1., 0., 0.15, 221.] {
                 assert!(note_bits((bike, speed, false), MotorMix::Strong).is_none());
             }
-            for mix in [MotorMix::Soft, MotorMix::Strong] {
+            for mix in [MotorMix::Soft, MotorMix::Strong, MotorMix::Solo] {
                 for input in [(bike, 0., true), (bike, 220., false)] {
                     let value = ((ms + 1) << STAMP) | note_bits(input, mix).unwrap();
                     let (note, strong, _) = unpack(value, ms).unwrap();
                     assert_eq!(note, input);
-                    assert_eq!(strong, mix == MotorMix::Strong);
+                    assert_eq!(strong, mix != MotorMix::Soft);
                     assert!(unpack(value, ms + FRESH.as_millis() as u64).is_none());
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_solo_ride_with_a_working_stream_can_quiet_the_game() {
+        let now = 5000;
+        for bike in [Bike::Light, Bike::Ultra] {
+            for speed in [0., 0.15, 25., 100.] {
+                for mix in [MotorMix::Off, MotorMix::Soft, MotorMix::Strong, MotorMix::Solo] {
+                    let bits = note_bits((bike, speed, false), mix).unwrap_or(0);
+                    let command = (now << STAMP) | bits;
+                    assert_eq!(live_solo(command, now, now), mix == MotorMix::Solo);
+                    assert!(!live_solo(command, 0, now));
+                    assert!(!live_solo(command, now - 80, now));
+                    assert!(!live_solo(command, now + 120, now + 120));
+                    assert!(!live_solo(0, now, now));
+                }
+            }
+            for speed in [f32::NAN, -1., 221.] {
+                assert!(note_bits((bike, speed, false), MotorMix::Solo).is_none());
             }
         }
     }

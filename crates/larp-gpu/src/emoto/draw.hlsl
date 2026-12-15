@@ -18,6 +18,7 @@ struct Varyings {
     float3 n : NORMAL;
     float4 tint : COLOR;
     float4 paint : TEXCOORD0; // stripe position, decal ID, specular weight, edge weight
+    float3 finish : TEXCOORD1; // highlight exponent, metal response, lamp fill
 };
 
 // Hub-local YZ radius. The measured rotors stop at 120.4 mm, the rim
@@ -53,17 +54,24 @@ void raiseBars(inout float3 p, inout float3 n) {
 
 // Materials in the two measured packs use flat sRGB IDs. Read them at
 // the vertices, where the axle, spokes and rotor still share one silver.
-float4 finishBike(float3 p, float3 n, float radius, float part, inout float3 color) {
+float4 finishBike(float3 p, float3 n, float radius, float part,
+                  inout float3 color, out float3 finish) {
     uint3 id = (uint3)round(color * 255.0);
     bool signaturePaint = normalZ.w < 4.5;
     float material = 0.0;
     float gloss = .056, edge = .37;
+    finish = float3(36.0, 0.0, 0.0);
     if (part > 2.5) {
         if (all(id == uint3(17,17,17))) {
-            // Graphite sidewall and a slightly dusty raised tread.
-            color = lerp(float3(.074,.075,.082), float3(.124,.121,.117), smoothstep(.278,.312,radius));
-            gloss = .009;
-            edge = .075;
+            // Slightly polished sidewall, warm scrubbed tread and a dark
+            // bead. Work in the source radius so rim changes keep the fit.
+            float tread = smoothstep(.276,.311,radius);
+            float bead = smoothstep(.243,.264,radius);
+            color = lerp(float3(.097,.101,.106), float3(.152,.145,.133), tread);
+            color *= lerp(.74,1.0,bead);
+            gloss = lerp(.009,.004,tread);
+            edge = .068;
+            finish.x = lerp(21.0,9.0,tread);
         } else if (all(id == uint3(38,39,49))) {
             // Restrict anodizing to the narrow rim lip, away from the tire.
             float3 lip = part < 3.5 ? float3(.14,.62,.65) : float3(.74,.23,.39);
@@ -72,6 +80,7 @@ float4 finishBike(float3 p, float3 n, float radius, float part, inout float3 col
             color = lerp(float3(.108,.122,.16), lip, stripe);
             gloss = .074;
             edge = .22;
+            finish.xy = float2(76.0,.68);
         } else if (all(id == uint3(175,180,186))) {
             // Keep the axle dark inside the hub, machine a brighter braking
             // surface and leave the fine spokes a muted brushed steel.
@@ -80,33 +89,59 @@ float4 finishBike(float3 p, float3 n, float radius, float part, inout float3 col
             color = lerp(color, float3(.55,.56,.57), rotor);
             gloss = .046 + .068 * rotor;
             edge = .24;
+            finish.xy = float2(40.0 + 52.0 * rotor,.93);
         } else if (all(id == uint3(102,103,116))) {
             color = float3(.34,.315,.28);
             gloss = .074;
+            finish.xy = float2(56.0,.81);
         }
     } else if (part < 1.5 && all(id == uint3(39,37,43))) {
         // A soft suede crown over darker vinyl sides. This uses the unlit
         // local normal so the two finishes stay registered as the bike leans.
-        color = lerp(float3(.105,.094,.112), float3(.215,.202,.217), smoothstep(.12,.84,n.y));
-        gloss = .015;
-        edge = .17;
+        float suede = smoothstep(.12,.84,n.y);
+        color = lerp(float3(.115,.110,.118), float3(.194,.184,.188), suede);
+        gloss = lerp(.027,.008,suede);
+        edge = lerp(.19,.085,suede);
+        finish.x = lerp(31.0,8.0,suede);
+    } else if (all(id == uint3(17,17,17))) {
+        // Soft rubber around the grips and wire runs.
+        color = float3(.095,.098,.103);
+        gloss = .010;
+        edge = .082;
+        finish.x = 14.0;
     } else if (all(id == uint3(175,180,186)) || all(id == uint3(218,221,226))) {
-        color = float3(.56,.59,.625);
-        gloss = .126;
-    } else if (all(id == uint3(255,255,255))) {
-        color = float3(.855,.829,.775);
-        gloss = .03;
-        edge = .10;
+        float machined = id.r == 218 ? 1.0 : 0.0;
+        color = lerp(float3(.49,.51,.54), float3(.665,.684,.706), machined);
+        gloss = .112 + .062 * machined;
+        finish.xy = float2(64.0 + 54.0 * machined,.91);
+    } else if (all(id == uint3(255,255,255)) || all(id == uint3(255,48,48)) ||
+               all(id == uint3(253,128,11))) {
+        // The lens keeps a little reflected color in shade. No bloom
+        // pass or synthetic lights on the road.
+        if (id.g == 255) color = float3(.855,.848,.80);
+        gloss = .115;
+        edge = .23;
+        finish = float3(105.0,0.0,.078);
     } else if (all(id == uint3(38,39,49))) {
-        color = signaturePaint ? float3(.088,.094,.154) : float3(.125,.132,.146);
+        color = signaturePaint ? float3(.105,.116,.165) : float3(.139,.146,.157);
+        gloss = .037;
+        edge = .20;
+        finish.xy = float2(29.0,.18);
     } else if (all(id == uint3(68,69,81))) {
         color = signaturePaint ? float3(.17,.19,.285) : float3(.24,.25,.275);
+        gloss = .062;
+        edge = .28;
+        finish.xy = float2(47.0,.50);
     } else if (all(id == uint3(246,246,248))) {
-        color = signaturePaint ? float3(.13,.105,.235) : float3(.79,.786,.763);
+        color = signaturePaint ? float3(.13,.105,.235) : float3(.795,.794,.778);
         material = signaturePaint ? 1.0 : 0.0;
+        gloss = .089;
+        finish.x = 73.0;
     } else if (id.r == 255 && id.g == 232 && (id.b == 26 || id.b == 27)) {
         color = signaturePaint ? float3(.135,.765,.76) : float3(.90,.715,.115);
         material = signaturePaint ? 2.0 : 0.0;
+        gloss = .089;
+        finish.x = 73.0;
     }
     // Local coordinates keep both sides registered through steering and lean.
     return float4((p.z - .60 * p.y) / .315, material, gloss, edge);
@@ -115,6 +150,7 @@ float4 finishBike(float3 p, float3 n, float radius, float part, inout float3 col
 Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint : COLOR,
                      uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID) {
     Varyings v;
+    v.finish = float3(42.0,0.0,0.0);
     if (normalZ.w < 0.0) {
         // Two triangles covering the projected patch bounds. Depth zero
         // fails against every positive bike sample in our private D32.
@@ -134,7 +170,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
     if (normalZ.w > 0.5)
-        v.paint = finishBike(objectPos, n, r, part, tint.rgb);
+        v.paint = finishBike(objectPos, n, r, part, tint.rgb, v.finish);
     if (jitterAndReverse.w > 0.0)
         raiseBars(objectPos, n);
     v.clipPos = mul(float4(objectPos, 1.0), toClip);
@@ -221,12 +257,19 @@ float tireContact(float2 screen) {
     float2 inner = ellipse * float2(2.0, 2.45);
     float core = saturate(1.0 - dot(inner, inner));
     float gap = 1.0 - smoothstep(.014, normalZ.z, abs(p.z));
-    if (normalZ.w < -1.5) return normalZ.x * gap * feather * feather;
+    if (normalZ.w < -1.5) {
+        // Soft underbody occlusion with a denser strip beneath the
+        // battery. The strip follows the two real hub positions on grades.
+        float2 belly = ellipse * float2(1.68,1.32);
+        float nearFrame = saturate(1.0 - dot(belly, belly));
+        return normalZ.x * gap * (feather * feather * (1.44 - .44 * feather)
+                                 + .18 * nearFrame * nearFrame);
+    }
     // The opaque tread hides most of the core at chase-camera angles.
     // Spread a little weight into the penumbra, preserving the center,
     // a smooth zero at the edge, and the same depth and surface tests.
     float soft = feather * feather * (2.0 - feather);
-    return normalZ.x * gap * (.56 * soft + .44 * core * core);
+    return normalZ.x * gap * (.65 * soft + .44 * core * core);
 }
 
 // Meter a broad patch of the original, pre-UI scene around the two hubs.
@@ -254,6 +297,9 @@ float4 shadeBike(Varyings v) : SV_Target {
     float footprint = fwidth(v.paint.x);
     [branch] if (normalZ.w < 0.0)
         return float4(0.0, 0.0, 0.0, tireContact(v.clipPos.xy));
+    // Compute derivatives before the scene-depth discard. A thin curved
+    // part needs a wider, dimmer highlight as it shrinks to a few pixels.
+    float3 normalWidth = fwidth(v.n);
     float2 uv = v.clipPos.xy * scaleAndMax.xy + jitterAndReverse.xy;
     int2 texel = (int2)clamp(floor(uv), 0.0, scaleAndMax.zw);
     float z = sceneZ.Load(int3(texel, 0));
@@ -269,27 +315,55 @@ float4 shadeBike(Varyings v) : SV_Target {
     if (dot(n, eye) < 0.0)
         n = -n;
     float3 key = normalize(float3(-0.5, 0.3, 0.8));
-    float3 sky = lerp(float3(.24, .20, .18), float3(.72, .82, .95), n.z * .5 + .5);
-    float wrap = saturate(dot(key, n));
-    float spec = pow(saturate(dot(n, normalize(key + eye + 1e-5))), 42.0);
+    float up = saturate(n.z * .5 + .5);
+    float nl = dot(key, n);
+    float nh = saturate(dot(n, normalize(key + eye + 1e-5)));
     float rim = pow(1.0 - saturate(dot(n, eye)), 4.0);
     float3 paint = v.tint.rgb;
     if (v.paint.y > .5)
         paint = speedStripes(paint, v.paint.xy, footprint);
     float3 base = pow(saturate(paint), 2.2);
-    float3 radiance = base * (sky + float3(.66, .58, .51) * wrap)
-        + spec * v.paint.z + rim * v.paint.w * float3(.035, .051, .075);
+    float3 radiance;
     if (normalZ.w > .5) {
-        // The local bake occupies alpha only on the two opaque, measured
-        // rigs. Keep specular response on open metal and soften recesses.
+        // Baked alpha on these two opaque rigs spans roughly .75 to 1.
+        // It attenuates the sky more strongly than the warm direct key.
+        float ao = saturate(v.tint.a);
+        float metal = saturate(v.finish.y);
+        float3 sky = lerp(float3(.184,.153,.131), float3(.635,.734,.846), up);
+        float3 keyColor = float3(.782,.706,.610);
+        float3 diffuse = sky * (ao * ao) + keyColor * (saturate((nl + .06) / 1.06) * ao);
+        radiance = base * diffuse * (1.0 - .33 * metal);
+
+        // Brushed spokes, machined fork tubes, painted plastics and rubber
+        // have distinct highlight widths. Softening the lobe also lowers
+        // its peak, so the spokes do not flash white in the chase camera.
+        float variance = dot(normalWidth, normalWidth) / max(dot(v.n, v.n), .0001);
+        float sharpness = rcp(1.0 + .12 * v.finish.x * min(variance, 1.0));
+        float spec = pow(nh, max(4.0, v.finish.x * sharpness)) * sharpness;
+        float3 specTint = lerp(float3(1.0,1.0,1.0), .58 + paint * .72, metal);
+        float3 highlight = float3(1.0,.942,.875) * (spec * saturate(nl * 4.0));
+
+        // Weighted road, horizon and sky reflection. Narrower polished
+        // surfaces pick up the cool horizon, satin finishes stay diffuse.
         float3 reflected = reflect(-eye, n);
-        float band = smoothstep(-.09, .10, reflected.z) * (1.0 - smoothstep(.11, .58, reflected.z));
-        float3 clearSky = float3(.135,.18,.235) * band * v.paint.z;
-        radiance = (radiance + clearSky) * streetLight() * saturate(v.tint.a);
+        float skyMix = smoothstep(-.12,.44,reflected.z);
+        float band = smoothstep(-.10,.12,reflected.z) * (1.0 - smoothstep(.12,.52,reflected.z));
+        float3 environment = lerp(float3(.052,.042,.035), float3(.142,.177,.211), skyMix);
+        environment += float3(.179,.198,.217) * (band * (.25 + .75 * sharpness));
+        float3 reflection = environment * (.33 + 1.36 * metal);
+        float3 edge = lerp(float3(.019,.016,.014), float3(.041,.053,.069), skyMix);
+        radiance += (highlight * ao + reflection * (ao * ao)) * specTint * v.paint.z;
+        radiance += edge * (rim * v.paint.w * ao);
+        radiance = radiance * streetLight() + base * v.finish.z;
         // Compress bright reflections before SDR or PQ encoding so small
         // highlights retain color instead of clipping to a white plate.
         float3 high = max(radiance - .55, 0.0);
         radiance = min(radiance, .55) + high / (1.0 + high * 2.5);
+    } else {
+        // Third-party packs without material IDs keep their original finish.
+        float3 sky = lerp(float3(.24,.20,.18), float3(.72,.82,.95), up);
+        radiance = base * (sky + float3(.66,.58,.51) * saturate(nl))
+            + pow(nh,42.0) * v.paint.z + rim * v.paint.w * float3(.035,.051,.075);
     }
     if (eyeAndWhite.w > 0.0)
         return float4(pq(radiance), 1.0);

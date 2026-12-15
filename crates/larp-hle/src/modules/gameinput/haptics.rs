@@ -38,6 +38,8 @@ use std::sync::Mutex;
 mod cadence;
 #[cfg(any(windows, test))]
 mod chime;
+#[cfg(any(windows, test))]
+mod emoto;
 
 /// The mixer's per-group output step (title offset) and its first 17 bytes
 /// (`push rsi; push rdi; push rbx; sub rsp, 0xa0; mov rsi, [rcx+0x7b0]`, all
@@ -260,6 +262,11 @@ unsafe fn pad_haptics_group(base: usize) -> Option<usize> {
 
 /// In front of the mixer's per-group output step.
 unsafe extern "system" fn output_step(group: usize) -> usize {
+    #[cfg(windows)]
+    if larp_gpu::emoto::enabled() {
+        // SAFETY: only a live output frame, after mixing and before delivery.
+        unsafe { emoto::output(IMAGE.load(Ordering::Relaxed), group) };
+    }
     #[cfg(all(windows, feature = "diagnostics"))]
     // SAFETY: the displaced prologue reads this live group's output object.
     unsafe {

@@ -1,7 +1,7 @@
 //! The two private models appear only in the lab. Saved builds and stock
 //! spawns never request a replacement, including ordinary Sanchez/Manchez.
 use super::*;
-use larp_gpu::emoto::{self, Adjustment, Bike, Mode, Status};
+use larp_gpu::emoto::{self, Adjustment, Bike, Mode, MotorMix, Status};
 
 const BIKES: [Bike; 2] = [Bike::Light, Bike::Ultra];
 const ROWS: usize = 13;
@@ -48,7 +48,7 @@ pub(super) fn list(rows: &mut Vec<RowSpec>) {
 
 pub(super) fn description(at: usize) -> String {
     let Some(bike) = choice(at) else { return String::new() };
-    format!("Fit the {} to your rider. Choose rims, paint and an electric motor tone. The {} supplies handling and engine sound.", bike.label(), name(bike))
+    format!("Fit the {} to your rider. Choose rims, paint and motor sound. The {} supplies handling and suspension.", bike.label(), name(bike))
 }
 
 fn fit_control(row: usize) -> Option<Adjustment> {
@@ -146,8 +146,29 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     s.menu.note = result.err().map(String::from);
 }
 
-fn instructions(row: usize, confirm: bool, mode: Result<Mode,&'static str>) -> &'static str {
+fn motor_help(mix: Option<MotorMix>, solo_available: bool) -> &'static str {
+    match mix {
+        None => "Spawn the bike first. Then choose a sound here before you ride or change it on the move.",
+        Some(_) if !solo_available =>
+            "Whine only is unavailable in this runner. Soft and Strong add an electric tone over the gas engine.",
+        Some(MotorMix::Off) =>
+            "Stock sound. Press Left for Whine only. It mutes all other game audio while you ride.",
+        Some(MotorMix::Soft) =>
+            "A gentle electric tone over the gas engine. Press Right for Strong or Left for stock sound.",
+        Some(MotorMix::Strong) =>
+            "Race whine with the gas engine. Press Right for Whine only. It mutes all other game audio while riding.",
+        Some(MotorMix::Solo) =>
+            "Just the electric motor. Gas, tires, traffic and dialogue go quiet. Press Left for Strong to hear them again.",
+    }
+}
+
+fn instructions(
+    row: usize, confirm: bool, mode: Result<Mode,&'static str>, mix: Option<MotorMix>, solo_available: bool,
+) -> &'static str {
     if confirm {
+        if solo_available && mix == Some(MotorMix::Solo) {
+            return "Whine only mutes all other game audio while riding. {select} starts the trial. {back} lets you change Motor sound.";
+        }
         return "Check the fit. {select} starts a solo ride. A passenger restores the stock bike. {back} keeps fitting. Once aboard, try Vehicle > Bike CVT.";
     }
     match row {
@@ -164,7 +185,7 @@ fn instructions(row: usize, confirm: bool, mode: Result<Mode,&'static str>) -> &
         6 => "Choose a 19-inch or 21-inch front rim. Both fit either rear. Handling stays the same.",
         7 => "Choose a 16-inch or 17-inch rear rim. Both fit either front. Handling stays the same.",
         8 => "Check both tires from the side. Left lowers them if they float. Right lifts them if they sink. Range ±8 cm.",
-        9 => "{select} cycles Off, Soft and Strong. Left from Off for race whine and a lower coast tone. Stock engine stays audible.",
+        9 => motor_help(mix, solo_available),
         10 => "{select} switches between the original paint and Vice Visor’s 80s Signature colors.",
         11 => "Return to the starting fit, rims, paint and sound for this bike. Your saved garage stays unchanged.",
         _ => "Restore the original model and clear the temporary fit. The motorcycle stays in the world.",
@@ -216,6 +237,7 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
 pub(super) fn show(s: &State, bike: Bike) {
     let mode = emoto::mode(bike);
     let live = emoto::status(bike);
+    let solo_available = mode == Ok(Mode::Manual) && emoto::solo_available();
     let confirm = matches!(s.menu.spawn.garage.edit, Some(Edit::RideTrial));
     let mut items = rows(mode, live, confirm);
     let other = other_active(bike);
@@ -232,6 +254,13 @@ pub(super) fn show(s: &State, bike: Bike) {
         Some(v) if !v.trial && !v.stationary => "Park and get off to continue fitting".into(),
         Some(v) if v.occluded => "Model out of view   /   Try a clear side angle".into(),
         Some(v) if !v.drawing => v.waiting.into(),
+        Some(v) if v.trial && solo_available && v.motor_sound == MotorMix::Solo => {
+            if emoto::solo_active() {
+                "Whine only   /   Other game audio muted".into()
+            } else {
+                "Whine only selected   /   Game audio still on".into()
+            }
+        }
         Some(v) if v.trial => format!("{} handling   /   Ride active   /   Vehicle > Bike CVT", name(bike)),
         Some(_) if mode == Ok(Mode::Manual) => "Preview only   /   Confirm Ride trial before mounting".into(),
         _ => "Model drawn   /   Check the fit from both sides".into(),
@@ -243,7 +272,7 @@ pub(super) fn show(s: &State, bike: Bike) {
         (0, None) if other.is_some() => "Go up one row to Restore original, then return here to spawn the other bike.",
         (1..=3 | 6..=8 | 10..=11, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
             "Get off and choose Ride trial → End trial before changing the setup. Keep the parked bike in view.",
-        _ => instructions(row, confirm, mode),
+        _ => instructions(row, confirm, mode, live.map(|v| v.motor_sound), solo_available),
     };
     let visible = items.into_iter().skip(s.menu.top[GARAGE]).take(WINDOW);
     extra_panel(s, bike.label(), ROWS, visible, help, &status);
@@ -330,6 +359,26 @@ mod tests {
         assert_eq!(rows(mode, Some(soft), false)[9].1, "Soft");
         assert_eq!(rows(mode, Some(parked()), false)[10].1, "Original");
         assert_eq!(riding[TRIAL].1, "End trial");
+    }
+
+    #[test]
+    fn whine_only_explains_the_full_mix_before_mounting_and_how_to_restore_it() {
+        let mode = Ok(Mode::Manual);
+        let mix = Some(MotorMix::Solo);
+        let on_bike = Status {
+            trial: true, stationary: false, motor_sound: MotorMix::Solo, ..parked()
+        };
+        let row = &rows(mode, Some(on_bike), false)[9];
+        assert_eq!((row.1.as_str(), row.2), ("Whine only", "adjust"));
+        let warning = instructions(TRIAL, true, mode, mix, true);
+        assert!(warning.contains("all other game audio") && warning.contains("{back}"));
+        for sound in [MotorMix::Off, MotorMix::Strong] {
+            assert!(motor_help(Some(sound), true).contains("all other game audio"));
+        }
+        let active = instructions(9, false, mode, mix, true);
+        assert!(active.contains("dialogue") && active.contains("Left for Strong"));
+        assert!(motor_help(Some(MotorMix::Off), false).contains("unavailable"));
+        assert!(instructions(9, false, Ok(Mode::Aligned), mix, true).contains("fixed"));
     }
 
     #[test]

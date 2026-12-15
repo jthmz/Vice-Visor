@@ -90,6 +90,22 @@ fn ultra_fit_is_specific_to_the_tested_manual_rig_and_survives_reset() {
 }
 
 #[test]
+fn solo_starts_only_on_a_measured_rig_with_an_enabled_output_and_explicit_opt_in() {
+    for measured in [false, true] {
+        for available in [false, true] {
+            for requested in [false, true] {
+                assert_eq!(MotorMix::initial(measured, available, requested) == MotorMix::Solo,
+                    measured && available && requested);
+            }
+        }
+    }
+    assert_eq!(MotorMix::Off.step(-1), MotorMix::Solo);
+    assert_eq!(MotorMix::Solo.step(1), MotorMix::Off);
+    assert_eq!(MotorMix::Strong.step(1), MotorMix::Solo);
+    assert_eq!(MotorMix::Solo.step(-1), MotorMix::Strong);
+}
+
+#[test]
 fn motor_mix_cycles_in_both_directions_without_invalidating_the_ride() {
     let now = Instant::now();
     for bike in [Bike::Light, Bike::Ultra] {
