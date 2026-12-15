@@ -9,7 +9,7 @@ cbuffer Bike : register(b0) {
     float4 normalZ; // contact: opacity, grade, max gap, -2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
     float4 scaleAndMax;
-    float4 jitterAndReverse; // w = optional Ultra bar riser
+    float4 jitterAndReverse; // w = signed grip height adjustment
     float4 meter; // common display-space center and stride, zero for copy-only targets
 };
 
@@ -39,8 +39,17 @@ void fitRim(inout float3 p, inout float3 n, float r) {
     p.yz *= stretch;
 }
 
-void raiseBars(inout float3 p, inout float3 n) {
+void fitBars(inout float3 p, inout float3 n) {
     float lift = jitterAndReverse.w;
+    if (lift < 0.0) {
+        // The Light's switches, levers and grips move as one beyond
+        // 255 mm. Bend the bare bars, leaving the clamps and lamp fixed.
+        float t = saturate((abs(p.x) - .078) / .177);
+        float slope = sign(p.x) * lift * (6.0 / .177) * t * (1.0 - t);
+        n.x -= slope * n.y;
+        p.y += lift * t * t * (3.0 - 2.0 * t);
+        return;
+    }
     // The grips sit 180–220 mm above and 66–106 mm behind the steering
     // pivot. Blend above the crown and fade out toward the headlamp.
     float h = saturate((p.y - .02) / .14);
@@ -59,6 +68,7 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
     uint3 id = (uint3)round(color * 255.0);
     bool signaturePaint = normalZ.w < 4.5;
     float material = 0.0;
+    float position = (p.z - .60 * p.y) / .315;
     float gloss = .056, edge = .37;
     finish = float3(36.0, 0.0, 0.0);
     if (part > 2.5) {
@@ -87,14 +97,26 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
             float rotor = smoothstep(.046,.070,radius) * (1.0 - smoothstep(.120,.141,radius));
             color = lerp(float3(.22,.24,.27), float3(.42,.44,.47), smoothstep(.035,.15,radius));
             color = lerp(color, float3(.55,.56,.57), rotor);
+            // The measured rotor ends at 120.4 mm. Catch the sky
+            // along the slender spoke tips without whitening the hub.
+            float wire = smoothstep(.145,.217,radius);
+            color = lerp(color, float3(.65,.68,.71), wire);
             gloss = .046 + .068 * rotor;
-            edge = .24;
+            edge = .24 + .13 * wire;
             finish.xy = float2(40.0 + 52.0 * rotor,.93);
         } else if (all(id == uint3(102,103,116))) {
             color = float3(.34,.315,.28);
             gloss = .074;
             finish.xy = float2(56.0,.81);
         }
+    } else if (part > 1.5 && all(id == uint3(217,153,71))) {
+        // Anodized stanchions. Darker at the dust seal, with a warm
+        // reflected band that moves with the camera around the tube.
+        color = lerp(float3(.46,.267,.088), float3(.87,.606,.253),
+                     smoothstep(-.31,-.22,p.y));
+        gloss = .255;
+        edge = .43;
+        finish.xy = float2(87.0,.96);
     } else if (part < 1.5 && all(id == uint3(39,37,43))) {
         // A soft suede crown over darker vinyl sides. This uses the unlit
         // local normal so the two finishes stay registered as the bike leans.
@@ -103,6 +125,8 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
         gloss = lerp(.027,.008,suede);
         edge = lerp(.19,.085,suede);
         finish.x = lerp(31.0,8.0,suede);
+        position = (p.z + .16 * abs(p.x)) / .049;
+        material = 4.0;
     } else if (all(id == uint3(17,17,17))) {
         // Soft rubber around the grips and wire runs.
         color = float3(.095,.098,.103);
@@ -139,12 +163,14 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
         finish.x = 73.0;
     } else if (id.r == 255 && id.g == 232 && (id.b == 26 || id.b == 27)) {
         color = signaturePaint ? float3(.135,.765,.76) : float3(.90,.715,.115);
-        material = signaturePaint ? 2.0 : 0.0;
+        // Reserve the fine graphite double cut for the actual fairing.
+        // The harness, light brackets and fork guards use the same yellow.
+        material = signaturePaint ? 2.0 : (part < 1.5 && id.b == 27 ? 3.0 : 0.0);
         gloss = .089;
         finish.x = 73.0;
     }
     // Local coordinates keep both sides registered through steering and lean.
-    return float4((p.z - .60 * p.y) / .315, material, gloss, edge);
+    return float4(position, material, gloss, edge);
 }
 
 Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint : COLOR,
@@ -171,8 +197,8 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     v.paint = float4(0.0, 0.0, .18, 1.0);
     if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, tint.rgb, v.finish);
-    if (jitterAndReverse.w > 0.0)
-        raiseBars(objectPos, n);
+    if (jitterAndReverse.w != 0.0)
+        fitBars(objectPos, n);
     v.clipPos = mul(float4(objectPos, 1.0), toClip);
     // Our D32 is always reverse-Z. Preserve the scene's actual convention
     // separately so the comparison also works with forward-Z guides.
@@ -188,6 +214,20 @@ float3 speedStripes(float3 color, float2 paint, float footprint) {
     // Fade the pattern away before it becomes subpixel noise in motion.
     float aa = clamp(footprint * .5, .001, .06);
     float phase = frac(paint.x);
+    if (paint.y > 3.5) {
+        // Shallow transverse saddle ribs. Fade them to the average value
+        // before the chase camera can turn the grooves into a moire.
+        float groove = 1.0 - smoothstep(.063-aa,.063+aa,abs(phase-.49));
+        float ridge = 1.0 - smoothstep(.072-aa,.072+aa,abs(phase-.645));
+        return color * (1.0 + (.16*ridge - .20*groove) * (1.0-smoothstep(.15,.4,footprint)));
+    }
+    if (paint.y > 2.5) {
+        // One pair on the rear flank, never tiled across the plastics.
+        float2 dist = abs(paint.x - float2(-2.51,-2.34));
+        float2 cut = 1.0 - smoothstep(float2(.066,.021) - aa,float2(.066,.021) + aa,dist);
+        float mask = max(cut.x,cut.y) * (1.0 - smoothstep(.042,.15,footprint));
+        return lerp(color,float3(.102,.114,.14),mask);
+    }
     float3 widths = float3(.122,.064,.024);
     float3 bands = 1.0 - smoothstep(widths - aa, widths + aa, abs(phase - float3(.22,.46,.60)));
     float3 first = paint.y > 1.5 ? float3(.13,.105,.235) : float3(.135,.765,.76);

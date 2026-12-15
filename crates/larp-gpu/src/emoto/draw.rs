@@ -241,8 +241,9 @@ struct Region {
 // Conservative frustum check in homogeneous clip coordinates. Behind-camera
 // geometry alone must never acknowledge a replacement or hide the donor.
 fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
-    // Include the raised controls in the steering part's conservative box.
-    bounds[1][1] += c[9][3];
+    // Keep the entire grip adjustment in the conservative steering box.
+    bounds[0][1] += c[9][3].min(0.);
+    bounds[1][1] += c[9][3].max(0.);
     let mut inside = [false; 6];
     for corner in 0..8 {
         let p = [bounds[corner & 1][0], bounds[(corner >> 1) & 1][1], bounds[(corner >> 2) & 1][2], 1.0];
@@ -393,8 +394,12 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
             c[6][3] = first + i as f32; // body, steering, front, rear
         }
     }
-    if frame.front_in != 0 && frame.bike == super::Bike::Ultra {
-        parts[1][9][3] = 0.065; // steering-local Y lift in metres
+    if frame.front_in != 0 && frame.rear_in != 0 {
+        // Metres in steering space. Each donor has its own rider pose.
+        parts[1][9][3] = match frame.bike {
+            super::Bike::Light => -0.052,
+            super::Bike::Ultra => 0.065,
+        };
     }
     let rig = &frame.asset.rig.parts;
     for (i, inches, radius) in [(2, frame.front_in, rig.front.radius), (3, frame.rear_in, rig.rear.radius)] {
@@ -1008,6 +1013,7 @@ mod tests {
         // Factory paint uses the matched rig's own material response.
         for (i, c) in expected.iter_mut().enumerate() { c[6][3] = 5. + i as f32; }
         // The front keeps its original bead. Only the rear profile changes.
+        expected[1][9][3] = -0.052;
         expected[3][4][3] = -2. * 0.0127;
         expected[3][5][3] = 0.285;
         assert_eq!(encode(&frame), expected);
