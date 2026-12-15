@@ -64,6 +64,14 @@ In the next desktop build, Play checks the installed DLSS and FidelityFX librari
 
 **For normal play, choose Updates → Check for updates.** The top-row button opens this page directly. The check reads the signed release information. If a newer release is available and the installed files are eligible, choose **Install update** or **Cancel**. Close VODKA before installing. If a previous installation was interrupted, choose **Recover files** first.
 
+### Is my VODKA version current?
+
+The next desktop build shows two version numbers. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
+
+For example, Play can run engine 0.7.3 while VODKA lists 0.7.5. Your signed Vice Visor installation can still be current. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
+
+**Advanced** shows the engine in the selected Vice Visor source and the version in a finished test build separately. A changed source folder does not update the last build. The launcher records the built version with the hashes of both new files in `test-engine.txt`. Older or changed pairs can show an unknown version. This file has no effect on the signed Play installation.
+
 **Verified stable** means the installed runner and plugin match the signed receipt. Regular Play checks the signed feed unless updates are paused. Local changes to either file after a signed installation block replacement. Without a signed receipt, Play leaves your local build alone. Back up your files and choose **Updates → Check for updates** to review the first signed installation.
 
 **Local Story / Auto Update** means this PC has explicitly enrolled a tested local runner and plugin for regular Play. The controller shortcut, regular mods and story saves all use that button. Studio keeps its own editor and save folder. The dashboard hides the duplicate preview action while this enrollment is active.

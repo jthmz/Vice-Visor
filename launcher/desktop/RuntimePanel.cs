@@ -138,15 +138,9 @@ namespace ViceVisorMods
     internal sealed class SourceChoice
     {
         internal string Folder,Commit,Result;
-        internal Version Engine;
-        internal bool NeedsBuild { get { return String.IsNullOrEmpty(Result); } }
-
-        private static Version Parse(string value)
-        {
-            Version v;
-            return Version.TryParse(value,out v) && v.Build>=0 && v.Revision<0 &&
-                v.ToString()==value && value.Length<=16 ? v : null;
-        }
+        internal Version Engine,BuiltEngine;
+        internal bool NeedsBuild { get { return String.IsNullOrEmpty(Result) ||
+            (BuiltEngine!=null && Engine!=null && BuiltEngine!=Engine); } }
 
         private static string[] Lines(string file,int limit)
         {
@@ -169,10 +163,15 @@ namespace ViceVisorMods
         // authorization to replace files, or a reason to skip an update check.
         internal static Version ActiveEngine(string home,string runner)
         {
+            return ReadEngine(Path.Combine(home,"engine-version.txt"),runner);
+        }
+
+        private static Version ReadEngine(string marker,string runner)
+        {
             try {
-                string[] lines=Lines(Path.Combine(home,"engine-version.txt"),256);
+                string[] lines=Lines(marker,256);
                 if(lines.Length!=3) return null;
-                Version engine=Parse(lines[0]);
+                Version engine=SourceBuild.ParseEngine(lines[0]);
                 if(engine!=null && Matches(runner,lines[1],134217728) &&
                     Matches(Path.Combine(Path.GetDirectoryName(runner),@"mods\ViceVisor.asi"),lines[2],33554432))
                     return engine;
@@ -181,24 +180,16 @@ namespace ViceVisorMods
             return null;
         }
 
-        // Cargo's workspace version and the VODKA engine version are distinct.
-        internal static Version SourceEngine(string folder)
+        internal void SetResult(string result)
         {
-            bool package=false;
-            foreach(string line in Lines(Path.Combine(folder,@"apps\larp\Cargo.toml"),65536))
-            {
-                if(line.TrimStart().StartsWith("[")) package=line.Trim()=="[package]";
-                if(!package) continue;
-                Match match=Regex.Match(line,"^\\s*version\\s*=\\s*\"([0-9.]+)\"\\s*(?:#.*)?$");
-                if(match.Success) return Parse(match.Groups[1].Value);
-            }
-            return null;
+            Result=result;
+            BuiltEngine=ReadEngine(Path.Combine(result,SourceBuild.BuildStamp),Path.Combine(result,"vodka.exe"));
         }
 
         internal static SourceChoice From(string folder,string commit=null)
         {
             SourceBuild.Validate(folder);
-            return new SourceChoice { Folder=folder,Commit=commit,Engine=SourceEngine(folder) };
+            return new SourceChoice { Folder=folder,Commit=commit,Engine=SourceBuild.SourceEngine(folder) };
         }
 
         internal static SourceChoice Load(string home)
@@ -218,7 +209,7 @@ namespace ViceVisorMods
                 string result=Path.Combine(home,"builds",lines[2]);
                 SourceBuild.CheckPath(result);
                 if(File.Exists(Path.Combine(result,"vodka.exe")) && File.Exists(Path.Combine(result,@"mods\ViceVisor.asi")))
-                    choice.Result=result;
+                    choice.SetResult(result);
             }
             return choice;
         }
@@ -253,7 +244,7 @@ namespace ViceVisorMods
         private readonly Tile[] vendors=new Tile[LarpCity.Vendors.Length];
         private int cityVendor=-1;
         private bool showCity;
-        private readonly Tile update,play,advanced,choose,source,build,output;
+        private readonly Tile update,play,advanced,choose,source,build,output,vodkaCheck,vodkaNotes;
         private readonly Tile[] actions=new Tile[RuntimeFiles.Catalog.Length];
         private readonly Label note;
         private readonly TextBox activity;
@@ -265,6 +256,8 @@ namespace ViceVisorMods
         private readonly bool preview;
         private string installed="Could not verify installed pair";
         private Version activeEngine;
+        private Version upstreamEngine;
+        private bool checkingVodka,vodkaUnavailable;
         private SourceChoice choice;
 
         internal RuntimePanel(string directory,RuntimeFiles.Row[] sample=null,bool samplePaused=false)
@@ -348,7 +341,16 @@ namespace ViceVisorMods
             play.BackColor=advanced.BackColor=Coast.Card;
             source=Add("Update source",50,359,190,43,Style.Normal,FetchSource);
             source.Glyph="\uE896";
-            hints.SetToolTip(source,"Download a separate snapshot of Vice Visor main. No files are built or installed.");
+            hints.SetToolTip(source,"Download Vice Visor main for a test build. Its VODKA version may differ from the upstream release.");
+            vodkaCheck=Add("Check VODKA",473,362,149,41,Style.Normal,CheckVodka);
+            vodkaCheck.Glyph="\uE72C";
+            vodkaNotes=Add("Release notes",633,362,151,41,Style.Normal,delegate {
+                if(upstreamEngine!=null) Open(VodkaRelease.Notes(upstreamEngine));
+            });
+            vodkaNotes.Glyph="\uE8A7";
+            vodkaCheck.BackColor=vodkaNotes.BackColor=Coast.Card;
+            hints.SetToolTip(vodkaCheck,"Check the latest stable VODKA version on GitHub. This never changes your files.");
+            hints.SetToolTip(vodkaNotes,"Open the official VODKA release notes in your browser.");
             choose=Add("Choose folder",251,359,175,43,Style.Normal,Choose);
             choose.Glyph="\uE8B7";
             hints.SetToolTip(choose,"Use a local Vice Visor source folder for this session.");
@@ -395,6 +397,7 @@ namespace ViceVisorMods
             }
             if(!second) Report(FileHint(rows));
             ControlsState();
+            if(second && !paused && upstreamEngine==null && !vodkaUnavailable) CheckVodka();
         }
 
         private void ControlsState()
@@ -408,6 +411,13 @@ namespace ViceVisorMods
             cityFolder.Visible=cityRelease.Visible=showCity;
             cityFolder.Enabled=!busy && Directory.Exists(LarpCity.Root(home));
             update.Visible=play.Visible=advanced.Visible=showUpdates;
+            vodkaCheck.Visible=vodkaNotes.Visible=showUpdates && !showAdvanced;
+            vodkaCheck.Enabled=!busy && !checkingVodka;
+            vodkaNotes.Enabled=!busy && !checkingVodka && upstreamEngine!=null;
+            vodkaCheck.Text=checkingVodka ? "Checking…" : "Check VODKA";
+            vodkaCheck.AccessibleDescription=VodkaStatus();
+            vodkaNotes.AccessibleDescription=upstreamEngine==null ? "Check VODKA first." :
+                "Read the official VODKA "+upstreamEngine+" release notes on GitHub.";
             choose.Visible=source.Visible=build.Visible=output.Visible=showUpdates && showAdvanced;
             advanced.Text=showAdvanced ? "Hide advanced" : "Advanced";
             advanced.Glyph=showAdvanced ? "\uE70E" : "\uE70D";
@@ -426,7 +436,7 @@ namespace ViceVisorMods
             update.Text=canRecover ? "Recover files" : paused ? "Updates paused" : "Check for updates";
             update.AccessibleDescription=installed+". "+AutoLabel+". "+checkSummary;
             hints.SetToolTip(update,canRecover ? "Restore the previous installation." :
-                "Verify a signed stable release. Installation requires confirmation.");
+                "Check VODKA and signed Vice Visor releases. Only signed Vice Visor updates can be installed here.");
             build.Enabled=!busy && choice!=null;
             build.AccessibleDescription=choice==null ? "Choose a folder or update source first." :
                 (choice.NeedsBuild ? "Ready to build. " : "Build again. ")+choice.Folder;
@@ -650,11 +660,59 @@ namespace ViceVisorMods
                  installed=="Local story build" || installed=="No signed receipt");
         }
 
+        internal static string CompareVodka(Version playVersion,Version latest)
+        {
+            if(playVersion==null) return "VODKA "+latest+" on GitHub   /   Play version unknown";
+            if(latest>playVersion) return "VODKA "+latest+" on GitHub   /   Play "+playVersion;
+            if(latest<playVersion) return "Play "+playVersion+" is ahead of VODKA "+latest;
+            return "Play matches VODKA "+latest;
+        }
+
+        private string VodkaStatus()
+        {
+            if(checkingVodka) return "Checking the latest stable VODKA release…";
+            if(vodkaUnavailable) return "VODKA check failed. Try again later.";
+            if(upstreamEngine==null) return "Check the official VODKA release separately.";
+            return CompareVodka(activeEngine,upstreamEngine);
+        }
+
+        // Do not block Play, the local scan or signed recovery on GitHub's
+        // public API. This worker never reads or writes the signed receipt.
+        private void CheckVodka()
+        {
+            if(preview || checkingVodka) return;
+            checkingVodka=true;
+            vodkaUnavailable=false;
+            upstreamEngine=null;
+            ControlsState();
+            var worker=new BackgroundWorker();
+            worker.DoWork+=delegate(object sender,DoWorkEventArgs e) { e.Result=VodkaRelease.Latest(); };
+            worker.RunWorkerCompleted+=delegate(object sender,RunWorkerCompletedEventArgs e) {
+                try
+                {
+                    if(IsDisposed || Disposing) return;
+                    checkingVodka=false;
+                    vodkaUnavailable=e.Error!=null;
+                    if(vodkaUnavailable) Log("VODKA release check failed. "+e.Error.Message);
+                    else
+                    {
+                        upstreamEngine=(Version)e.Result;
+                        Log("Latest stable VODKA on GitHub is "+upstreamEngine+
+                            ". Regular Play gets engine changes through signed Vice Visor releases.");
+                    }
+                    ControlsState();
+                }
+                finally { worker.Dispose(); }
+            };
+            worker.RunWorkerAsync();
+        }
+
         private void CheckUpdates()
         {
             if(installed=="Recovery pending") { UpdatePair(true); return; }
+            CheckVodka();
             checkSummary=null;
-            Run("Checking signed releases for VODKA and Vice Visor…",delegate(Action<string> progress) {
+            Run("Checking signed Vice Visor releases for regular Play…",delegate(Action<string> progress) {
                 string exe=RuntimeFiles.Runner(home);
                 var updater=Updates.ForDesktop(Path.GetDirectoryName(exe),home,Playing);
                 RefreshActive(updater,exe);
@@ -724,8 +782,14 @@ namespace ViceVisorMods
                 "This source has already been built. Open builds to find your copy.");
             if(choice.Engine==null)
                 Log("This source does not list its VODKA version. Choose folder to use a known local checkout.");
-            else if(activeEngine!=null && choice.Engine<activeEngine)
-                Log("This source is older than your active VODKA "+activeEngine+". Building it won’t downgrade your game.");
+            else
+            {
+                Log("Selected Vice Visor source uses VODKA "+choice.Engine+".");
+                if(activeEngine!=null && choice.Engine<activeEngine)
+                    Log("This source is older than your active VODKA "+activeEngine+". Building it won’t downgrade your game.");
+                if(upstreamEngine!=null && choice.Engine<upstreamEngine)
+                    Log("This snapshot does not include VODKA "+upstreamEngine+". Building it keeps the source version.");
+            }
         }
 
         private void FetchSource()
@@ -767,10 +831,11 @@ namespace ViceVisorMods
             Run("Starting a separate build…",delegate(Action<string> progress) {
                 return Idle(delegate {
                     string result=SourceBuild.Build(selected.Folder,home,progress);
-                    Invoke((Action)delegate { selected.Result=result; });
+                    Invoke((Action)delegate { selected.SetResult(result); });
                     try { selected.Save(home); }
                     catch(Exception ex) { progress("Could not remember this build. "+ex.Message); }
-                    return "Build complete. Your installed files are unchanged.\r\n"+result;
+                    return "Test build complete"+(selected.BuiltEngine==null ? "" : " on VODKA "+selected.BuiltEngine)+
+                        ". Regular Play is unchanged.\r\n"+result;
                 },false);
             });
         }
@@ -965,27 +1030,31 @@ namespace ViceVisorMods
             string copy=installed=="Could not verify installed pair" ? "The active VODKA and plugin files could not be verified." :
                 managed ? "Play uses its own VODKA copy. Building in Americas Launcher won’t update this copy." :
                 "Play shares VODKA with Americas Launcher. Rebuilding there can change the installed files.";
-            string policy=AutoEnabled ? "Play also checks for signed updates. If offline, it uses your installed version." :
-                "Play uses the installed version. New features arrive with a signed Vice Visor release.";
             Coast.Label(g,title,91,252,21,Coast.Light);
-            Coast.Label(g,next,51,290,16,Coast.Mint,"Segoe UI");
-            Coast.Label(g,copy,51,320,15,Coast.Light,"Segoe UI");
-            Coast.Label(g,policy,51,347,15,Coast.Soft,"Segoe UI");
-            Coast.Label(g,"Your game data and saves stay in place. This updates regular Play only.",51,375,15,Coast.Soft,"Segoe UI");
+            Coast.Label(g,next,51,286,16,Coast.Mint,"Segoe UI");
+            Coast.Label(g,copy,51,313,15,Coast.Light,"Segoe UI");
+            using(var edge=new Pen(Coast.Line)) g.DrawLine(edge,51,346,783,346);
+            bool newer=activeEngine!=null && upstreamEngine!=null && upstreamEngine>activeEngine;
+            Coast.Label(g,VodkaStatus(),51,359,15,vodkaUnavailable || newer ? Coast.Peach : Coast.Mint);
+            Coast.Label(g,"Play gets VODKA through signed Vice Visor updates.",51,384,14,Coast.Soft,"Segoe UI");
         }
 
         private void DrawAdvanced(Graphics g)
         {
             Coast.Label(g,"Advanced   /   Build a test copy",91,252,22,Coast.Light);
-            Coast.Label(g,"Developer tools. Play keeps using your installed version.",51,290,16,Coast.Soft,"Segoe UI");
+            string headline=upstreamEngine==null ? "Separate test copy. Regular Play stays unchanged." :
+                "Latest VODKA "+upstreamEngine+" on GitHub. This builds the selected Vice Visor source only.";
+            Coast.Label(g,headline,51,290,16,Coast.Soft,"Segoe UI");
             string label="Download Vice Visor source or choose a local folder.";
             if(choice!=null)
             {
                 label=choice.Commit==null ? "Local folder" : "Vice Visor main   /   "+choice.Commit.Substring(0,7);
                 if(choice.Engine!=null) label+="   /   VODKA "+choice.Engine;
                 else label+="   /   Engine version unknown";
-                bool older=activeEngine!=null && choice.Engine!=null && choice.Engine<activeEngine;
-                if(older) label+="   /   Older engine";
+                bool older=choice.Engine!=null && ((activeEngine!=null && choice.Engine<activeEngine) ||
+                    (upstreamEngine!=null && choice.Engine<upstreamEngine));
+                if(choice.Result!=null) label+="   /   Built "+(choice.BuiltEngine==null ? "unknown" : choice.BuiltEngine.ToString());
+                else if(older) label+="   /   Older engine";
                 Color color=choice.NeedsBuild ? Coast.C(0xFFDD55) : Coast.Mint;
                 using(var dot=new SolidBrush(color)) g.FillEllipse(dot,631,265,10,10);
                 Coast.Label(g,choice.NeedsBuild ? "Ready to build" : "Copy built",650,258,16,color);

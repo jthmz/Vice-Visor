@@ -12,6 +12,51 @@ using System.Web.Script.Serialization;
 
 namespace ViceVisorMods
 {
+    // The VODKA project and Vice Visor publish on independent schedules.
+    // This is advisory metadata only. No asset URLs or executable paths
+    // from this feed can enter the signed updater or the source builder.
+    internal static class VodkaRelease
+    {
+        private const string Api="https://api.github.com/repos/skuza-oss/vodka/releases/latest";
+        private const string Tags="https://github.com/skuza-oss/vodka/releases/tag/v";
+        private const int Limit=256*1024;
+
+        internal static string Notes(Version version)
+        {
+            if(version==null || version.Build<0 || version.Revision>=0) throw new ArgumentException("Invalid VODKA version.");
+            return Tags+version;
+        }
+
+        // Use the designated stable release, never a development branch,
+        // the highest tag or a prerelease. Only accept canonical vX.Y.Z.
+        internal static Version Latest(Func<string,int,byte[]> fetch=null)
+        {
+            if(fetch==null) fetch=SourceFetch.Fetch;
+            byte[] bytes=fetch(Api,Limit);
+            if(bytes==null || bytes.Length==0 || bytes.Length>Limit)
+                throw new InvalidDataException("Invalid VODKA release response.");
+            var json=new JavaScriptSerializer { MaxJsonLength=Limit,RecursionLimit=12 };
+            try
+            {
+                var release=json.DeserializeObject(new UTF8Encoding(false,true).GetString(bytes)) as Dictionary<string,object>;
+                object draft,preview,tag,url;
+                if(release!=null && release.TryGetValue("draft",out draft) && Object.Equals(draft,false) &&
+                    release.TryGetValue("prerelease",out preview) && Object.Equals(preview,false) &&
+                    release.TryGetValue("tag_name",out tag) && release.TryGetValue("html_url",out url))
+                {
+                    string name=tag as string;
+                    Version v;
+                    if(name!=null && name.Length<=17 && name.StartsWith("v",StringComparison.Ordinal) &&
+                        Version.TryParse(name.Substring(1),out v) && v.Build>=0 && v.Revision<0 &&
+                        "v"+v==name && url as string==Notes(v)) return v;
+                }
+            }
+            catch(ArgumentException ex) { throw new InvalidDataException("Invalid VODKA release response.",ex); }
+            catch(InvalidOperationException ex) { throw new InvalidDataException("Invalid VODKA release response.",ex); }
+            throw new InvalidDataException("GitHub did not return a stable VODKA release.");
+        }
+    }
+
     // A source snapshot is not a signed install. Resolve main once, then pin
     // the ZIP and its root to that exact commit. Download never runs any code.
     internal static class SourceFetch
@@ -21,18 +66,20 @@ namespace ViceVisorMods
         private const int MaxRef=16384, MaxZip=64*1024*1024, MaxFiles=8192;
         private const long MaxFile=32*1024*1024, MaxTotal=384*1024*1024;
 
-        private static byte[] Fetch(string url,int limit)
+        internal static byte[] Fetch(string url,int limit)
         {
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             using(var client=new HttpClient(new HttpClientHandler { AllowAutoRedirect=false,UseCookies=false }))
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("ViceVisor-Desktop/1.0");
                 client.MaxResponseContentBufferSize=limit;
-                client.Timeout=TimeSpan.FromSeconds(limit==MaxRef ? 15 : 150);
+                client.Timeout=TimeSpan.FromSeconds(limit==MaxZip ? 150 : 15);
+                if(limit!=MaxZip)
+                    client.DefaultRequestHeaders.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue { NoCache=true };
                 using(var response=client.GetAsync(url).GetAwaiter().GetResult())
                 {
                     if(response.StatusCode!=HttpStatusCode.OK)
-                        throw new IOException("GitHub could not supply the source (HTTP "+(int)response.StatusCode+"). Try again later.");
+                        throw new IOException("GitHub did not return the requested data (HTTP "+(int)response.StatusCode+"). Try again later.");
                     return response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
                 }
             }
@@ -217,6 +264,56 @@ namespace ViceVisorMods
                 @"crates\larp-hle\src\settings\visor.rs",@"plugins\vice-visor\plugin.cpp",
                 @"shaders\replace\README.md",@"third-party\libdeflate-1.27\libdeflate.h"})
                 Require(root,name);
+        }
+
+        internal static Version ParseEngine(string value)
+        {
+            Version v;
+            return Version.TryParse(value,out v) && v.Build>=0 && v.Revision<0 &&
+                v.ToString()==value && value.Length<=16 ? v : null;
+        }
+
+        // Read the engine package, never the workspace or a dependency.
+        internal static Version SourceEngine(string folder)
+        {
+            string file=Path.Combine(folder,@"apps\larp\Cargo.toml");
+            CheckPath(file);
+            var info=new FileInfo(file);
+            if(!info.Exists || info.Length>65536) return null;
+            bool package=false;
+            foreach(string line in File.ReadLines(file))
+            {
+                if(line.TrimStart().StartsWith("[")) package=line.Trim()=="[package]";
+                if(!package) continue;
+                Match match=Regex.Match(line,"^\\s*version\\s*=\\s*\"([0-9.]+)\"\\s*(?:#.*)?$");
+                if(match.Success) return ParseEngine(match.Groups[1].Value);
+            }
+            return null;
+        }
+
+        // Keep a distinct, informational label in the separate output. It
+        // must never double as the installed Play stamp or a signed receipt.
+        internal const string BuildStamp="test-engine.txt";
+        private static string Digest(string path)
+        {
+            CheckPath(path);
+            using(var s=File.OpenRead(path))
+            using(var sha=SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","");
+        }
+
+        private static void StampBuild(string pair,Version engine)
+        {
+            if(engine==null) return;
+            string runner=Digest(Path.Combine(pair,"vodka.exe"));
+            string plugin=Digest(Path.Combine(pair,@"mods\ViceVisor.asi"));
+            using(var writer=new StreamWriter(new FileStream(Path.Combine(pair,BuildStamp),
+                FileMode.CreateNew,FileAccess.Write,FileShare.None)))
+            {
+                writer.WriteLine(engine);
+                writer.WriteLine(runner);
+                writer.WriteLine(plugin);
+            }
         }
 
         private static string CacheId(string path)
@@ -473,6 +570,7 @@ namespace ViceVisorMods
                             }
                             foreach(string folder in Folders)
                                 CopyTree(Path.Combine(source,folder),Path.Combine(work,folder));
+                            Version engine=SourceEngine(work);
                             string args="build --locked --release -p larp --bin vodka";
                             if(progress!=null) progress("Building the Windows runner. See "+logPath);
                             log.WriteLine(cargo+" "+args);
@@ -494,6 +592,7 @@ namespace ViceVisorMods
                             using(var stream=new BuildLog(log,progress))
                                 run(Command(ps,args,work,cache,cargo,source),stream);
                             CheckBinary(Path.Combine(mods,"ViceVisor.asi"),true);
+                            StampBuild(pair,engine);
                             Directory.Move(pair,result);
                             log.WriteLine("Built "+result);
                         }

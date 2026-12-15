@@ -415,12 +415,21 @@ internal static class HomeTests
         File.WriteAllText(plugin,"test plugin");
         loaded.Result=result;
         loaded.Save(home);
-        Check(!SourceChoice.Load(home).NeedsBuild,"completed test build is remembered");
+        Check(!SourceChoice.Load(home).NeedsBuild && SourceChoice.Load(home).BuiltEngine==null,
+            "an unstamped legacy copy remains available without guessing its version");
+        File.WriteAllLines(Path.Combine(result,SourceBuild.BuildStamp),new[]{"0.7.3",Digest(runner),Digest(plugin)});
+        Check(SourceChoice.Load(home).BuiltEngine==new Version(0,7,3) &&
+            SourceChoice.ActiveEngine(result,runner)==null,"test label cannot stand in for a Play label");
+        File.WriteAllText(manifest,"[package]\nversion = \"0.7.5\"\n");
+        var changed=SourceChoice.Load(home);
+        Check(changed.NeedsBuild && changed.BuiltEngine==new Version(0,7,3) &&
+            changed.Engine==new Version(0,7,5),"a newer source cannot relabel an older test binary");
         string marker=Path.Combine(home,"engine-version.txt");
         File.WriteAllLines(marker,new[]{"0.7.3",Digest(runner),Digest(plugin)});
         Check(SourceChoice.ActiveEngine(home,runner).ToString()=="0.7.3","active version checks both hashes");
         File.WriteAllText(plugin,"different");
         Check(SourceChoice.ActiveEngine(home,runner)==null,"stale plugin fingerprint");
+        Check(SourceChoice.Load(home).BuiltEngine==null,"changed test plugin invalidates the build version");
         File.WriteAllText(plugin,"test plugin");
         File.WriteAllText(runner,"different");
         Check(SourceChoice.ActiveEngine(home,runner)==null,"stale runner fingerprint");
@@ -433,6 +442,15 @@ internal static class HomeTests
         File.WriteAllLines(Path.Combine(home,@"sources\selection.txt"),new[]{sha,@"..\other",""});
         Check(SourceChoice.Load(home)==null,"private source selection cannot escape its folder");
         const string verified="Verified stable 0.3.1",available="Available 0.3.2 from GitHub.";
+        var stable=new Version(0,7,5);
+        string advisory=RuntimePanel.CompareVodka(new Version(0,7,3),stable);
+        Check(advisory.Contains("0.7.5 on GitHub") && advisory.Contains("Play 0.7.3") &&
+            !RuntimePanel.CanOffer(advisory,verified,false,false),
+            "An upstream VODKA release is never a signed Vice Visor update");
+        Check(RuntimePanel.CompareVodka(stable,stable).Contains("matches") &&
+            RuntimePanel.CompareVodka(new Version(0,7,10),stable).Contains("ahead") &&
+            RuntimePanel.CompareVodka(null,stable).Contains("unknown"),
+            "No downgrade or false 'current' claim for an unidentified Play engine");
         Check(RuntimePanel.CanOffer(available,verified,false,false),"signed release eligible");
         Check(!RuntimePanel.CanOffer("Current version 0.3.1.",verified,false,false) &&
               !RuntimePanel.CanOffer(available,verified,false,true) &&
@@ -748,6 +766,9 @@ internal static class HomeTests
                         "uninstalled community edition cannot accidentally launch either game");
                 }
                 Check((VisibleTile(window,"Check for updates")!=null)==(i==1 || i==2),"update action visibility");
+                Check((VisibleTile(window,"Check VODKA")!=null)==(i==1) &&
+                    (VisibleTile(window,"Release notes")!=null)==(i==1),"VODKA actions belong to the updates guide");
+                if(i==1) Check(!VisibleTile(window,"Release notes").Enabled,"no link before a verified upstream response");
                 foreach(string text in new[]{"Update source","Choose folder","Build","Open builds"})
                     Check((VisibleTile(window,text)!=null)==(i==2),"advanced build action visibility "+text);
                 if(i==2) Check(VisibleTile(window,"Build").Enabled,"build uses the selected source");
@@ -760,7 +781,7 @@ internal static class HomeTests
                     foreach(Control b in window.Controls)
                         Check(!b.Visible || a==b || !a.Bounds.IntersectsWith(b.Bounds),"runtime controls overlap");
                 }
-                Check(visible==(i==0 ? 8+catalog.Length : i==1 ? 7 : i==2 ? 11 : 9),"runtime page controls");
+                Check(visible==(i==0 ? 8+catalog.Length : i==1 ? 9 : i==2 ? 11 : 9),"runtime page controls");
                 if(args.Length==0) continue;
                 using(var image=new Bitmap(window.Width,window.Height))
                 {
@@ -803,6 +824,7 @@ internal static class HomeTests
             Check(VisibleTile(window,"Install all missing").Enabled,"extras included on request");
             VisibleTile(window,"Updates").PerformClick();
             Check(!VisibleTile(window,"Updates paused").Enabled,"paused updates cannot install");
+            Check(VisibleTile(window,"Check VODKA").Enabled,"paused players can explicitly check the upstream version");
         }
         Console.WriteLine("Dashboard, Vice Life guide, update and build controls, source selection, engine labels and runtime checks passed.");
         return 0;

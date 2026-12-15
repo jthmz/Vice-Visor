@@ -75,6 +75,33 @@ internal static class SourceBuildTests
 
     private static void FetchChecks(string home)
     {
+        const string stable="{\"tag_name\":\"v0.7.5\",\"prerelease\":false,\"draft\":false,"+
+            "\"html_url\":\"https://github.com/skuza-oss/vodka/releases/tag/v0.7.5\","+
+            "\"assets\":[{\"browser_download_url\":\"https://example.invalid/ignored.exe\"}]}";
+        int requests=0;
+        Version upstream=VodkaRelease.Latest(delegate(string url,int max) {
+            requests++;
+            Check(url=="https://api.github.com/repos/skuza-oss/vodka/releases/latest" && max<=262144,
+                "Official stable VODKA endpoint only");
+            return Encoding.UTF8.GetBytes(stable);
+        });
+        Check(upstream==new Version(0,7,5) && requests==1 &&
+            VodkaRelease.Notes(upstream)=="https://github.com/skuza-oss/vodka/releases/tag/v0.7.5",
+            "Resolve VODKA release metadata only, never a package or installer");
+        foreach(string bad in new[]{"{}",stable.Replace("skuza-oss","other"),
+            stable.Replace("\"draft\":false","\"draft\":true"),
+            stable.Replace("\"prerelease\":false","\"prerelease\":true"),
+            stable.Replace("\"prerelease\":false","\"prerelease\":\"false\""),
+            stable.Replace("\"prerelease\":false,",""),stable.Replace("v0.7.5","0.7.5"),
+            stable.Replace("v0.7.5","v0.7.5-rc1"),stable.Replace("v0.7.5","v00.7.5"),
+            stable.Replace("v0.7.5","v0.7.5.1"),stable.Replace("v0.7.5","v0.7"),
+            stable.Replace("v0.7.5","v0.7.5/other"),stable.Replace("tag/v0.7.5","tag/v0.7.4")})
+            Fails(delegate { VodkaRelease.Latest(delegate { return Encoding.UTF8.GetBytes(bad); }); });
+        Fails(delegate { VodkaRelease.Latest(delegate { return new byte[262145]; }); });
+        Fails(delegate { VodkaRelease.Latest(delegate { throw new IOException("offline"); }); });
+        Check(VodkaRelease.Latest(delegate { return Encoding.UTF8.GetBytes(stable.Replace("0.7.5","0.7.10")); })
+            >upstream,"VODKA version comparisons are numeric");
+
         string json="{\"ref\":\"refs/heads/main\",\"object\":{\"type\":\"commit\",\"sha\":\""+Commit+"\"}}";
         string head=SourceFetch.Latest(delegate(string url,int max) {
             Check(url=="https://api.github.com/repos/jthmz/Vice-Visor/git/ref/heads/main" && max<=65536,
@@ -159,6 +186,8 @@ internal static class SourceBuildTests
             Fails(delegate { SourceBuild.Build(source,home,null); });
             Check(!Directory.Exists(builds),"Invalid selection must not write to home");
             foreach(string file in Inputs) Put(source,file);
+            string manifest=Path.Combine(source,@"apps\larp\Cargo.toml");
+            File.WriteAllText(manifest,"[package]\nversion = \"0.7.3\"\n[dependencies]\nversion = \"0.0.1\"\n");
             foreach(string suffix in Sidecars) Put(source,@"shaders\replace\fixture."+suffix);
             SourceBuild.Validate(source);
             Fails(delegate { SourceBuild.Build(source,source,null); });
@@ -219,8 +248,13 @@ internal static class SourceBuildTests
             var live=new StringBuilder();
             Action<string> report=delegate(string s){progress++; live.AppendLine(s);};
             string a=SourceBuild.Build(source,home,report,fake);
+            File.WriteAllText(manifest,"[package]\nversion = \"0.7.5\"\n");
             Environment.SetEnvironmentVariable("CARGO_BUILD_JOBS","1");
             string b=SourceBuild.Build(source,home,null,fake);
+            string[] stamp=File.ReadAllLines(Path.Combine(a,SourceBuild.BuildStamp));
+            Check(stamp.Length==3 && stamp[0]=="0.7.3" && stamp[1].Length==64 && stamp[2].Length==64 &&
+                File.ReadAllLines(Path.Combine(b,SourceBuild.BuildStamp))[0]=="0.7.5" &&
+                !File.Exists(Path.Combine(a,"engine-version.txt")),"Separate labeled test builds preserve their own engine versions");
             Check(a!=b && calls==4 && progress>=2,"Unique outputs and progress");
             Check(live.ToString().Contains("fixture runner") && live.ToString().Contains("fixture plugin"),"Live build output");
             foreach(string suffix in Sidecars)
