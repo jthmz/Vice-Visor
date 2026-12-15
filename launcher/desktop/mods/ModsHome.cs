@@ -13,8 +13,8 @@ namespace ViceVisorMods
         private const int W=Coast.Width,H=574;
         private readonly ModStore store;
         private readonly bool preview;
-        private readonly string backups;
-        private readonly Tile backupTile,folderTile;
+        private readonly string backups,hideCharacter;
+        private readonly Tile backupTile,folderTile,characterTile,photosTile,visibility,uninstall,americas;
         private readonly Bitmap panorama=Coast.Panorama(false);
         private readonly Opening opening;
         private bool playing;
@@ -24,6 +24,7 @@ namespace ViceVisorMods
             store=storage;
             preview=fixture;
             backups=Path.Combine(store.Home,"backups");
+            hideCharacter=Path.Combine(store.Home,"hide-character-mod");
             Text="Vice Visor Mods";
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition=FormStartPosition.CenterScreen;
@@ -40,12 +41,31 @@ namespace ViceVisorMods
                 AutoScrollMinSize=new Size(W,H);
                 Size=new Size(Math.Min(Width+20,area.Width),Math.Min(Height+20,area.Height));
             }
-            Category(0,"Characters","Choose who you play as",Coast.Mint,Characters);
-            Category(1,"Outfit gallery","Browse three albums",Coast.Pink,Photos);
+            characterTile=Category(0,"Characters","Choose who you play as",Coast.Mint,delegate { Characters(false); });
+            photosTile=Category(1,"Outfit gallery","Browse three albums",Coast.Pink,Photos);
             backupTile=Category(2,"Backups","Find your restore copies",Coast.C(0xC0A4FF),
                 delegate { Manager.OpenFolder(backups); });
             folderTile=Category(3,"Mods folder","Open in File Explorer",Coast.Peach,
                 delegate { Manager.OpenFolder(store.Mods); });
+            uninstall=new Tile("Uninstall…",460,12,139,38,Style.Danger,
+                delegate { TryOpen(delegate { Characters(true); }); }) {
+                BackColor=Coast.Ink, AccessibleName="Review character mod removal",
+                AccessibleDescription="Open Characters at Uninstall. Review the save restoration steps before confirming."
+            };
+            visibility=new Tile("Hide character mod",611,12,216,38,Style.Option,
+                delegate { TryOpen(ToggleCharacter); }) { BackColor=Coast.Ink };
+            americas=new Tile("Americas Launcher mod…",239,190,246,42,Style.Normal,
+                delegate { TryOpen(delegate {
+                    var other=store.ExistingAmericas();
+                    if(other==null) { RefreshState(); return; }
+                    Characters(false,other);
+                }); }) {
+                BackColor=Coast.Ink, AccessibleName="Manage the Americas Launcher character mod",
+                AccessibleDescription="Change or remove the existing swap in Americas Launcher. Regular Play stays separate."
+            };
+            Controls.Add(americas);
+            Controls.Add(uninstall);
+            Controls.Add(visibility);
             Controls.Add(new Tile("Buy Joe a coffee",840,12,173,38,Style.Coffee,
                 delegate { TryOpen(delegate { Manager.Browse(Manager.CoffeeLink); }); }) { BackColor=Coast.Ink });
             RefreshState();
@@ -65,10 +85,42 @@ namespace ViceVisorMods
 
         private void RefreshState()
         {
-            playing=store.Scan().Playing;
+            var current=store.Scan();
+            playing=current.Playing;
+            bool hidden=File.Exists(hideCharacter);
+            visibility.Text=hidden ? "Show character mod" : "Hide character mod";
+            visibility.AccessibleName=visibility.Text;
+            visibility.AccessibleDescription="Changes only the visible categories and albums. No mods or saved files change.";
+            visibility.Selected=hidden;
+            characterTile.Visible=!hidden;
+            americas.Visible=!hidden && store.ExistingAmericas()!=null;
+            characterTile.TabStop=!hidden;
+            characterTile.AccessibleDescription=current.Current && current.Ini!=null ?
+                "Manage or uninstall" : "Choose who you play as";
+            uninstall.Visible=!hidden && current.Current && current.Ini!=null;
+            uninstall.Enabled=!hidden && current.Can(Change.Save);
+            photosTile.AccessibleDescription=hidden ? "Lucia and Jason albums" : "Browse three albums";
+            int offset=AutoScrollPosition.X+(hidden ? -126 : 0);
+            photosTile.Left=276+offset;
+            backupTile.Left=528+offset;
+            folderTile.Left=780+offset;
             if (playing && opening!=null) opening.Dispose();
             RefreshFolders();
-            Invalidate();
+            Invalidate(true);
+        }
+
+        private void ToggleCharacter()
+        {
+            ModStore.CheckPath(hideCharacter);
+            if(File.Exists(hideCharacter)) {
+                if(new FileInfo(hideCharacter).Length!=0)
+                    throw new IOException("Check the custom hide-character-mod file before restoring the category.");
+                File.Delete(hideCharacter);
+            } else {
+                Directory.CreateDirectory(store.Home);
+                using(File.Open(hideCharacter,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {}
+            }
+            RefreshState();
         }
 
         private void TryOpen(Action action)
@@ -82,20 +134,39 @@ namespace ViceVisorMods
             }
         }
 
-        private void Characters()
+        private void Characters(bool reviewRemoval,ModStore selected=null)
         {
-            using(var page=new Manager(store,preview ? store.Scan() : null) { ShowInTaskbar=false })
+            if(File.Exists(hideCharacter)) { RefreshState(); return; }
+            var target=selected ?? store;
+            using(var page=new Manager(target,preview ? target.Scan() : null) { ShowInTaskbar=false })
             {
                 if (preview) page.Opacity=0;
+                // Navigation only. The existing editor owns consent, backup,
+                // restoration and removal, including all compatibility checks.
+                if(reviewRemoval) page.Shown+=delegate {
+                    foreach(Control button in page.Controls)
+                        if(button.Text=="Uninstall" && button.Enabled) { button.Select(); break; }
+                };
                 if (page.ShowDialog(this)==DialogResult.OK) { Close(); return; }
             }
+            RefreshState();
         }
 
         private void Photos()
         {
-            var current=store.Scan();
-            using(var page=new Gallery(new Lookbook(store.Gallery),current.Settings.Look) { Icon=Icon })
+            bool hidden=File.Exists(hideCharacter);
+            var book=new Lookbook(store.Gallery,hidden ? Album.Lucia : Album.Mandy);
+            using(var page=new Gallery(book,hidden ? 0 : store.Scan().Settings.Look) { Icon=Icon })
             {
+                if(hidden) {
+                    foreach(Control button in page.Controls) {
+                        if(button.Text==Album.Mandy.ToString()) {
+                            button.Visible=button.TabStop=false;
+                        } else if(button.Text==Album.Lucia.ToString() || button.Text==Album.Jason.ToString()) {
+                            button.Left-=56;
+                        }
+                    }
+                }
                 if (preview) page.Opacity=0;
                 page.ShowDialog(this);
             }
@@ -119,7 +190,7 @@ namespace ViceVisorMods
                     g.Restore(save);
                 }
                 Coast.Label(g,name,19,155,21,tile.Enabled ? Coast.Light : Coast.Soft);
-                Coast.Label(g,tile.Enabled ? detail : tile.AccessibleDescription,19,191,14,Coast.Soft,"Segoe UI");
+                Coast.Label(g,tile.AccessibleDescription,19,191,14,Coast.Soft,"Segoe UI");
                 if (tile.Enabled)
                     Coast.Label(g,"\uE76C",207,166,15,tint,"Segoe MDL2 Assets",true);
             };
@@ -197,10 +268,11 @@ namespace ViceVisorMods
             Coast.Label(g,"MODS MANAGER",2,3,60,Coast.C(0xCC307A),"Impact");
             Coast.Label(g,"MODS MANAGER",0,0,60,Coast.Light,"Impact");
             g.Restore(title);
-            Coast.Label(g,"Choose a category",32,199,18,Coast.Light);
+            Coast.Label(g,visibility.Selected ? "Character mod hidden" : "Choose a category",32,199,18,Coast.Light);
             using(var dot=new SolidBrush(playing ? Coast.Peach : Coast.Mint)) g.FillEllipse(dot,30,538,8,8);
             Coast.Label(g,playing ? "VODKA is open. Close it to change mods." : "VODKA is closed. Changes apply on your next launch.",
                 49,531,14,Coast.Soft,"Segoe UI");
+            Coast.Label(g,"Hiding a mod leaves its current settings in place.",645,531,14,Coast.Soft,"Segoe UI");
         }
 
         protected override void Dispose(bool disposing)

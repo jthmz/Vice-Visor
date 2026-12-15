@@ -51,7 +51,13 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
     overlay::preview_menu("pad-vehicle");
     tap(CONFIRM, true);
     assert_eq!(legend()[1].text, "playstation");
-    assert_eq!(legend()[0].text, "A Spawn   B Cancel");
+    assert_eq!(legend()[0].text, "Left/Right Side   Up/Down Distance   A Spawn   B Cancel");
+    tap(LEFT, true);
+    tap(UP, true);
+    assert!(state().as_ref().unwrap().menu.spawn.busy());
+    assert_eq!(page(), SPAWN);
+    #[cfg(debug_assertions)]
+    overlay::preview_menu("pad-vehicle-parking-ps");
     for shortcut in [GARAGE_KEY, STUDIO_KEY, RAM_KEY, SPAWN_KEY, PAD_FOV] {
         tap(shortcut, true);
         assert!(state().as_ref().unwrap().menu.spawn.busy());

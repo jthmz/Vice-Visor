@@ -38,6 +38,8 @@ struct Entry {
     bool visible = false, ready = true, held = false, pending = false;
     int passengers = 0;
     float speed = 0, heading = 0;
+    bool owned = false, stolen = true, alarm = true;
+    uint32_t tracker = 0xBCD8A25Fu;
 };
 struct Game {
     Ped me = joe;
@@ -145,6 +147,24 @@ void SET_PED_INTO_VEHICLE(Ped, Vehicle, int) { CHECK(false); }
 Vehicle GET_VEHICLE_PED_IS_USING(Ped, int) { return {}; }
 }
 namespace VEHICLE {
+void SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(Vehicle ref, BOOL value) {
+    auto& item = game.get(ref);
+    CHECK(value == TRUE && item.car && ref == item.ref && !item.occupied && !item.passengers);
+    CHECK(!item.owned && !item.mission && game.me == joe && game.foot);
+    item.owned = true;
+}
+void SET_VEHICLE_IS_STOLEN(Vehicle ref, BOOL value) {
+    auto& item = game.get(ref);
+    CHECK(value == FALSE && item.owned && item.stolen);
+    item.stolen = false;
+}
+void SET_VEHICLE_ALARM(Vehicle ref, BOOL value) {
+    auto& item = game.get(ref);
+    CHECK(value == FALSE && item.owned && !item.stolen && item.alarm);
+    item.alarm = false;
+}
+BOOL IS_VEHICLE_STOLEN(Vehicle ref) { return flag(game.get(ref).stolen); }
+BOOL IS_VEHICLE_ALARM_ACTIVATED(Vehicle ref) { return flag(game.get(ref).alarm); }
 Ped GET_PED_IN_VEHICLE_SEAT(Vehicle ref, int seat) {
     CHECK(seat == -1);
     return game.get(ref).occupied ? joe : Entity{};
@@ -167,16 +187,30 @@ bool spawnPed(uint64_t key, Vector3 at, float h, Ped* out) {
 bool spawnObject(uint64_t, Vector3, Object*) { CHECK(false); return false; }
 namespace visor {
 struct Controls {
-    static bool valid_style(uint32_t style) { return style <= 7; }
-    bool restore(Ped p, Vehicle v, uint32_t style, uint32_t request, uint64_t key) {
+    static bool valid_style(uint32_t style, uint64_t model) { return model && style <= 7; }
+    int restore(Ped p, Vehicle v, uint32_t style, uint32_t request, uint64_t key) {
         CHECK(p == joe && game.me == joe && game.get(v).car && style == 7);
+        CHECK(game.get(v).owned && !game.get(v).stolen && !game.get(v).alarm && !game.get(v).tracker);
         CHECK(request == 1 && key == game.get(v).key);
         ++game.restores;
-        return game.restored;
+        return game.restored ? 1 : 9;
     }
 };
 }
 namespace vh {
+template<class T>
+T invoke(uint64_t native, Entity id, uint64_t part) {
+    auto& car = game.get(id);
+    CHECK(car.car && car.owned && !car.alarm && !car.stolen);
+    if constexpr (std::is_void_v<T>) {
+        CHECK(native == 0xBAF45734DD937C4Eull && car.tracker && part == car.tracker);
+        car.tracker = 0;
+    } else {
+        static_assert(std::is_same_v<T,uint32_t>);
+        CHECK(native == 0x5F92584040AFFA8Bull && part == 0x8C570222u);
+        return car.tracker;
+    }
+}
 template<class T, class Key, class... Args>
 T invoke(uint64_t native, Key id, Args...) {
     if constexpr (std::is_same_v<Key, Entity>) {
@@ -232,6 +266,8 @@ void garage() {
     CHECK(x.send(41, coupe, 0) == 1);
     CHECK(x.send(41, coupe, 1) == 1);
     CHECK(x.scenes.room.bays() == 7 && !game.deletes);
+    for (int i = 2; i <= 4; ++i)
+        CHECK(game.slots[i].owned && !game.slots[i].stolen && !game.slots[i].alarm && !game.slots[i].tracker);
     CHECK(game.slots[2].at.x == 16.25f && game.slots[3].at.x == 3.75f && game.slots[4].at.x == 10);
     CHECK(game.slots[4].heading == scene::pi && game.slots[3].at.y == 23);
     game.slots[2].occupied = true;
@@ -352,6 +388,155 @@ void all_waves() {
     }
 }
 
+void quick_waves() {
+    // Lock the protocol to the menu. Include the actual predator keys so
+    // adding or moving a catalog row cannot silently mix in other animals.
+    constexpr unsigned flags[] = {22, 10, 14, 22, 22, 22};
+    constexpr unsigned models[][6] = {
+        {4, 7, 6, 9, 5, 10}, {22, 17, 21, 19, 16, 23},
+        {27, 27, 27, 27, 27, 27}, {30, 30, 31, 31, 11, 11},
+        {4, 4, 5, 5, 7, 7}, {0, 1, 3, 0, 1, 3},
+    };
+    constexpr uint64_t predators[] = {
+        0xE7F7F58DC54686D9ull, 0x26417F50D0746FE7ull, 0xFC68E808B510F820ull,
+        0xDF44DF5198CAF527ull, 0xC6E7E49266B1EE9Full, 0x2FFE1F58C74E6F91ull,
+    };
+    constexpr unsigned gap[] = {220, 230, 180, 180, 140, 190};
+    constexpr unsigned after_pair[] = {1500, 230, 850, 1050, 510, 190};
+    static_assert(scene::preset_count == 6);
+    for (unsigned w = 0; w < scene::preset_count; ++w) {
+        Run x;
+        for (unsigned f = 0; f < 32; ++f)
+            if (f != flags[w]) CHECK(x.send(50, 6 + w, f) == 5);
+        CHECK(x.send(50, 13, flags[w]) == 5 && x.send(50, 6 + w, flags[w], 1) == 5);
+        CHECK(x.send(50, 6 + w, flags[w]) == 1 && x.send(50, 6, 22) == 27);
+        auto& wave = x.scenes.storm;
+        const auto end = game.now + (w == 0 || w >= 3 ? 60000u : 30000u);
+        CHECK(wave.remaining() == 6 && !wave.live());
+        for (unsigned i = 0; i < 6; ++i) {
+            if (i) {
+                x.advance((i % 2 ? gap[w] : after_pair[w]) - 1);
+                CHECK(game.spawns == i);
+            }
+            x.advance(i ? 1 : 0);
+            const auto& item = game.slots[i + 2];
+            CHECK(game.spawns == i + 1 && wave.live() + wave.remaining() == 6);
+            CHECK(item.held && item.visible && item.key == animal_keys[models[w][i]]);
+            const auto dx = item.at.x - game.origin.x, dy = item.at.y - game.origin.y;
+            if (w == 0) CHECK(item.key == predators[i] && dy > 0.f);
+            if (w == 1) CHECK(item.at.z == 6.f && !game.probes);
+            if (w == 2) {
+                CHECK(dx == (i % 2 ? 2.f : -2.f) && dy == (1 + i / 2) * 3.f);
+                CHECK(item.heading == game.heading);
+            } else {
+                CHECK(std::fabs(std::hypot(dx, dy) - (w == 1 ? 2.5f : 8.f)) < .00001f);
+            }
+            if ((w == 3 || w == 4) && i % 2) {
+                const auto other = game.slots[i + 1].at;
+                CHECK(std::fabs(dx + other.x - game.origin.x) < .00001f);
+                CHECK(std::fabs(dy + other.y - game.origin.y) < .00001f);
+            }
+            for (unsigned j = 0; j < i; ++j)
+                CHECK(scene::distance2(item.at, game.slots[j + 2].at) > 4.f);
+            x.advance(50);
+            CHECK(!wave.checking);
+        }
+        CHECK(game.releases == 6 && !game.waits && !game.requested);
+        game.now = end;
+        x.advance(0, false);
+        CHECK(!wave.live() && !wave.remaining() && game.deletes == 6);
+        CHECK(x.send(50, 0) == 1);
+        x.advance(0);
+        CHECK(game.slots[8].key == animal_keys[16]); // no leaked preset
+        CHECK(x.send(51) == 1);
+    }
+    Run x;
+    CHECK(x.send(50, 6, 22) == 1);
+    x.advance(0);
+    game.slots[2].ready = false;
+    x.advance(1500);
+    CHECK(game.spawns == 1 && x.scenes.storm.checking);
+    x.advance(500);
+    CHECK(game.deletes == 1 && !x.scenes.storm.checking);
+    x.advance(5000);
+    CHECK(game.spawns == 2 && game.slots[3].key == predators[1]);
+    CHECK(x.send(51) == 1 && game.deletes == 2);
+    x.advance(5000);
+    CHECK(game.spawns == 2 && !x.scenes.storm.remaining());
+}
+
+void aftershock_rounds() {
+    {
+        Run x;
+        const auto start = game.now;
+        auto& wave = x.scenes.storm;
+        for (unsigned f = 0; f < 32; ++f)
+            if (f != 22) CHECK(x.send(50, 12, f) == 5);
+        CHECK(x.send(50, 12, 22, 1) == 5 && x.send(50, 12, 22) == 1);
+        constexpr unsigned sequence[] = {0, 5, 4};
+        for (unsigned act = 0; act < 3; ++act) {
+            CHECK(wave.round == act + 1 && wave.expiry == start + 60000);
+            CHECK(wave.preset == &scene::quick_waves[sequence[act]]);
+            CHECK(!wave.live() && wave.remaining() == 6 && game.deletes == act * 6);
+            for (unsigned i = 0; i < 6; ++i) {
+                x.advance(i ? 1500 : 0);
+                CHECK(game.spawns == act * 6 + i + 1 && wave.live() == i + 1);
+                CHECK(game.slots[game.spawns + 1].key == animal_keys[wave.preset->models[i]]);
+                x.advance(50);
+                CHECK(!wave.checking && wave.live() + wave.remaining() == 6);
+            }
+            game.now = start + (act + 1) * 20000 - 1;
+            x.advance(0);
+            CHECK(wave.live() == 6 && x.send(50, 12, 22) == 27);
+            x.advance(1);
+        }
+        CHECK(!wave.owner.valid() && !wave.live() && !wave.remaining());
+        CHECK(game.deletes == 18 && game.releases == 18 && !game.waits);
+    }
+    {
+        Run x;
+        CHECK(x.send(50, 12, 22) == 1);
+        game.loaded = false;
+        x.advance(0);
+        CHECK(game.requested);
+        x.advance(41000); // long hitch skips the reptile round and cancels loading
+        CHECK(!game.requested && !game.spawns && x.scenes.storm.round == 3);
+        game.loaded = true;
+        x.advance(0);
+        CHECK(game.spawns == 1 && game.slots[2].key == animal_keys[4]);
+        CHECK(x.send(51) == 1);
+        x.advance(20000);
+        CHECK(game.spawns == 1 && !x.scenes.storm.remaining());
+    }
+    {
+        Run x;
+        CHECK(x.send(50, 12, 22) == 1);
+        x.advance(0);
+        game.refuse_delete = true;
+        x.advance(20000);
+        x.advance(20000);
+        CHECK(!x.scenes.storm.owner.valid() && x.scenes.storm.live() == 1);
+        CHECK(game.spawns == 1 && !x.scenes.storm.remaining());
+        game.refuse_delete = false;
+        CHECK(x.send(51) == 1);
+    }
+    {
+        Run x;
+        CHECK(x.send(50, 12, 22) == 1);
+        game.occupied = true;
+        for (unsigned i = 0; i < 7; ++i) x.advance(1600);
+        CHECK(!game.spawns && x.scenes.storm.remaining() == 6 && game.releases == 6);
+        game.occupied = false;
+        game.origin.x += 10.f;
+        x.advance(8800);
+        x.advance(0);
+        CHECK(game.spawns == 1 && game.slots[2].key == animal_keys[0]);
+        game.origin.x += 6.f; // 16 m from the original start
+        x.advance(50, false);
+        CHECK(!x.scenes.storm.owner.valid() && game.deletes == 1);
+    }
+}
+
 void interruptions() {
     {
         Run busy;
@@ -446,7 +631,9 @@ int main() {
     malformed();
     compact();
     all_waves();
+    quick_waves();
+    aftershock_rounds();
     interruptions();
     isolation();
-    std::puts("Vice Visor offline scenes: 6 groups passed, all 108 group / size / layout / duration choices.");
+    std::puts("Vice Visor offline scenes passed all 108 custom combinations and 7 presets.");
 }

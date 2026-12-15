@@ -568,6 +568,8 @@ export default {
   "Native PC Actions": "Oyunun yerleşik PC kontrolleri",
   "Native action": "Yerleşik eylem",
   "Native mods": "Yerel modlar",
+  "Neural Rendering (DLSS 5)": "Sinir ağıyla görüntü işleme (DLSS 5)",
+  "Neural Rendering resolution": "Sinir ağıyla işleme çözünürlüğü",
   "Newly translated": "Yeni dönüştürülen",
   "No": "Hayır",
   "No GPU reported": "GPU bilgisi alınamadı",

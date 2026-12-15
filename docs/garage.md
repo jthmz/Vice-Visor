@@ -8,6 +8,8 @@ For the development preview, [try Midnight Customs and park a three-car lineup i
 
 *F10 preview with a simulated connection. The illustration shows your paint choices. The model determines which panels can use them.*
 
+**Parking side by side in the next build.** Stay on foot in an open lot. Highlight **Spawn this build** and confirm once. Pick a side with **Left / Right** and a distance with **Up / Down**, then confirm again. The plugin checks up to five spaces before giving up. The adjustment lasts for one spawn. Dream Garage keeps its three fixed bays. [Read the parking checks and loading messages](spawn.md#parking-several-vehicles-in-the-next-build).
+
 **Why can a stripe be a different color?** The body, secondary paint and livery are separate parts. For example, Silver Rush requests Harbor Grey and Met Blue on the Elegy. Its Twin Stripe wrap runs across the hood and roof. A blue secondary paint request alone cannot guarantee blue stripes.
 
 The development plugin fits the trim first, then applies paint and cleans the new car. On the next script update it writes a single inspection to `ViceHook.log` beside the plugin. Search for **Vice Visor / paint** and the request number to compare the installed materials, reported RGB values and livery. **Unreported** means the sampled parts did not expose a value. A successful request only confirms the part was accepted. Inspect the car in daylight to judge the finish.
@@ -22,6 +24,29 @@ The preview runner shows a **Class Guide** for each of the 205 vehicle choices. 
 
 **Power** shows the acceleration setting on the selected build. A **5x** setting does not predict five times the top speed. Drive the car and check **F9** to see your actual speed. The same guide follows a highlighted vehicle in Favorites, Midnight Customs and the selected Dream Garage bay.
 
+## Power, nitrous and shop parts
+
+These controls are in the next local build and need a matching runner and plugin. **F10 → Vehicle → Inspect this ride** reads the vehicle in the driver's seat. Use it before and after visiting a mod shop. Select any row and press **Enter**, **A** or **Cross** to refresh the whole snapshot. **Esc**, **B** or **Circle** returns to Vehicle. Scanning makes no changes to the vehicle or your Garage.
+
+The first number to check is **Vice Visor power**. This is the engine-power setting the plugin requests. A **1×** car can still have a turbo, racing brakes and a shop transmission. **5×** can get you to the next gear sooner, but it doesn’t make a 100 mph car reach 500 mph. Tires can spin, and the gearbox can still run out of gears. **F9** gives your actual road speed in mph and km/h. The five-segment bars in F10 compare broad vehicle classes.
+
+| F10 → Vehicle → Acceleration | What to expect |
+| --- | --- |
+| Normal 1× | Clears the Vice Visor power boost. Fitted parts stay on. |
+| Sport 2× | More power throughout the rev range. |
+| Quick 5× | A stronger launch. Ease onto the gas if the wheels spin. |
+| Smooth 2–1× | Starts at 2×, then tapers back to 1× between 36 and 90 km/h. |
+| NOS Burst 5× | Normally 1×. Double-tap the accelerator and hold the second press for up to three seconds at 5×. |
+| Overdrive 7× and Max 10× | Experimental. Traction, handling and gearing can limit the benefit. Existing builds keep their chosen settings. |
+
+**Try a burst.** Choose **Vehicle → Nitrous → NOS Burst 5x**. Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge. Each tune replaces the last one, so selecting Burst on a 10× build gives you 1× between bursts. Choose **Reset power 1x** to turn it off.
+
+**The game also has a nitrous part.** In **Vehicle → Nitrous**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
+
+**Read the parts list.** A named entry identifies an item returned by the game. A row such as **Engine — Fitted / …** means the slot is known but the item has no matching name. The count includes original equipment. It cannot tell you how many upgrades you bought. Garage saves still cover only supported settings and parts. Catalog credit goes to [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) (revision fa6cc9a, [MIT license](../third-party/kerosene/LICENSE)) and the ViceHook 0.9.0 team.
+
+**In-game test on a Banshee.** A timed controller test confirmed both the kit installation and its readback. On a separate run F9 showed 44 mph (70 km/h) with one second remaining on NOS Burst. The plugin logged three seconds of boost before recharge. F9 also showed Power 10x when selected. We have no controlled speed comparison for 10× yet.
+
 ## How to check your acceleration with F9
 
 1. Open a build in **F10** and check its settings before spawning. In 0.3.1 all 12 **Movie cars** presets, including the Carbon RS and Sanchez bikes, start with **Acceleration → Quick 5x** and **Headlights → On**.
@@ -34,6 +59,20 @@ The preview runner shows a **Class Guide** for each of the 205 vehicle choices. 
 *The renderer uses sample numbers here. Actual speed depends on your vehicle and driving conditions.*
 
 The plugin remembers power settings for up to 12 boosted vehicles at a time. A different car of the same model has its own setting. Switching characters, losing the active player or restarting clears the list. Your saved Garage builds keep their choices for the next spawn.
+
+## When a bike sounds stuck in gear
+
+Run the same stretch on the same bike with **F9** visible. In **F10 → Vehicle → Acceleration**, select **Normal 1x**, accelerate, briefly let go and accelerate again. Repeat with **Sport 2x**. Listen for where the pitch changes and watch whether the speed keeps climbing. A high engine note alone doesn't tell you which gear is engaged.
+
+The source preview adds **Smooth 2-1x**. It gives you Sport power off the line, then gradually eases off the boost. F9 shows the current multiplier in gold. You can also save Smooth in a Garage build.
+
+| Speed | Smooth power |
+| --- | --- |
+| Up to 22 mph (36 km/h) | 2.00× |
+| 39 mph (63 km/h) | 1.50× |
+| 56 mph (90 km/h) and up | 1.00× |
+
+The bike can keep accelerating past 56 mph under its own power. Smooth leaves the gearbox, engine audio and speed limit alone. Slowing down brings the boost back. **Normal 1x** switches it off completely.
 
 ## Give it your own finish
 
@@ -61,6 +100,10 @@ After updating, get out and **spawn a fresh copy** of the build on open ground. 
 
 The development preview pairs each design with bodywork and graphics from the in-game catalog. Film references describe the inspiration. The base car, proportions and graphics come from your copy of the game. For example, Silver Rush uses the 1990 Elegy's own twin stripe and race wing. The game determines stripe color.
 
+**Looking for the Manchez?** In the next source build open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Hold **Menu / Options** on a controller, then use **LT / L2** for Garage. The three dirt bikes start with **Supermoto**, **Sport 2x** and **Street tires (test)**. The Carbon RS keeps its road setup. Factory spawns and builds you already saved keep their settings.
+
+In an earlier preview with no **Movie bikes** row, open **Garage → Midnight Customs** and scroll to the last two designs. The gold-and-pink Sanchez in that build’s **Movie cars** list uses Quick 5x and stock tires.
+
 | Collection | In-game model | Finish |
 | --- | --- | --- |
 | Skyline / Silver Rush | Elegy | Grey and blue, twin stripe, race wing, skirts, splitter and tuner exhaust |
@@ -73,8 +116,15 @@ The development preview pairs each design with bodywork and graphics from the in
 | Vice / Ocean Drive | Infernus (1996) | Harbor Grey, retro wing and diffuser |
 | Le Mans / Gold Line | Coquette (1964) | Harbor Blue, racing yellow, wide stripe and side pipes |
 | Outrun / After Hours | Comet Retro | Violet and blue, classic stripe and three-piece whaletail |
+
+| Movie bikes | In-game model | Finish |
+| --- | --- | --- |
+| Manchez / Night Shift | Manchez | Violet and blue, Streamlines graphic, custom bars and handguards |
+| Sanchez / Dust Devil | Sanchez | Gold and pink, Signature graphic, handguards and padded bars |
+| Enduro / Sun Chaser | Enduro | Gold and navy, custom mudguards, handguards and handlebars |
 | Neon / Night Rider | Carbon RS | Two blues, Driftline graphic, race screen and sport seat |
-| Desert / Dust Devil | Sanchez | Gold and pink, Signature graphic, handguards and padded bars |
+
+Street tires are experimental. Check both wheels after spawning. If the game rejects the parts, it may keep the original tread. [How tire fit is checked](midnight.md#build-a-supermoto-pair)
 
 The model-specific part IDs come from Kerosene's [part names](https://github.com/ACDevkit/Kerosene/blob/fa6cc9adc9f4b1e6673873126b0fb9be2789e404/data/vehicle_parts.txt) and [model-to-part catalog](https://github.com/ACDevkit/Kerosene/blob/fa6cc9adc9f4b1e6673873126b0fb9be2789e404/data/vehicle_model_parts.txt), by ACDevkit and contributors under the [MIT license](../third-party/kerosene/LICENSE). The plugin checks the spawned model's full key before fitting its trim.
 

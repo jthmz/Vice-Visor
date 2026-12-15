@@ -14,6 +14,15 @@ Already using Vice Visor? Version 0.3.1 includes the in-game controls. To add th
 .\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly
 ```
 
+## Hide or remove Mandy
+
+- **Hide mods** in the dashboard hides the shortcut. **Show mods** restores it.
+- **Hide character mod** in Mods Manager hides the character page and Mandy album while leaving the Lucia and Jason albums, backups and folder available. **Show character mod** restores them.
+- **Americas Launcher mod…** appears when your regular Play uses a private runtime and the separate Americas Launcher folder already contains Mandy. Choose this button to review that copy. When restoring Lucia, start VODKA from Americas Launcher so the game reads the settings you changed. **Done** returns to the manager without starting a game.
+- Neither switch changes a save, disables an active swap or uninstalls a file. To remove a recognized installation, first show the character page and disable the swap. Restore your usual character in the game before saving. Close the game, choose **Uninstall…** and review the confirmation for the selected runtime. [Check your backups](#backups-and-troubleshooting) if you saved an outfit while the swap was active.
+
+The separate manager ships with setup. If you only updated the dashboard and the character switch is missing, [install the updated manager](#getting-the-manager).
+
 ## Play as Mandy
 
 ![Vice Visor Mods with the install button, nine outfit slots and backup status](art/vice-visor-mods.png)
@@ -51,10 +60,16 @@ Already installed? The manager reads your current choices. Use **Save changes** 
 **Lucia** and **Jason** each start with nine empty slots for your own screenshots. Pick any number to organize an outfit you like. Browsing, adding and removing photos leaves the character, outfit and game save alone.
 
 1. In the game, find good light and face the camera. For Mandy, select the matching number in **F10 → Player → Mandy’s outfit**, close F10 and wait for the clothes to change.
-2. Hide F9 and any notifications. Press **Win + Shift + S** and frame the outfit. In **Mods Manager → Outfit gallery**, select the character and slot. Choose **Paste**, or use **Choose file** for a JPG or PNG.
+2. In the source preview, use the game's **Photo Mode** shutter. In **Mods Manager → Outfit gallery**, select the character and slot. **Choose file** opens the Photo Mode directory when it's present. For an older build, hide F9, press **Win + Shift + S**, frame the outfit and choose **Paste**.
 3. Check the preview. Choose **Save photo** or **Replace photo** to keep it, or **Esc** to cancel. **Remove copy** restores Mandy’s included photo or empties the selected Lucia or Jason slot. Your original screenshot stays intact.
 
 The manager reads the clipboard only when you choose **Paste**. Your copies stay in separate `Mandy`, `Lucia` and `Jason` folders under `%LOCALAPPDATA%\ViceVisor\gallery`. No photos are uploaded.
+
+### Photo Mode in the source preview
+
+Press **Win + R**, paste `%LOCALAPPDATA%\ViceVisor\Photos` and press **Enter**. Each successful shot creates a new date-stamped PNG at the game's scene resolution. The runner reads the game scene directly. Separate menu layers and desktop windows are excluded. Anything drawn into the scene itself can appear. HDR scenes are converted to SDR for the PNG. There is no Xbox upload or capture library.
+
+This needs the updated runner. A launcher update alone cannot change an older runner's screenshot support. If you still see **Screenshot not saved**, look for **Photo Mode** in the run log. Wait for the scene to finish loading and try again. A failed save leaves existing photos in place.
 
 While VODKA is open, use the in-game menu for changes. Close the game and click **Refresh** to reload settings in the manager. A stale selection cannot overwrite changes made through F10.
 

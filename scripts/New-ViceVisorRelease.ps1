@@ -15,12 +15,20 @@ and prints the intended tag. Tagging and publishing are separate operations.
 .PARAMETER LauncherPath
 Also package ViceVisor-Launch.exe and a separately signed launcher.json for
 the same release tag. The desktop version comes from AssemblyVersion.
+.PARAMETER StudioEditorPath
+Also package a verified x64 modmee_core.dll from Build-ViceLifeWardrobe.ps1
+with copies of this release's runner and plugin for Studio on VODKA 0.7.3.
+Attach all three studio-* binaries and studio.json to the same release.
+Include the corresponding editor source and notices when distributing it.
+The separate VISE runtime and loaders are not bundled.
 .EXAMPLE
 .\scripts\New-ViceVisorRelease.ps1 -Initialize
 .EXAMPLE
 .\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -OutputDirectory C:\Releases\vice-visor-v1.2.3
 .EXAMPLE
 .\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -LauncherPath .\target\vice-visor\desktop\ViceVisor-Launch.exe -OutputDirectory C:\Releases\vice-visor-v1.2.3
+.EXAMPLE
+.\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -StudioEditorPath C:\build\fit\modmee_core.dll -OutputDirectory C:\Releases\vice-visor-v1.2.3
 #>
 [CmdletBinding(DefaultParameterSetName='Package')]
 param(
@@ -41,7 +49,10 @@ param(
     [ValidateNotNullOrEmpty()][string]$OutputDirectory,
 
     [Parameter(ParameterSetName='Package')]
-    [ValidateNotNullOrEmpty()][string]$LauncherPath
+    [ValidateNotNullOrEmpty()][string]$LauncherPath,
+
+    [Parameter(ParameterSetName='Package')]
+    [ValidateNotNullOrEmpty()][string]$StudioEditorPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -117,6 +128,84 @@ function Copy-ViceVisorBinary([string]$Source, [string]$Destination, [bool]$IsPl
     return (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Assert-ViceVisorStudioMarkers([string]$Path, [string[]]$Markers) {
+    # Like Assert-StudioBuild in New-ViceLifeStudio.ps1, read without loading
+    # native code. Retain enough bytes to find names spanning two chunks.
+    $remaining = [Collections.Generic.List[string]]::new($Markers)
+    $overlap = ($Markers | Measure-Object -Property Length -Maximum).Maximum - 1
+    $buffer = [byte[]]::new(65536)
+    $tail = ''
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        while (($n = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $chunk = $tail + [Text.Encoding]::ASCII.GetString($buffer, 0, $n)
+            for ($i = $remaining.Count - 1; $i -ge 0; $i--) {
+                if ($chunk.Contains($remaining[$i])) { $remaining.RemoveAt($i) }
+            }
+            if (!$remaining.Count) { return }
+            $tail = $chunk.Substring([Math]::Max(0, $chunk.Length - $overlap))
+        }
+        throw "Missing Studio interface in $Path ($($remaining[0].TrimEnd([char]0)))."
+    } finally { $stream.Dispose() }
+}
+
+function New-ViceVisorStudioMetadata([string]$Directory, [string]$EditorPath, [System.Collections.IDictionary]$Release) {
+    # Keep caps and engine in sync with StudioManifest in launcher/desktop/Updates.cs.
+    # Only accept an explicit version in [package], never a dependency version.
+    $engine = $null
+    $inPackage = $false
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $root 'apps\larp\Cargo.toml'))) {
+        if ($line -cmatch '^\s*\[') {
+            $inPackage = $line -cmatch '^\s*\[package\]\s*(?:#.*)?$'
+        } elseif ($inPackage -and $line -cmatch '^\s*version\s*=\s*"([^"]+)"\s*(?:#.*)?$') {
+            $engine = $Matches[1]
+            break
+        }
+    }
+    if ($engine -cne '0.7.3') { throw 'Studio requires apps/larp/Cargo.toml [package] version 0.7.3.' }
+    $file = Get-Item -LiteralPath $EditorPath
+    if ($file.PSIsContainer -or $file.Name -ine 'modmee_core.dll') {
+        throw 'Studio requires the modmee_core.dll built by Build-ViceLifeWardrobe.ps1.'
+    }
+    if ($Release.runnerBytes -lt 1 -or $Release.runnerBytes -gt 128MB -or
+        $Release.pluginBytes -lt 1 -or $Release.pluginBytes -gt 32MB -or
+        $file.Length -lt 1 -or $file.Length -gt 32MB) {
+        throw 'Studio needs nonempty binaries up to 128 MiB for the runner and 32 MiB each for the plugin and editor.'
+    }
+
+    Assert-ViceVisorStudioMarkers (Join-Path $Directory 'vodka.exe') @('ViceVisorLifeV2', 'VICE_VISOR_STUDIO')
+    Assert-ViceVisorStudioMarkers (Join-Path $Directory 'ViceVisor.asi') @('ViceVisorLifeV2')
+    $editor = Join-Path $Directory 'studio-modmee_core.dll'
+    $editorHash = Copy-ViceVisorBinary $file.FullName $editor $true
+    if ((Get-Item -LiteralPath $editor).Length -ne $file.Length -or $editorHash -eq $Release.pluginSha256) {
+        throw 'The staged Studio editor changed size or duplicates the plugin.'
+    }
+    # These markers are a sanity check. The publisher must verify the build origin.
+    Assert-ViceVisorStudioMarkers $editor @(('core_init' + [char]0), ('core_tick' + [char]0), ('core_shutdown' + [char]0))
+
+    # Copy the already staged pair so both channels ship identical binaries.
+    $runner = Join-Path $Directory 'studio-vodka.exe'
+    $plugin = Join-Path $Directory 'studio-ViceVisor.asi'
+    $runnerHash = Copy-ViceVisorBinary (Join-Path $Directory 'vodka.exe') $runner $false
+    $pluginHash = Copy-ViceVisorBinary (Join-Path $Directory 'ViceVisor.asi') $plugin $true
+    if ($runnerHash -ne $Release.runnerSha256 -or $pluginHash -ne $Release.pluginSha256) {
+        throw 'The staged Studio runner or plugin differs from the stable release.'
+    }
+    return [ordered]@{
+        schema = 1
+        channel = 'vice-life-studio'
+        version = $Release.version
+        commit = $Release.commit
+        engine = $engine
+        runnerBytes = $Release.runnerBytes
+        pluginBytes = $Release.pluginBytes
+        editorBytes = $file.Length
+        runnerSha256 = $runnerHash
+        pluginSha256 = $pluginHash
+        editorSha256 = $editorHash
+    }
+}
+
 function Write-ViceVisorDescriptor([string]$Path, [System.Collections.IDictionary]$Fields) {
     $payload = $utf8.GetBytes(($Fields | ConvertTo-Json -Compress))
     $signature = $rsa.SignData($payload, $sha256, $pkcs1)
@@ -179,6 +268,10 @@ try {
             runnerBytes = (Get-Item -LiteralPath $runner).Length
             pluginBytes = (Get-Item -LiteralPath $plugin).Length
         }
+        if ($StudioEditorPath) {
+            $studio = New-ViceVisorStudioMetadata $stage $StudioEditorPath $metadata
+            Write-ViceVisorDescriptor (Join-Path $stage 'studio.json') $studio
+        }
         if ($LauncherPath) {
             $app = Join-Path $stage 'ViceVisor-Launch.exe'
             [IO.File]::Copy((Get-Item -LiteralPath $LauncherPath).FullName, $app, $false)
@@ -190,14 +283,21 @@ try {
         [IO.Directory]::Move($stage, $out)
     } finally {
         if ([IO.Directory]::Exists($stage)) {
-            foreach ($name in 'vodka.exe', 'ViceVisor.asi', 'vice-visor.json', 'ViceVisor-Launch.exe', 'launcher.json') {
-                [IO.File]::Delete((Join-Path $stage $name))
+            foreach ($name in 'vodka.exe', 'ViceVisor.asi', 'vice-visor.json', 'ViceVisor-Launch.exe', 'launcher.json',
+                'studio-vodka.exe', 'studio-ViceVisor.asi', 'studio-modmee_core.dll', 'studio.json') {
+                $path = Join-Path $stage $name
+                if ([IO.File]::Exists($path)) {
+                    # File.Copy preserves read-only attributes from the build inputs.
+                    [IO.File]::SetAttributes($path, [IO.FileAttributes]::Normal)
+                    [IO.File]::Delete($path)
+                }
             }
             [IO.Directory]::Delete($stage)
         }
     }
     $result = [ordered]@{ Tag = "vice-visor-v$Version"; Commit = $commit; Directory = $out }
     if ($LauncherPath) { $result['LauncherVersion'] = $desktop.version }
+    if ($StudioEditorPath) { $result['StudioEngine'] = $studio.engine }
     [pscustomobject]$result
 } finally {
     $rsa.Dispose()

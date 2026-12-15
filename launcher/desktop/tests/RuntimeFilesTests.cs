@@ -249,12 +249,48 @@ namespace ViceVisorMods
             f.Clean();
         }
 
+        private static void Graphics(string root)
+        {
+            string dir=Directory.CreateDirectory(Path.Combine(root,"game runtime")).FullName;
+            string dlss=Directory.CreateDirectory(Path.Combine(dir,"dlss")).FullName;
+            string fsr=Directory.CreateDirectory(Path.Combine(dir,"fsr")).FullName;
+            var packages=new[] {
+                new Package("DLSS","",false,Site,null,new Member("dlss/nvngx_dlss.dll",Pin(Lib))),
+                new Package("RR","",true,Site,null,new Member("dlss/nvngx_dlssd.dll",Pin(Lib))),
+                new Package("FSR","",false,Site,null,new Member("fsr/loader.dll",Pin(Lib)),
+                    new Member("fsr/upscaler.dll",Pin(Lib)))
+            };
+            var plan=new System.Diagnostics.ProcessStartInfo { WorkingDirectory=dir, UseShellExecute=false };
+            var env=plan.EnvironmentVariables;
+            env.Clear();
+            RuntimeFiles.ConfigureGraphics(plan,packages);
+            Assert(env.Count==0,"Empty folders must not change launch");
+            File.WriteAllBytes(Path.Combine(dlss,"nvngx_dlss.dll"),Lib);
+            File.WriteAllBytes(Path.Combine(fsr,"loader.dll"),Lib);
+            RuntimeFiles.ConfigureGraphics(plan,packages);
+            Assert(env.Count==1 && env["LARP_DLSS_PATH"]==dlss,"DLSS needs no RR. Skip incomplete FSR.");
+            env.Clear();
+            File.WriteAllBytes(Path.Combine(dlss,"nvngx_dlssd.dll"),Notice);
+            File.WriteAllBytes(Path.Combine(fsr,"upscaler.dll"),Lib);
+            RuntimeFiles.ConfigureGraphics(plan,packages);
+            Assert(env.Count==1 && env["LARP_FSR_PATH"]==fsr,"Skip altered DLSS without blocking FSR");
+            File.WriteAllBytes(Path.Combine(dlss,"nvngx_dlssd.dll"),Lib);
+            env.Clear();
+            RuntimeFiles.ConfigureGraphics(plan,packages);
+            Assert(env.Count==2 && env["LARP_DLSS_PATH"]==dlss && env["LARP_FSR_PATH"]==fsr,
+                "Verified runtime paths only, no FPS or frame generation locks");
+            env["LARP_DLSS_PATH"]="override";
+            RuntimeFiles.ConfigureGraphics(plan,packages);
+            Assert(env.Count==2 && env["LARP_DLSS_PATH"]=="override","Preserve explicit overrides");
+        }
+
         public static void Main()
         {
             string root=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"vv-runtime-"+Guid.NewGuid().ToString("N"))).FullName;
             try
             {
                 Manifest();
+                Graphics(root);
                 Happy(root);
                 Preserve(root);
                 Integrity(root);

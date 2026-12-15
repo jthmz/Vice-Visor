@@ -32,14 +32,14 @@ pub(super) fn kind(label: &str, subject: Subject) -> Icon {
         "time of day" => Clock,
         "weather" | "headlights" | "neon" | "underglow" => Sun,
         "rims" | "wheels" => Wheel,
-        "movie cars" => Film,
+        "movie cars" | "movie bikes" => Film,
         "refill ammo" | "refill all ammo" => Plus,
         "weapon sets" => Box,
         "visor theme" => Paint,
         // Stored build labels contain the slot number but no vehicle
         // class, so use a wheel rather than guessing from the model.
         s if matches!(s.as_bytes(), [b'0'..=b'9', b'0'..=b'9', b' ', b' ', ..]) => Wheel,
-        "acceleration" | "power" | "movement" => Bolt,
+        "acceleration" | "nitrous" | "nitrous kit" | "vice visor power" | "power" | "movement" => Bolt,
         s if s.contains("paint") || s.contains("tint") || s.contains("color") => Paint,
         s if s.contains("favorite") => Star,
         s if s.contains("save") => Plus,

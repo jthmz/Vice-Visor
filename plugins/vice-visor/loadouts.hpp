@@ -10,6 +10,14 @@ constexpr uint32_t player_sets[][3] = {
     {0x5875B5DC, 0x78F78BAD, 0x77080F3E}, // Bayfront | Klose K17, AdB PD-90, Wortham W-14
     {0x796A1F2A, 0x6EE185AC, 0x13A8DC79}, // Dust County | Hawk & Little Morgan, Mason & Keen Longshot, Fortune & Son Laird 350
     {0xC35C9BF1, 0x48281305, 0x7B806ACE}, // Beach Day | Volleyball, Wheee Disc, Tennis Racket
+    {0x82ACE2D4, 0xC24E18BF, 0x25EAE03C}, // Explosives | Flash Grenade, Frag Grenade, Sticky Bomb
+    {0x362C337E, 0xEDDA1BF8, 0x298D4E30}, // Ocean Drive | Girardi ES9, Vom Feuer VF5C, Duke 556
+    {0x58A6DAA2, 0x42A2194A, 0x1CDD313E}, // After Hours | Klose K17 MCD, Schlamm DW-9, Hillinger Heathen
+    {0xA96D4140, 0x2E40179C, 0x01B42DD9}, // Little Havana | Scorpio Akulus, Girardi AZ1200, Kozlov Hind
+    {0x40C2BFB8, 0x241C85A2, 0x5694B416}, // High Tide | Wortham WCR1, Wortham W-10, Wortham W-22
+    {0x9FCAD864, 0x5EA6E528, 0x5DD5E66D}, // Night Market | Schlamm DRX, BZI Vatra, Kozlov KZ-59
+    {0xCECD88AB, 0xF591E1D5, 0x9A605B86}, // Starfall | Arras Flasher, Coil Shocker, Hillinger Boomer
+    {0xA0F6D6A7, 0x3A7F4DE1, 0xD20C3144}, // Sunset Run | Scorpio Nipper, Shrewsbury Drifter, AdB FRA
 };
 
 // ViceHook v0.9.0 (MIT, third-party/vicehook/LICENSE). All 117 inventory
@@ -117,7 +125,15 @@ int player_inventory(uint32_t op, uint64_t value, Ped p) {
     if (!missing) return 19;
     // Check the whole set together. A later item can displace an earlier
     // one, and a successful SDK call alone does not prove what stayed.
-    unsigned present = 0;
-    for (const auto key : items) present += owns_item(p, key);
-    return present == 3 ? 1 : (present ? 20 : 21);
+    // Allow the game's inventory UI a short settling window. Re-read only.
+    // Do not issue another grant or combine observations from different frames.
+    for (unsigned attempt = 0;; ++attempt) {
+        unsigned present = 0;
+        for (const auto key : items) present += owns_item(p, key);
+        if (present == 3) return 1;
+        if (attempt == 5 || GetTickCount64() - start >= 15000)
+            return present ? static_cast<int>(30 + present) : 21;
+        scriptWait(50);
+        if (!inventory_ready(p)) return 7;
+    }
 }

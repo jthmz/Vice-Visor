@@ -192,6 +192,45 @@ namespace ViceVisorMods
                 });
                 Assert(home.Visible && Find(home,"Backups").Enabled && f.Requests==1,"Editor close refreshes backups");
                 Render(home,"mods-library");
+                string settings=File.ReadAllText(f.Ini);
+                Visit<Manager>(home,"Uninstall…",delegate(Manager page) {
+                    Assert(Find(page,"Uninstall").Enabled,"uninstall entry opens the existing review screen");
+                    Find(page,"Categories").PerformClick();
+                });
+                string other=Path.Combine(f.AddAmericasMod(),"protagonist-swap.ini");
+                string otherSettings=File.ReadAllText(other);
+                Find(home,"Hide character mod").PerformClick();
+                using(var reopened=new ModsHome(f.Store,true) { ShowInTaskbar=false,Opacity=0 }) {
+                    reopened.Show(host);
+                    foreach(Tile tile in reopened.Controls)
+                        Assert(!tile.Visible || (tile.Text!="Characters" && tile.Text!="Uninstall…" &&
+                            tile.Text!="Americas Launcher mod…"),
+                            "hidden character mod stays hidden after reopening");
+                    Assert(Find(reopened,"Backups").Enabled && Find(reopened,"Mods folder").Enabled,
+                        "hiding a character keeps other tools");
+                    Visit<Gallery>(reopened,"Outfit gallery",delegate(Gallery page) {
+                        Assert(Find(page,"Lucia").Selected,"private gallery opens directly to Lucia");
+                        Find(page,"Jason").PerformClick();
+                        Assert(Find(page,"Jason").Selected,"Jason photos stay available");
+                        foreach(Control tile in page.Controls)
+                            Assert(!tile.Visible || tile.Text!="Mandy","hidden album cannot reappear when switching");
+                        Find(page,"Done").PerformClick();
+                    });
+                    Find(reopened,"Show character mod").PerformClick();
+                    Assert(Find(reopened,"Characters").Enabled && Find(reopened,"Uninstall…").Enabled,
+                        "restoring visibility brings back both actions");
+                    Visit<Manager>(reopened,"Americas Launcher mod…",delegate(Manager page) {
+                        Assert(page.Text.Contains("Americas Launcher") && Find(page,"Uninstall").Enabled,
+                            "secondary target is clearly identified");
+                        foreach(Control tile in page.Controls)
+                            Assert(tile.Text!="Play Vice Visor","secondary editor must not start the wrong runtime");
+                        Find(page,"Done").PerformClick();
+                    });
+                    Assert(reopened.Visible && File.ReadAllText(other)==otherSettings,
+                        "leaving the secondary editor does not launch a game or change the swap");
+                }
+                Assert(f.Requests==1 && File.ReadAllText(f.Ini)==settings && f.Store.Scan().Active,
+                    "reviewing or hiding never uninstalls or toggles the mod");
                 f.Playing=true;
                 Visit<Gallery>(home,"Outfit gallery",delegate(Gallery page) {
                     Assert(Find(page,"Outfit 07").Selected,"Gallery starts at stored outfit");

@@ -36,6 +36,10 @@ $mods = Join-Path $runner.DirectoryName 'mods'
 $target = Join-Path $mods 'mandy-love.asi'
 
 function Assert-MandyDestination {
+    if ([IO.File]::Exists((Join-Path $runner.DirectoryName 'vice-visor-wardrobe.txt')) -or
+        [IO.File]::Exists((Join-Path $runner.DirectoryName 'plugins\modmee.asi'))) {
+        throw 'Keep Mandy Love separate from the full clothes editor. Choose a different runtime.'
+    }
     if (([string]$env:LARP_NO_MODS).Trim() -eq '1') { throw 'Native mods are disabled by LARP_NO_MODS.' }
     $folders = @($mods)
     if ($env:LARP_MODS_DIR) {

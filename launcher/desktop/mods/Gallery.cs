@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Windows.Forms;
 
 namespace ViceVisorMods
@@ -16,6 +17,7 @@ namespace ViceVisorMods
         private readonly bool[] unreadable=new bool[9];
         private readonly bool[] included=new bool[9];
         private readonly Tile preview, file, paste, zoom, remove, confirm, cancel, done;
+        private readonly string photoFolder;
         private int selected;
         private Bitmap current, incoming;
         private bool removing;
@@ -30,6 +32,12 @@ namespace ViceVisorMods
         internal Gallery(Lookbook gallery, int initial, Func<Image> readClipboard=null)
         {
             book=gallery;
+            string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!String.IsNullOrEmpty(local))
+            {
+                string path=Path.Combine(local,@"ViceVisor\Photos");
+                if (Directory.Exists(path)) photoFolder=path;
+            }
             Text="Vice Visor   /   Outfit Gallery";
             StartPosition=FormStartPosition.CenterParent;
             BackColor=Coast.Ink;
@@ -177,7 +185,10 @@ namespace ViceVisorMods
         {
             using (var picker=new OpenFileDialog { Title="Choose a photo for "+Outfit(selected),
                 Filter="Screenshots (*.jpg, *.jpeg, *.png)|*.jpg;*.jpeg;*.png",RestoreDirectory=true })
+            {
+                if (photoFolder!=null) picker.InitialDirectory=photoFolder;
                 if (picker.ShowDialog(this)==DialogResult.OK) PreviewFile(picker.FileName);
+            }
         }
 
         internal void PreviewFile(string path)
@@ -319,7 +330,8 @@ namespace ViceVisorMods
                 "Choose a JPG or PNG, or paste a screenshot.";
             Coast.Label(g,hint,654,359,14,Coast.Light);
             Coast.Label(g,removing && book.Character==Album.Mandy ? "The included photo will return." :
-                Pending ? "Only this gallery slot will change." : "Use Win + Shift + S, then choose Paste.",
+                Pending ? "Only this gallery slot will change." :
+                photoFolder!=null ? "Choose file opens your Photo Mode folder." : "Use Win + Shift + S, then choose Paste.",
                 654,382,13,Coast.Soft,"Segoe UI");
             if (Pending) Coast.Label(g,"Esc cancels this change.",654,431,13,Coast.Soft,"Segoe UI");
             Coast.Label(g,"\uE72E",25,579,15,Coast.Mint,"Segoe MDL2 Assets");

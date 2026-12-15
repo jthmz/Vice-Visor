@@ -1,5 +1,6 @@
 //! The plugin calls poll on its script thread. The F10 input thread never
 //! calls game functions, waits for a spawn or holds a lock across game work.
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,18 +17,42 @@ pub struct Request {
 
 const FRESH: Duration = Duration::from_secs(2);
 const LIMIT: Duration = Duration::from_secs(20);
+// A second tap can arrive just after a fast model is acknowledged.
+// Keep deliberate changes (paint, position, model) responsive.
+const REPEAT_GUARD: Duration = Duration::from_millis(600);
 
-/// The desktop's separate Studio session reserves F5 for the installed editor.
-/// Never redirect a normal game session on the basis of a hotkey alone.
-pub(crate) fn studio_mode() -> bool {
-    static STUDIO: LazyLock<bool> = LazyLock::new(|| {
-        std::env::var("VICE_VISOR_STUDIO").as_deref() == Ok("1")
-            && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| {
-                ["vise_core.dll", "plugins/modmee.asi", "plugins/modmee_core/modmee_core.dll"]
-                    .iter().all(|name| d.join(name).is_file())
-            })).unwrap_or(false)
+fn same_ride(a: Request, b: Request) -> bool {
+    a.op == 1 && b.op == 1 && (a.value, a.flags, a.reserved) == (b.value, b.flags, b.reserved)
+}
+
+/// The launcher selects the save directory. Editor availability alone
+/// must never opt a regular player into Studio's onboarding or save claims.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditorMode { Off, Story, Studio }
+
+fn detect_editor(dir: &std::path::Path, studio: bool, story: bool) -> EditorMode {
+    if studio == story || ![
+        "xinput1_4.dll", "vise_core.dll", "plugins/modmee.asi",
+        "plugins/modmee_core/modmee_core.dll",
+    ].iter().all(|name| dir.join(name).is_file()) {
+        return EditorMode::Off;
+    }
+    if studio { EditorMode::Studio } else { EditorMode::Story }
+}
+
+pub(crate) fn editor_mode() -> EditorMode {
+    static MODE: LazyLock<EditorMode> = LazyLock::new(|| {
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| {
+            detect_editor(dir,
+                std::env::var("VICE_VISOR_STUDIO").as_deref() == Ok("1"),
+                std::env::var("VICE_VISOR_STORY_EDITOR").as_deref() == Ok("1"))
+        })).unwrap_or(EditorMode::Off)
     });
-    *STUDIO
+    *MODE
+}
+
+pub(crate) fn editor_active() -> bool {
+    editor_mode() != EditorMode::Off
 }
 
 // Coordinates, travel mode, and the same sample's optional indoor signal.
@@ -41,6 +66,17 @@ struct Pending {
     // At most two more steps. Advance only on a matched successful reply.
     then: std::collections::VecDeque<Request>,
     sample: Option<(u64, u32)>,
+    inspection: Option<Inspection>,
+    tires_skipped: bool,
+}
+
+/// One read-only shop snapshot. No pointers, entity handles or live mod
+/// commands cross this channel. Only a complete, acknowledged scan is shown.
+#[derive(Debug)]
+pub(super) struct Inspection {
+    pub key: u64,
+    pub tune: u32,
+    pub parts: Vec<(u32, u32)>,
 }
 
 #[derive(Default)]
@@ -50,8 +86,9 @@ struct Link {
     next: u32,
     work: Option<Pending>,
     message: String,
-    recent: Option<(u64, u32)>,
+    recent: Option<(Request, Instant)>,
     captured: Option<(u64, u32)>,
+    inspected: Option<Inspection>,
     protection: Option<(Instant, bool)>,
     scene: Option<(Instant, u32, u32, u32)>,
     life: Option<(Instant, LifeSite)>,
@@ -129,16 +166,31 @@ impl Link {
         now: Instant,
     ) -> Result<(), &'static str> {
         self.expire(now);
-        if self.work.is_some() {
-            return Err("Wait for the current action to finish.");
+        if let Some(p) = &self.work {
+            return if same_ride(r, p.request) {
+                Ok(())
+            } else {
+                Err("Wait for the current action to finish.")
+            };
         }
         if let Some(reason) = self.unavailable(now) {
             return Err(reason);
+        }
+        if r.op == 1
+            && let Some((last, at)) = self.recent
+            && same_ride(r, last)
+            && now.saturating_duration_since(at) < REPEAT_GUARD
+        {
+            // Keep the real result visible, including any part/seat warning.
+            return Ok(());
         }
         if matches!(r.op, 41 | 42 | 50..=52) && self.scene(now).is_none() {
             return Err("Waiting for the matching story plugin to report the scene.");
         }
         self.next = self.next.wrapping_add(1).max(1);
+        if r.op == 23 {
+            self.inspected = None;
+        }
         self.work = Some(Pending {
             request: Request { id: self.next, ..r },
             label,
@@ -146,6 +198,8 @@ impl Link {
             sent: false,
             then: then.into_iter().collect(),
             sample: None,
+            inspection: None,
+            tires_skipped: false,
         });
         self.message.clear();
         Ok(())
@@ -163,7 +217,14 @@ impl Link {
             && p.sent
             && done == p.request.id
         {
-            if result == 1 && let Some(next) = p.then.pop_front() {
+            // The bike itself is parked. Only a declined experimental tire
+            // fit may advance the lineup with a warning. Other failures stop.
+            let tire_warning = result == 29
+                && matches!(p.request.op, 1 | 41)
+                && p.request.reserved & (1 << 26) != 0;
+            p.tires_skipped |= tire_warning;
+            let can_continue = result == 1 || (tire_warning && p.request.op == 41);
+            if can_continue && let Some(next) = p.then.pop_front() {
                 // Each step gets its own ID and a fresh delivery window.
                 self.next = self.next.wrapping_add(1).max(1);
                 p.request = Request {
@@ -173,15 +234,34 @@ impl Link {
                 p.since = now;
                 p.sent = false;
             } else {
-                if p.request.op == 1 && matches!(result, 1 | 8 | 9) {
-                    self.recent = Some((p.request.value, p.request.reserved));
+                if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning) {
+                    self.recent = Some((p.request, now));
                 }
                 if p.request.op == 40 && result == 1 {
                     self.captured = p.sample;
                 }
+                if p.request.op == 23 && state == 1 && result == 1 {
+                    self.inspected = p.inspection.take();
+                }
                 self.message = match result {
+                    1 if p.request.op == 23 && self.inspected.is_some() =>
+                        "Scan complete. Refresh after changing vehicles or parts.".into(),
+                    1 if p.request.op == 23 => "No scan returned. Check the story plugin.".into(),
+                    1 if p.request.op == 22 => "Nitrous kit confirmed on this vehicle.".into(),
+                    33 if p.request.op == 22 => "No matching nitrous kit. Try NOS Burst on this ride.".into(),
+                    34 if p.request.op == 22 => "Another boost part occupies this slot. Kept it.".into(),
+                    35 if p.request.op == 22 => "Change unconfirmed. Use Check kit to read it again.".into(),
+                    36 if p.request.op == 22 => "No nitrous kit detected on this vehicle.".into(),
+                    37 if p.request.op == 22 => "Nitrous kit removed.".into(),
+                    7 if p.request.op == 22 => "Driver or vehicle changed. Check the original ride.".into(),
+                    2 if matches!(p.request.op, 22 | 23) => "Update ViceVisor.asi to match this build.".into(),
+                    1 if p.request.op == 13 && p.request.value == 4 =>
+                        "NOS Burst ready. Tap gas, release, then hold. F9 shows recharge.".into(),
                     1 if p.request.op == 40 && p.sample.is_some() => "Vehicle scan complete.".into(),
                     1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
+                    _ if p.request.op == 41 && p.tires_skipped && can_continue =>
+                        "Showroom ready. Some street tires could not be fitted.".into(),
+                    29 if tire_warning => "Bike spawned. Street tires could not be fitted.".into(),
                     1 if p.request.op == 41 => "Showroom ready. Walk up to a ride to take it out.".into(),
                     1 if p.request.op == 42 => "Showroom cleared. Your saved lineup is unchanged.".into(),
                     1 if p.request.op == 50 => "Animal Storm started. Stop & clear removes this wave.".into(),
@@ -193,7 +273,9 @@ impl Link {
                     24 => "Check the space and stand within 20 m of the display.".into(),
                     25 if p.request.op == 42 => "Some cars remain. Leave them empty and try Clear again.".into(),
                     25 => "Some animals remain. Try Stop & clear again.".into(),
+                    26 if p.request.op == 1 => "Parking check unavailable. Check the story plugin.".into(),
                     26 => "Scene controls unavailable. Check the story plugin.".into(),
+                    30 if p.request.op == 1 => "No clear space. Move or change spawn direction.".into(),
                     27 => "A wave is still active. Stop & clear it first.".into(),
                     28 => "Choose a small animal for tight spaces.".into(),
                     9 => "Spawned. Some parts could not be applied.".into(),
@@ -210,6 +292,9 @@ impl Link {
                     18 if p.request.op == 37 => "No refill. Check the selection or whether ammo is full.".into(),
                     19 if p.request.op == 38 => format!("{} / All 3 items already owned.", p.label),
                     20 if p.request.op == 38 => format!("{} / Partial set. Check your inventory.", p.label),
+                    31 | 32 if p.request.op == 38 =>
+                        format!("{} / {} of 3 confirmed. Check inventory.", p.label, result - 30),
+                    5 if p.request.op == 38 => "This set needs the matching ViceVisor.asi.".into(),
                     21 if p.request.op == 38 => format!("{} / No items confirmed. Check your inventory.", p.label),
                     18 if p.request.op == 39 => "No supported ammo reserves found on this character.".into(),
                     19 if p.request.op == 39 => "All supported ammo reserves are already full.".into(),
@@ -223,6 +308,7 @@ impl Link {
                     1 if p.request.op <= 3 => format!("Spawned {}", p.label),
                     1 => format!("Sent to game / {}", p.label),
                     3 => "Get into a vehicle first.".into(),
+                    4 if p.request.op == 1 => "Step out and stand on foot before spawning a ride.".into(),
                     4 => "Stand on foot in an open area first.".into(),
                     5 => "Invalid choice. Check the plugin version.".into(),
                     6 => "Take the driver's seat first.".into(),
@@ -249,12 +335,23 @@ impl Link {
 }
 
 static LINK: LazyLock<Mutex<Link>> = LazyLock::new(|| Mutex::new(Link::default()));
+static STATUS_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Wake an open panel on delivery or completion instead of waiting for the
+/// next 250 ms refresh. Only the menu thread touches the panel itself.
+pub(super) fn status_changed() -> bool {
+    STATUS_CHANGED.swap(false, Ordering::Relaxed)
+}
 
 /// Called by the matching optional Vice Visor plugin, once per script tick.
 pub fn poll(state: u32, done: u32, result: i32) -> Request {
-    LINK.lock()
+    let request = LINK.lock()
         .unwrap_or_else(|e| e.into_inner())
-        .exchange(state, done, result, Instant::now())
+        .exchange(state, done, result, Instant::now());
+    if done != 0 || request.id != 0 {
+        STATUS_CHANGED.store(true, Ordering::Relaxed);
+    }
+    request
 }
 
 /// Called only by plugins that can report the live toggle.
@@ -348,6 +445,35 @@ pub fn snapshot(id: u32, key: u64, style: u32) -> bool {
     false
 }
 
+impl Link {
+    fn inspect(&mut self, id: u32, key: u64, tune: u32, slot: u32, part: u32) -> bool {
+        let Some(p) = self.work.as_mut() else { return false };
+        if !p.sent || p.request.op != 23 || p.request.id != id || key == 0 || tune > 7 {
+            return false;
+        }
+        if let Some(scan) = p.inspection.as_mut() {
+            if (key, tune) != (scan.key, scan.tune) || matches!(part, 0 | u32::MAX) || scan.parts.len() >= 512 {
+                return false;
+            }
+            scan.parts.push((slot, part));
+        } else {
+            if (slot, part) != (0, 0) { return false; }
+            p.inspection = Some(Inspection { key, tune, parts: Vec::new() });
+        }
+        true
+    }
+}
+
+pub fn inspect(id: u32, key: u64, tune: u32, slot: u32, part: u32) -> bool {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.expire(Instant::now());
+    link.inspect(id, key, tune, slot, part)
+}
+
+pub(super) fn take_inspection() -> Option<Inspection> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).inspected.take()
+}
+
 pub(super) fn take_capture() -> Option<(u64, u32)> {
     LINK.lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -356,7 +482,7 @@ pub(super) fn take_capture() -> Option<(u64, u32)> {
 }
 
 pub(super) fn recent() -> Option<(u64, u32)> {
-    LINK.lock().unwrap_or_else(|e| e.into_inner()).recent
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).recent.map(|(r, _)| (r.value, r.reserved))
 }
 
 pub(super) fn vehicle(
@@ -437,6 +563,9 @@ pub(super) fn status() -> String {
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
     link.expire(now);
     if let Some(p) = &link.work {
+        if p.request.op == 1 {
+            return vehicle_progress(p, now);
+        }
         return format!("Working / {}", p.label);
     }
     if let Some(msg) = link.unavailable(now) {
@@ -449,9 +578,38 @@ pub(super) fn status() -> String {
     }
 }
 
+fn vehicle_progress(p: &Pending, now: Instant) -> String {
+    if !p.sent {
+        return format!("Queued / {}", p.label);
+    }
+    let seconds = now.saturating_duration_since(p.since).as_secs();
+    if seconds >= 2 {
+        format!("Loading {} / {seconds}s / No need to retry", p.label)
+    } else {
+        format!("Loading {}...", p.label)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_needs_a_single_launch_mode_and_complete_installation() {
+        let root = std::env::temp_dir().join(format!("vv-editor-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir_all(root.join("plugins/modmee_core")).unwrap();
+        for file in ["xinput1_4.dll", "vise_core.dll", "plugins/modmee.asi",
+                     "plugins/modmee_core/modmee_core.dll"] {
+            assert_eq!(detect_editor(&root, false, true), EditorMode::Off);
+            std::fs::write(root.join(file), b"fixture").unwrap();
+        }
+        assert_eq!(detect_editor(&root, false, true), EditorMode::Story);
+        assert_eq!(detect_editor(&root, true, false), EditorMode::Studio);
+        assert_eq!(detect_editor(&root, false, false), EditorMode::Off);
+        assert_eq!(detect_editor(&root, true, true), EditorMode::Off);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn life_requires_fresh_playable_story_and_current_sample() {
@@ -557,6 +715,33 @@ mod tests {
         }
     }
     #[test]
+    fn showroom_keeps_going_after_a_tire_warning_only() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        link.exchange(1, 0, 0, now);
+        link.scene = Some((now, 0, 0, 0));
+        let bikes = [(1, 0x3e200005), (2, 0), (3, 0x1e200006)];
+        for (first, last) in [(29, 1), (1, 29), (29, 29)] {
+            showroom(&mut link, bikes, now).unwrap();
+            let left = link.exchange(1, 0, 0, now);
+            let middle = link.exchange(1, left.id, first, now);
+            assert_eq!(middle.value, 2);
+            let right = link.exchange(1, middle.id, 1, now);
+            assert_eq!(right.value, 3);
+            assert_eq!(link.exchange(1, right.id, last, now).id, 0);
+            assert!(link.message.contains("street tires"));
+        }
+        showroom(&mut link, bikes, now).unwrap();
+        let left = link.exchange(1, 0, 0, now);
+        assert_eq!(link.exchange(1, left.id, 9, now).id, 0);
+        assert!(link.message.contains("Lineup paused"));
+        showroom(&mut link, bikes, now).unwrap();
+        let left = link.exchange(1, 0, 0, now);
+        let middle = link.exchange(1, left.id, 1, now);
+        assert_eq!(link.exchange(1, middle.id, 29, now).id, 0);
+        assert!(!link.message.contains("Showroom ready"));
+    }
+    #[test]
     fn inventory_reports_only_confirmed_results() {
         let now = Instant::now();
         let mut l = Link::default();
@@ -567,6 +752,9 @@ mod tests {
             (38, 19, "already owned"),
             (38, 20, "Partial set"),
             (38, 21, "No items confirmed"),
+            (38, 31, "1 of 3 confirmed"),
+            (38, 32, "2 of 3 confirmed"),
+            (38, 5, "matching ViceVisor.asi"),
             (38, 7, "interrupted"),
             (38, 22, "unavailable"),
             (38, 2, "Update ViceVisor.asi"),
@@ -589,6 +777,38 @@ mod tests {
     }
 
     #[test]
+    fn inspection_is_bounded_acknowledged_and_never_a_garage_save() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        let request = Request { op: 23, ..Default::default() };
+        link.submit(request, None, "Inspect", now).unwrap();
+        assert!(!link.inspect(link.next, 42, 7, 0, 0));
+        let id = link.exchange(1, 0, 0, now).id;
+        assert!(!link.inspect(id, 42, 7, 5, 9));
+        assert!(!link.inspect(id, 42, 8, 0, 0));
+        assert!(link.inspect(id, 42, 7, 0, 0));
+        assert!(!link.inspect(id, 42, 7, 0, 0));
+        assert!(!link.inspect(id, 43, 7, 5, 9));
+        assert!(!link.inspect(id, 42, 2, 5, 9));
+        for part in 1..=512 {
+            assert!(link.inspect(id, 42, 7, 5, part));
+        }
+        assert!(!link.inspect(id, 42, 7, 5, 513));
+        assert!(link.inspected.is_none());
+        link.exchange(1, id, 1, now);
+        assert_eq!(link.inspected.as_ref().unwrap().parts.len(), 512);
+        assert!(link.captured.is_none() && link.recent.is_none());
+        link.submit(request, None, "Inspect", now).unwrap();
+        let next = link.exchange(1, 0, 0, now).id;
+        assert!(link.inspected.is_none());
+        assert!(!link.inspect(id, 42, 7, 0, 0));
+        assert!(link.inspect(next, 42, 7, 0, 0));
+        link.exchange(1, next, 10, now);
+        assert!(link.inspected.is_none());
+    }
+
+    #[test]
     fn only_fresh_requests_once_and_matched_replies() {
         assert_eq!(std::mem::size_of::<Request>(), 24);
         let mut l = Link::default();
@@ -602,8 +822,13 @@ mod tests {
         assert!(l.submit(r, None, "Car", now).is_err());
         l.exchange(1, 0, 0, now);
         l.submit(r, None, "Car", now).unwrap();
-        assert!(l.submit(r, None, "Car", now).is_err());
+        l.submit(r, None, "Car", now).unwrap();
+        assert!(l.submit(Request { value: 2, ..r }, None, "Other", now).is_err());
+        assert_eq!(vehicle_progress(l.work.as_ref().unwrap(), now), "Queued / Car");
         let cmd = l.exchange(1, 0, 0, now);
+        assert_eq!(cmd.id, 1);
+        assert!(vehicle_progress(l.work.as_ref().unwrap(), now).starts_with("Loading Car"));
+        assert!(vehicle_progress(l.work.as_ref().unwrap(), now + FRESH).contains("2s"));
         assert_eq!((cmd.value, cmd.flags), (u64::MAX, 17));
         assert_ne!(cmd.id, 0);
         assert_eq!(l.exchange(1, 0, 0, now).id, 0);
@@ -611,13 +836,43 @@ mod tests {
         assert!(l.work.is_some());
         l.exchange(1, cmd.id, 1, now);
         assert_eq!(l.message, "Spawned Car");
-        l.submit(r, None, "Car", now).unwrap();
+        l.submit(r, None, "Car", now + Duration::from_millis(250)).unwrap();
+        assert!(l.work.is_none());
+        assert_eq!(l.next, cmd.id);
+        assert_eq!(l.message, "Spawned Car");
+        l.submit(r, None, "Car", now + REPEAT_GUARD).unwrap();
+        assert!(l.work.is_some());
         assert_eq!(
             l.exchange(1, 0, 0, now + FRESH + Duration::from_secs(1)).id,
             0
         );
         assert!(l.work.is_none());
     }
+    #[test]
+    fn repeated_cars_only_debounce_after_actual_creation() {
+        let now = Instant::now();
+        let again = now + Duration::from_millis(266);
+        let car = Request { op: 1, value: 7, reserved: 1 << 26, ..Request::default() };
+        for result in [1, 8, 9, 29, 2, 4, 26, 30] {
+            for retry in [car, Request { flags: 1, ..car }, Request { reserved: 0, ..car },
+                          Request { value: 8, ..car }] {
+                let mut link = Link::default();
+                link.exchange(1, 0, 0, now);
+                link.submit(car, None, "Bike", now).unwrap();
+                let id = link.exchange(1, 0, 0, now).id;
+                link.exchange(1, id, result, now);
+                if result == 30 { assert!(link.message.contains("No clear space")); }
+                if result == 4 { assert!(link.message.contains("Step out")); }
+                let prior = link.message.clone();
+                link.submit(retry, None, "Bike", again).unwrap();
+                let ignored = matches!(result, 1 | 8 | 9 | 29)
+                    && retry.value == 7 && retry.reserved != 0 && retry.flags == 0;
+                assert_eq!(link.work.is_none(), ignored);
+                if ignored { assert_eq!(link.message, prior); }
+            }
+        }
+    }
+
     #[test]
     fn hidden_ped_is_not_reported_as_spawned_or_retried() {
         let mut link = Link::default();

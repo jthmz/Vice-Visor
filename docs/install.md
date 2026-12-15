@@ -1,15 +1,17 @@
 # Install Vice Visor on Windows
 
-**New player?** Start with the [signed Vice Visor 0.3.1 package](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1) for F9, F10, RAM Assist and Garage. The desktop shortcut checks for signed updates before play.
+**Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update**. You can leave **Advanced** closed. No source build is needed for regular Play.
 
-**Already playing?** To get the new launcher, follow [Install the shortcut](desktop-updates.md#install-the-shortcut) from the current checkout. The dashboard adds the Mods Manager and build tools. [Vice Life](vice-life.md) and [Dual GPU](dual-gpu.md) also require a development runner. The signed 0.3.1 package predates those features.
+**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. **0.4.0** is the game package, **1.2.2** is the dashboard and **0.7.3** is the underlying VODKA version. Americas Launcher manages its own VODKA build separately.
+
+> This guide covers Vice Visor **0.4.0** and dashboard **1.2.2**. Check the version on [GitHub Releases](https://github.com/jthmz/Vice-Visor/releases/latest). If it still shows **0.3.1**, use **F10** to open the menu. The new Life and controller features need **0.4.0**.
 
 ## First time
 
 Vice Visor uses your existing **Windows x64 Americas Launcher** installation and your own game files. The story controls target **offline build 1.0.2.1**. Launch VODKA normally once to make sure your game path and runtimes work. Close the game before changing mods. Back up your saves and any custom builds you want to keep.
 
 1. **Check ViceHook.** Setup requires the official [ViceHook 0.9.0 Windows x64 release](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). If you already have its `ViceHook.dll` in the runner's `mods` folder, skip to step 2. Otherwise verify the ZIP using the hashes below. Put only its `bin\ViceHook.dll` in `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`. Create the `mods` folder if necessary. The installer never downloads a runtime or a game.
-2. **Extract the source ZIP** from the [official Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) to a folder you can open in File Explorer. Use a release that includes **Install Vice Visor.cmd**. The setup and launcher build locally from this source. Only run code you trust.
+2. **Extract the source ZIP** under [Latest release → Assets](https://github.com/jthmz/Vice-Visor/releases/latest). Look for `Install Vice Visor.cmd` in the extracted folder. This script prepares the dashboard and downloads the compiled game tools.
 3. **Double-click Install Vice Visor.cmd.** Run as the same Windows user who configured Americas Launcher. The installer checks the game path and ViceHook file, fetches the latest signed stable release, backs up the previous runner and plugin, then creates a **Vice Visor** desktop shortcut. Internet access is needed for the release download. You can close the console when it says **Ready**.
 4. **Open Vice Visor** on the desktop and choose **Play Vice Visor** if the dashboard appears. Press **F10** for the menu and **F9** for live memory and FPS. [Try the story controls](spawn.md).
 
@@ -19,7 +21,7 @@ This uses the .NET Framework 4 compiler built into supported Windows installatio
 
 ## What changes
 
-Normal setup creates a single **Vice Visor** desktop shortcut. The 0.3.1 shortcut starts the game directly. The current source installer opens the dashboard and backs up the old, unmodified Mods shortcut. Customized links stay in place.
+Setup creates a single **Vice Visor** desktop shortcut. It backs up the old, unmodified Mods shortcut and leaves customized links in place.
 
 | Item | What setup does |
 | --- | --- |
@@ -28,21 +30,24 @@ Normal setup creates a single **Vice Visor** desktop shortcut. The 0.3.1 shortcu
 | Desktop shortcut | Regular Play checks for stable updates and starts the configured offline game. The original Americas Launcher button skips this check. |
 | Game files, saves, settings, other mods | Left in place. The installer checks the configured path and the ViceHook DLL hash. The plugin checks the story build at runtime. |
 
-The signed manifest authenticates the runner and plugin. The locally compiled installer and launcher use the release key bundled in the extracted source.
+The installer uses Windows’ built-in .NET tools and the public release key bundled with the source. Signed downloads come in two sets. `vice-visor.json` verifies `vodka.exe` and `ViceVisor.asi` together. `launcher.json` verifies `ViceVisor-Launch.exe` independently. The release also supplies source and third-party notices.
 
-**Have the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once from the current source](desktop-updates.md#install-the-shortcut) to add launcher updates. Starting with launcher 1.1.0, the shortcut also checks for a [separately signed dashboard](desktop-updates.md#dashboard-updates) in the background. A verified update takes effect on the next normal start with VODKA closed. The 0.3.1 release has no dashboard update to download.
+**Still using the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once](desktop-updates.md#install-the-shortcut) from the 0.4.0 ZIP. Newer launchers check for [signed dashboard updates](desktop-updates.md#dashboard-updates) in the background. Reopen the shortcut with VODKA closed to apply a staged update.
 
 ## Using the new dashboard
 
 | To do this | Choose |
 | --- | --- |
-| Check for a signed release without starting VODKA | **Updates → Check for updates**. Review any installation prompt. |
+| Check for a signed release without starting VODKA | **Updates → Check for updates**. Confirm **Install update** if offered. |
 | Fix missing runtime files | **Runtime → Install missing**. The optional **NVIDIA profile** button has its own confirmation. |
 | Browse clothes before installing Mandy Love | **Mods Manager → Outfit gallery**. [Nine included examples and separate albums](mods-manager.md#three-photo-albums) are available offline. |
-| Try a source build | **Updates → Update source → Build**. Or use **Choose folder** for a trusted checkout. See [the build requirements](desktop-updates.md#signed-updates-and-local-builds). |
-| Play Vice Life | Choose **Start Vice Life** for [Studio](vice-life-research.md#install-a-local-studio) with separate saves. For a [local preview](desktop-updates.md#play-a-local-preview) with your regular saves, choose **Play Life preview** or **Local preview**. Once the world loads, press **F10 → Life**. |
+| Build a developer test copy | **Updates → Advanced → Update source → Build**. Or use **Choose folder** for a trusted checkout. See [the build requirements](desktop-updates.md#signed-updates-and-local-builds). |
+| Play Vice Life | Choose **Play Vice Visor → F10 → Life** for jobs, homes and resident profiles on your regular save. |
+| Try menu lights and chimes | Choose [Controller → DualSense FX](desktop-updates.md#dualsense-fx) before launch. USB speaker cues require one supported wired pad, no headset and a separate default Windows audio device. |
 
-The development preview uses the [VODKA v0.7.3](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) runner, shaders and runtime scripts with this fork’s changes. **Play Vice Visor** and **Local preview** use separate runner and mod folders. They share game settings and story saves. Back up the profile before testing. Studio copies saves and settings into its own folder and skips automatic updates.
+**Optional appearance tools** require separate installation. The stable update leaves existing mods in place. It does not install Mandy Love, VISE, Modmee or the full wardrobe. Keep Mandy and the full editor in different runtimes. [Studio](vice-life-research.md#install-a-local-studio) copies saves and settings into its own folder. The dedicated `studio-life` profile is a separate private install. Neither is included in 0.4.0.
+
+**Before changing runtimes**, back up your saves. A developer preview shares regular saves and settings. Americas Launcher can replace an executable in its own folder during a rebuild. [Keep your Vice Visor runtime separate](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 
 ## If setup stops
 
@@ -51,8 +56,8 @@ The development preview uses the [VODKA v0.7.3](https://github.com/skuza-oss/vod
 - **Updates paused.** Setup preserves the pause. See [resume updates](desktop-updates.md#pause-recover-or-check-manually).
 - **Release file check failed.** A download or an installed file differs from its signed version. Preserve local changes before restoring the original files from the matching release. Re-run setup after checking your connection.
 - **Shortcut conflict.** Check for an unrelated `Vice Visor.lnk` on the desktop. If the signed files installed and shortcut creation failed, run setup again.
-- **No Life tab.** Check which play button you used. Regular Play follows the signed release. A downloaded source snapshot still needs a build and a [separate preview installation](desktop-updates.md#play-a-local-preview).
-- **“Nothing was built. Click Build.”** Americas Launcher downloaded the upstream VODKA source. To build this fork with the Vice Visor menus, open **Updates** in the Vice Visor dashboard, choose **Update source** or a local Vice Visor folder, then select **Build**. [Find the result and log](desktop-updates.md#signed-updates-and-local-builds).
+- **No Life tab.** Look for **Stable 0.4.0** above **Play Vice Visor**. If the card still shows 0.3.1, use **Updates → Check for updates**, confirm the install and launch from that card. Choose **F10 → Life** in story mode.
+- **“Nothing was built. Click Build.”** Americas Launcher downloaded upstream VODKA source. If Vice Visor is already installed, go back to its dashboard and choose **Updates → Check for updates**. If this is your first install, finish setting up VODKA in Americas Launcher first. [Advanced build tools](desktop-updates.md#signed-updates-and-local-builds) make a separate developer copy.
 - **Windows blocks setup.** Follow your device's software policy. The [release notes](https://github.com/jthmz/Vice-Visor/releases/latest) also explain how to install manually.
 
 For a read-only prerequisite check, open a terminal in the extracted folder and run `& '.\Install Vice Visor.cmd' --check` in PowerShell. This builds a temporary helper, checks local requirements and exits before downloading anything.
@@ -73,3 +78,12 @@ From the download folder in PowerShell, run `Get-FileHash .\ViceHook-0.9.0-windo
 ### Offline setup tests
 
 Contributors can run `.\scripts\Test-ViceVisorInstall.ps1` and `.\scripts\Test-ViceVisorUpdates.ps1`. The installer tests compile the entry point and use temporary files, an ephemeral test key, simulated downloads and a shortcut in a disposable folder. They never launch a game.
+
+## LarpCity community edition
+
+From the dashboard choose **Updates → LarpCity** or **Runtime → LarpCity**. Select **NVIDIA**, **AMD** or **Intel Arc** and confirm the download. Vice Visor fetches the matching [LarpCity 1.3.1 Windows FULL archive](https://github.com/larpcity/larp/releases/tag/v1.3.1), checks the ZIP and installed file hashes, and keeps the runtime and licenses in a separate folder. Setup skips the optional scripts and leaves Windows security settings alone.
+
+- Start with **Play Series X** for full detail or **Play Series S** for a smaller graphics memory budget. The first start can take 30–60 minutes to build shaders. The two choices use the same LarpCity profile.
+- Choose **Folder** to see the installation under **%LOCALAPPDATA%\ViceVisor\larpcity\Larp**. Its **data**, **cache** and **logs** stay here. A new LarpCity profile starts empty. The launcher reads the game path from Americas Launcher. It leaves story saves, mods, frame rate and driver settings alone.
+- To switch back, close LarpCity and choose **Play Vice Visor**. F9 and F10 inside LarpCity belong to that project. Vice Life, the Vice Visor menu and its plugins require VODKA.
+- Signed Vice Visor updates cover regular Play. This optional community build stays on the checked version until you choose to replace it. If files change, the launcher refuses to overwrite them. Keep a backup of the entire Larp folder before moving it aside to reinstall. No game files are included.

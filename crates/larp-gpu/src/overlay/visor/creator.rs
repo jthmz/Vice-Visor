@@ -13,7 +13,7 @@ fn field(row: &Row, col: u16) -> &str {
         .map_or("", |s| s.text.as_str())
 }
 
-fn header(c: &mut Canvas, s: Style) {
+fn header(c: &mut Canvas, s: Style, title: &str) {
     let ink = [14, 13, 38];
     c.fill(0, 0, 428, 86, 0, blend(s.sky, ink, 0.15), s.dusk);
     c.glow(299, 11, 76, 76, 38, 27, s.sun, 0.4);
@@ -70,17 +70,11 @@ fn header(c: &mut Canvas, s: Style) {
         s.wordmark(),
         LEFT,
     );
-    c.text(
-        "Create a life",
-        21,
-        28,
-        224,
-        47,
-        33,
-        900,
-        [255, 252, 242],
-        LEFT,
-    );
+    let size = (25..=33)
+        .rev()
+        .find(|&n| c.measure(title, n, 900) <= 224)
+        .unwrap_or(25);
+    c.text(title, 21, 28, 224, 47, size, 900, [255, 252, 242], LEFT);
     art::beam(c, 0, 86, 428, s.wordmark(), s.dusk);
 }
 
@@ -111,7 +105,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     let p = s.p;
     let accent = s.wordmark();
     c.fill(0, 0, 428, 646, 0, blend(p.bg, s.sky, 0.18), p.bg);
-    header(c, s);
+    header(c, s, first(menu.intro));
     let mut editing = false;
     for (i, row) in menu.rows.iter().enumerate() {
         let active = selected(row);

@@ -36,6 +36,13 @@ pub extern "C" fn ViceVisorRideV1(id: u32, key: u64, style: u32) -> u32 {
     larp_hle::settings::visor::snapshot(id, key, style) as u32
 }
 
+/// A zero slot and part start the requested vehicle inspection. Each subsequent
+/// observation carries the same request ID, model key and acceleration tune.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorInspectV1(id: u32, key: u64, tune: u32, slot: u32, part: u32) -> u32 {
+    larp_hle::settings::visor::inspect(id, key, tune, slot, part) as u32
+}
+
 /// Live story state, independent of the request queue. Zero power hides F9's driving row.
 #[unsafe(no_mangle)]
 pub extern "C" fn ViceVisorDriveV1(speed_mps: f32, power: u32, god: u32) {

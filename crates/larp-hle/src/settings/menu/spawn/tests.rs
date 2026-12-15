@@ -51,10 +51,12 @@ fn all_positions_and_option_ranges_fit() {
                     10 | 11 => 1,
                     12 | 19 => 9,
                     17 => 8,
+                    13 => 7,
                     16 => 4,
+                    22 => 5,
                     33..=37 | 39 => 1,
                     38 => SET_NAMES.len(),
-                    13 | 30 | 100 | 101 => 3,
+                    30 | 100 | 101 => 3,
                     14 | 102 => 2,
                     15 => 6,
                     20 => 24,
@@ -73,6 +75,25 @@ fn all_positions_and_option_ranges_fit() {
             }
         }
     }
+}
+
+#[test]
+fn parking_controls_move_one_ride_and_never_edit_the_default() {
+    let mut b = Browser { placement: [0, 1, 1], ..Default::default() };
+    let car = MODELS[0];
+    assert_eq!(car.kind, 1);
+    b.aim(LEFT);
+    b.aim(UP);
+    b.aim(UP);
+    assert_eq!(b.flags(car), 25);
+    assert!(b.vehicle_help(car).contains("Left / 12 m / Enter vehicle"));
+    b.aim(RIGHT);
+    b.aim(RIGHT);
+    for _ in 0..3 { b.aim(DOWN); }
+    assert_eq!(b.flags(car), 18);
+    b.cancel();
+    assert_eq!(b.flags(car), 20);
+    assert_eq!(b.placement, [0, 1, 1]);
 }
 
 #[test]
@@ -281,14 +302,48 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[BACK, BACK, DOWN, CONFIRM, CONFIRM, CONFIRM, CONFIRM]);
     ack(poll(), 3);
     keys(&[
-        BACK, BACK, DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, DOWN, CONFIRM, RIGHT, CONFIRM,
+        BACK, BACK, DOWN, DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, DOWN, CONFIRM, RIGHT, CONFIRM,
         DOWN, CONFIRM, RIGHT, CONFIRM, UP, UP, UP, CONFIRM, CONFIRM, CONFIRM,
     ]);
     let r = poll();
     assert_eq!(r.flags, 21);
     ack(r, 1);
-    keys(&[RIGHT, RIGHT, CONFIRM, RIGHT, CONFIRM]);
+    keys(&[RIGHT, RIGHT, CONFIRM]);
     assert_eq!(page(), RIDE);
+    let scan = poll();
+    let elegy = 0xD3A1_9CEC_E719_C563;
+    assert!(visor::inspect(scan.id, elegy, 7, 0, 0));
+    assert!(visor::inspect(scan.id, elegy, 7, 0xCF23_7743, 0x587B_20F4));
+    ack(scan, 23);
+    input(0, false);
+    {
+        let lock = state();
+        let sheet = lock.as_ref().unwrap().menu.spawn.inspection.as_ref().unwrap();
+        assert_eq!(sheet.model.unwrap().code, "elegy");
+        assert!(sheet.nitrous && sheet.tune == 7 && sheet.count == 1);
+    }
+    #[cfg(debug_assertions)]
+    preview("vehicle-inspect");
+    keys(&[DOWN, BACK]);
+    assert_eq!(page(), RIDE);
+    assert!(state().as_ref().unwrap().menu.spawn.inspection.is_none());
+    let ride_rows = items(&Browser::default(), RIDE);
+    let acceleration = ride_rows.iter().position(|r| r.name == "Acceleration").unwrap();
+    keys(&vec![DOWN; acceleration]);
+    keys(&[CONFIRM, LEFT, CONFIRM]); // wrap from 1x to 10x
+    let high = poll();
+    assert_eq!(high.value, 6);
+    ack(high, 13);
+    keys(&[DOWN, CONFIRM, CONFIRM]); // double-tap tune
+    let burst = poll();
+    assert_eq!(burst.value, 4);
+    ack(burst, 13);
+    keys(&[CONFIRM, RIGHT, CONFIRM]); // actual part
+    let kit = poll();
+    assert_eq!(kit.value, 0);
+    ack(kit, 22);
+    keys(&vec![UP; acceleration]);
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
     let r = poll();
     assert_eq!(r.value, 1);
     ack(r, 12);
@@ -381,7 +436,8 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(poll().id, 0);
     for (i, name) in SET_NAMES.iter().enumerate() {
         press(CONFIRM);
-        keys(&vec![RIGHT; i]);
+        assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(i.saturating_sub(1)));
+        if i != 0 { press(RIGHT); }
         assert_eq!(page(), PLAYER);
         assert_eq!(poll().id, 0);
         #[cfg(debug_assertions)]
@@ -477,10 +533,10 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((r.value, r.flags), (trip.models().next().unwrap().key, 21));
     ack(r, 1);
     keys(&[BACK, BACK]);
-    assert_eq!(state().as_ref().unwrap().menu.cursor[SPAWN], 9);
+    assert_eq!(state().as_ref().unwrap().menu.cursor[SPAWN], 10);
     press(TOGGLE);
     load(ini.clone());
-    keys(&[TOGGLE, DOWN, DOWN, DOWN, DOWN, DOWN, CONFIRM, PIN]);
+    keys(&[TOGGLE, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, CONFIRM, PIN]);
     assert_eq!(fs::read_to_string(&favorite).unwrap(), "");
     assert_eq!(
         fs::read_to_string(&ini).unwrap(),
@@ -502,7 +558,7 @@ fn offline_menu_to_plugin_and_back() {
         ack(r, 40);
         input(0, false);
     };
-    keys(&[TOGGLE, GARAGE_KEY, DOWN, DOWN, DOWN, DOWN]);
+    keys(&[TOGGLE, GARAGE_KEY, DOWN, DOWN, DOWN, DOWN, DOWN]);
     assert_eq!(page(), GARAGE);
     poll();
     capture(0xABCD, 0);
@@ -511,7 +567,7 @@ fn offline_menu_to_plugin_and_back() {
     let saved = fs::read_to_string(&garage_path).unwrap();
     assert!(saved.contains("banshee 60007121"));
     // Open the street cinema collection, edit the Skyline-inspired preset.
-    keys(&[UP, UP, CONFIRM]);
+    keys(&[UP, UP, UP, CONFIRM]);
     #[cfg(debug_assertions)]
     preview("movies");
     press(CONFIRM);
@@ -520,26 +576,31 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[DOWN, DOWN, CONFIRM, RIGHT]);
     #[cfg(debug_assertions)]
     preview("paint");
-    keys(&[BACK, UP, UP, CONFIRM, RECALL_KEY]);
+    keys(&[BACK, UP, UP, CONFIRM, RECALL_KEY, LEFT, UP]);
     assert_eq!(poll().id, 0);
     press(CONFIRM);
     let car = poll();
     let elegy = MODELS.iter().find(|m| m.code == "elegy").unwrap();
     assert_eq!(car.value, elegy.key);
     assert_eq!(car.reserved, 0x9a307121);
+    assert_eq!(car.flags, 5);
     ack(car, 1);
+    // One-shot placement is discarded. Recall uses the normal spot.
     press(RECALL_KEY);
     let repeated = poll();
+    assert_eq!(repeated.flags, 0);
     assert_eq!(
         (repeated.value, repeated.reserved),
         (car.value, car.reserved)
     );
     ack(repeated, 1);
+    press(RECALL_KEY);
+    assert_eq!(poll().id, 0);
     keys(&[DOWN, CONFIRM]);
     let two = fs::read_to_string(&garage_path).unwrap();
     assert!(two.contains("elegy 9a307121") && two.contains("banshee"));
     keys(&[
-        GARAGE_KEY, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
+        GARAGE_KEY, DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, TOGGLE,
     ]);
     load(ini.clone());
     keys(&[TOGGLE, GARAGE_KEY]);
@@ -617,14 +678,37 @@ fn offline_menu_to_plugin_and_back() {
     ack(stop, 51);
     visor::publish_scene(0, 0, 0);
 
+    // One press on a preset fires its fixed plan. Stop remains row two.
+    // Starting a preset while that plan is live must never enqueue another.
+    for (i, (mix, flags)) in [(12, 22), (6, 22), (7, 10), (8, 14), (9, 22), (10, 22), (11, 22)].into_iter().enumerate() {
+        for _ in 0..=i {
+            press(DOWN);
+        }
+        assert_eq!(poll().id, 0);
+        press(CONFIRM);
+        let quick = poll();
+        assert_eq!((quick.value, quick.flags, quick.reserved), (mix, flags, 0));
+        ack(quick, 50);
+        visor::publish_scene(0, 2, 4);
+        press(CONFIRM);
+        assert_eq!(poll().id, 0);
+        for _ in 0..=i {
+            press(UP);
+        }
+        press(CONFIRM);
+        ack(poll(), 51);
+        visor::publish_scene(0, 0, 0);
+    }
+
     // Bird parade automatically widens to 6 m. Trying to narrow the
     // ring again leaves the previous valid spacing intact.
+    keys(&[DOWN; 7]); // Pass the seven presets.
     keys(&[DOWN, CONFIRM, RIGHT, RIGHT, CONFIRM]); // Mix 2
     keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Six animals
     keys(&[DOWN, CONFIRM, LEFT, CONFIRM]); // Compact rejected
     assert!(state().as_ref().unwrap().menu.note.is_some());
     keys(&[DOWN, CONFIRM, RIGHT, CONFIRM]); // 30 seconds
-    keys(&[UP; 5]);
+    keys(&[UP; 12]);
     press(CONFIRM);
     assert_eq!(poll().id, 0);
     #[cfg(debug_assertions)]

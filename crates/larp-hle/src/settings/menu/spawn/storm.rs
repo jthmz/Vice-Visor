@@ -13,7 +13,9 @@ const RADIUS: u32 = 502;
 const TIMER: u32 = 503;
 const DIRECTION: u32 = 504;
 pub(super) const FIRST: u32 = MIX;
-pub(super) const LAST: u32 = DIRECTION;
+pub(super) const FIRST_PRESET: u32 = DIRECTION + 1;
+pub(super) const LAST_PRESET: u32 = FIRST_PRESET + PRESETS.len() as u32 - 1;
+pub(super) const LAST: u32 = LAST_PRESET;
 
 const MIXES: &[&str] = &[
     "Checkout crew",
@@ -39,6 +41,69 @@ const SMALL: &[&str] = &[
 const OFFLINE: &str = "Connect the matching story plugin for Animal Storm.";
 const ACTIVE: &str = "Use Stop & clear before starting another wave.";
 const WIDE: &str = "Choose Checkout crew or Night shift to use Shop floor.";
+
+// One press starts a fixed, finite wave without editing the custom plan.
+// Values 0..5 remain the original mixes. The plugin validates each new
+// value together with its exact size, layout and duration flags.
+struct Preset {
+    title: &'static str,
+    summary: &'static str,
+    description: &'static str,
+    mix: u64,
+    flags: u32,
+}
+
+const PRESETS: &[Preset] = &[
+    Preset {
+        title: "Aftershock / Predators only",
+        summary: "3 rounds / 60 s",
+        description: "Three rounds, 20 seconds each. Predators ahead, a reptile ring, then big cats on both sides. Leave 8 m clear. Stop & clear cancels all rounds.",
+        mix: 12,
+        flags: 22,
+    },
+    Preset {
+        title: "Apex Hour / Predators only",
+        summary: "6 predators / 60 s",
+        description: "Start now in an open field. A tiger, two panthers, bobcat, coyote and polar bear arrive in three pairs across an 8 m arc ahead. The game decides their behavior.",
+        mix: 6,
+        flags: 22,
+    },
+    Preset {
+        title: "Aisle Six / Checkout rush",
+        summary: "6 small animals / 30 s",
+        description: "Start now on a clear shop floor. A raccoon, Chihuahua, armadillo, Maltese, cat and opossum appear around you in quick succession. Leave 2.5 m on every side.",
+        mix: 7,
+        flags: 10,
+    },
+    Preset {
+        title: "Pink Runway / Flamingos",
+        summary: "6 birds / 30 s",
+        description: "Start now facing a clear stretch of beach or lawn. Six flamingos appear in two lines, one pair at a time. Leave 9 m ahead and room on both sides.",
+        mix: 8,
+        flags: 14,
+    },
+    Preset {
+        title: "Stampede / Hoofbeats",
+        summary: "6 animals / 60 s",
+        description: "Start now in a wide clearing. Pairs of goats, deer and wild boar arrive from opposite sides of an 8 m ring. Stop & clear ends the wave.",
+        mix: 9,
+        flags: 22,
+    },
+    Preset {
+        title: "Midnight Prowl / Big cats",
+        summary: "6 predators / 60 s",
+        description: "Two tigers on opposite sides. Two black panthers and two Florida panthers fill the gaps. Leave 8 m clear all around.",
+        mix: 10,
+        flags: 22,
+    },
+    Preset {
+        title: "Swamp Break / Reptiles",
+        summary: "6 predators / 60 s",
+        description: "Two alligators, two crocodiles and two caimans arrive in a fast circle. Try a flat riverbank with 8 m clear on every side.",
+        mix: 11,
+        flags: 22,
+    },
+];
 
 pub(super) fn shuffle(last: Option<Model>) -> Option<Model> {
     let wild = MODELS.iter().filter(|m| m.kind == 4);
@@ -88,7 +153,7 @@ impl Plan {
             row.value = values[self.pick(op)].into();
             row
         };
-        vec![
+        let mut rows = vec![
             start,
             Item {
                 name: "Stop & clear",
@@ -96,6 +161,16 @@ impl Plan {
                 help: "Stop queued spawns and remove only this wave's animals. Use it again if any remain. Single animals stay in the world.",
                 action: Action::StopStorm,
             },
+        ];
+        for (index, preset) in PRESETS.iter().enumerate() {
+            rows.push(Item {
+                name: preset.title,
+                value: preset.summary.into(),
+                help: preset.description,
+                action: Action::Option(FIRST_PRESET + index as u32, &["Start now"]),
+            });
+        }
+        rows.extend([
             option("Animal mix", MIX, MIXES, ""),
             option(
                 "Group size",
@@ -122,7 +197,8 @@ impl Plan {
                 "Choose a side for one nearby animal relative to your character. Your usual Spawn placement stays the same.",
             ),
             choice("Single nearby", SINGLE, SMALL, ""),
-        ]
+        ]);
+        rows
     }
 
     pub(super) fn help(&self, row: &Item, choice: Option<usize>) -> String {
@@ -175,9 +251,13 @@ impl Plan {
             RADIUS if i < RADII.len() => self.radius = i,
             TIMER if i < TIMES.len() => self.timer = i,
             DIRECTION if i < SIDE.len() => self.direction = i,
-            START if i == 0 => {
+            START | FIRST_PRESET..=LAST_PRESET if i == 0 => {
                 if !matches!(visor::scene().ok_or(OFFLINE)?, (_, 0, 0)) {
                     return Err(ACTIVE);
+                }
+                if op != START {
+                    let preset = &PRESETS[(op - FIRST_PRESET) as usize];
+                    return visor::submit(START, preset.mix, preset.flags, preset.title);
                 }
                 return visor::submit(START, self.mix as u64, self.flags(), MIXES[self.mix]);
             }
@@ -198,6 +278,25 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_waves_keep_stop_in_reach_and_leave_the_custom_plan_alone() {
+        let mut plan = Plan::default();
+        plan.confirm(MIX, 4).unwrap();
+        plan.confirm(SIZE, 1).unwrap();
+        let rows = plan.rows();
+        assert!(matches!(rows[1].action, Action::StopStorm));
+        for (i, (mix, flags)) in [(12, 22), (6, 22), (7, 10), (8, 14), (9, 22), (10, 22), (11, 22)].into_iter().enumerate() {
+            let Action::Option(op, _) = rows[i + 2].action else {
+                panic!("missing preset")
+            };
+            assert_eq!(op, FIRST_PRESET + i as u32);
+            assert_eq!((PRESETS[i].mix, PRESETS[i].flags), (mix, flags));
+            assert_eq!(flags & 3, 2);
+            assert!(plan.confirm(op, 1).is_err());
+        }
+        assert_eq!((plan.pick(MIX), plan.flags()), (4, 5));
+    }
 
     #[test]
     fn menus_match_the_native_groups_and_all_allowed_wave_settings() {

@@ -52,7 +52,13 @@ pub(super) fn icon(c: &Canvas, label: &str, y: i32, fg: Color, bg: Color) {
             c.rect(35, y - 2, 14, 2, bg);
             c.rect(37, y + 3, 10, 1, fg);
         }
-        "Wardrobe" | "3D fitting room" | "Top" => {
+        "Random outfit" => {
+            c.tile(33, y - 9, 18, 18, 4, fg);
+            for (dx, dy) in [(-5, -5), (5, -5), (0, 0), (-5, 5), (5, 5)] {
+                c.oval(42 + dx, y + dy, 2, 2, bg);
+            }
+        }
+        "Change clothes" | "Wardrobe" | "3D fitting room" | "Top" => {
             c.poly(
                 [
                     (32, y - 4),
@@ -143,6 +149,9 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas, style: Style) -> bool {
             face.as_ref().unwrap_or(&avatar),
             avatar.swatches,
         );
+    } else if matches!(first(row), "Change clothes" | "Random outfit") {
+        wardrobe(c, &avatar);
+        meters(c, style, energy, food, social);
     } else {
         realty::draw(menu, c, style);
         postcard(c, home.min(2), &avatar, owned == 1);
@@ -535,6 +544,52 @@ fn mirrors(
         c.text(tag, x, 315, 50, 25, 13, 600, IVORY, CENTER);
         c.tile(x + 5, 343, 40, 15, 5, tint);
         c.ring(x + 5, 343, 40, 15, 5, blend(tint, IVORY, 0.4), tint);
+    }
+}
+
+// The wardrobe gets its own illustrated preview instead of the home sale sign.
+fn wardrobe(c: &Canvas, avatar: &Resident) {
+    c.fill(627, 153, 300, 152, 0, BLUE, INK);
+    c.fill(635, 159, 92, 137, 4, blend(PINK, BLUE, 0.6), INK);
+    c.ring(635, 159, 92, 137, 4, PINK, MINT);
+    c.rect(627, 295, 300, 2, PINK);
+    c.oval(681, 297, 33, 4, INK);
+    avatar.draw(c, 641, 156, 2, false);
+
+    // Rail and three hangers in the resident's palette.
+    c.rect(746, 187, 164, 3, MINT);
+    for (i, tint) in [PINK, avatar.shirt, GOLD].into_iter().enumerate() {
+        let x = 774 + 54 * i as i32;
+        c.ring(x - 4, 183, 9, 10, 4, IVORY, IVORY);
+        c.rect(x - 1, 193, 2, 7, IVORY);
+        for side in [-1, 1] {
+            c.stroke((x, 199), (x + side * 19, 209), 2, IVORY);
+        }
+        c.poly(
+            [
+                (x - 24, 217),
+                (x - 10, 205),
+                (x - 6, 205),
+                (x, 211),
+                (x + 6, 205),
+                (x + 10, 205),
+                (x + 24, 217),
+                (x + 18, 228),
+                (x + 14, 226),
+                (x + 14, 255),
+                (x - 14, 255),
+                (x - 14, 226),
+                (x - 18, 228),
+            ],
+            tint,
+        );
+        let trim = blend(tint, INK, 0.48);
+        match i {
+            0 => c.rect(x - 14, 244, 28, 4, trim),
+            1 => c.rect(x - 1, 211, 2, 44, trim),
+            _ => c.rect(x + 3, 220, 7, 7, trim),
+        }
+        c.oval(x, 277, 17, 2, blend(tint, INK, 0.75));
     }
 }
 

@@ -40,7 +40,7 @@ try {
         return $Text.Replace($Needle,$Replacement)
     }
     $entry = Set-TestSource $entry 'Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)' 'SwapFixture.Root'
-    $entry = Set-TestSource $entry 'Process.GetProcessesByName("vodka")' 'new Process[0]'
+    $entry = Set-TestSource $entry 'ViceVisorMods.Home.Status.Running()' 'ViceVisorMods.Home.GameRunning()'
     $entry = Set-TestSource $entry 'Local\ViceVisor.' "Local\$name."
     # No real runner or settings. Both forms of Play must still reach the
     # normal game updater and consume any dashboard marker before starting.
@@ -97,12 +97,20 @@ internal static class SwapFixture
 namespace ViceVisorMods {
     internal static class StudioRuntime {
         internal static void Validate(string root) { throw new InvalidOperationException(); }
-        internal static void Configure(ProcessStartInfo plan,string data,bool studio) { throw new InvalidOperationException(); }
+        internal static bool ValidateStory(string root) { throw new InvalidOperationException(); }
+        internal static void Configure(ProcessStartInfo plan,string data,bool studio,bool storyEditor=false,bool life=false) { throw new InvalidOperationException(); }
     }
     internal static class SourceChoice {
         internal static Version ActiveEngine(string folder,string file) { throw new InvalidOperationException(); }
     }
+    internal static class LarpCity {
+        internal const string Version="fixture";
+        internal static ProcessStartInfo Plan(string home,string game,bool small) {
+            throw new InvalidOperationException("Community launch must never be selected during a signed Play update.");
+        }
+    }
     internal static class Home {
+        internal static bool GameRunning() { return false; }
         internal static int ShowDashboard(string home) {
             if (home!=Path.Combine(SwapFixture.Root,"ViceVisor"))
                 throw new InvalidOperationException("Outside test directory");

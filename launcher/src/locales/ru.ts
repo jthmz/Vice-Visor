@@ -674,6 +674,8 @@ export default {
   "Native PC Actions": "Действия с клавиатуры и мыши",
   "Native action": "Действие игры",
   "Native mods": "Нативные моды",
+  "Neural Rendering (DLSS 5)": "Нейронный рендеринг (DLSS 5)",
+  "Neural Rendering resolution": "Разрешение нейронного рендеринга",
   "Newly translated": "Новых преобразований",
   "No": "Нет",
   "No GPU reported": "Видеокарта не определена",

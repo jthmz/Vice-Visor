@@ -5,8 +5,8 @@ use super::{CENTER, Canvas, LEFT, Span, Style, WRAP, blend};
 pub(super) struct Guide<'a> {
     levels: [u8; 3],
     power: &'a str,
-    rims: &'a str,
-    lights: &'a str,
+    middle: (&'static str, &'a str),
+    last: (&'static str, &'a str),
     glow: &'a str,
 }
 
@@ -19,11 +19,17 @@ impl<'a> Guide<'a> {
                 .map(|s| s.text.as_str())
         };
         let level = |column| field(column)?.parse::<u8>().ok().filter(|n| (1..=5).contains(n));
+        // A live part scan must never imply factory rims or auto lights
+        // just because no matching Garage choice could be identified.
+        let (middle, last) = match (field(108), field(109)) {
+            (Some(kit), Some(n)) => (("NITROUS KIT", kit), ("PARTS", n)),
+            _ => (("RIMS", field(81)?), ("LIGHTS", field(82)?)),
+        };
         Some(Self {
             levels: [level(104)?, level(105)?, level(106)?],
             power: field(107).or_else(|| field(80))?,
-            rims: field(81)?,
-            lights: field(82)?,
+            middle,
+            last,
             glow: field(100).unwrap_or(""),
         })
     }
@@ -108,9 +114,9 @@ impl<'a> Guide<'a> {
         let mut left = x;
         for (label, value, width) in [
             ("POWER", self.power, small),
-            ("RIMS", self.rims, rims),
+            (self.middle.0, self.middle.1, rims),
             ("GLOW", self.glow, if extra { small } else { 0 }),
-            ("LIGHTS", self.lights, small),
+            (self.last.0, self.last.1, small),
         ] {
             if width == 0 {
                 continue;

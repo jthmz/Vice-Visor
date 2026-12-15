@@ -293,7 +293,7 @@ fn poll_devices(
         }
     }
     s.menu.back_ids = ids;
-    let captured = spawn::garage::capture(s);
+    let captured = spawn::garage::capture(s) || spawn::shop::receive(s);
     let held = keys | pad;
     let fresh = held & !s.menu.held;
     // Only an actual press changes prompts. Keep B's device until after
@@ -316,7 +316,7 @@ fn poll_devices(
         close_with(s, TOGGLE | PAD_CLOSE);
         return true;
     }
-    if pressed & TOGGLE != 0 {
+    if pressed & TOGGLE != 0 || (!s.menu.open && s.menu.life.auto_open(anything || held != 0)) {
         s.menu.open = true;
         life::first_open(s);
         s.menu.swallow = None;
@@ -450,7 +450,8 @@ fn poll_devices(
     } else if ((s.menu.page == ROUTES && s.menu.routes.is_running())
         || (SPAWN..=LIFE).contains(&s.menu.page)
         || matches!(s.menu.page, 0 | QUICK | DRIVE))
-        && s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250))
+        && (super::visor::status_changed()
+            || s.menu.last_tick.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250)))
     {
         s.menu.last_tick = Some(now);
         show(s);
@@ -463,6 +464,7 @@ fn close(s: &mut State) {
 }
 
 fn close_with(s: &mut State, sources: u32) {
+    spawn::shop::leave(s);
     s.menu.spawn.cancel();
     life::close_editor(s);
     fov::cancel(s);
@@ -836,6 +838,10 @@ fn extra_panel(
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     s.menu.note = None;
+    if page == RIDE && act & (GARAGE_KEY | RECALL_KEY | RAM_KEY | PAD_FOV | QUICK_KEY |
+        ROUTE_KEY | SPAWN_KEY | PERFORMANCE_KEY) != 0 {
+        spawn::shop::leave(s);
+    }
     if page == LIFE && (s.menu.life.busy() ||
         act & (GARAGE_KEY | RECALL_KEY | RAM_KEY | PAD_FOV | QUICK_KEY | ROUTE_KEY | SPAWN_KEY | PERFORMANCE_KEY) == 0) {
         life::act(s, act);
@@ -1095,7 +1101,11 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             "Keyboard driving",
             if mnk::keyboard_driving_setting() { "on" } else { "off" }.to_owned(),
             "now",
-            "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear. F5 toggles.",
+            if super::visor::editor_active() {
+                "Toggle keyboard driving here. W/S gas/brake, Shift/Ctrl lean, Space handbrake. F5 opens the editor."
+            } else {
+                "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear. F5 toggles."
+            },
         ),
         ControlRow::VehicleAutoCenter => (
             "Vehicle auto-center",
@@ -1200,7 +1210,11 @@ fn show_controls(s: &State) {
     } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
         format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
     } else {
-        "Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.".to_owned()
+        if super::visor::editor_active() {
+            "Changes save to bindings.ini. F5 editor, F6 cursor, F8 auto-center, [/] sensitivity.".to_owned()
+        } else {
+            "Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.".to_owned()
+        }
     };
     let mut effect = wrap(&effect_text, (COLUMNS - 2) as usize);
     effect.resize(EFFECT_ROWS, String::new());

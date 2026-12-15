@@ -124,6 +124,7 @@ fn life_creator_docks_on_the_right_and_shows_name_edit_controls() {
     let mut panel = example("Life", "", "Coast");
     let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };
     panel.rows[1].spans.push(span(127, "creator"));
+    panel.rows[1].spans[0].text = "Create a life".into();
     let choices = [
         ("3D appearance", "Face, hair & wardrobe", "open"),
         ("Name", "Casey", "edit"),
@@ -146,6 +147,12 @@ fn life_creator_docks_on_the_right_and_shows_name_edit_controls() {
     assert_eq!(dock_size(&panel), Some(creator::SIZE));
     assert_eq!((image.width, image.height), creator::SIZE);
     super::super::preview(&panel, true, "f10-life-creator");
+    panel.rows[1].spans[0].text = "Edit resident".into();
+    let returning = render(&panel, Look::menu(1)).unwrap();
+    let header = 86 * image.width as usize;
+    assert!(image.pixels[..header] != returning.pixels[..header]);
+    assert!(image.pixels[header..] == returning.pixels[header..]);
+    panel.rows[1].spans[0].text = "Create a life".into();
     panel.rows[3].band = Band::Plain;
     panel.rows[4].band = Band::Selected;
     panel.rows[4].spans[1].text = "C[a]sey".into();
@@ -279,6 +286,22 @@ fn life_postcards_show_the_selected_address_and_resident() {
         set(&mut panel, col, value);
         assert_ne!(before, snapshot(&panel, x, y, 48, 21));
     }
+    panel.rows[3] = item("Change clothes", "Live wardrobe", "open", true);
+    panel.rows[4] = item("Edit resident", "Rae Vega", "edit", false);
+    panel.rows[5] = item("Resident", "Lucia", "switch", false);
+    panel.rows[1].spans[1].text = "1/3".into();
+    panel.rows[18].spans[0].text = "Press Enter to open Clothes. Use Page Up/Down to reach Outfits, then save a new set or wear a saved one.".into();
+    panel.rows[21].spans[0].text = "From gameplay   /   Press F5 for the full editor.".into();
+    let rack = snapshot(&panel, 770, 155, 150, 140);
+    set(&mut panel, 116, "0");
+    assert_eq!(rack, snapshot(&panel, 770, 155, 150, 140), "no property badges in the wardrobe");
+    set(&mut panel, 115, "3");
+    assert_ne!(rack, snapshot(&panel, 770, 155, 150, 140), "hanger follows the resident palette");
+    super::super::preview(&panel, true, "f10-life-wardrobe");
+    let rack = snapshot(&panel, 770, 155, 150, 140);
+    panel.rows[3] = item("Random outfit", "Clothes only", "roll", true);
+    assert_eq!(rack, snapshot(&panel, 770, 155, 150, 140), "random outfit uses the wardrobe");
+    panel.rows[3] = item("Change clothes", "Live wardrobe", "open", true);
     panel.rows[1].spans[0].text = "Vice Life / Character studio".into();
     panel.rows[1].spans[1].text = "5/14".into();
     panel.rows[1].spans.extend((117..=126).map(|n| span(n,"1")));

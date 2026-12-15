@@ -568,6 +568,8 @@ export default {
   "Native PC Actions": "أوامر الكمبيوتر الأصلية",
   "Native action": "أمر أصلي",
   "Native mods": "تعديلات DLL وASI",
+  "Neural Rendering (DLSS 5)": "التصيير العصبي (DLSS 5)",
+  "Neural Rendering resolution": "دقة التصيير العصبي",
   "Newly translated": "تم تحويلها حديثًا",
   "No": "لا",
   "No GPU reported": "لم يُكتشف أي معالج رسومات",

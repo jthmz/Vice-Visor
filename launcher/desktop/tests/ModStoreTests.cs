@@ -95,6 +95,18 @@ namespace ViceVisorMods
                 File.WriteAllText(Save, "original save");
             }
 
+            internal string AddAmericasMod()
+            {
+                string path = Path.Combine(Local, @"AmericasLauncher\sources\vodka\target\release");
+                string mods = Directory.CreateDirectory(Path.Combine(path, "mods")).FullName;
+                File.WriteAllText(Path.Combine(path, "vodka.exe"), "");
+                File.WriteAllText(Path.Combine(mods, "ViceHook.dll"), "");
+                File.WriteAllText(Path.Combine(mods, "ViceVisor.asi"), "");
+                File.WriteAllBytes(Path.Combine(mods, "mandy-love.asi"), Current);
+                File.WriteAllText(Path.Combine(mods, "protagonist-swap.ini"), Existing);
+                return mods;
+            }
+
             internal string Apply(Change action, SwapSettings draft = null)
             {
                 Snapshot before = Store.Scan();
@@ -210,6 +222,10 @@ namespace ViceVisorMods
         private static void Conflicts(string root)
         {
             var f = new Fixture(root);
+            string wardrobe=Path.Combine(f.Store.Runner,"vice-visor-wardrobe.txt");
+            File.WriteAllText(wardrobe,"regular-v1");
+            f.Blocked("Mandy Love alongside the full story wardrobe");
+            File.Delete(wardrobe);
             Environment.SetEnvironmentVariable("LARP_NO_MODS", " 1 ");
             f.Blocked("native mods disabled");
             Environment.SetEnvironmentVariable("LARP_NO_MODS", null);
@@ -313,6 +329,45 @@ namespace ViceVisorMods
             f.NoStagingFiles();
         }
 
+        private static void SeparateAmericas(string root)
+        {
+            var f = new Fixture(root);
+            f.AddSave();
+            string wardrobe = Path.Combine(f.Store.Runner,"vice-visor-wardrobe.txt");
+            File.WriteAllText(wardrobe,"regular-v1");
+            Check(f.Store.ExistingAmericas()==null,"no second install offered for an empty path");
+            string mods = f.AddAmericasMod();
+            string plugin = Path.Combine(mods,"mandy-love.asi");
+            string ini = Path.Combine(mods,"protagonist-swap.ini");
+            ModStore other = f.Store.ExistingAmericas();
+            Check(other!=null && other.SeparateAmericas && other.Mods==mods && other.ExistingAmericas()==null,
+                "separate fixed target");
+            Check(!f.Store.Scan().Ready && other.Scan().Active && f.Requests==0,"private wardrobe remains isolated");
+            Snapshot on = other.Scan();
+            f.Playing=true;
+            Refused(()=>other.Apply(on,Change.Save,new SwapSettings { Enabled=false },s=>{}),"running game");
+            f.Playing=false;
+            File.WriteAllBytes(plugin,new byte[]{0,1,2});
+            Check(!other.Scan().Ready,"unknown secondary binary");
+            File.WriteAllBytes(plugin,Current);
+            File.Delete(ini);
+            Check(!other.Scan().Ready,"missing secondary settings cannot enable the mod");
+            File.WriteAllText(ini,Existing);
+            File.Delete(f.Marker);
+            Refused(()=>other.Apply(on,Change.Save,new SwapSettings { Enabled=false },s=>{}),"changed install selection");
+            File.WriteAllText(f.Marker,"");
+            Refused(()=>other.Apply(on,Change.Remove,on.Settings,s=>{}),"active secondary mod");
+            other.Apply(on,Change.Save,new SwapSettings { Enabled=false },s=>{});
+            Snapshot off=other.Scan();
+            Check(off.Can(Change.Remove) && !off.Active,"secondary deactivation");
+            string backup=other.Apply(off,Change.Remove,off.Settings,s=>{});
+            Check(f.Store.ExistingAmericas()==null && !other.Scan().Can(Change.Install) &&
+                !File.Exists(ini) && !File.Exists(plugin) && File.Exists(Path.Combine(backup,@"mods\mandy-love.asi")),
+                "secondary removal preserves backup and never turns into install");
+            Check(f.Requests==0 && File.ReadAllText(f.Save)=="original save" && File.ReadAllText(wardrobe)=="regular-v1" &&
+                !File.Exists(f.Ini) && !File.Exists(f.Plugin),"no changes to private runtime or saves");
+        }
+
         internal static void Run()
         {
             checks = 0;
@@ -325,6 +380,7 @@ namespace ViceVisorMods
                 Environment.SetEnvironmentVariable("LARP_MODS_DIR", null);
                 Lifecycle(root);
                 Maintenance(root);
+                SeparateAmericas(root);
                 Compatibility(root);
                 Conflicts(root);
                 FailureCases(root);

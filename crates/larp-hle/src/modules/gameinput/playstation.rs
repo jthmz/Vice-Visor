@@ -11,6 +11,8 @@
 //! Unset, `LARP_DS_TRIGGERS` defaults to on when a PlayStation controller is
 //! detected (forwarding the title's PS5 adaptive-trigger effects, light bar, R2
 //! vehicle notch and PS5 rumble curve); set `0` to turn them off.
+//! With `VICE_VISOR_PAD_AUDIO=1`, the dynamic DualSense light bar fades
+//! between teal and pink in F10. A fixed colour (including off) always wins.
 //!
 //! The DualShock 4 reading and the rumble reports (both pads, with the CRC
 //! that Bluetooth output reports carry) are ported from
@@ -558,27 +560,96 @@ pub(super) fn set_live_lightbar(spec: Option<&str>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(parsed);
 }
 
-/// The light bar to show: live F10 override when chosen, else `LARP_DS_LIGHTBAR`,
-/// else the title's live PS5 light bar colour.
-pub(super) fn lightbar() -> Option<[u8; 3]> {
+/// Resolve the live setting first. Dynamic must stay distinct from an
+/// explicitly chosen colour, even if the two happen to have the same RGB.
+fn lightbar_source() -> (Option<[u8; 3]>, bool) {
     let live = *LIVE_LIGHTBAR
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    match live {
-        Some(Some(rgb)) => Some(rgb),
-        Some(None) => *TITLE_LIGHTBAR
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-        None => configured_lightbar().or_else(|| {
-            *TITLE_LIGHTBAR
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-        }),
+    if let Some(rgb) = live.unwrap_or_else(configured_lightbar) {
+        return (Some(rgb), false);
     }
+    let title = *TITLE_LIGHTBAR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (title, true)
+}
+
+#[cfg(test)]
+pub(super) fn lightbar() -> Option<[u8; 3]> {
+    lightbar_source().0
 }
 
 /// The colour the PS5 build puts back with a type 2 effect on the light bar.
 const LIGHTBAR_DEFAULT: [u8; 3] = [0, 0, 0x40];
+
+/// Per HID connection, never written to the title's lightbar state. The
+/// existing output loop coalesces these changes with vibration and triggers.
+#[derive(Default)]
+struct MenuLight {
+    opened: Option<std::time::Instant>,
+    sample: Option<(std::time::Instant, [u8; 3])>,
+}
+
+impl MenuLight {
+    const TEAL: [u8; 3] = [4, 168, 150];
+    const PINK: [u8; 3] = [212, 24, 110];
+
+    fn resolve(
+        &mut self,
+        source: (Option<[u8; 3]>, bool),
+        active: bool,
+        now: std::time::Instant,
+    ) -> Option<[u8; 3]> {
+        let (normal, dynamic) = source;
+        if !active || !dynamic {
+            // With no title effect yet, omitting RGB would leave the last
+            // menu colour latched. Restore PlayStation blue exactly once.
+            let was_on = self.opened.take().is_some();
+            self.sample = None;
+            return normal.or_else(|| was_on.then_some(LIGHTBAR_DEFAULT));
+        }
+        if let Some((last, rgb)) = self.sample
+            && now.saturating_duration_since(last).as_millis() < 100
+        {
+            return Some(rgb);
+        }
+        // One six-second cycle. Smooth endpoints with no blackout or flashes,
+        // and at most ten colour updates per second, even on a fast USB link.
+        let opened = *self.opened.get_or_insert(now);
+        let ms = (now.saturating_duration_since(opened).as_millis() % 6000) as u32;
+        let t = ms.min(6000 - ms) as f32 / 3000.0;
+        let mix = t * t * (3.0 - 2.0 * t);
+        let rgb = std::array::from_fn(|i| {
+            let a = f32::from(Self::TEAL[i]);
+            (a + (f32::from(Self::PINK[i]) - a) * mix).round() as u8
+        });
+        self.sample = Some((now, rgb));
+        Some(rgb)
+    }
+}
+
+// DualSense USB report 0x01 is 64 bytes. Linux hid-playstation.c calls
+// bits 0 and 1 of status[1] the headphone and external mic jack detectors.
+// The payload begins after the ID (SDL_hidapi_ps5.c: ucConnectState at 53).
+fn usb_speaker_available(kind: Sony, bluetooth: bool, report: &[u8]) -> bool {
+    kind == Sony::DualSense
+        && !bluetooth
+        && report.len() == 64
+        && report[0] == 1
+        && report[54] & 0x03 == 0
+}
+
+// USB only: Linux hid-playstation.c, dualsense_output_report_common.
+// Flag 0 bit 7 enables audio_control (common + 7). Path 3 sends USB right
+// to the built-in speaker. Path 0 returns stereo to the jack. Never enable
+// volume, microphone, preamp, mute or power flags.
+fn route_usb_speaker(report: &mut [u8], speaker: bool) {
+    if report.len() >= 48 && report[0] == 0x02 {
+        report[1] |= 0x80;
+        report[8] = if speaker { 0x30 } else { 0 };
+    }
+}
 
 /// Points the title's pad apply at [`apply_hook`], which forwards the effects
 /// it builds and then runs the original, and installs the PS5 R2 vehicle notch
@@ -1070,6 +1141,8 @@ pub(super) fn release_report(
 
 #[cfg(windows)]
 pub(super) use host::{hid_paths, pads_into, rumble, stop_rumble};
+#[cfg(windows)]
+pub(crate) use host::sole_usb_dualsense;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -1187,7 +1260,7 @@ fn slots(
 
 #[cfg(windows)]
 mod host {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
@@ -1217,7 +1290,8 @@ mod host {
     use super::super::Motors;
     use super::{
         CONNECTED_NOW, DONGLE, PadState, RELEASING, SONY, Sony, Triggers, apply_split_click,
-        clear_effects, dongle_empty, effect_off, enabled, lightbar, mac, parse, raw_clicks,
+        MenuLight, clear_effects, dongle_empty, effect_off, enabled, lightbar_source, mac, parse,
+        raw_clicks, route_usb_speaker, usb_speaker_available,
         release_report, resolve_trigger_transition, rumble_report_with_lightbar, serial_mac,
         sync_active_hooks, triggers,
     };
@@ -1259,11 +1333,21 @@ mod host {
 
     /// The open pads, in the order they were found.
     static PADS: Mutex<Vec<Pad>> = Mutex::new(Vec::new());
+    // Publish under PADS, read without its lock on the audio thread. Any
+    // connection change requires a fresh, unambiguous USB report.
+    static USB_SPEAKER: AtomicBool = AtomicBool::new(false);
     /// Notified whenever a pad reader finishes releasing and leaves [`PADS`].
     static RELEASED: Condvar = Condvar::new();
 
     fn lock() -> std::sync::MutexGuard<'static, Vec<Pad>> {
         PADS.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Do not start scanning here or assume the default audio device is a
+    /// controller. Audio must independently verify the selected endpoint.
+    pub(crate) fn sole_usb_dualsense() -> bool {
+        !RELEASING.load(Ordering::Acquire)
+            && USB_SPEAKER.load(Ordering::Acquire)
     }
 
     /// Paths found to be a pad already open over its other transport, with
@@ -1364,6 +1448,7 @@ mod host {
         let any_open = {
             let mut pads = lock();
             pads.retain(|pad| pad.id != id);
+            USB_SPEAKER.store(false, Ordering::Release);
             let any = !pads.is_empty();
             CONNECTED_NOW.store(any, Ordering::Release);
             RELEASED.notify_all();
@@ -1638,6 +1723,7 @@ mod host {
                     let twin = mac.is_some() && pads.iter().any(|pad| pad.mac == mac);
                     (!twin).then(|| {
                         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+                        USB_SPEAKER.store(false, Ordering::Release);
                         pads.push(Pad {
                             id,
                             handle: raw,
@@ -1715,9 +1801,12 @@ mod host {
         } = link;
         // Sets the state (and optional touchpad pulse update), returning the
         // motor speeds the title wants.
-        let set = |state: Option<PadState>, pulse: Option<Option<(u32, Instant)>>| {
-            lock().iter_mut().find(|pad| pad.id == id).map(|pad| {
+        let set = |state: Option<PadState>, pulse: Option<Option<(u32, Instant)>>, speaker: bool| {
+            let mut pads = lock();
+            let sole = pads.len() == 1;
+            pads.iter_mut().find(|pad| pad.id == id).map(|pad| {
                 pad.state = state;
+                USB_SPEAKER.store(sole && speaker && !pad.releasing, Ordering::Release);
                 if let Some(pulse) = pulse {
                     pad.touch_pulse = pulse;
                 }
@@ -1745,6 +1834,12 @@ mod host {
             right: [0xFF; 11],
         };
         let mut sent_lightbar: Option<[u8; 3]> = None;
+        let effects = kind == Sony::DualSense
+            && std::env::var("VICE_VISOR_PAD_AUDIO").is_ok_and(|v| v.trim() == "1");
+        let accent = effects && super::hooks_enabled();
+        let can_route = effects && !bluetooth && reports.output >= 48;
+        let mut routed = false;
+        let mut menu_light = MenuLight::default();
         let mut write_failed = false;
         // Clear any leftover adaptive-trigger resistance from a previous
         // session before the title sets new effects (#1285).
@@ -1758,9 +1853,16 @@ mod host {
             }
             let wanted = request.speeds();
             let wanted_triggers = triggers();
-            let lightbar = lightbar();
+            let source = lightbar_source();
+            let lightbar = if accent {
+                menu_light.resolve(source, super::super::f10_open(), Instant::now())
+            } else {
+                source.0
+            };
             let need_lightbar = lightbar.is_some() && lightbar != sent_lightbar;
-            if (wanted != sent || wanted_triggers != sent_triggers || need_lightbar)
+            let speaker = can_route && sole_usb_dualsense() && super::super::haptics::speaker_ready();
+            let route_changed = speaker != routed;
+            if (wanted != sent || wanted_triggers != sent_triggers || need_lightbar || route_changed)
                 && reports.output > 0
                 && !wrote.is_null()
             {
@@ -1768,7 +1870,7 @@ mod host {
                 sent = wanted;
                 sent_triggers = wanted_triggers;
                 sent_lightbar = lightbar;
-                let report = rumble_report_with_lightbar(
+                let mut report = rumble_report_with_lightbar(
                     kind,
                     bluetooth,
                     reports.output,
@@ -1777,6 +1879,10 @@ mod host {
                     outgoing_triggers,
                     lightbar,
                 );
+                if route_changed {
+                    route_usb_speaker(&mut report, speaker);
+                    routed = speaker;
+                }
                 if !write(handle, wrote, &report) && !write_failed && !RELEASING.load(Ordering::Acquire)
                 {
                     write_failed = true;
@@ -1842,7 +1948,7 @@ mod host {
                 // Silent: whatever was held is not held any more, and the
                 // pad may be gone without the read failing.
                 touchpad.reset();
-                set(None, Some(None));
+                set(None, Some(None), false);
                 if !full_reports(handle, kind, &mut reports.feature) {
                     // SAFETY: cancel the read and wait for it to end, so
                     // nothing writes into the input buffer once we return.
@@ -1895,19 +2001,26 @@ mod host {
                     Some(state)
                 })
             };
-            if let Some(state) = state
-                && let Some(asked) = set(state, pulse_update)
-            {
-                request = asked;
+            if let Some(state) = state {
+                let speaker = state.is_some() && usb_speaker_available(kind, bluetooth, report);
+                if let Some(asked) = set(state, pulse_update, speaker) {
+                    request = asked;
+                }
+            } else {
+                USB_SPEAKER.store(false, Ordering::Release);
             }
         };
-        if RELEASING.load(Ordering::Acquire) {
+        if RELEASING.load(Ordering::Acquire) || routed || menu_light.opened.is_some() {
+            USB_SPEAKER.store(false, Ordering::Release);
             if let Some(pad) = lock().iter_mut().find(|pad| pad.id == id) {
                 pad.releasing = true;
             }
             if reports.output > 0 && !wrote.is_null() {
-                let report =
+                let mut report =
                     release_report(kind, bluetooth, reports.output, sent_lightbar.is_some());
+                if routed {
+                    route_usb_speaker(&mut report, false);
+                }
                 let _ = write(handle, wrote, &report);
             }
         }
@@ -2071,6 +2184,54 @@ mod host {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vice_lights_restore_latest_title_and_obey_fixed_colours() {
+        use std::time::{Duration, Instant};
+        let mut light = MenuLight::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let auto = (None, true);
+        assert_eq!(light.resolve(auto, false, start), None);
+        assert_eq!(light.resolve(auto, true, start), Some(MenuLight::TEAL));
+        assert_eq!(light.resolve(auto, true, at(99)), Some(MenuLight::TEAL));
+        assert_eq!(light.resolve(auto, true, at(3000)), Some(MenuLight::PINK));
+        assert_eq!(light.resolve(auto, true, at(6000)), Some(MenuLight::TEAL));
+        let title = Some([70, 10, 12]);
+        assert_eq!(light.resolve((title, true), false, at(6001)), title);
+        assert_eq!(light.resolve(auto, true, at(6002)), Some(MenuLight::TEAL));
+        assert_eq!(light.resolve(auto, false, at(6003)), Some(LIGHTBAR_DEFAULT));
+        assert_eq!(light.resolve(auto, false, at(6004)), None);
+        for rgb in [[0; 3], [15, 30, 40]] {
+            assert_eq!(light.resolve((Some(rgb), false), true, at(6005)), Some(rgb));
+        }
+    }
+
+    #[test]
+    fn vice_usb_speaker_needs_full_report_and_empty_jack_and_never_sets_volume() {
+        let mut input = [0u8; 64];
+        input[0] = 1;
+        assert!(usb_speaker_available(Sony::DualSense, false, &input));
+        assert!(!usb_speaker_available(Sony::DualSense, true, &input));
+        assert!(!usb_speaker_available(Sony::DualShock4, false, &input));
+        assert!(!usb_speaker_available(Sony::DualSense, false, &input[..54]));
+        for jack in [1, 2, 3] {
+            input[54] = jack;
+            assert!(!usb_speaker_available(Sony::DualSense, false, &input));
+        }
+        for (kind, bt) in [(Sony::DualSense, false), (Sony::DualSense, true), (Sony::DualShock4, false)] {
+            let mut report = release_report(kind, bt, 78, true);
+            let mut expected = report.clone();
+            for enabled in [true, false] {
+                route_usb_speaker(&mut report, enabled);
+                if kind == Sony::DualSense && !bt {
+                    expected[1] |= 0x80;
+                    expected[8] = if enabled { 0x30 } else { 0 };
+                }
+                assert_eq!(report, expected);
+            }
+        }
+    }
+
     /// An effect the title keeps on one trigger leaves the other trigger
     /// to `SetRumble`'s level; a trigger with an effect of its own keeps it.
     #[test]

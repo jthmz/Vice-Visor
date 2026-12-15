@@ -21,7 +21,7 @@ namespace ViceVisorMods
         private readonly string heading;
         private readonly int footer;
 
-        internal static RuntimePrompt ForUpdate(bool recovery,string installed)
+        internal static RuntimePrompt ForUpdate(bool recovery,string installed,string available=null,bool shared=false)
         {
             if(recovery)
                 return new RuntimePrompt("Recover your files?","Recover files",
@@ -30,9 +30,13 @@ namespace ViceVisorMods
             bool custom=installed.StartsWith("Local files differ from ",StringComparison.Ordinal);
             string note=unknown ? "Your installed version is unverified. Updating may replace local changes to both files." :
                 custom ? "This PC has a custom build. Vice Visor won’t overwrite files that differ from your last signed update." :
+                installed=="Local story build" ? "This replaces your local story build. Features unique to that build may change. Saves stay in place." :
                 "Your saves and settings stay in place.";
+            string offer=available==null ? "" : "The check found signed release "+available+". ";
+            string target=shared ? "This PC shares VODKA with Americas Launcher." :
+                "Americas Launcher keeps its own copy of VODKA.";
             return new RuntimePrompt("Update Vice Visor?","Install update",
-                "Vice Visor will verify the latest stable release again and install VODKA and the plugin together.\n\n"+note,
+                offer+"Vice Visor will check again and install the signed VODKA and plugin pair for regular Play. "+target+"\n\n"+note,
                 null,unknown || custom);
         }
 
@@ -245,14 +249,19 @@ namespace ViceVisorMods
         internal bool StartOnUpdates { get; set; }
         private readonly string home;
         private readonly Tile files,updates,install,profile,refresh,optional;
-        private readonly Tile update,choose,source,build,output;
+        private readonly Tile city,cityX,cityS,cityFolder,cityRelease;
+        private readonly Tile[] vendors=new Tile[LarpCity.Vendors.Length];
+        private int cityVendor=-1;
+        private bool showCity;
+        private readonly Tile update,play,advanced,choose,source,build,output;
         private readonly Tile[] actions=new Tile[RuntimeFiles.Catalog.Length];
         private readonly Label note;
         private readonly TextBox activity;
         private readonly ToolTip hints=new ToolTip { AutoPopDelay=18000 };
         private Bitmap panorama;
         private RuntimeFiles.Row[] rows=new RuntimeFiles.Row[0];
-        private bool busy,showUpdates,paused;
+        private bool busy,showUpdates,paused,showAdvanced,managed,playReady,playing;
+        private string checkSummary;
         private readonly bool preview;
         private string installed="Could not verify installed pair";
         private Version activeEngine;
@@ -279,11 +288,29 @@ namespace ViceVisorMods
                 Size=new Size(Math.Min(Width+20,area.Width),Math.Min(Height+20,area.Height));
             }
 
+            city=Add("LarpCity",316,18,153,38,Style.Option,CityPage,true);
+            city.Glyph="\uE774";
+            hints.SetToolTip(city,"Install or play a separate LarpCity community build.");
+            for(int i=0;i<vendors.Length;i++) {
+                int vendor=i;
+                vendors[i]=Add(LarpCity.Vendors[i],50+158*i,359,148,43,Style.Normal,delegate { InstallCity(vendor); });
+                vendors[i].BackColor=Coast.Card;
+                hints.SetToolTip(vendors[i],"Install LarpCity for "+LarpCity.Vendors[i]);
+            }
+            cityX=Add("Play Series X",50,359,197,43,Style.Accent,delegate { PlayCity(false); });
+            cityS=Add("Play Series S",259,359,197,43,Style.Normal,delegate { PlayCity(true); });
+            cityX.Glyph=cityS.Glyph="\uE768";
+            cityRelease=Add("Release",530,359,119,43,Style.Normal,delegate {
+                Open("https://github.com/larpcity/larp/releases/tag/v"+LarpCity.Version);
+            });
+            cityFolder=Add("Folder",661,359,123,43,Style.Normal,delegate { Open(LarpCity.Root(home)); });
+            cityFolder.Glyph="\uE8B7";
+            cityX.BackColor=cityS.BackColor=cityFolder.BackColor=cityRelease.BackColor=Coast.Card;
             files=Add("Runtime files",477,18,163,38,Style.Option,delegate { Page(false); },true);
             updates=Add("Updates",648,18,158,38,Style.Option,delegate { Page(true); },true);
             files.Glyph="\uE8B7";
             updates.Glyph="\uE895";
-            hints.SetToolTip(updates,"Update Vice Visor or build a separate copy from source.");
+            hints.SetToolTip(updates,"Get VODKA and Vice Visor together for regular Play.");
             install=Add("Install missing",28,116,197,41,Style.Accent,delegate { Install(-1); });
             install.Glyph="\uE896";
             optional=Add("Include extras",240,116,160,41,Style.Toggle,ToggleOptional,true);
@@ -308,6 +335,17 @@ namespace ViceVisorMods
 
             update=Add("Check for updates",50,164,211,41,Style.Accent,CheckUpdates);
             update.Glyph="\uE72C";
+            play=Add("Play Vice Visor",273,164,181,41,Style.Normal,PlayInstalled);
+            play.Glyph="\uE768";
+            advanced=Add("Advanced",602,164,182,41,Style.Normal,delegate {
+                showAdvanced=!showAdvanced;
+                ControlsState();
+                if(showAdvanced) {
+                    Log("Advanced builds are separate test copies. They never replace your Play version.");
+                    if(choice!=null) Log("Selected source: "+choice.Folder);
+                }
+            },true);
+            play.BackColor=advanced.BackColor=Coast.Card;
             source=Add("Update source",50,359,190,43,Style.Normal,FetchSource);
             source.Glyph="\uE896";
             hints.SetToolTip(source,"Download a separate snapshot of Vice Visor main. No files are built or installed.");
@@ -329,7 +367,7 @@ namespace ViceVisorMods
             note=new Label { Bounds=new Rectangle(32,556,770,72), ForeColor=Coast.Soft,
                 Font=new Font("Segoe UI",14,GraphicsUnit.Pixel), UseMnemonic=false, AutoEllipsis=true };
             Controls.Add(note);
-            if(preview) { rows=sample; installed="Verified stable 0.3.1"; paused=samplePaused; }
+            if(preview) { rows=sample; installed="Verified stable 0.3.1"; paused=samplePaused; managed=playReady=true; }
             Page(false);
             Load+=delegate {
                 if(!preview)
@@ -344,6 +382,7 @@ namespace ViceVisorMods
 
         private void Page(bool second)
         {
+            showCity=city.Selected=false;
             showUpdates=second;
             files.Selected=!second;
             updates.Selected=second;
@@ -351,9 +390,7 @@ namespace ViceVisorMods
             if(second && panorama==null) panorama=Coast.Panorama(false);
             if(second && activity.TextLength==0)
             {
-                Log("Check for updates to find the latest signed release. You can review it before installing.");
-                Log("For a test copy, choose Update source to download from GitHub, then Build.");
-                if(choice!=null) Log("Selected source: "+choice.Folder);
+                Log("Check for updates finds signed releases for regular Play. Review the offer before installing.");
                 if(paused) Log("To resume automatic updates, remove the updates-off file in "+home+".");
             }
             if(!second) Report(FileHint(rows));
@@ -363,13 +400,31 @@ namespace ViceVisorMods
         private void ControlsState()
         {
             foreach(Control c in Controls) c.Enabled=!busy || c==note || c==activity;
-            optional.Visible=install.Visible=profile.Visible=refresh.Visible=note.Visible=!showUpdates;
-            activity.Visible=update.Visible=choose.Visible=source.Visible=build.Visible=output.Visible=showUpdates;
+            optional.Visible=install.Visible=profile.Visible=refresh.Visible=note.Visible=!showUpdates && !showCity;
+            activity.Visible=showUpdates || showCity;
+            foreach(var button in vendors) button.Visible=showCity && cityVendor==-1;
+            cityX.Visible=cityS.Visible=showCity && cityVendor>=0;
+            cityX.Enabled=cityS.Enabled=!busy && !playing;
+            cityFolder.Visible=cityRelease.Visible=showCity;
+            cityFolder.Enabled=!busy && Directory.Exists(LarpCity.Root(home));
+            update.Visible=play.Visible=advanced.Visible=showUpdates;
+            choose.Visible=source.Visible=build.Visible=output.Visible=showUpdates && showAdvanced;
+            advanced.Text=showAdvanced ? "Hide advanced" : "Advanced";
+            advanced.Glyph=showAdvanced ? "\uE70E" : "\uE70D";
+            advanced.AccessibleDescription=showAdvanced ? "Hide developer tools." : "Show source downloads and separate test builds.";
+            hints.SetToolTip(advanced,advanced.AccessibleDescription);
             // The updater can recover an interrupted install even when updates are paused.
             bool canRecover=installed=="Recovery pending";
+            play.Enabled=!busy && !playing && playReady && !canRecover;
+            play.AccessibleDescription=playing ? "VODKA is already open." :
+                canRecover ? "Recover your files before playing." :
+                !playReady ? "Check the game and plugin files before playing." :
+                AutoEnabled ? "Regular Play checks for signed updates first, then runs your game." :
+                "Start the installed regular Play version.";
+            hints.SetToolTip(play,play.AccessibleDescription);
             update.Enabled=!busy && (!paused || canRecover);
             update.Text=canRecover ? "Recover files" : paused ? "Updates paused" : "Check for updates";
-            update.AccessibleDescription=installed;
+            update.AccessibleDescription=installed+". "+AutoLabel+". "+checkSummary;
             hints.SetToolTip(update,canRecover ? "Restore the previous installation." :
                 "Verify a signed stable release. Installation requires confirmation.");
             build.Enabled=!busy && choice!=null;
@@ -381,7 +436,7 @@ namespace ViceVisorMods
             for(int i=0;i<actions.Length;i++)
             {
                 var button=actions[i];
-                button.Visible=!showUpdates && i<rows.Length;
+                button.Visible=!showUpdates && !showCity && i<rows.Length;
                 if(i>=rows.Length) continue;
                 var row=rows[i];
                 missing|=row.CanInstall && (!row.Optional || optional.Selected);
@@ -418,7 +473,7 @@ namespace ViceVisorMods
 
         private void Report(string text,bool problem=false)
         {
-            if(showUpdates) { Log((problem ? "Error: " : "")+text); return; }
+            if(showUpdates || showCity) { Log((problem ? "Error: " : "")+text); return; }
             note.ForeColor=problem ? Coast.Pink : Coast.Soft;
             note.Text=text;
             hints.SetToolTip(note,text);
@@ -488,12 +543,33 @@ namespace ViceVisorMods
             return "You can skip the extras and NVIDIA profile. Choose Details for a file’s version and purpose.";
         }
 
+        private bool IsManaged(string runner)
+        {
+            return String.Equals(Path.GetDirectoryName(runner),Path.Combine(Path.GetFullPath(home),"runtime"),StringComparison.OrdinalIgnoreCase);
+        }
+
+        private Version LocalEngine(string runner)
+        {
+            // A private runtime keeps its engine stamp beside vodka.exe.
+            // Older installations stored it at the dashboard root.
+            Version local=IsManaged(runner) ? SourceChoice.ActiveEngine(Path.GetDirectoryName(runner),runner) : null;
+            return local ?? SourceChoice.ActiveEngine(home,runner);
+        }
+
         private void RefreshActive(Updates updater,string runner)
         {
             string state=updater.InstalledState();
-            Version engine=state.StartsWith("Verified stable ") ? null : SourceChoice.ActiveEngine(home,runner);
+            Version engine=state=="Verified stable 0.4.0" ? new Version(0,7,3) : LocalEngine(runner);
             bool off=File.Exists(Path.Combine(home,"updates-off"));
-            Invoke((Action)delegate { installed=state; activeEngine=engine; paused=off; });
+            bool separate=IsManaged(runner);
+            bool ready=File.Exists(runner) && File.Exists(Path.Combine(Path.GetDirectoryName(runner),@"mods\ViceVisor.asi"))
+                && File.Exists(Path.Combine(Path.GetDirectoryName(runner),@"mods\ViceHook.dll"));
+            bool running=Playing();
+            Invoke((Action)delegate {
+                if(state!=installed || managed!=separate) checkSummary=null;
+                installed=state; activeEngine=engine; paused=off;
+                managed=separate; playReady=ready; playing=running;
+            });
         }
 
         private void LoadFiles(bool write,int index)
@@ -508,7 +584,7 @@ namespace ViceVisorMods
                     string exe=RuntimeFiles.Runner(home);
                     RefreshActive(Updates.ForDesktop(Path.GetDirectoryName(exe),home,Playing),exe);
                 } catch(Exception) {
-                    Invoke((Action)delegate { installed="Could not verify installed pair"; activeEngine=null; });
+                    Invoke((Action)delegate { installed="Could not verify installed pair"; activeEngine=null; playReady=false; checkSummary=null; });
                 }
                 Invoke((Action)delegate { rows=found; });
                 return openingUpdates ? installed : FileHint(found);
@@ -517,9 +593,37 @@ namespace ViceVisorMods
 
         private static bool Playing()
         {
-            var items=Process.GetProcessesByName("vodka");
-            foreach(var p in items) p.Dispose();
-            return items.Length>0;
+            return Home.Status.Running();
+        }
+
+        private bool Signed { get { return installed.StartsWith("Verified stable ",StringComparison.Ordinal); } }
+        private bool AutoEnabled { get { return !paused && (Signed || installed=="Local story build"); } }
+        private string AutoLabel {
+            get {
+                if(paused) return "Auto updates paused";
+                if(AutoEnabled) return "Auto updates on";
+                if(installed=="No signed receipt") return "Auto updates off";
+                return "Check required";
+            }
+        }
+
+        private void PlayInstalled()
+        {
+            // Use the dashboard's normal Play path. It owns the process lock,
+            // update policy, recovery and logs. Never execute the test build.
+            if(preview || busy || !play.Enabled) return;
+            if(Playing()) { playing=true; ControlsState(); Log("VODKA is already running."); return; }
+            if(File.Exists(Path.Combine(home,"update-in-progress"))) {
+                installed="Recovery pending";
+                ControlsState();
+                Log("Recover the interrupted update before playing.");
+                return;
+            }
+            using(var child=Process.Start(Home.ChildPlan(Application.ExecutablePath)))
+                if(child==null) throw new IOException("Could not start Vice Visor.");
+            var dashboard=Owner as Home;
+            Close();
+            if(dashboard!=null && !dashboard.IsDisposed) dashboard.Close();
         }
 
         private string Idle(Func<string,string> operation,bool requiresRunner=true)
@@ -527,7 +631,7 @@ namespace ViceVisorMods
             bool first;
             using(var guard=new Mutex(true,@"Local\ViceVisor.OfflineLaunch",out first))
             {
-                if(!first) throw new IOException("Close VODKA and wait for other builds or installs to finish.");
+                if(!first) throw new IOException("Close the game and wait for other builds or installs to finish.");
                 try
                 {
                     if(Playing()) throw new IOException("Close VODKA and try again.");
@@ -542,46 +646,73 @@ namespace ViceVisorMods
         internal static bool CanOffer(string result,string installed,bool local,bool paused)
         {
             return !paused && !local && result.StartsWith("Available ",StringComparison.Ordinal) &&
-                (installed.StartsWith("Verified stable ",StringComparison.Ordinal) || installed=="No signed receipt");
+                (installed.StartsWith("Verified stable ",StringComparison.Ordinal) ||
+                 installed=="Local story build" || installed=="No signed receipt");
         }
 
         private void CheckUpdates()
         {
             if(installed=="Recovery pending") { UpdatePair(true); return; }
-            Run("Checking the signed Vice Visor release…",delegate(Action<string> progress) {
+            checkSummary=null;
+            Run("Checking signed releases for VODKA and Vice Visor…",delegate(Action<string> progress) {
                 string exe=RuntimeFiles.Runner(home);
                 var updater=Updates.ForDesktop(Path.GetDirectoryName(exe),home,Playing);
                 RefreshActive(updater,exe);
                 string result=updater.Check();
-                if(result.StartsWith("Current version ",StringComparison.Ordinal))
-                    return "No newer signed release found. Your installed files are unchanged.";
+                if(result.StartsWith("Current version ",StringComparison.Ordinal) && !Signed)
+                    return "No newer signed release found. Local files remain unchanged.";
                 return result;
             },delegate(string result) {
                 if(result=="Recovery pending") { installed=result; ControlsState(); return; }
-                if(!result.StartsWith("Available ",StringComparison.Ordinal)) return;
-                if(CanOffer(result,installed,activeEngine!=null,paused)) UpdatePair(false);
-                else Log("Your installed files are protected. No changes were made.");
+                if(result.StartsWith("Current version ",StringComparison.Ordinal) ||
+                    result.StartsWith("No newer signed release",StringComparison.Ordinal)) {
+                    checkSummary="No newer signed update found";
+                } else if(result.StartsWith("Local story build.",StringComparison.Ordinal)) {
+                    checkSummary="Local story build kept. No newer signed update found";
+                } else if(result.StartsWith("Available ",StringComparison.Ordinal)) {
+                    string version=result.Split(' ')[1];
+                    checkSummary="Signed release "+version+" available";
+                    // An enrolled story build has a verified local pin. An
+                    // unregistered engine stamp alone never permits a swap.
+                    if(playing) Log("Close VODKA and check again to install.");
+                    else if(!playReady) Log("Run Vice Visor setup to restore missing Play files first.");
+                    else if(CanOffer(result,installed,activeEngine!=null && installed!="Local story build",paused)) {
+                        ControlsState();
+                        UpdatePair(false,version);
+                    }
+                    else Log("Your installed files are protected. No changes were made.");
+                } else if(result=="No stable release published.") checkSummary=result;
+                ControlsState();
             });
         }
 
-        private void UpdatePair(bool recovery)
+        private void UpdatePair(bool recovery,string available=null)
         {
-            using(var prompt=RuntimePrompt.ForUpdate(recovery,installed))
+            using(var prompt=RuntimePrompt.ForUpdate(recovery,installed,available,!managed))
                 if(prompt.ShowDialog(this)!=DialogResult.OK) { Log("Cancelled. Your files are unchanged."); return; }
             string expected=installed;
+            bool separate=managed;
+            checkSummary=null;
             Run(recovery ? "Recovering your files…" : "Verifying and installing the signed update…",delegate(Action<string> progress) {
                 return Idle(delegate(string exe) {
+                    if(separate!=IsManaged(exe))
+                        throw new IOException("Your Play folder changed. Check for updates again.");
                     var updater=Updates.ForDesktop(Path.GetDirectoryName(exe),home,Playing);
                     try
                     {
                         if(recovery) { updater.Recover(); return "Recovery complete."; }
                         if(updater.InstalledState()!=expected ||
-                            (expected=="No signed receipt" && SourceChoice.ActiveEngine(home,exe)!=null))
+                            (expected=="No signed receipt" && LocalEngine(exe)!=null))
                             throw new IOException("Your installed files changed. Check for updates again.");
                         return updater.Refresh(true);
                     }
                     finally { RefreshActive(updater,exe); }
                 },!recovery);
+            },delegate(string result) {
+                if(recovery) checkSummary="Recovery complete";
+                else if(Signed && result.StartsWith("Installed ",StringComparison.Ordinal))
+                    checkSummary="Update installed. Ready for Play";
+                ControlsState();
             });
         }
 
@@ -700,7 +831,8 @@ namespace ViceVisorMods
             Mascot.Draw(g,25,12,49,busy ? 2 : 0);
             Coast.Label(g,"Vice Visor",86,19,21,Coast.Light);
             Coast.Label(g,"Setup",205,21,18,Coast.Soft,"Segoe UI");
-            if(showUpdates) DrawUpdates(g);
+            if(showCity) DrawCity(g);
+            else if(showUpdates) DrawUpdates(g);
             else DrawFiles(g);
         }
 
@@ -712,19 +844,140 @@ namespace ViceVisorMods
                 g.SetClip(box,CombineMode.Intersect);
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 g.DrawImage(panorama,28,76,778,146);
-                using(var shade=new LinearGradientBrush(new Point(28,0),new Point(545,0),Coast.Card,Color.Transparent))
-                    g.FillRectangle(shade,28,76,517,146);
+                using(var shade=new LinearGradientBrush(new Point(28,0),new Point(806,0),Coast.Card,Color.FromArgb(78,Coast.Ink)))
+                    g.FillRectangle(shade,28,76,778,146);
                 g.Restore(saved);
             }
-            Coast.Label(g,"Vice Visor updates",50,88,26,Coast.Light);
-            string state=activeEngine!=null ? "VODKA "+activeEngine+"   /   Local build" :
-                installed=="No signed receipt" ? "Installed version unknown" :
-                installed.StartsWith("Local files differ from ") ? "Local build   /   Signed files changed" : installed;
-            Coast.Label(g,state,51,127,16,installed.StartsWith("Verified stable ") ? Coast.Mint : Coast.Peach);
+            Coast.Label(g,"VODKA + Vice Visor",50,88,26,Coast.Light);
+            string state=Signed ? "Signed Vice Visor "+installed.Substring("Verified stable ".Length)+
+                (activeEngine==null ? "" : "    /    VODKA "+activeEngine) :
+                installed=="Recovery pending" ? "Interrupted update   /   Recover before playing" :
+                activeEngine!=null ? "Local build   /   VODKA "+activeEngine :
+                installed=="No signed receipt" ? "Local build   /   No signed version on file" :
+                installed.StartsWith("Local files differ from ") ? "Local files changed since "+installed.Substring("Local files differ from ".Length) : installed;
+            Coast.Label(g,state,51,128,16,Signed ? Coast.Mint : Coast.Peach);
+            Coast.Panel(g,598,92,186,34,9,Coast.Ink,Coast.Line);
+            Coast.Label(g,AutoLabel,691,99,14,AutoEnabled ? Coast.Mint : Coast.Peach,"Segoe UI Semibold",true);
             Coast.Panel(g,28,236,778,187,15,Coast.Card,Coast.Line);
             Arcade.Stamp(g,Arcade.Cartridge,51,258,2);
-            Coast.Label(g,"Build a test copy",91,252,22,Coast.Light);
-            Coast.Label(g,"Optional. Your installed game stays as it is.",51,290,16,Coast.Soft,"Segoe UI");
+            if(showAdvanced) DrawAdvanced(g);
+            else DrawGuide(g);
+            DrawActivity(g);
+        }
+
+        private void CityPage()
+        {
+            showCity=true;
+            showUpdates=false;
+            city.Selected=true;
+            updates.Selected=files.Selected=false;
+            if(panorama==null) panorama=Coast.Panorama(false);
+            ControlsState();
+            if(preview) { Log("Select your graphics card to install LarpCity."); return; }
+            RefreshCity();
+        }
+
+        private void RefreshCity()
+        {
+            Run("Checking your separate LarpCity installation…",delegate(Action<string> progress) {
+                cityVendor=LarpCity.Installed(home);
+                playing=Playing();
+                if(cityVendor==-2) return "Files differ from this release. Your existing installation has been left alone.";
+                if(cityVendor<0) return "Select your graphics card to install the matching Windows version.";
+                return playing ? "Close the running game before you start LarpCity." :
+                    "Ready. Choose Series X for full detail or Series S for a smaller graphics memory budget.";
+            });
+        }
+
+        private void InstallCity(int vendor)
+        {
+            if(cityVendor!=-1 || !Confirm("Install LarpCity "+LarpCity.Version+"?","Install",
+                "Download the official Windows "+LarpCity.Vendors[vendor]+" release from larpcity/larp on GitHub (about 130 MB)? Vice Visor checks the files before installing. This adds a separate game runner with its own empty save folder. Regular Play stays as it is.",
+                LarpCity.Root(home))) return;
+            Run("Preparing LarpCity…",delegate(Action<string> progress) {
+                return Idle(delegate(string unused) {
+                    LarpCity.Install(home,vendor,progress);
+                    return "Installed LarpCity "+LarpCity.Version+" for "+LarpCity.Vendors[vendor]+".";
+                },false);
+            },delegate(string result) { RefreshCity(); });
+        }
+
+        private void PlayCity(bool small)
+        {
+            if(cityVendor<0 || preview || busy) return;
+            if(Playing()) { playing=true; ControlsState(); Log("Close the current game first."); return; }
+            using(var child=Process.Start(Home.ChildPlan(Application.ExecutablePath,small ? "--larpcity-s" : "--larpcity")))
+                if(child==null) throw new IOException("Could not start LarpCity.");
+            var dashboard=Owner as Home;
+            Close();
+            if(dashboard!=null && !dashboard.IsDisposed) dashboard.Close();
+        }
+
+        private void DrawCity(Graphics g)
+        {
+            using(var box=Coast.Box(28,76,778,146,16))
+            {
+                var saved=g.Save();
+                g.SetClip(box,CombineMode.Intersect);
+                g.DrawImage(panorama,28,76,778,146);
+                using(var shade=new LinearGradientBrush(new Point(28,0),new Point(806,0),Coast.Card,Color.FromArgb(94,Coast.Ink)))
+                    g.FillRectangle(shade,28,76,778,146);
+                g.Restore(saved);
+            }
+            Coast.Label(g,"LarpCity",49,92,31,Coast.Light);
+            Coast.Label(g,"COMMUNITY   /   WINDOWS   /   "+LarpCity.Version,51,139,15,Coast.Mint,"Consolas");
+            Coast.Label(g,"Independent saves and graphics settings. Regular Play stays on VODKA.",51,177,16,Coast.Light);
+            Coast.Panel(g,28,236,778,187,15,Coast.Card,Coast.Line);
+            bool ready=cityVendor>=0;
+            Arcade.Stamp(g,Arcade.Cartridge,51,258,2);
+            Coast.Label(g,ready ? "Play on "+LarpCity.Vendors[cityVendor] :
+                cityVendor==-2 ? "Check your LarpCity folder" : "Choose your graphics card",91,252,21,Coast.Light);
+            Coast.Label(g,ready ? "First start can take 30–60 minutes while shaders build. Let it finish once." :
+                cityVendor==-2 ? "Files changed. To reinstall, back up and move the whole Larp folder first." :
+                "Install the matching GitHub release. The download is checked before setup.",51,292,16,Coast.Mint,"Segoe UI");
+            Coast.Label(g,"Uses your game folder. Vice Life, the Vice Visor menu and VODKA mods stay in regular Play.",51,320,15,Coast.Soft,"Segoe UI");
+            DrawActivity(g);
+        }
+
+        private void DrawActivity(Graphics g)
+        {
+            Coast.Panel(g,28,437,778,188,15,Coast.Card,Coast.Line);
+            Arcade.Stamp(g,Arcade.Shades,48,454,2);
+            Coast.Label(g,"Activity",93,447,17,Coast.Light);
+            Coast.Label(g,busy ? "W O R K I N G" : "R E A D Y",715,452,13,busy ? Coast.Peach : Coast.Mint,"Consolas",true);
+        }
+
+        private void DrawGuide(Graphics g)
+        {
+            bool recovery=installed=="Recovery pending";
+            bool local=installed.StartsWith("Local files differ from ",StringComparison.Ordinal) ||
+                (activeEngine!=null && installed=="No signed receipt");
+            string title=busy ? "Working on your files…" : recovery ? "Restore your last working version" :
+                !playReady ? "Check your Play installation" : playing ? "VODKA is running" :
+                checkSummary ?? (paused ? "Automatic updates are paused" :
+                local ? "Your custom build is protected" : "Get new features in one update");
+            string next=recovery ? "Choose Recover files to restore the previous VODKA and Vice Visor pair." :
+                !playReady ? "Check Activity below. Run Vice Visor setup if a required file is missing." :
+                playing ? "Close VODKA and check again before installing an update." :
+                paused ? "You can play the installed version. See Activity for how to resume updates." :
+                local ? "You can check for new releases. This updater leaves your custom game files in place." :
+                "Choose Check for updates, then Install update if offered. No separate build is needed.";
+            string copy=installed=="Could not verify installed pair" ? "The active VODKA and plugin files could not be verified." :
+                managed ? "Play uses its own VODKA copy. Building in Americas Launcher won’t update this copy." :
+                "Play shares VODKA with Americas Launcher. Rebuilding there can change the installed files.";
+            string policy=AutoEnabled ? "Play also checks for signed updates. If offline, it uses your installed version." :
+                "Play uses the installed version. New features arrive with a signed Vice Visor release.";
+            Coast.Label(g,title,91,252,21,Coast.Light);
+            Coast.Label(g,next,51,290,16,Coast.Mint,"Segoe UI");
+            Coast.Label(g,copy,51,320,15,Coast.Light,"Segoe UI");
+            Coast.Label(g,policy,51,347,15,Coast.Soft,"Segoe UI");
+            Coast.Label(g,"Your game data and saves stay in place. This updates regular Play only.",51,375,15,Coast.Soft,"Segoe UI");
+        }
+
+        private void DrawAdvanced(Graphics g)
+        {
+            Coast.Label(g,"Advanced   /   Build a test copy",91,252,22,Coast.Light);
+            Coast.Label(g,"Developer tools. Play keeps using your installed version.",51,290,16,Coast.Soft,"Segoe UI");
             string label="Download Vice Visor source or choose a local folder.";
             if(choice!=null)
             {
@@ -738,10 +991,6 @@ namespace ViceVisorMods
                 Coast.Label(g,choice.NeedsBuild ? "Ready to build" : "Copy built",650,258,16,color);
             }
             Coast.Label(g,label,51,319,15,choice==null ? Coast.Soft : Coast.Mint,"Consolas");
-            Coast.Panel(g,28,437,778,188,15,Coast.Card,Coast.Line);
-            Arcade.Stamp(g,Arcade.Shades,48,454,2);
-            Coast.Label(g,"Activity",93,447,17,Coast.Light);
-            Coast.Label(g,busy ? "W O R K I N G" : "R E A D Y",715,452,13,busy ? Coast.Peach : Coast.Mint,"Consolas",true);
         }
 
         private void DrawFiles(Graphics g)

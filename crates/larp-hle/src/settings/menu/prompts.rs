@@ -17,15 +17,16 @@ impl Device {
         if !text.contains('{') {
             return text.into();
         }
-        let (select, back, pin, studio) = match self {
-            Self::Keyboard => ("Enter", "Esc", "F", "V"),
-            Self::Xbox => ("A", "B", "Y", "RT"),
-            Self::PlayStation => ("Cross", "Circle", "Triangle", "R2"),
+        let (select, back, pin, studio, editor_tabs) = match self {
+            Self::Keyboard => ("Enter", "Esc", "F", "V", "Page Up/Down"),
+            Self::Xbox => ("A", "B", "Y", "RT", "LB/RB"),
+            Self::PlayStation => ("Cross", "Circle", "Triangle", "R2", "L1/R1"),
         };
         text.replace("{select}", select)
             .replace("{back}", back)
             .replace("{pin}", pin)
             .replace("{studio}", studio)
+            .replace("{editor_tabs}", editor_tabs)
             .into()
     }
 }

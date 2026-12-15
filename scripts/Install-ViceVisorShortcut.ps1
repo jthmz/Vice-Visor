@@ -41,7 +41,7 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $sources = Join-Path $root 'launcher\desktop'
 $main = Join-Path $sources 'ViceVisor.cs'
 $updates = Join-Path $sources 'Updates.cs'
-$dashboard = @('Home.cs','Cover.cs','RuntimePanel.cs','RuntimeFiles.cs','SourceBuild.cs','mods\Artwork.cs','mods\Arcade.cs','mods\Coast.cs','mods\Mascot.cs','mods\Opening.cs','mods\Tile.cs') |
+$dashboard = @('Home.cs','Cover.cs','RuntimePanel.cs','LarpCity.cs','RuntimeFiles.cs','SourceBuild.cs','mods\Artwork.cs','mods\Arcade.cs','mods\Coast.cs','mods\Mascot.cs','mods\Opening.cs','mods\Tile.cs') |
     ForEach-Object { Join-Path $sources $_ }
 $mascot = Join-Path $root 'crates\larp-gpu\src\overlay\visor\mascot.rgba'
 $key = Join-Path $root 'launcher\ReleaseKey.xml'

@@ -27,6 +27,8 @@ using Poll = Request (*)(uint32_t state, uint32_t finished, int result);
 Poll poll = nullptr;
 using Snapshot = uint32_t (*)(uint32_t id, uint64_t key, uint32_t style);
 Snapshot snapshot = nullptr;
+using Inspect = uint32_t (*)(uint32_t id, uint64_t key, uint32_t tune, uint32_t slot, uint32_t part);
+Inspect inspect = nullptr;
 
 // Optional return channel. Send only a current driver sample, never a
 // passenger's speed or an on-foot movement override.
@@ -68,19 +70,48 @@ void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals)
     if (p.valid() && !(PED::IS_PED_ON_FOOT(p) & 0xff)) {
         const Vehicle car = driven_vehicle(p);
         if (car.valid()) {
-            drive(ENTITY::GET_ENTITY_SPEED(car), controls.power_multiplier(), god);
+            drive(ENTITY::GET_ENTITY_SPEED(car), controls.power_sample(), god);
             return;
         }
     }
     drive(0.f, 0, god);
 }
 
+// One request, one script tick. Read only the driver's current vehicle.
+// Send fixed-width values so no game handle or array crosses into the runner.
+int inspect_vehicle(const Request& r, Ped p, const visor::Controls& controls) {
+    if (r.flags || r.value || r.reserved) return 5;
+    if (!inspect) return 2; // Older runners don't expose the inspection channel.
+    const auto car = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    if (!car.valid() || car == p || !(ENTITY::DOES_ENTITY_EXIST(car) & 0xff)) return 3;
+    if (!(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) ||
+        VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p) return 6;
+    const auto model = visor::PaintReport::model_key(car);
+    if (!model || model == UINT64_MAX) return 10;
+    uint32_t ids[512]{};
+    const int count = getVehicleParts(car, ids, 512);
+    if (count < 0 || count > 512) return 10;
+
+    const auto tune = controls.selected_tune(p, car);
+    if (!inspect(r.id, model, tune, 0, 0)) return 10;
+    constexpr auto slot_of = visor::StreetTires::slot_of;
+    const bool slots = nativeExists(slot_of) != 0;
+    for (int i = 0; i < count; ++i) {
+        const uint32_t part = ids[i];
+        if (!part || part == UINT32_MAX) continue;
+        const auto slot = slots ? vh::invoke<uint32_t>(slot_of, part) : 0u;
+        if (!inspect(r.id, model, tune, slot == UINT32_MAX ? 0u : slot, part)) return 10;
+    }
+    return 1;
+}
+
 int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals,
              scene::Scenes& scenes) {
     if (!p.valid()) return 7;
+    if (r.op == 23) return inspect_vehicle(r, p, controls);
     if (r.op == 41 || r.op == 42 || (r.op >= 50 && r.op <= 52))
         return scenes.apply(r, p, controls);
-    if (r.reserved && (r.op != 1 || !visor::Controls::valid_style(r.reserved))) return 5;
+    if (r.reserved && (r.op != 1 || !visor::Controls::valid_style(r.reserved, r.value))) return 5;
     if (r.op == 40) {
         if (!snapshot || r.flags || r.value) return 5;
         Vehicle car{};
@@ -113,7 +144,9 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
             logLine(info);
         }
         if (r.reserved && (result == 1 || result == 8)) {
-            if (local_player() != p || !controls.restore(p, out, r.reserved, r.id, r.value)) return 9;
+            if (local_player() != p) return 9;
+            const auto fit = controls.restore(p, out, r.reserved, r.id, r.value);
+            if (fit != visor::Controls::Fit::Accepted) return static_cast<int>(fit);
         }
         return result;
     }
@@ -144,16 +177,25 @@ void story() {
         controls.tick(p);
         vitals.tick(p);
         const auto now = GetTickCount64();
+        new_car_checks.tick(p, now);
         if (r.id || now >= next_sample) {
             report(p, controls, vitals);
             next_sample = now + 50;
         }
         if (r.id) {
             done = r.id;
+            const auto started = GetTickCount64();
             result = dispatch(r, p, controls, vitals, scenes);
             if (r.op == 32) report(local_player(), controls, vitals);
             char status[100]{};
-            std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
+            if (r.op == 13 && result == 1)
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
+                              r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
+            else if (r.op == 1 || r.op == 41)
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d / vehicle %llu ms",
+                              r.id, r.op, result, static_cast<unsigned long long>(GetTickCount64() - started));
+            else
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
             logLine(status);
         }
         // Dispatch can yield while streaming. Recheck the player and deadline
@@ -175,6 +217,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         const auto app = GetModuleHandleW(nullptr);
         poll = reinterpret_cast<Poll>(GetProcAddress(app, "ViceVisorPollV1"));
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
+        inspect = reinterpret_cast<Inspect>(GetProcAddress(app, "ViceVisorInspectV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
         life_report.v1 = reinterpret_cast<life::V1>(GetProcAddress(app, "ViceVisorLifeV1"));

@@ -1209,10 +1209,11 @@ extern "system" fn present(
             let reflex = crate::reflex::present_begin();
             let shown = host.present(&texture, &over, frame);
             crate::reflex::present_end(reflex);
+            if shown.is_some() {
+                crate::host::photo::presented(frame, &texture);
+            }
             #[cfg(feature = "diagnostics")]
             blinks(frame, resource, shown);
-            #[cfg(not(feature = "diagnostics"))]
-            let _ = shown;
         }
     }
     // Diagnostics: the pass recorder's frame, triggers and saves.

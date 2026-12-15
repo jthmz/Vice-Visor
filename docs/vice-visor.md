@@ -53,6 +53,12 @@ This is a **manual stopwatch**. Menus and pauses count. Vice Visor waits for you
 
 ## Controller shortcuts
 
+**Local Story** on the dashboard means you can choose **Play Vice Visor** and hold **Menu ☰** or **Options** for 0.6 seconds. This uses your regular saves. **F10** also works. [How enrolled local builds receive updates](desktop-updates.md#signed-updates-and-local-builds).
+
+**Regular Play on stable 0.3.1** needs the keyboard **F10** key to open the menu. From there use the D-pad, A/B or Cross/Circle, and the shoulder buttons to switch tabs. The Menu hold, trigger shortcuts and controller legends arrived later.
+
+On a stable install, a current [local preview](desktop-updates.md#play-a-local-preview) can also open with the controller using the same story saves. **Local preview** or **Controller → Play preview** skips signed stable updates for that launch. **Studio** has a separate save folder.
+
 In the **local preview**, hold **Menu ☰** on Xbox or **Options** on PlayStation for about **0.6 seconds** to open Vice Visor. Release the button when the menu appears. Tap it again to close. During gameplay, a quick tap still opens the game's pause menu when you release the button.
 
 **First person** works on foot and while driving on Xbox build 1.0.2.1. With Vice Visor closed, hold **View** (the two overlapping rectangles) or **Create / Share** for **0.6 seconds** to switch cameras. Hold it again to return. This uses the same saved setting as **F7**. A short tap goes to the game on release.

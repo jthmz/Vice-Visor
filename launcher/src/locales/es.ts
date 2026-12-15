@@ -255,6 +255,8 @@ export default {
   "Mods": "Mods",
   "Mods folder": "Carpeta de mods",
   "Native mods": "Mods nativos",
+  "Neural Rendering (DLSS 5)": "Renderizado neuronal (DLSS 5)",
+  "Neural Rendering resolution": "Resolución del renderizado neuronal",
   "Newly translated": "Recién traducidos",
   "No VISE installation detected.": "No se ha detectado ninguna instalación de VISE.",
   "No native mods found.": "No se han encontrado mods nativos.",

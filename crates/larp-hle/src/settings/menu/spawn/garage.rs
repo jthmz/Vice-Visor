@@ -82,7 +82,11 @@ pub(super) const FIELDS: &[(&str, u32, &[&str])] = &[
             "Set 09", "Set 10", "Set 11", "Set 12", "Set 13", "Set 14",
         ],
     ),
-    ("Acceleration", 13, &["Normal 1x", "Sport 2x", "Quick 5x"]),
+    (
+        "Acceleration",
+        13,
+        &["Normal 1x", "Sport 2x", "Quick 5x", "Smooth 2-1x", "NOS Burst 5x", "Overdrive 7x", "Max 10x"],
+    ),
     ("Headlights", 14, &["Normal", "On"]),
     ("Accent paint", 19, PAINT),
 ];
@@ -93,20 +97,40 @@ const FINISH: usize = 2 + ORDER.len();
 const RANDOM: usize = FINISH + 1;
 const ASSIGN: usize = RANDOM + 1;
 const BODY: usize = ASSIGN + 1;
-// Bit 27 was never a legal light choice. Carry model trim independently of
-// the three lighting values, without using the retired wheel-position slot.
+const TIRES: usize = BODY + 1;
+// Headlights use bits 24 and 25 only. Keep both model-specific options
+// independent of the lights and the retired wheel-position slot.
+const STREET: u32 = 1 << 26;
 const KIT: u32 = 1 << 27;
-const SAVED: usize = 6;
+// The top bit of the acceleration nibble is the independent game part.
+const NITROUS: u32 = 1 << 23;
+const OPTIONS: u32 = STREET | KIT | NITROUS;
+const SAVED: usize = 7;
 pub(super) const TIPS: [&str; 8] = [
     "The illustration previews approximate colors. The actual finish depends on the vehicle and light.",
     "Choose a tint for compatible glass. Some vehicles have no tintable windows.",
     "Add a glow under the car. Some vehicles have no lighting kit.",
     "Choose a rim style for compatible wheels.",
     "Factory wheel positions are preserved.",
-    "Power kicks in when you drive this build. Pick Normal to clear the boost. Actual speed varies by vehicle.",
+    "1x is normal power. Choose a tune to see how it works. F9 measures road speed.",
     "Use normal lighting or keep the headlights on.",
     "Accent paint affects the second paint surface. A stripe or decal can have its own fixed color.",
 ];
+
+// One-based Garage choices. Live Vehicle choices use zero-based indices.
+pub(super) fn power_help(slot: usize) -> &'static str {
+    match slot {
+        0 => "Factory leaves the game in charge. Shop parts can still change acceleration.",
+        1 => "1x removes Vice Visor's power boost. All fitted shop parts stay in place.",
+        2 => "2x asks for double engine power. Grip and gearing still limit road speed.",
+        3 => "5x boosts engine power. Wheels may spin. Top speed still depends on gearing.",
+        4 => "2x for launch, fading to 1x from 36 to 90 km/h. Keeps the stock gears.",
+        5 => "Tap gas, release, then hold. 5x for up to 3s. Brake to stop. Recharges in 6s.",
+        6 => "Experimental 7x engine power. Ease onto the gas. F9 shows actual speed.",
+        7 => "Experimental 10x power. Expect wheelspin. Your vehicle can still hit redline.",
+        _ => TIPS[5],
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Build {
@@ -114,6 +138,17 @@ struct Build {
     style: u32,
 }
 impl Build {
+    fn supports_street_tires(self) -> bool {
+        matches!(self.model.code, "manchez" | "sanchez" | "enduro")
+    }
+    fn street_tires(self) -> bool {
+        self.style & STREET != 0
+    }
+    fn toggle_street_tires(&mut self) {
+        debug_assert!(self.supports_street_tires());
+        self.set(3, 0);
+        self.style ^= STREET;
+    }
     fn available_kit(self) -> Option<&'static str> {
         Some(match self.model.code {
             "elegy" => "Twin stripe",
@@ -127,7 +162,7 @@ impl Build {
             "coquette2" => "Endurance",
             "cometretro" => "Whaletail",
             "carbonrs" => "Driftline",
-            "manchez" | "sanchez" => "Supermoto",
+            _ if self.supports_street_tires() => "Supermoto",
             _ => return None,
         })
     }
@@ -135,13 +170,33 @@ impl Build {
         if self.style & KIT == 0 { return None; }
         self.available_kit()
     }
-    fn remove_row(self) -> usize {
+    // Kerosene fa6cc9a, vehicle_model_parts.txt, item 587B20F4.
+    // The plugin checks the full model key and the live boost slot as well.
+    fn supports_nitrous(self) -> bool {
+        matches!(self.model.code,
+            "baller8" | "banshee" | "cavalcade3" | "coquette" | "crawler" | "cypher" |
+            "dominator9" | "dubsta" | "elegy" | "greta" | "growler" | "hellion" |
+            "infernus2" | "italirsx" | "jugular" | "landstalker2" | "mambagt" | "nimbe" |
+            "paragon" | "parkland" | "phoenix" | "picador" | "pmp700" | "schafter3" |
+            "sfb1000" | "sultan" | "tempesta" | "tulip" | "zorrusso")
+    }
+    fn nitrous_row(self) -> usize {
         BODY + usize::from(self.available_kit().is_some())
+            + usize::from(self.supports_street_tires())
+    }
+    fn remove_row(self) -> usize {
+        self.nitrous_row() + usize::from(self.supports_nitrous())
     }
     fn checked(key: u64, style: u32) -> Option<Self> {
         let model = *MODELS.iter().find(|m| m.kind == 1 && m.key == key)?;
         let b = Self { model, style };
+        if style & NITROUS != 0 && !b.supports_nitrous() {
+            return None;
+        }
         if style & KIT != 0 && b.available_kit().is_none() {
+            return None;
+        }
+        if b.street_tires() && (!b.supports_street_tires() || b.slot(3) != 0) {
             return None;
         }
         FIELDS
@@ -151,11 +206,14 @@ impl Build {
             .then_some(b)
     }
     fn slot(self, i: usize) -> usize {
-        (((self.style & !KIT) >> (4 * i)) & 15) as usize
+        (((self.style & !OPTIONS) >> (4 * i)) & 15) as usize
     }
     fn set(&mut self, i: usize, n: usize) {
         debug_assert!(n <= FIELDS[i].2.len());
-        let mask = (15 << (4 * i)) & !KIT;
+        if i == 3 && n != 0 {
+            self.style &= !STREET;
+        }
+        let mask = (15 << (4 * i)) & !OPTIONS;
         self.style = (self.style & !mask) | (n as u32) << (4 * i);
     }
     fn part(self, i: usize) -> &'static str {
@@ -177,6 +235,10 @@ impl Build {
         let power = match self.slot(5) {
             2 => "2x",
             3 => "5x",
+            4 => "Smooth",
+            5 => "Burst",
+            6 => "7x",
+            7 => "10x",
             _ => "1x",
         };
         [power, self.part(3), if self.slot(6) == 2 { "On" } else { "Auto" }]
@@ -195,6 +257,7 @@ fn recent() -> Option<Build> {
     Build::checked(key, style)
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Special(&'static str, &'static str, [usize; 5], &'static str);
 impl Special {
     fn build(&self) -> Option<Build> {
@@ -203,7 +266,14 @@ impl Special {
         for (i, n) in [0, 7, 1, 2, 3].into_iter().zip(self.2) {
             b.set(i, n);
         }
-        b.set(5, 3); // Quick 5x, only active in the driver's seat.
+        // All dirt-bike presets use the same road setup. Factory spawns
+        // and saved builds never pass through this preset constructor.
+        if b.supports_street_tires() {
+            b.toggle_street_tires();
+            b.set(5, 2);
+        } else {
+            b.set(5, 3);
+        }
         b.set(6, 2); // Headlights on.
         if b.available_kit().is_some() {
             b.style |= KIT;
@@ -225,8 +295,13 @@ pub(super) const FILMS:&[Special]=&[
     Special("Vice / Ocean Drive","infernus2",[1,1,1,0,6],"Pearl-grey Infernus with a retro wing, diffuser and street splitter."),
     Special("Le Mans / Gold Line","coquette2",[6,3,1,0,4],"Harbor Blue and yellow on a 1964 Coquette. Wide stripe, side pipes and a curved splitter."),
     Special("Outrun / After Hours","cometretro",[7,6,2,3,8],"A classic stripe and a three-piece whaletail on a violet Comet Retro."),
+];
+#[rustfmt::skip]
+pub(super) const MOVIE_BIKES:&[Special]=&[
+    Special("Manchez / Night Shift","manchez",[7,6,0,0,0],"Violet and blue Supermoto with Streamlines graphics. Sport 2x and experimental street tires. Check both wheels."),
+    Special("Sanchez / Dust Devil","sanchez",[3,8,0,0,0],"Gold and pink Supermoto with Signature graphics. Sport 2x and experimental street tires. The game may keep stock tread."),
+    Special("Enduro / Sun Chaser","enduro",[3,5,0,0,0],"Gold and navy Supermoto with custom guards. Sport 2x and experimental street tires. The game may keep stock tread."),
     Special("Neon / Night Rider","carbonrs",[5,6,0,0,0],"Driftline graphics, sport seat, race screen and aggressive mirrors on a two-tone Carbon RS."),
-    Special("Desert / Dust Devil","sanchez",[3,8,0,0,0],"High front guard, padded bars and Signature graphics on a gold and pink Sanchez.")
 ];
 
 #[derive(Clone, Default)]
@@ -269,6 +344,7 @@ enum View {
     #[default]
     Home,
     Movies,
+    MovieBikes,
     Customs,
     Dream,
     Studio(Build, Option<usize>),
@@ -369,9 +445,11 @@ impl Garage {
             View::Home if at == 0 => CUSTOMS.first()?.build(),
             View::Home if at == 1 => Some(self.floor.cars[1]),
             View::Home if at == 2 => FILMS.first()?.build(),
-            View::Home if at == 5 => recent(),
+            View::Home if at == 3 => MOVIE_BIKES.first()?.build(),
+            View::Home if at == 6 => recent(),
             View::Home => self.data.cars.get(at.checked_sub(SAVED)?).copied(),
             View::Movies => FILMS.get(at)?.build(),
+            View::MovieBikes => MOVIE_BIKES.get(at)?.build(),
             View::Customs => CUSTOMS.get(at)?.build(),
             View::Dream => Some(self.lineup()[bay_index(at).unwrap_or(1)]),
             View::Studio(mut ride, _) => {
@@ -412,6 +490,9 @@ pub(in crate::settings::menu) fn dream(s: &mut State) {
 }
 pub(super) fn movies(s: &mut State) {
     enter(s, View::Movies, 0)
+}
+pub(super) fn movie_bikes(s: &mut State) {
+    enter(s, View::MovieBikes, 0)
 }
 pub(super) fn draft(s: &mut State, m: Model) {
     s.menu.spawn.garage.origin = None;
@@ -485,11 +566,29 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
             Action::Model(m) if m.kind == 1 => ride = Some(Build { model: m, style: 0 }),
             Action::Open(Shelf::Models(1, name)) => group = name,
             Action::Movies => ride = FILMS[0].build(),
+            Action::MovieBikes => ride = MOVIE_BIKES[0].build(),
             _ => {}
         }
     }
     if s.menu.page == RIDE {
-        group = "Sports & supercars";
+        if let Some(sheet) = &b.inspection {
+            if let Some(model) = sheet.model {
+                group = model.group;
+                let build = Build { model, style: (sheet.tune as u32) << 20 };
+                if let Some((class, ratings)) = specs::class_guide(model) {
+                    for (index, value) in ratings.into_iter().enumerate() {
+                        spans.push(span(104 + index as u16, value.to_string(), Tone::Dim));
+                    }
+                    spans.push(span(107, build.specs()[0], Tone::Dim));
+                    spans.push(span(96, class, Tone::Dim));
+                    spans.push(span(98, format!("{}  /  F9 for speed", model.name), Tone::Dim));
+                    spans.push(span(108, if sheet.nitrous { "Detected" } else { "Unconfirmed" }, Tone::Dim));
+                    spans.push(span(109, sheet.count.to_string(), Tone::Dim));
+                }
+            }
+        } else {
+            group = "Sports & supercars";
+        }
         if let Some(i) = b.choice
             && let Some(item) = items(b, RIDE).get(at)
         {
@@ -536,6 +635,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     if let Some(edit) = g.edit {
         if a & BACK != 0 {
             g.cancel();
+            s.menu.spawn.parking = None;
             return;
         }
         match edit {
@@ -568,7 +668,9 @@ pub(super) fn act(s: &mut State, a: u32) {
                 if let View::Studio(build, _) = g.view {
                     s.menu.note = build.spawn(&s.menu.spawn).err().map(String::from);
                 }
+                s.menu.spawn.parking = None;
             }
+            Edit::Spawn => s.menu.spawn.aim(a),
             Edit::Delete if yes => {
                 g.cancel();
                 if let View::Studio(_, Some(i)) = g.view
@@ -594,6 +696,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     let len = match view {
         View::Home => SAVED + g.data.cars.len(),
         View::Movies => FILMS.len(),
+        View::MovieBikes => MOVIE_BIKES.len(),
         View::Customs => CUSTOMS.len(),
         View::Dream => 7,
         View::Studio(build, slot) => build.remove_row() + usize::from(slot.is_some()),
@@ -602,6 +705,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         match view {
             View::Home => close(s),
             View::Movies => enter(s, View::Home, 2),
+            View::MovieBikes => enter(s, View::Home, 3),
             View::Customs => enter(s, View::Home, 0),
             View::Dream => enter(s, View::Home, 1),
             View::Studio(..) => {
@@ -621,16 +725,17 @@ pub(super) fn act(s: &mut State, a: u32) {
     match view {
         View::Home if at == 0 => enter(s, View::Customs, 0),
         View::Home if at == 1 => enter(s, View::Dream, 0),
-        View::Home if at == 4 => {
+        View::Home if at == 5 => {
             s.menu.note = visor::submit(40, 0, 0, "Read vehicle")
                 .err()
                 .map(String::from)
         }
         View::Home if at == 2 => movies(s),
-        View::Home if at == 3 => g.edit = Some(Edit::Theme(g.data.theme)),
+        View::Home if at == 3 => movie_bikes(s),
+        View::Home if at == 4 => g.edit = Some(Edit::Theme(g.data.theme)),
         View::Dream if at == 6 => enter(s, View::Home, 1),
         View::Dream => s.menu.note = g.choose_display(at),
-        View::Home | View::Movies | View::Customs => {
+        View::Home | View::Movies | View::MovieBikes | View::Customs => {
             if let Some(ride) = g.preview(at) {
                 g.origin = Some((view, at));
                 let slot = if matches!(view, View::Home) {
@@ -640,7 +745,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 };
                 enter(s, View::Studio(ride, slot), 0);
             } else {
-                s.menu.note = Some("Spawn a vehicle first, or pick a Movie car.".into());
+                s.menu.note = Some("Spawn a vehicle first or choose a Garage preset.".into());
             }
         }
         View::Studio(ride, index) => match at {
@@ -663,6 +768,14 @@ pub(super) fn act(s: &mut State, a: u32) {
             BODY if ride.available_kit().is_some() => {
                 g.view = View::Studio(Build { style: ride.style ^ KIT, ..ride }, index);
             }
+            TIRES if ride.supports_street_tires() => {
+                let mut draft = ride;
+                draft.toggle_street_tires();
+                g.view = View::Studio(draft, index);
+            }
+            n if ride.supports_nitrous() && n == ride.nitrous_row() => {
+                g.view = View::Studio(Build { style: ride.style ^ NITROUS, ..ride }, index);
+            }
             n if n == ride.remove_row() && index.is_some() => g.edit = Some(Edit::Delete),
             _ => {}
         },
@@ -670,7 +783,7 @@ pub(super) fn act(s: &mut State, a: u32) {
 }
 pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
     match b.garage.edit {
-        Some(Edit::Spawn) => "A Spawn   B Cancel",
+        Some(Edit::Spawn) => PARK_PAD,
         Some(Edit::Delete) => "A Remove   B Cancel",
         Some(Edit::Display | Edit::Clear) => "A Confirm   B Cancel",
         Some(Edit::Remix(_)) => "Left/Right Reroll   A Apply   B Cancel",
@@ -681,7 +794,7 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
 
 pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
-        Some(Edit::Spawn) => "Enter/A spawn    Esc/B cancel    F10 close",
+        Some(Edit::Spawn) => PARK_KEYS,
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
         Some(Edit::Display | Edit::Clear) => "Enter/A confirm    Esc/B cancel    F10 close",
         Some(Edit::Remix(_)) => "Left/Right reroll    Enter/A apply    Esc/B cancel",
@@ -708,6 +821,11 @@ pub(super) fn show(s: &State) {
                 "open",
             ));
             rows.push((
+                "Movie bikes".into(),
+                format!("{} builds", MOVIE_BIKES.len()),
+                "open",
+            ));
+            rows.push((
                 "Visor theme".into(),
                 g.theme().into(),
                 if g.edit.is_some() {
@@ -729,9 +847,10 @@ pub(super) fn show(s: &State) {
                 0=>"Try a supermoto Manchez or Sanchez, mix finishes or send your favorite to a showroom bay.",
                 1=>"Pick three builds. Stand in a wide, empty lot and open your own walkable display. Take any car out for a drive.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
-                3=>"Preview seven palettes with Left or Right. Try Contrast for brighter text. Confirm to save.",
-                4=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
-                5=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
+                3=>"Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike.",
+                4=>"Preview seven palettes with Left or Right. Try Contrast for brighter text. Confirm to save.",
+                5=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
+                6=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
             }.into();
         }
@@ -739,10 +858,13 @@ pub(super) fn show(s: &State) {
             title = "Garage / Dream Garage".into();
             help = g.show_floor(at, &mut rows);
         }
-        View::Movies | View::Customs => {
+        View::Movies | View::MovieBikes | View::Customs => {
             let films = if matches!(g.view, View::Movies) {
                 title = "Garage / Movie cars".into();
                 FILMS
+            } else if matches!(g.view, View::MovieBikes) {
+                title = "Garage / Movie bikes".into();
+                MOVIE_BIKES
             } else {
                 title = "Garage / Midnight Customs".into();
                 CUSTOMS
@@ -795,6 +917,14 @@ pub(super) fn show(s: &State) {
             if ride.available_kit().is_some() {
                 rows.push(("Body kit".into(), ride.kit().unwrap_or("Factory").into(), "toggle"));
             }
+            if ride.supports_street_tires() {
+                let tires = if ride.street_tires() { "On" } else { "Off" };
+                rows.push(("Street tires (test)".into(), tires.into(), "toggle"));
+            }
+            if ride.supports_nitrous() {
+                let kit = if ride.style & NITROUS != 0 { "Fit on spawn" } else { "Factory" };
+                rows.push(("Nitrous kit".into(), kit.into(), "toggle"));
+            }
             if slot.is_some() {
                 rows.push((
                     "Remove from Garage".into(),
@@ -803,7 +933,7 @@ pub(super) fn show(s: &State) {
                 ));
             }
             help=match g.edit{
-                Some(Edit::Spawn)=>format!("Spawn {}? {} / {} / {}. Stand on foot with room to spare. Confirm once more.",ride.model.name,SIDE[b.placement[0]],DISTANCE[b.placement[1]],SEAT[b.placement[2]]),
+                Some(Edit::Spawn)=>b.vehicle_help(ride.model),
                 Some(Edit::Delete)=>"Remove this saved build? {select} confirms. {back} cancels.".into(),
                 _=>match at{
                     0=>"Check placement and spawn this design. The picture previews your colors. The game supplies the vehicle.".into(),
@@ -815,7 +945,16 @@ pub(super) fn show(s: &State) {
                         "Press {{select}} to switch between {} and factory trim for the next spawn. Keeps factory wheel positions.",
                         ride.available_kit().unwrap()
                     ),
+                    TIRES if ride.supports_street_tires() => match ride.model.code {
+                        "manchez" => "Experimental road-bike tread for the Manchez. Resets rims to Factory. Tires may stay stock.".into(),
+                        _ => "Experimental road-bike tread. Resets rims to Factory. The game may keep the original tires.".into(),
+                    },
+                    n if ride.supports_nitrous() && n == ride.nitrous_row() =>
+                        "Request the game part on spawn. Check it in Vehicle. NOS Burst is a separate tune.".into(),
                     n if n == ride.remove_row()=>"Remove this design without touching a live vehicle.".into(),
+                    2..FINISH if ORDER[at-2] == 5 => power_help(ride.slot(5)).into(),
+                    2..FINISH if ORDER[at-2] == 3 && ride.supports_street_tires() =>
+                        "Custom rims turn off Street tires (test). For road tread, toggle Street tires below Body kit.".into(),
                     _=>TIPS[ORDER[at-2]].into()
                 }
             }
@@ -916,25 +1055,97 @@ mod tests {
     use super::*;
     #[test]
     fn trim_is_model_specific_and_independent_of_power_lights_and_wheels() {
-        assert!(FILMS.iter().all(|film| film.build().unwrap().kit().is_some()));
+        assert!(FILMS.iter().chain(MOVIE_BIKES).all(|film| film.build().unwrap().kit().is_some()));
         let stock = Build::checked(CUSTOMS[0].build().unwrap().model.key, 0x82307367).unwrap();
         assert!(Build::checked(stock.model.key, stock.style | KIT).is_none());
         let old = Collection::decode("garage-v1 Coast\nelegy 92307121\n").unwrap();
         assert_eq!(old.cars[0].kit(), None);
-        for (name, style) in [("manchez", 0x3a300005), ("sanchez", 0x1a300006)] {
+        for (name, style) in [("manchez", 0x3e200005), ("sanchez", 0x1e200006)] {
             let mut bike = CUSTOMS.iter().find(|x| x.1 == name).unwrap().build().unwrap();
             assert_eq!(bike.kit(), Some("Supermoto"));
+            assert!(bike.street_tires());
             assert_eq!(bike.spawn_style(), style);
-            assert_eq!(bike.specs(), ["5x", "Factory", "On"]);
+            assert_eq!(bike.specs(), ["2x", "Factory", "On"]);
             assert_eq!(Build::checked(bike.model.key, style), Some(bike));
             for light in 0..=2 {
                 bike.set(6, light);
                 assert_eq!(bike.slot(6), light);
                 assert_eq!(bike.kit(), Some("Supermoto"));
-                assert_eq!(bike.spawn_style() & 0x000f_ffff, style & 0x000f_ffff);
+                assert_eq!(bike.spawn_style(), (style & !(3 << 24)) | (light as u32) << 24);
             }
         }
     }
+
+    #[test]
+    fn street_tires_preserve_old_builds_and_reject_incompatible_parts() {
+        let text = "garage-v1 Coast\nmanchez 3a300005\nsanchez 1a300006\nmanchez 3e200005\nsanchez 1e200006\n";
+        let saved = Collection::decode(text).unwrap();
+        assert_eq!(saved.encode(), text);
+        for (i, bike) in saved.cars.iter().enumerate() {
+            assert_eq!(bike.street_tires(), i >= 2);
+            assert_eq!(bike.specs()[0], if i >= 2 { "2x" } else { "5x" });
+            assert_eq!(bike.spawn_style(), bike.style);
+            assert!(Build::checked(bike.model.key, bike.style | STREET | (1 << 12)).is_none());
+            assert!(Build::checked(bike.model.key, bike.style | (3 << 24)).is_none());
+            let legacy = Build::checked(bike.model.key, bike.style | (14 << 16)).unwrap();
+            assert_eq!(legacy.spawn_style(), bike.style);
+        }
+        for model in MODELS.iter().filter(|m| m.kind == 1) {
+            let supported = matches!(model.code, "manchez" | "sanchez" | "enduro");
+            assert_eq!(Build::checked(model.key, STREET).is_some(), supported);
+        }
+        let old = Collection::decode("garage-v1 Coast\nsanchez 8a300003\n").unwrap();
+        assert_eq!(old.cars[0].spawn_style(), 0x8a300003);
+        assert_eq!(old.cars[0].specs(), ["5x", "Factory", "On"]);
+        assert!(!old.cars[0].street_tires());
+    }
+
+    #[test]
+    fn optional_bike_presets_round_trip_with_exact_spawn_styles() {
+        let text = "garage-v1 Coast\nsanchez 32400005\nmanchez 62200005\nenduro 7e500001\n";
+        let saved = Collection::decode(text).unwrap();
+        assert_eq!(saved.encode(), text);
+        let expected = [
+            ("sanchez", 0x32400005, "Smooth", "Dark Blue", "Yellow Bird"),
+            ("manchez", 0x62200005, "2x", "Dark Blue", "Harbor Blue"),
+            ("enduro", 0x7e500001, "Burst", "Harbor Grey", "Pure Violet"),
+        ];
+        assert_eq!(saved.cars.len(), expected.len());
+        for (bike, (code, style, power, primary, accent)) in saved.cars.iter().zip(expected) {
+            assert_eq!(bike.model.code, code);
+            assert!(bike.displayable());
+            assert_eq!(bike.spawn_style(), style);
+            assert_eq!(bike.specs()[0], power);
+            assert_eq!((bike.part(0), bike.part(7)), (primary, accent));
+            assert_eq!(bike.street_tires(), code == "enduro");
+            assert_eq!(bike.kit(), (code == "enduro").then_some("Supermoto"));
+        }
+    }
+
+    #[test]
+    fn movie_bikes_keep_their_own_paint_and_use_the_supermoto_tune_on_dirt_bikes() {
+        assert_eq!(MOVIE_BIKES.len(), 4);
+        assert!(FILMS.iter().all(|s| s.build().unwrap().model.group != "Motorcycles"));
+        for (slot, (code, style)) in [
+            ("manchez", 0x6e200007),
+            ("sanchez", 0x8e200003),
+            ("enduro", 0x5e200003),
+        ].into_iter().enumerate() {
+            let bike = MOVIE_BIKES[slot].build().unwrap();
+            assert_eq!(bike.model.code, code);
+            assert_eq!(bike.kit(), Some("Supermoto"));
+            assert_eq!(bike.spawn_style(), style);
+            assert_eq!(bike.specs(), ["2x", "Factory", "On"]);
+            assert!(bike.street_tires());
+            assert_eq!(Build::checked(bike.model.key, style), Some(bike));
+        }
+        let road = MOVIE_BIKES[3].build().unwrap();
+        assert_eq!(road.model.code, "carbonrs");
+        assert_eq!(road.kit(), Some("Driftline"));
+        assert_eq!(road.spawn_style(), 0x6a300005);
+        assert!(!road.street_tires());
+    }
+
     #[test]
     fn every_theme_loads_by_name_and_round_trips() {
         for (index, name) in THEMES.iter().enumerate() {
@@ -949,14 +1160,17 @@ mod tests {
     fn presets_and_saved_styles_roundtrip() {
         let c = Collection {
             theme: 3,
-            cars: FILMS.iter().map(|s| s.build().unwrap()).collect(),
+            cars: FILMS.iter().chain(MOVIE_BIKES).map(|s| s.build().unwrap()).collect(),
         };
         let copy = Collection::decode(&c.encode()).unwrap();
         assert_eq!(copy.theme, 3);
         assert_eq!(copy.cars, c.cars);
         assert_eq!(copy.cars[0].style, 0x9a307121);
         assert_eq!(copy.cars[0].specs(), ["5x", "Race Sport", "On"]);
-        assert!(copy.cars.iter().all(|c| c.slot(5) == 3 && c.slot(6) == 2 && c.slot(4) == 0));
+        for car in &copy.cars {
+            assert_eq!(car.slot(5), if car.supports_street_tires() { 2 } else { 3 });
+            assert_eq!((car.slot(6), car.slot(4)), (2, 0));
+        }
         let old = Collection::decode("garage-v1 Coast\nelegy 600e7121\n").unwrap();
         assert_eq!(old.cars[0].style, 0x600e7121);
         assert_eq!(old.cars[0].spawn_style(), 0x60007121);
@@ -964,12 +1178,13 @@ mod tests {
         assert!(!ORDER.contains(&4));
         assert_eq!(
             FIELDS.iter().map(|x| x.2.len()).collect::<Vec<_>>(),
-            [9, 6, 4, 8, 14, 3, 2, 9]
+            [9, 6, 4, 8, 14, 7, 2, 9]
         );
         for invalid in [
             "unknown 00000000",
             "elegy ffffffff",
             "elegy 0000000a",
+            "sanchez 00800000",
             "elegy 0000000",
             "prop_am_bench_01a 00000000",
         ] {

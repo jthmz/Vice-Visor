@@ -125,7 +125,7 @@ struct Showroom {
             return bays() ? 25 : 1;
         }
         if (r.op != 41 || !r.value || r.flags >= 3 ||
-            !visor::Controls::valid_style(r.reserved)) return 5;
+            !visor::Controls::valid_style(r.reserved, r.value)) return 5;
         if (!on_foot(p)) return 4;
         if (!supported(true)) return 26;
         refresh();
@@ -155,7 +155,8 @@ struct Showroom {
         for (const auto& other : slots) if (other.ref == car) return 23;
         slot = fresh;
         if (!on_foot(p)) return 7;
-        return !r.reserved || controls.restore(p, car, r.reserved, r.id, r.value) ? 1 : 9;
+        prepare_new_vehicle(p, car, r.value);
+        return r.reserved ? static_cast<int>(controls.restore(p, car, r.reserved, r.id, r.value)) : 1;
     }
 };
 
@@ -163,6 +164,36 @@ struct Showroom {
 // wildlife.hpp, matching F10. Only the first two can use shop-floor spacing.
 constexpr unsigned group_base[] = {16, 20, 24, 28, 4, 8};
 static_assert(sizeof animal_keys / sizeof *animal_keys >= 32);
+
+// Operation 50, values 6..11. Each value has exactly one accepted set of
+// flags. Keep the same six owned handles, model streaming and visibility
+// checks as custom waves. No AI task or change to ambient characters.
+enum class Formation { Fan, Circle, Runway, Opposite };
+struct WavePreset {
+    uint32_t flags;
+    Formation shape;
+    unsigned gap_ms, pair_gap_ms;
+    unsigned models[6];
+};
+constexpr WavePreset quick_waves[] = {
+    // Apex Hour. Tiger / Florida panther, bobcat / coyote, black panther / polar bear.
+    {22, Formation::Fan,      220, 1500, {4, 7, 6, 9, 5, 10}},
+    // Aisle Six. Only the eight compact-compatible models are eligible here.
+    {10, Formation::Circle,   230,  230, {22, 17, 21, 19, 16, 23}},
+    {14, Formation::Runway,   180,  850, {27, 27, 27, 27, 27, 27}},
+    {22, Formation::Opposite, 180, 1050, {30, 30, 31, 31, 11, 11}},
+    // Midnight Prowl. Two tigers, then two black and two Florida panthers.
+    {22, Formation::Opposite, 140,  510, {4, 4, 5, 5, 7, 7}},
+    // Swamp Break. Reptiles encircle the starting point clockwise.
+    {22, Formation::Circle,   190,  190, {0, 1, 3, 0, 1, 3}},
+};
+constexpr unsigned custom_count = sizeof group_base / sizeof *group_base;
+constexpr unsigned preset_count = sizeof quick_waves / sizeof *quick_waves;
+// Operation 50, value 12. Reuse the three predator rosters and formations.
+// Each round has a fixed slot on the same 60-second clock.
+constexpr unsigned aftershock = 12;
+constexpr unsigned rounds[] = {6, 11, 10};
+static_assert(custom_count + preset_count == aftershock);
 
 inline int compact_single(Request r, Ped p) {
     if (r.flags > 2 || r.reserved) return 5;
@@ -194,6 +225,8 @@ struct Storm {
     Vector3 origin{}, points[6]{};
     float facing[6]{};
     unsigned first = 0, count = 0, attempted = 0;
+    unsigned round = 0; // zero for a single wave, otherwise 1..3
+    const WavePreset* preset = nullptr;
     bool outdoor = false;
     uint64_t expiry = 0, next = 0, started = 0;
     StreamReport model{};
@@ -206,12 +239,24 @@ struct Storm {
         for (const auto& animal : animals) tracked += animal.ref.valid();
         return tracked;
     }
-    uint32_t remaining() const { return count - attempted; }
+    bool between_rounds() const { return round == 1 || round == 2; }
+    uint32_t remaining() const {
+        // Keep the menu busy even if a whole round was blocked. Never
+        // report more than six live and queued animals combined.
+        if (attempted == count && between_rounds() && !live()) return count;
+        return count - attempted;
+    }
+
+    unsigned delay() const {
+        if (!preset) return 600;
+        return attempted % 2 ? preset->gap_ms : preset->pair_gap_ms;
+    }
 
     int stop() {
         if (model.key) model.release();
         model = {};
-        count = attempted = 0;
+        count = attempted = round = 0;
+        preset = nullptr;
         owner = {};
         checking = false;
         for (auto& animal : animals) if (animal.ref.valid()) animal.remove(false);
@@ -223,8 +268,11 @@ struct Storm {
         if (r.op == 51) return (r.value || r.flags) ? 5 : stop();
         const unsigned size = r.flags & 3, duration = r.flags >> 3;
         const bool outside = (r.flags & 4) != 0;
-        if (r.op != 50 || r.value >= 6 || size >= 3 || duration >= 3) return 5;
-        if (!outside && r.value > 1) return 28;
+        if (r.op != 50 || r.value > aftershock || size >= 3 || duration >= 3) return 5;
+        const auto mix = r.value == aftershock ? rounds[0] : r.value;
+        const auto* quick = mix < custom_count ? nullptr : &quick_waves[mix - custom_count];
+        if (quick && quick->flags != r.flags) return 5;
+        if (!quick && !outside && r.value > 1) return 28;
         if (owner.valid() || live()) return 27;
         if (!on_foot(p)) return 4;
         if (!supported(false)) return 26;
@@ -232,18 +280,31 @@ struct Storm {
         const float heading = ENTITY::GET_ENTITY_HEADING(p);
         if (!finite(origin) || !std::isfinite(heading)) return 24;
         const unsigned n = (size + 1) * 2;
-        const float radius = outside ? 6.f : 2.5f;
+        const auto shape = quick ? quick->shape : Formation::Circle;
+        const float radius = !outside ? 2.5f : quick ? 8.f : 6.f;
         for (unsigned i = 0; i < n; ++i) {
             // A pair starts in front, clear of the character in a chase camera.
             // Larger waves keep the full circle around the starting position.
-            const float angle = n == 2 ? (i ? pi : -pi) / 7.f
-                                       : 2.f * pi * static_cast<float>(i) / static_cast<float>(n);
-            points[i] = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
-                p, {radius * std::sin(angle), radius * std::cos(angle), 0.f, 0.f});
+            const float pair = static_cast<float>(i / 2);
+            const float side = i % 2 ? 1.f : -1.f;
+            if (shape == Formation::Runway) {
+                points[i] = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                    p, {side * 2.f, 3.f * (pair + 1.f), 0.f, 0.f});
+                facing[i] = heading;
+            } else {
+                float angle = n == 2 ? side * pi / 7.f
+                                     : 2.f * pi * static_cast<float>(i) / static_cast<float>(n);
+                if (shape == Formation::Fan) angle = side * pi * (1.f + 2.f * pair) / 12.f;
+                if (shape == Formation::Opposite) angle = pi * (pair / 3.f + static_cast<float>(i % 2));
+                points[i] = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                    p, {radius * std::sin(angle), radius * std::cos(angle), 0.f, 0.f});
+                facing[i] = heading + pi - angle;
+            }
             if (!finite(points[i])) return 24;
-            facing[i] = heading + pi - angle;
         }
-        first = group_base[r.value];
+        preset = quick;
+        first = quick ? 0 : group_base[mix];
+        round = r.value == aftershock ? 1 : 0;
         count = n;
         outdoor = outside;
         owner = p;
@@ -285,7 +346,28 @@ struct Storm {
         if (!owner.valid()) return;
         if (!valid(p, now)) { stop(); return; }
         // Menu traffic may defer a spawn, but must never defer cleanup.
-        if (!idle || now < next) return;
+        if (!idle) return;
+        if (between_rounds()) {
+            const auto left = expiry - now;
+            const unsigned due = left <= 20000 ? 3 : left <= 40000 ? 2 : 1;
+            if (due > round) {
+                // Skip missed rounds. Drop any in-flight stream and require
+                // verified cleanup before reusing the six owned slots.
+                const auto end = expiry;
+                const auto anchor = origin;
+                if (stop() != 1 || apply({0, 50, rounds[due - 1], 22, 0}, p) != 1) {
+                    logLine("Vice Visor / Aftershock ended before next round");
+                    return;
+                }
+                // Face the player's new heading, but never extend the
+                // session by resetting the walk-away boundary or timer.
+                origin = anchor;
+                expiry = end;
+                round = due;
+                return;
+            }
+        }
+        if (now < next) return;
         if (checking) {
             auto& current = animals[attempted - 1];
             const int result = current.matches(false)
@@ -296,15 +378,16 @@ struct Storm {
                 current.remove(false);
                 logLine("Vice Visor / storm / visibility unconfirmed, slot skipped");
             }
-            next = now + 600;
+            next = now + delay();
             return;
         }
-        if (!remaining()) {
-            if (!live()) owner = {};
+        if (attempted == count) {
+            if (!live() && !between_rounds()) owner = {};
             return;
         }
         if (!model.key) {
-            model = {animal_keys[first + attempted % 4], true};
+            const auto index = preset ? preset->models[attempted] : first + attempted % 4;
+            model = {animal_keys[index], true};
             started = now;
             tries = 0;
         }
@@ -322,7 +405,7 @@ struct Storm {
         // Even a failed SDK spawn can resume after the wave has expired.
         const auto resumed = GetTickCount64();
         if (result == 7 || !valid(p, resumed)) { stop(); return; }
-        next = resumed + (checking ? 50 : 600);
+        next = resumed + (checking ? 50 : delay());
     }
 };
 

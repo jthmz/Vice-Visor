@@ -43,7 +43,7 @@ try {
     $badArgs = Start-Process -FilePath $app -ArgumentList '--home','--check' -WindowStyle Hidden -Wait -PassThru
     if ($badArgs.ExitCode -ne 2) { throw 'Launcher accepted an invalid combination of switches.' }
     $desktop = Join-Path $root 'launcher\desktop'
-    $dashboard = @('Home.cs','Updates.cs','Cover.cs','RuntimePanel.cs','RuntimeFiles.cs','SourceBuild.cs','mods\Artwork.cs','mods\Arcade.cs','mods\Coast.cs','mods\Mascot.cs','mods\Opening.cs','mods\Tile.cs','tests\HomeTests.cs') |
+    $dashboard = @('Home.cs','Updates.cs','Cover.cs','RuntimePanel.cs','LarpCity.cs','RuntimeFiles.cs','SourceBuild.cs','mods\Artwork.cs','mods\Arcade.cs','mods\Coast.cs','mods\Mascot.cs','mods\Opening.cs','mods\Tile.cs','tests\HomeTests.cs') |
         ForEach-Object { Join-Path $desktop $_ }
     $homeTest = Join-Path $dir 'HomeTests.exe'
     $homeFlags = @('/nologo','/langversion:5','/target:exe','/codepage:65001','/warnaserror',

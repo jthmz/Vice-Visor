@@ -4,8 +4,10 @@ use super::*;
 use crate::settings::{read_settings, save, visor};
 use std::path::Path;
 mod creator;
+mod gigs;
 mod homes;
 mod studio;
+mod wardrobe;
 use homes::{Tour, doorway_ok};
 
 const CAST: [&str; 3] = ["Lucia", "Jason", "Mandy"];
@@ -58,6 +60,14 @@ const CONNECT: &str = "Waiting for a current location from the Vice Life story p
 const FOOT: &str = "Step out onto solid ground first.";
 const SAFE: &str = "Life save unavailable. Check vice-life.txt and reload.";
 const CAP: u32 = 99_999_999;
+const LIFE_MONEY: &[(&str, u32)] = &[
+    ("Add $250", 250),
+    ("Add $1,000", 1_000),
+    ("Add $5,000", 5_000),
+    ("Add $25,000", 25_000),
+    ("Add $100,000", 100_000),
+    ("Add $1,000,000", 1_000_000),
+];
 const HOME_RADIUS: f32 = 30.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +97,7 @@ struct Resident {
     work: usize,
     shifts: [u32; 3],
     start: Option<Point>,
+    gigs: gigs::Record,
     homes: [Option<Point>; 3],
     // A legacy map pin has no door. New deeds also record an entrance.
     doors: [Option<Point>; 3],
@@ -153,6 +164,7 @@ impl Resident {
             work: i,
             shifts: [0; 3],
             start: None,
+            gigs: Default::default(),
             homes: [None; 3],
             doors: [None; 3],
             current: 0,
@@ -172,6 +184,13 @@ impl Resident {
             .ok_or("Save a little more first. Try a shift.")?;
         Ok(())
     }
+    fn after_deposit(&self, i: usize) -> Result<u32, &'static str> {
+        let &(_, amount) = LIFE_MONEY.get(i).ok_or("Choose a Life money amount.")?;
+        self.cash
+            .checked_add(amount)
+            .filter(|&balance| balance <= CAP)
+            .ok_or("This would exceed the $99,999,999 Life limit. No money added.")
+    }
     fn shift_pay(&self, completed: u32) -> u32 {
         CAREERS[self.work].3 + completed.min(6) * 45
     }
@@ -182,6 +201,16 @@ impl Resident {
         let (job, mode, meters, _) = CAREERS[self.work];
         let trait_id = self.person.look[10];
         match action {
+            Action::Gig(choice) => self.play_gig(choice, loc),
+            Action::Deposit(i) => {
+                self.cash = self.after_deposit(i)?;
+                Ok(format!(
+                    "Added ${} to {}'s Life wallet. Balance ${}.",
+                    homes::money(LIFE_MONEY[i].1),
+                    self.person.name,
+                    homes::money(self.cash)
+                ))
+            }
             Action::Career(i) => {
                 if self.start.is_some() {
                     return Err("Finish or cancel this shift before switching careers.");
@@ -196,6 +225,9 @@ impl Resident {
             }
             Action::Deed(i, door, room) => self.purchase(i, door, room, loc),
             Action::Shift => {
+                if self.gigs.active.is_some() {
+                    return Err("Finish or cancel your side gig before starting work.");
+                }
                 let (p, m, _) = loc.ok_or(CONNECT)?;
                 if m != mode {
                     return Err(if mode == 1 {
@@ -221,6 +253,9 @@ impl Resident {
                         .social
                         .saturating_sub(if trait_id == 1 { 4 } else { 10 });
                     self.start = None;
+                    if let Some(message) = self.friend_note(self.work, pay) {
+                        return Ok(message);
+                    }
                     Ok(format!(
                         "{} paid you ${pay}. Shift {} complete.",
                         FRIENDS[self.work], self.shifts[self.work]
@@ -243,8 +278,8 @@ impl Resident {
             }
             Action::Rest => {
                 let place = self.home(loc)?;
-                if self.start.is_some() {
-                    return Err("Finish or cancel your shift before sleeping.");
+                if self.start.is_some() || self.gigs.active.is_some() {
+                    return Err("Finish or cancel your shift or gig before sleeping.");
                 }
                 self.day = (self.day + 1).min(CAP);
                 self.energy = 100;
@@ -285,7 +320,7 @@ impl Resident {
                 if self.social >= 100 {
                     return Err("Your social meter is full.");
                 }
-                self.price(if self.upgraded[i] { 0 } else { 50 })?;
+                self.price(self.party_fee(i))?;
                 self.social = 100;
                 Ok("House party! High social adds $80 to your next payout.".into())
             }
@@ -321,7 +356,10 @@ impl Default for Book {
 impl Book {
     fn encode(&self) -> String {
         use std::fmt::Write;
-        let mut t = format!("VV-LIFE-2 {}\n", self.index);
+        // Leave older saves byte-compatible until someone takes a side gig.
+        let gigs = self.people.iter().any(|p| p.gigs != gigs::Record::default());
+        let version = if gigs { 3 } else { 2 };
+        let mut t = format!("VV-LIFE-{version} {}\n", self.index);
         for p in &self.people {
             writeln!(t, "{}", p.person.name).unwrap();
             for i in p.person.look {
@@ -346,6 +384,9 @@ impl Book {
             )
             .unwrap();
             writeln!(t, "{}", p.outfit.map_or(0, |slot| slot + 1)).unwrap();
+            if gigs {
+                p.gigs.write(&mut t);
+            }
             for point in std::iter::once(p.start).chain(p.homes).chain(p.doors) {
                 if let Some([x, y, z]) = point {
                     writeln!(t, "{x} {y} {z}").unwrap();
@@ -365,7 +406,7 @@ impl Book {
         let (header, index) = lines.next()?.split_once(' ')?;
         let legacy = match header {
             "VV-LIFE-1" => true,
-            "VV-LIFE-2" => false,
+            "VV-LIFE-2" | "VV-LIFE-3" => false,
             _ => return None,
         };
         book.index = index.parse().ok()?;
@@ -411,6 +452,9 @@ impl Book {
                 }
                 p.outfit = slot.checked_sub(1);
             }
+            if header == "VV-LIFE-3" {
+                p.gigs = gigs::Record::read(lines.next()?)?;
+            }
             for point in std::iter::once(&mut p.start)
                 .chain(&mut p.homes)
                 .chain(p.doors.iter_mut().take(if legacy { 0 } else { 3 }))
@@ -433,7 +477,7 @@ impl Book {
                 }
                 *point = Some(pos);
             }
-            if p.doors
+            if (p.start.is_some() && p.gigs.active.is_some()) || p.doors
                 .iter()
                 .zip(p.homes)
                 .any(|(d, h)| d.is_some_and(|door| h.is_none_or(|room| !doorway_ok(door, room))))
@@ -451,6 +495,7 @@ impl Book {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
+    Gig(gigs::Choice),
     Create,
     Profile(usize),
     Career(usize),
@@ -467,6 +512,8 @@ enum Action {
     Furniture(usize),
     Garage,
     Wardrobe,
+    RandomOutfit,
+    Deposit(usize),
 }
 #[derive(Clone, Copy, Default, PartialEq)]
 enum PageLife {
@@ -474,9 +521,11 @@ enum PageLife {
     Today,
     Profiles,
     Jobs,
+    Gigs,
     Homes,
     Visitors,
     Decor,
+    Wallet,
 }
 #[derive(Default)]
 pub(super) struct Life {
@@ -492,7 +541,13 @@ pub(super) struct Life {
     job: usize,
     portrait_before: Option<[usize; 11]>,
     studio_mode: bool,
+    story_editor: bool,
+    life_story: bool,
     welcome: bool,
+    welcome_since: Option<Instant>,
+    welcome_probe: Option<Instant>,
+    editor_tip: usize,
+    manual_editor: bool,
     resume_draft: bool,
     fitting: Option<studio::TryOn>,
     undo_warning: Option<&'static str>,
@@ -501,18 +556,40 @@ pub(super) struct Life {
     old_name: String,
 }
 impl Life {
+    fn has_editor(&self) -> bool {
+        self.studio_mode || self.story_editor
+    }
+
     fn path(ini: &Path) -> std::path::PathBuf {
         ini.with_file_name("ram-assist").join("vice-life.txt")
     }
     pub(super) fn load(ini: &Path) -> Self {
+        Self::load_in(
+            ini,
+            visor::editor_mode(),
+            std::env::var("VICE_VISOR_LIFE_STORY").as_deref() == Ok("1"),
+        )
+    }
+    fn load_in(ini: &Path, mode: visor::EditorMode, story: bool) -> Self {
         let file = Self::path(ini);
-        let mut l = Self::default();
-        l.studio_mode = visor::studio_mode();
-        l.welcome = l.studio_mode;
+        let mut l = Self {
+            studio_mode: mode == visor::EditorMode::Studio,
+            story_editor: mode == visor::EditorMode::Story,
+            life_story: mode == visor::EditorMode::Studio && story,
+            welcome: mode == visor::EditorMode::Studio,
+            ..Self::default()
+        };
         if file.metadata().is_ok_and(|m| m.len() > 4096) {
             l.locked = true;
         } else {
             match read_settings(&file) {
+                Ok(None) if l.life_story => {
+                    let names = ["Alex", "Sam", "Jordan"];
+                    for (resident, name) in l.book.people.iter_mut().zip(names) {
+                        resident.person.name = name.into();
+                        resident.cash = gigs::STARTING_CASH;
+                    }
+                }
                 Ok(None) => {}
                 Ok(Some(t)) => match Book::decode(&t) {
                     Some(b) => {
@@ -525,6 +602,46 @@ impl Life {
             }
         }
         l
+    }
+    // Only the dedicated, isolated Life launch can take the first menu
+    // opening. F10 always works immediately, including on older plugins.
+    pub(super) fn auto_open(&mut self, active: bool) -> bool {
+        if !self.life_story || !self.welcome || self.locked || self.prev.is_some() {
+            return false;
+        }
+        self.ready_for_creator(
+            Instant::now(),
+            active || mnk::menu_open() || larp_gpu::pipeline::holding_input(),
+            visor::life_site,
+        )
+    }
+    fn ready_for_creator(
+        &mut self,
+        now: Instant,
+        busy: bool,
+        location: impl FnOnce() -> Location,
+    ) -> bool {
+        if busy {
+            self.welcome_since = None;
+            return false;
+        }
+        if self.welcome_probe.is_some_and(|next| now < next) {
+            return false;
+        }
+        // Sample at 4 Hz, not on every controller poll. Wait longer than a
+        // single location's two-second lifetime and restart after stalls.
+        if self
+            .welcome_probe
+            .is_some_and(|next| now > next + Duration::from_secs(1))
+        {
+            self.welcome_since = None;
+        }
+        self.welcome_probe = Some(now + Duration::from_millis(250));
+        if !matches!(location(), Some((_, 1, _))) {
+            self.welcome_since = None;
+            return false;
+        }
+        now.duration_since(*self.welcome_since.get_or_insert(now)) >= Duration::from_millis(2500)
     }
     fn commit(&mut self, path: &Path, next: Book) -> Result<(), &'static str> {
         if self.locked {
@@ -548,6 +665,7 @@ impl Life {
         self.draft = None;
         self.portrait_before = None;
         self.letter = None;
+        self.manual_editor = false;
     }
     fn player(&self) -> &Resident {
         &self.book.people[self.book.index]
@@ -585,6 +703,7 @@ impl Life {
     }
 }
 
+#[derive(PartialEq)]
 enum Pick {
     Go(PageLife),
     Do(Action),
@@ -595,32 +714,72 @@ struct Line(&'static str, String, &'static str, String, Pick);
 fn options(l: &Life, loc: Location) -> Vec<Line> {
     use Action::*;
     use PageLife::*;
-    use Pick::{Do, Go};
+    use self::Pick::{Do, Go};
     let p = l.player();
     let (job, _, meters, _) = CAREERS[p.work];
     let at_home = p.home(loc).ok();
     match l.page{
         Profiles=>(0..3).map(|i|{
             let other=&l.book.people[i];
-            Line(CAST[i],format!("{} / ${}",other.person.name,other.cash),if i==l.book.index{"active"}else{"select"},
-              "Each resident has a separate look, wallet, career and homes. Switching Life profiles leaves your current story model alone.".into(),Do(Profile(i)))
+            let label = if l.life_story { ["Resident 1", "Resident 2", "Resident 3"][i] } else { CAST[i] };
+            Line(label,format!("{} / ${}",other.person.name,other.cash),if i==l.book.index{"active"}else{"select"},
+              "Each resident has a separate portrait, wallet, career and homes. Switching Life profiles leaves your current 3D look alone.".into(),Do(Profile(i)))
         }).collect(),
         Homes=>l.listings(loc),
+        Gigs=>p.gig_rows(loc),
+        Wallet => LIFE_MONEY.iter().enumerate().map(|(i, &(label, _))| {
+            let (value, tag, help) = match p.after_deposit(i) {
+                Ok(total) => (
+                    format!("To ${}", homes::money(total)),
+                    "review",
+                    format!(
+                        "{label} to {}'s Vice Life wallet? ${} becomes ${}. Story money stays the same.",
+                        p.person.name, homes::money(p.cash), homes::money(total)
+                    ),
+                ),
+                Err(reason) => ("Over limit".into(), "full", reason.into()),
+            };
+            Line(label, value, tag, help, Do(Deposit(i)))
+        }).collect(),
         Jobs=>(0..3).map(|i|{
             let (j,m,d,base)=CAREERS[i];
             Line(j,format!("{} / {} shifts",FRIENDS[i],p.shifts[i]),if p.work==i{"current"}else{"choose"},
               format!("{} pays ${base} plus bonuses. Start and finish {} at least {d} m apart. Six raises are available.",FRIENDS[i],if m==2{"as the driver"}else{"on foot"}),Do(Career(i)))
         }).collect(),
-        Visitors=>(0..3).map(|i|Line(FRIENDS[i],format!("{} / {}",GUESTS[i],if p.shifts[i]>=3{"friend"}else{"contact"}),"invite",
+        Visitors=>(0..3).map(|i|Line(FRIENDS[i],format!("{} / {}",GUESTS[i],if p.contact_jobs(i)>=3{"friend"}else{"contact"}),"invite",
             "At home on foot, invite a visitor 5 m ahead using a local civilian model. Leave space. Visitors are temporary and may walk away.".into(),Do(Guest(i)))).collect(),
         Decor=>(0..3).map(|i|Line(DECOR[i],"5 m ahead".into(),"place",
             "Stand at home on foot, face an empty spot and confirm. The physical prop lasts for this scene. Your address stays saved.".into(),Do(Furniture(i)))).collect(),
         Today=>{
-            let mut v=vec![
-                Line("Create a character",p.person.name.clone(),"studio","Build your life here. Pick your look, name, personality and first job. A portrait for the Life menu is optional.".into(),Do(Create)),
-                Line("Resident",CAST[l.book.index].into(),"switch","Lucia, Jason and Mandy have separate profiles. Switching profiles does not switch the current story character.".into(),Go(Profiles)),
+            let mut v=Vec::with_capacity(17);
+            if l.has_editor() {
+                let hint = if l.story_editor {
+                    "Press {select} for Clothes. Use {editor_tabs} to find Outfits. Changes may carry into your regular save."
+                } else {
+                    "Press {select} for Clothes. Use {editor_tabs} to find Outfits and save or wear a set."
+                };
+                v.push(Line("Change clothes","Live wardrobe".into(),"open",hint.into(),Do(Wardrobe)));
+            }
+            if l.story_editor {
+                v.push(Line("Random outfit","Clothes only".into(),"roll",
+                    "Press {select} to try a new outfit on Lucia or Jason. Your face, hair and Life profile stay the same.".into(),
+                    Do(RandomOutfit)));
+            }
+            if l.has_editor() && l.prev.is_some() {
+                v.push(Line("Edit resident",p.person.name.clone(),"edit",
+                    "Change your appearance, name, trait, career or portrait. Keep your home, wallet and progress.".into(),Do(Create)));
+            } else {
+                v.push(Line("Create a character",p.person.name.clone(),"studio","Build your life here. Pick your look, name, personality and first job. A portrait for the Life menu is optional.".into(),Do(Create)));
+            }
+            v.extend([
+                Line("Resident",if l.life_story { p.person.name.clone() } else { CAST[l.book.index].into() },"switch",
+                    if l.life_story { "Switch Life profiles here. To change your 3D look, use Saved characters in the editor." }
+                    else { "Lucia, Jason and Mandy have separate profiles. Switching profiles does not switch the current story character." }.into(),Go(Profiles)),
                 Line("Career",job.into(),"jobs","Meet your contacts and choose a career. Each shift pays more as you build experience.".into(),Go(Jobs)),
-            ];
+            ]);
+            if l.life_story || p.gigs.active.is_some() {
+                v.push(p.gig_link(loc));
+            }
             let how=if CAREERS[p.work].1==2{"as the driver"}else{"on foot"};
             if let Some(start)=p.start{
                 let progress=loc.map_or("Waiting for location".into(),|(now,_,_)|format!("{} / {meters} m",range(now,start).floor() as u32));
@@ -633,14 +792,19 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                 Line("Sleep until morning",at_home.map_or("At home only",|i|HOMES[i].0).into(),"rest","Sleep at a home to start a new Life day with full energy and breakfast. The story clock stays the same.".into(),Do(Rest)),
                 Line("Grab a bite",if at_home.is_some(){"Home cooking / free"}else if p.waiting_at_home(loc){"Checking location"}else if p.cash>=25{"Takeout / $25"}else{"Free snack"}.into(),"eat","Get out on foot. Cook for free at any owned home or grab takeout elsewhere. A snack is free if cash is tight.".into(),Do(Eat)),
                 Line("Take a breather","+35 energy".into(),"free","Step out of the car and take a short break. A free way to recover even before your first home.".into(),Do(Break)),
-                Line("House party",if at_home.is_some_and(|i|p.upgraded[i]){"Free / social boost"}else{"$50 / social boost"}.into(),"host","At home on foot, fill Social for an $80 work bonus at 75 or higher. Use Invite a friend for a visitor in your scene.".into(),Do(Party)),
-                Line("Invite a friend",FRIENDS[p.work].into(),"guests","Bring a guest to your address. Work three shifts with a contact to see their friend badge.".into(),Go(Visitors)),
+                Line("House party",match at_home.map(|i|p.party_fee(i)){None=>"At home only", Some(0)=>"Free / social boost",Some(25)=>"$25 / friend rate",_=>"$50 / social boost"}.into(),"host","At home on foot, fill Social for an $80 work bonus. Friends halve the cost. A kitchen upgrade makes it free.".into(),Do(Party)),
+                Line("Invite a friend",FRIENDS[p.work].into(),"guests","Bring a guest home. Three jobs with one contact earn friendship. Kiki counts deliveries, Jo counts runs and all three count their career shifts.".into(),Go(Visitors)),
                 Line("Home decor","3 props".into(),"place","Bring out a bench or beach gear. Pick an item, find a clear area at home and confirm.".into(),Go(Decor)),
                 Line("Upgrade kitchen",if at_home.is_some_and(|i|p.upgraded[i]){"Installed"}else{"$250"}.into(),"upgrade","Upgrade the home where you are standing. Full breakfast after resting and free parties for this address.".into(),Do(Upgrade)),
                 Line("Dream Garage","3 display bays".into(),"open","Open your real showroom controls. Find a wide, clear spot before placing your three cars.".into(),Do(Garage)),
-                Line("Wardrobe","Player options".into(),"open","Open Player options for the current character. Mandy outfits require the separate mod. Try live looks in Create a character.".into(),Do(Wardrobe)),
             ]);
+            if !l.has_editor() {
+                v.push(Line("Wardrobe","Player options".into(),"open","Open Player options for the current character. Mandy outfits require the separate mod. Try live looks in Create a character.".into(),Do(Wardrobe)));
+            }
             if p.start.is_some(){v.push(Line("Cancel shift","No pay".into(),"cancel","End this shift without spending energy. Your career remains active.".into(),Do(Cancel)));}
+            v.push(Line("Add Life money",format!("${}", homes::money(p.cash)),"open",
+                "Choose an amount for this resident's Vice Life wallet. Spend it on homes, meals and upgrades. Story money stays separate.".into(),
+                Go(Wallet)));
             v
         }
     }
@@ -651,20 +815,47 @@ pub(super) fn first_open(s: &mut State) {
         s.menu.page = LIFE;
         if s.menu.life.prev.is_none() && !s.menu.life.locked {
             creator::begin(s);
+        } else if s.menu.life.life_story && !s.menu.life.locked {
+            let p = s.menu.life.player();
+            let greeting = format!(
+                "Welcome back, {}. Day {} in Vice City.",
+                p.person.name, p.day
+            );
+            story_focus(s);
+            s.menu.note = Some(greeting);
         }
     }
+}
+
+// Focus an existing row. A welcome must never start work, spend money,
+// change the live character or move the player without a separate action.
+fn story_focus(s: &mut State) {
+    let p = s.menu.life.player();
+    let target = if p.gigs.active.is_some()
+        || (p.start.is_none() && p.homes[p.current].is_none() && p.cash < HOMES[0].1)
+    {
+        Pick::Go(PageLife::Gigs)
+    } else if p.start.is_some() || p.homes[p.current].is_some() {
+        Pick::Do(Action::Shift)
+    } else {
+        Pick::Go(PageLife::Homes)
+    };
+    today(s, target);
 }
 pub(super) fn appearance_key(s: &mut State, raw: &[u8]) -> bool {
     // F5 goes directly to the editor plugin. Hide our card and release
     // capture, preserving only the in-progress Life character draft.
-    if s.menu.page == LIFE
-        && s.menu.life.studio_mode
-        && s.menu.life.draft.is_some()
-        && s.menu.life.portrait_before.is_none()
-        && s.menu.life.letter.is_none()
-        && raw.contains(&0x74)
-    {
+    let l = &s.menu.life;
+    if s.menu.page != LIFE || !l.has_editor() || !raw.contains(&0x74) {
+        return false;
+    }
+    if l.draft.is_some() && l.portrait_before.is_none() && l.letter.is_none() {
         creator::handoff(s);
+        return true;
+    }
+    if l.page == PageLife::Today && !l.busy() {
+        // The editor sees F5 itself. Signalling the event as well would open it twice.
+        close_with(s, CONFIRM | NEXT_PAGE | RIGHT);
         return true;
     }
     false
@@ -675,8 +866,7 @@ pub(super) fn close_editor(s: &mut State) {
     }
     studio::undo_on_close(&mut s.menu.life);
     if s.menu.life.draft.is_some() {
-        s.menu.cursor[LIFE] = 0;
-        s.menu.top[LIFE] = 0;
+        return today(s, Pick::Do(Action::Create));
     }
     s.menu.life.cancel();
 }
@@ -688,6 +878,16 @@ fn jump(s: &mut State, page: PageLife, at: usize) {
     s.menu.life.page = page;
     s.menu.cursor[LIFE] = at;
     s.menu.top[LIFE] = 0;
+    scroll(s);
+}
+// Editor sessions put the live wardrobe first. Return by destination so navigation
+// still lands on the right row for both editions and during a shift.
+fn today(s: &mut State, target: Pick) {
+    jump(s, PageLife::Today, 0);
+    s.menu.cursor[LIFE] = options(&s.menu.life, None)
+        .iter()
+        .position(|line| line.4 == target)
+        .unwrap_or(0);
     scroll(s);
 }
 fn step(i: usize, n: usize, forward: bool) -> usize {
@@ -753,16 +953,19 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             } else {
                 l.apply(&s.path, pending, loc)
             };
+            if result.is_ok() && page == PageLife::Gigs {
+                s.menu.cursor[LIFE] = 0;
+                s.menu.top[LIFE] = 0;
+            }
             if result.is_ok()
                 && matches!(page, PageLife::Jobs | PageLife::Profiles | PageLife::Homes)
             {
-                jump(
+                today(
                     s,
-                    PageLife::Today,
                     match page {
-                        PageLife::Jobs => 3,
-                        PageLife::Homes => 4,
-                        _ => 0,
+                        PageLife::Jobs => Pick::Do(Shift),
+                        PageLife::Homes => Pick::Go(PageLife::Homes),
+                        _ => Pick::Do(Create),
                     },
                 );
             }
@@ -778,15 +981,7 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
         return;
     }
     if page != PageLife::Today && a & BACK != 0 {
-        let origin = match page {
-            PageLife::Profiles => 1,
-            PageLife::Jobs => 2,
-            PageLife::Homes => 4,
-            PageLife::Visitors => 9,
-            PageLife::Decor => 10,
-            _ => 0,
-        };
-        return jump(s, PageLife::Today, origin);
+        return today(s, Pick::Go(page));
     }
     let lines = options(l, loc);
     if navigate(s, a, lines.len()) || a & CONFIRM == 0 {
@@ -808,12 +1003,41 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
         }
         Pick::Go(next) => jump(s, next, 0),
         Pick::Do(Garage) => spawn::garage::dream(s),
+        Pick::Do(RandomOutfit) => {
+            // The editor checks the live character. The selected Life profile
+            // can be different and must never determine the outfit pool.
+            if wardrobe::request_random_outfit() {
+                close_with(s, CONFIRM | NEXT_PAGE | RIGHT);
+            } else {
+                let shortcut = wardrobe::shortcut(s.menu.prompts);
+                let back = s.menu.prompts.help("{back}");
+                s.menu.note = Some(format!("Close with {back}. {shortcut}. Clothes > Surprise me."));
+            }
+        }
+        Pick::Do(Wardrobe) if l.has_editor() => {
+            if wardrobe::request_clothes() {
+                close_with(s, CONFIRM | NEXT_PAGE | RIGHT);
+            } else {
+                let shortcut = wardrobe::shortcut(s.menu.prompts);
+                let back = s.menu.prompts.help("{back}");
+                s.menu.note = Some(format!("Press {back} to close. {shortcut}. Choose Clothes."));
+            }
+        }
         Pick::Do(Wardrobe) => {
             s.menu.page = PLAYER;
             s.menu.cursor[PLAYER] = spawn::wardrobe_index(&s.menu.spawn);
             scroll(s);
         }
         Pick::Do(Create) => creator::begin(s),
+        Pick::Do(Deposit(i)) => {
+            if l.locked {
+                s.menu.note = Some(SAFE.into());
+            } else if let Err(reason) = l.player().after_deposit(i) {
+                s.menu.note = Some(reason.into());
+            } else {
+                l.pending = Some(Deposit(i));
+            }
+        }
         Pick::Do(do_it) => {
             l.reviewed_home = l.player().home(loc).ok();
             l.pending = Some(do_it);
@@ -906,7 +1130,11 @@ pub(super) fn show(s: &State) {
         return creator::show(s, d);
     }
     let lines = options(l, loc);
-    let title = if l.page == PageLife::Homes {
+    let title = if l.page == PageLife::Gigs {
+        format!("Side gigs   /   {}   /   ${}", p.person.name, homes::money(p.cash))
+    } else if l.page == PageLife::Wallet {
+        format!("Life wallet   /   {}   /   ${}", p.person.name, homes::money(p.cash))
+    } else if l.page == PageLife::Homes {
         format!(
             "Open house   /   {}   /   ${}",
             p.person.name,
@@ -950,8 +1178,28 @@ pub(super) fn show(s: &State) {
             .into_owned()
     } else if s.menu.note.is_some() {
         String::new()
+    } else if lines
+        .get(at)
+        .is_some_and(|r| r.4 == Pick::Do(Action::RandomOutfit))
+    {
+        if l.life_story {
+            "Outfit changes stay in your separate Vice Life save.".into()
+        } else {
+            "Outfit changes may carry into your regular story save.".into()
+        }
+    } else if l.has_editor()
+        && lines
+            .get(at)
+            .is_some_and(|r| r.4 == Pick::Do(Action::Wardrobe))
+    {
+        let shortcut = wardrobe::shortcut(s.menu.prompts);
+        format!("From gameplay   /   {shortcut} for the full editor.")
     } else if l.page == PageLife::Homes {
         l.status(at, loc).into()
+    } else if l.page == PageLife::Gigs {
+        p.gig_status()
+    } else if l.page == PageLife::Wallet {
+        "Vice Life purchases only. Your story wallet stays separate.".into()
     } else if loc.is_none() {
         CONNECT.into()
     } else if matches!(l.page, PageLife::Visitors | PageLife::Decor) {
@@ -959,7 +1207,11 @@ pub(super) fn show(s: &State) {
     } else {
         format!(
             "{}   /   {}   /   {} shifts   /   {}",
-            CAST[l.book.index],
+            if l.life_story {
+                p.person.name.as_str()
+            } else {
+                CAST[l.book.index]
+            },
             CAREERS[p.work].0,
             p.shifts[p.work],
             if p.homes[p.current].is_some() {

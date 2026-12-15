@@ -45,7 +45,7 @@ namespace ViceVisorMods
             gallery=new Lookbook(store.Gallery);
             launcher=Path.Combine(store.Home,"ViceVisor-Launch.exe");
             preview=fixture!=null;
-            Text="Vice Visor Mods   /   Characters";
+            Text=store.SeparateAmericas ? "Vice Visor Mods   /   Americas Launcher" : "Vice Visor Mods   /   Characters";
             BackColor=Coast.Ink;
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition=FormStartPosition.CenterParent;
@@ -323,6 +323,7 @@ namespace ViceVisorMods
             else if (state.Older) main.Text="Update Mandy Love";
             else if (!state.Current || state.Ini==null) main.Text="Repair Mandy Love";
             else if (Dirty) { main.Text="Save changes"; main.Glyph="\uE74E"; }
+            else if (store.SeparateAmericas) main.Text="Done";
             else { main.Text="Play Vice Visor"; main.Glyph="\uE768"; main.Enabled=preview || File.Exists(launcher); }
             tips.SetToolTip(main,main.Enabled || busy ? main.Text : "Install the Vice Visor play shortcut first.");
             main.Invalidate();
@@ -337,6 +338,7 @@ namespace ViceVisorMods
             else if (state.Older) Apply(Change.Update);
             else if (!state.Current || state.Ini==null) Apply(Change.Repair);
             else if (Dirty) Apply(Change.Save);
+            else if (store.SeparateAmericas) Close();
             else
             {
                 var current=store.Scan();
@@ -357,8 +359,14 @@ namespace ViceVisorMods
             }
         }
 
-        private const string Restore =
-            "With the mod switched off, start VODKA. Save in a new slot, reload that save, play as Lucia and Jason once each, save again and quit.";
+        private string Restore {
+            get {
+                return (store.SeparateAmericas
+                    ? "With the mod switched off, start VODKA from Americas Launcher. "
+                    : "With the mod switched off, start VODKA from Play Vice Visor. ")+
+                    "Save in a new slot, reload that save, play as Lucia and Jason once each, save again and quit.";
+            }
+        }
 
         private void Uninstall()
         {
@@ -404,6 +412,11 @@ namespace ViceVisorMods
                 string message=action==Change.Remove ? "Mandy Love removed. Your backup is available under Backups." :
                     "Backup verified. "+(action==Change.Save ? "Changes saved." : "Mandy Love is ready.")+
                     " Save in a new slot, then reload once.";
+                if(store.SeparateAmericas && action==Change.Remove) {
+                    if(!preview) MessageBox.Show(this,message,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    Close();
+                    return;
+                }
                 Reload(message);
                 if (restoring) MessageBox.Show(this,Restore+"\n\nThen return here and select Uninstall.",
                     "Lucia restored in settings",MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -449,7 +462,7 @@ namespace ViceVisorMods
             Mascot.Draw(g,20,3,56,face);
             Coast.Label(g,"VICE VISOR",79,17,22,Coast.C(0xC9357A),"Segoe UI Black",false,FontStyle.Italic);
             Coast.Label(g,"VICE VISOR",79,15,22,Coast.Light,"Segoe UI Black",false,FontStyle.Italic);
-            Coast.Label(g,"Characters",383,19,17,Coast.Soft);
+            Coast.Label(g,store.SeparateAmericas ? "Americas Launcher" : "Characters",383,19,17,Coast.Soft);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(panorama,0,62,W,Coast.Height);
             Coast.Label(g,"C H A R A C T E R   S W A P     /     D E A T H W E A V E R",32,83,12.5f,Coast.Mint);

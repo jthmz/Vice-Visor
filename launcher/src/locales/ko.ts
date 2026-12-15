@@ -653,6 +653,8 @@ export default {
   "Native PC Actions": "네이티브 PC 동작",
   "Native action": "네이티브 동작",
   "Native mods": "네이티브 모드",
+  "Neural Rendering (DLSS 5)": "뉴럴 렌더링 (DLSS 5)",
+  "Neural Rendering resolution": "뉴럴 렌더링 해상도",
   "Newly translated": "새로 변환됨",
   "No": "아니요",
   "No GPU reported": "GPU 감지 안 됨",

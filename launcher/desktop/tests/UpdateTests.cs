@@ -33,10 +33,13 @@ internal static class UpdateTests
     private sealed class Fixture
     {
         private readonly string runnerDir, runner, settings, otherMod, save;
+        private const string PlayerSettings = "[picture]\r\nframe_generation = 2x\r\nframe_generator = default\r\n"+
+            "neural_rendering = on\r\nupscaler_mode = quality\r\nram_assist = 16 GiB\r\n";
         internal readonly string Home, Plugin, Pause;
         internal byte[] RunnerBytes, PluginBytes;
         private byte[] manifest;
         internal byte[] NewGameDescriptor() { return (byte[])manifest.Clone(); }
+        internal void SupplyDescriptor(byte[] bytes) { manifest = (byte[])bytes.Clone(); }
         internal bool Running, FailProbe;
         internal int Manifests, Runners, Plugins, Probes;
         internal bool SawNewPair;
@@ -55,7 +58,7 @@ internal static class UpdateTests
             save = Path.Combine(Home, "save.dat");
             File.WriteAllBytes(runner, OldRunner);
             File.WriteAllBytes(Plugin, OldPlugin);
-            File.WriteAllText(settings, "ram_assist = 16 GiB");
+            File.WriteAllText(settings, PlayerSettings);
             File.WriteAllText(otherMod, "unrelated mod");
             File.WriteAllText(save, "unrelated save");
             Publish("1.2.3");
@@ -110,7 +113,7 @@ internal static class UpdateTests
         {
             Same(runner, exe);
             Same(Plugin, plugin);
-            Check(File.ReadAllText(settings) == "ram_assist = 16 GiB", "Local settings changed");
+            Check(File.ReadAllText(settings) == PlayerSettings, "Local graphics or RAM settings changed");
             Check(File.ReadAllText(otherMod) == "unrelated mod", "Another mod changed");
             Check(File.ReadAllText(save) == "unrelated save", "Save changed");
         }
@@ -259,6 +262,79 @@ internal static class UpdateTests
         f.Reject<InvalidDataException>();
         Check(f.Runners == 1 && f.Plugins == 1, "Updater downloaded over a local change");
         f.Verify(installed, local);
+    }
+
+    private static void EnrollStory(Fixture f)
+    {
+        f.Install();
+        var copy=Path.Combine(f.Home,"previous");
+        var receipt=File.ReadAllBytes(Path.Combine(f.Home,"installed.json"));
+        File.WriteAllBytes(Path.Combine(copy,"vodka.exe"),f.RunnerBytes);
+        File.WriteAllBytes(Path.Combine(copy,"ViceVisor.asi"),f.PluginBytes);
+        File.WriteAllBytes(Path.Combine(copy,"installed.json"),receipt);
+        File.WriteAllText(Path.Combine(copy,"hashes.txt"),(Digest(f.RunnerBytes)+"\n"+
+            Digest(f.PluginBytes)+"\n"+Digest(receipt)).ToUpperInvariant());
+        File.WriteAllText(Path.Combine(f.Home,"story-local.txt"),(Digest(receipt)+"\n"+
+            Digest(OldRunner)+"\n"+Digest(OldPlugin)).ToUpperInvariant(),Encoding.ASCII);
+        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(f.Plugin)),"vodka.exe"),OldRunner);
+        File.WriteAllBytes(f.Plugin,OldPlugin);
+    }
+
+    private static void LocalStoryUpgrade()
+    {
+        var f=new Fixture();
+        EnrollStory(f);
+        Check(f.Open().InstalledState()=="Local story build","local was not recognized");
+        Check(f.Open().RefreshOnPlay().Contains("Local story build"),"signed floor mislabeled");
+        f.Publish("1.2.2");
+        Check(f.Open().Check().Contains("Local story build"),"offered downgrade");
+        f.Open().RefreshOnPlay();
+        f.Verify(OldRunner,OldPlugin);
+        Check(f.Runners==1 && f.Plugins==1,"downgrade downloaded files");
+        f.Publish("1.2.4",true);
+        f.Reject<InvalidDataException>();
+        f.Publish("1.2.4");
+        f.FailProbe=true;
+        f.Reject<InvalidDataException>();
+        f.Verify(OldRunner,OldPlugin);
+        Check(f.Open().InstalledState()=="Local story build","failed probe lost enrollment");
+        f.FailProbe=false;
+        Check(f.Open().RefreshOnPlay().Contains("Installed 1.2.4"),"automatic signed upgrade lost");
+        f.Verify(f.RunnerBytes,f.PluginBytes);
+        Check(f.Open().InstalledState()=="Verified stable 1.2.4","stale local pin");
+        f.Open().Rollback();
+        f.Verify(OldRunner,OldPlugin);
+        Check(File.Exists(f.Pause) && f.Open().InstalledState()=="Local story build","rollback lost local pair");
+    }
+
+    private static void LocalStoryProtection()
+    {
+        var f=new Fixture();
+        EnrollStory(f);
+        f.Open().Rollback();
+        f.Verify(f.RunnerBytes,f.PluginBytes);
+        Check(f.Open().InstalledState()=="Verified stable 1.2.3","rollback to original signed release");
+        f=new Fixture();
+        EnrollStory(f);
+        File.WriteAllBytes(f.Plugin,f.PluginBytes);
+        File.WriteAllText(Path.Combine(f.Home,"update-in-progress"),"recover");
+        f.Open().Recover();
+        f.Verify(f.RunnerBytes,f.PluginBytes);
+        f=new Fixture();
+        EnrollStory(f);
+        f.Publish("1.2.4");
+        File.WriteAllText(f.Plugin,"other local changes");
+        f.Reject<InvalidDataException>();
+        Reject<InvalidDataException>(()=>f.Open().Rollback());
+        Check(File.ReadAllText(f.Plugin)=="other local changes","rollback clobbered local edits");
+        f=new Fixture();
+        EnrollStory(f);
+        f.Publish("1.2.4");
+        File.WriteAllBytes(Path.Combine(f.Home,"installed.json"),f.NewGameDescriptor());
+        f.Publish("1.2.5");
+        f.Reject<InvalidDataException>();
+        f.Verify(OldRunner,OldPlugin);
+        Check(f.Runners==1 && f.Plugins==1,"wrong base accepted");
     }
 
     private static void StagedInstall()
@@ -481,6 +557,418 @@ internal static class UpdateTests
         }
     }
 
+    // Each Studio has a real directory layout but its three "binaries" are
+    // tiny strings. No production key, download function or process is used.
+    private sealed class Studio
+    {
+        private const string Base = "https://github.com/jthmz/Vice-Visor/releases/";
+        private static readonly string[] Names = {
+            "studio-vodka.exe", "studio-ViceVisor.asi", "studio-modmee_core.dll"
+        };
+        internal readonly string Home, OptIn, Engine, Receipt, ParentPause, Pause;
+        internal readonly string[] Paths;
+        internal readonly byte[][] Initial = {
+            OldRunner, OldPlugin, Encoding.ASCII.GetBytes("previous editor")
+        };
+        private readonly string[] guards;
+        private string prefix;
+        internal byte[][] Assets;
+        internal byte[] Descriptor;
+        internal int Checks, Downloads, Probes;
+        internal bool Playing, FailProbe, StartDuringProbe;
+        internal Action AfterDownload;
+
+        internal Studio()
+        {
+            string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                Guid.NewGuid().ToString("N"), "ViceVisor");
+            Home = Path.Combine(root, "studio");
+            Paths = new[] {
+                Path.Combine(Home, "vodka.exe"),
+                Path.Combine(Home, "mods", "ViceVisor.asi"),
+                Path.Combine(Home, "plugins", "modmee_core", "modmee_core.dll")
+            };
+            for (int i = 0; i < Paths.Length; i++) {
+                Directory.CreateDirectory(Path.GetDirectoryName(Paths[i]));
+                File.WriteAllBytes(Paths[i], Initial[i]);
+            }
+            guards = new[] {
+                Path.Combine(root, "vodka.exe"), Path.Combine(root, "mods", "ViceVisor.asi"),
+                Path.Combine(root, "installed.json"), Path.Combine(root, Updates.LauncherFile),
+                Path.Combine(Home, "settings.ini"), Path.Combine(Home, "mods", "other.asi"),
+                Path.Combine(Home, "plugins", "modmee_core", "settings.ini")
+            };
+            foreach (string path in guards) {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, "untouched " + path);
+            }
+            OptIn = Path.Combine(Home, "updates-on.txt");
+            Engine = Path.Combine(Home, "engine-version.txt");
+            Receipt = Path.Combine(Home, "studio-installed.json");
+            Pause = Path.Combine(Home, "updates-off");
+            ParentPause = Path.Combine(root, "updates-off");
+            File.WriteAllLines(OptIn, new[] { "0.3.2", Digest(Initial[0]), Digest(Initial[1]),
+                Digest(Initial[2]) }, Encoding.ASCII);
+            File.WriteAllLines(Engine, new[] { "0.7.3", Digest(Initial[0]), Digest(Initial[1]) },
+                Encoding.ASCII);
+            Publish();
+        }
+
+        internal void Publish(string version = "0.3.3", string channel = "vice-life-studio",
+            string engine = "0.7.3", bool badSignature = false, long? editorLength = null)
+        {
+            Assets = Names.Select(n => Encoding.ASCII.GetBytes(n + " " + version)).ToArray();
+            prefix = Base + "download/vice-visor-v" + version + "/";
+            byte[] body = Encoding.UTF8.GetBytes(Json.Serialize(new {
+                schema = 1, channel = channel, version = version, commit = new string('e', 40),
+                engine = engine, runnerBytes = Assets[0].LongLength, runnerSha256 = Digest(Assets[0]),
+                pluginBytes = Assets[1].LongLength, pluginSha256 = Digest(Assets[1]),
+                editorBytes = editorLength ?? Assets[2].LongLength, editorSha256 = Digest(Assets[2])
+            }));
+            byte[] sig = key.SignData(body, CryptoConfig.MapNameToOID("SHA256"));
+            if (badSignature) sig[0] ^= 1;
+            Descriptor = Encoding.UTF8.GetBytes(Json.Serialize(new {
+                payload = Convert.ToBase64String(body), signature = Convert.ToBase64String(sig)
+            }));
+        }
+
+        private byte[] Fetch(string url, long limit)
+        {
+            if (url == Base + "latest/download/studio.json") {
+                Check(limit == 16384, "Unbounded Studio descriptor request");
+                Checks++;
+                return Descriptor == null ? null : (byte[])Descriptor.Clone();
+            }
+            for (int i = 0; i < Names.Length; i++) {
+                if (url != prefix + Names[i]) continue;
+                Check(limit == Assets[i].LongLength, "Wrong Studio asset size limit");
+                Downloads++;
+                if (AfterDownload != null && Downloads % 3 == 0) AfterDownload();
+                return (byte[])Assets[i].Clone();
+            }
+            throw new Exception("Unexpected Studio request " + url);
+        }
+
+        private bool Probe()
+        {
+            Probes++;
+            for (int i = 0; i < Paths.Length; i++) {
+                Same(Paths[i], Assets[i]);
+                // A valid trio must remain protected for the entire probe.
+                Reject<IOException>(() => {
+                    using (File.Open(Paths[i], FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { }
+                });
+            }
+            if (StartDuringProbe) Playing = true;
+            return !FailProbe;
+        }
+
+        internal Updates Open(string path = null)
+        {
+            return new Updates(path ?? Home, path ?? Home, Fetch, () => Playing, Probe, key.ToXmlString(false));
+        }
+
+        internal void Verify(byte[][] files, byte[] receipt)
+        {
+            for (int i = 0; i < Paths.Length; i++) Same(Paths[i], files[i]);
+            foreach (string path in guards)
+                Check(File.ReadAllText(path) == "untouched " + path, "Studio changed " + path);
+            if (receipt == null) Check(!File.Exists(Receipt), "Unexpected Studio receipt");
+            else Same(Receipt, receipt);
+            string[] engine = File.ReadAllLines(Engine);
+            Check(engine.Length == 3 && engine[0] == "0.7.3" &&
+                engine[1].ToLowerInvariant() == Digest(files[0]) &&
+                engine[2].ToLowerInvariant() == Digest(files[1]), "Mismatched Studio engine marker");
+            Check(!Open().StudioInterrupted && !Open().Interrupted, "Unfinished Studio transaction");
+            Check(!File.Exists(Path.Combine(Home, "installed.json")), "Studio wrote a stable receipt");
+        }
+
+        internal void Install()
+        {
+            int checks = Checks, downloads = Downloads, probes = Probes;
+            Check(Open().RefreshStudio().Contains("Installed"), "Studio installation failed");
+            Verify(Assets, Descriptor);
+            Check(Checks == checks + 1 && Downloads == downloads + 3 && Probes == probes + 1,
+                "Expected one Studio descriptor, three assets and a matched-set probe");
+        }
+    }
+
+    private static void StudioUpgrade()
+    {
+        var s = new Studio();
+        byte[] optIn = File.ReadAllBytes(s.OptIn);
+        s.Descriptor = null;
+        Check(s.Open().RefreshStudio().Contains("No Studio release"), "Missing Studio feed");
+        foreach (string version in new[] { "0.3.1", "0.3.2" }) {
+            s.Publish(version);
+            s.Open().RefreshStudio();
+        }
+        Check(s.Checks == 3 && s.Downloads + s.Probes == 0, "Studio ignored the opt-in floor");
+        s.Publish();
+        string status = s.Open().CheckStudio();
+        Check(status.Contains("Available") && status.Contains("0.3.3"), "Studio check missed upgrade");
+        Check(s.Checks == 4 && s.Downloads + s.Probes == 0, "Studio check performed an install");
+        s.Verify(s.Initial, null);
+        s.Install();
+        Same(s.OptIn, optIn);
+        byte[][] files = s.Assets;
+        byte[] receipt = s.Descriptor;
+        Check(s.Open().RefreshStudio().Contains("Current"), "Studio ignored the signed receipt");
+        s.Publish("0.3.2");
+        s.Open().RefreshStudio();
+        Check(s.Downloads == 3 && s.Probes == 1, "Studio reinstalled or downgraded");
+        s.Verify(files, receipt);
+        s.Publish("0.3.4");
+        s.Install();
+        Same(s.OptIn, optIn);
+    }
+
+    private static void StudioOptInAndPause()
+    {
+        var s = new Studio();
+        byte[] baseline = File.ReadAllBytes(s.OptIn);
+        File.Delete(s.OptIn);
+        s.Open().CheckStudio();
+        s.Open().RefreshStudio();
+        Check(s.Checks + s.Downloads + s.Probes == 0, "Studio fetched without opt-in");
+        File.WriteAllBytes(s.OptIn, baseline);
+        foreach (string path in new[] { s.Pause, s.ParentPause }) {
+            File.WriteAllText(path, "");
+            Check(s.Open().CheckStudio().Contains("paused") && s.Open().RefreshStudio().Contains("paused"),
+                "Studio ignored " + path);
+            File.Delete(path);
+        }
+        s.Playing = true;
+        Reject<InvalidOperationException>(() => s.Open().RefreshStudio());
+        Check(s.Checks + s.Downloads + s.Probes == 0, "Studio fetched while paused or playing");
+        s.Verify(s.Initial, null);
+        s.Playing = false;
+        s.Install();
+        File.Delete(s.OptIn);
+        s.Open().RefreshStudio();
+        Check(s.Checks == 1, "Signed receipt overrode withdrawn opt-in");
+        s.Verify(s.Assets, s.Descriptor);
+    }
+
+    private static void StudioEnrollment()
+    {
+        var s = new Studio();
+        File.Delete(s.OptIn);
+        s.Playing = true;
+        Reject<InvalidOperationException>(() => s.Open().SetStudioUpdates(true));
+        s.Playing = false;
+        byte[] engine = File.ReadAllBytes(s.Engine);
+        File.WriteAllText(s.Engine, "0.7.3\n"+Digest(OldPlugin)+"\n"+Digest(OldRunner));
+        Reject<InvalidDataException>(() => s.Open().SetStudioUpdates(true));
+        Check(!File.Exists(s.OptIn), "Enrolled an invalid Studio");
+        File.WriteAllBytes(s.Engine, engine);
+        s.Open().SetStudioUpdates(true);
+        byte[] baseline = File.ReadAllBytes(s.OptIn);
+        var lines = File.ReadAllLines(s.OptIn);
+        Check(lines.Length == 4 && lines[0] == "0.3.1", "Wrong Studio enrollment floor");
+        for(int i=0;i<3;i++)
+            Check(lines[i+1].ToLowerInvariant() == Digest(s.Initial[i]), "Missing Studio enrollment hash");
+        s.Open().SetStudioUpdates(false);
+        Check(new FileInfo(s.Pause).Length == 0, "Studio pause marker");
+        File.WriteAllText(s.Paths[2], "changed");
+        Reject<InvalidDataException>(() => s.Open().SetStudioUpdates(true));
+        Check(File.Exists(s.Pause), "Resumed an edited Studio");
+        File.WriteAllBytes(s.Paths[2], s.Initial[2]);
+        File.WriteAllText(s.Pause, "custom pause");
+        s.Open().SetStudioUpdates(false);
+        Reject<InvalidDataException>(() => s.Open().SetStudioUpdates(true));
+        Check(File.ReadAllText(s.Pause) == "custom pause", "Deleted a custom pause file");
+        File.WriteAllBytes(s.Pause, new byte[0]);
+        File.WriteAllText(s.ParentPause, "dashboard");
+        Check(s.Open().SetStudioUpdates(true).Contains("paused"), "Ignored launcher pause");
+        Check(File.ReadAllText(s.ParentPause) == "dashboard", "Changed launcher pause");
+        File.Delete(s.ParentPause);
+        Check(!File.Exists(s.Pause), "Did not clear the local pause");
+        Same(s.OptIn, baseline);
+        s.Verify(s.Initial, null);
+        Check(s.Checks+s.Downloads+s.Probes == 0, "Studio enrollment used the network or ran a probe");
+        s.Install();
+        s.Open().SetStudioUpdates(false);
+        s.Open().SetStudioUpdates(true);
+        Same(s.OptIn, baseline);
+        File.Delete(s.OptIn);
+        Reject<InvalidDataException>(() => s.Open().SetStudioUpdates(true));
+        Check(!File.Exists(s.OptIn), "Rebased a signed Studio");
+        s.Verify(s.Assets, s.Descriptor);
+    }
+
+    private static void StudioTrust()
+    {
+        var s = new Studio();
+        var game = new Fixture();
+        // Both descriptors have valid signatures from the same publisher.
+        // A runner and plugin in a Studio descriptor must not authorize a
+        // partial installation in the stable channel, or vice versa.
+        Reject<InvalidDataException>(() => game.Open().RefreshStudio());
+        Check(game.Manifests == 0, "Studio used the stable installation folder");
+        Reject<InvalidDataException>(() => s.Open(Path.Combine(s.Home, "..", "studio")).RefreshStudio());
+        Check(s.Checks == 0, "Studio accepted an aliased installation folder");
+        game.SupplyDescriptor(s.Descriptor);
+        game.Reject<InvalidDataException>();
+        Check(game.Manifests == 1 && game.Runners + game.Plugins + game.Probes == 0,
+            "Stable accepted a Studio descriptor");
+        game.Verify(OldRunner, OldPlugin);
+        game.Publish("0.3.3");
+        s.Descriptor = game.NewGameDescriptor();
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        s.Publish(channel: "stable");
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        s.Publish(engine: "0.7.4");
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        s.Publish(editorLength: 33554433);
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        s.Publish(badSignature: true);
+        Reject<InvalidDataException>(() => s.Open().CheckStudio());
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        Check(s.Checks == 6 && s.Downloads + s.Probes == 0, "Untrusted Studio feed reached assets");
+        s.Verify(s.Initial, null);
+        for (int i = 0; i < s.Assets.Length; i++) {
+            s.Publish();
+            s.Assets[i][0] ^= 1;
+            int before = s.Downloads;
+            Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+            Check(s.Downloads > before && s.Probes == 0, "No Studio asset verification");
+            s.Verify(s.Initial, null);
+        }
+    }
+
+    private static void StudioLocalChanges()
+    {
+        var s = new Studio();
+        byte[] local = Encoding.ASCII.GetBytes("user-edited Studio file");
+        byte[] engine = File.ReadAllBytes(s.Engine);
+        File.WriteAllLines(s.Engine, new[] { "0.7.4", Digest(s.Initial[0]), Digest(s.Initial[1]) });
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        File.WriteAllBytes(s.Engine, engine);
+        byte[] baseline = File.ReadAllBytes(s.OptIn);
+        File.WriteAllLines(s.OptIn, new[] {
+            "0.3.2", Digest(s.Initial[0]), Digest(s.Initial[1]), Digest(local)
+        });
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        File.WriteAllBytes(s.OptIn, baseline);
+        for (int pass = 0; pass < 2; pass++) {
+            byte[][] installed = pass == 0 ? s.Initial : s.Assets;
+            byte[] receipt = pass == 0 ? null : s.Descriptor;
+            s.Publish(pass == 0 ? "0.3.3" : "0.3.4");
+            for (int i = 0; i < s.Paths.Length; i++) {
+                File.WriteAllBytes(s.Paths[i], local);
+                Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+                Same(s.Paths[i], local);
+                File.WriteAllBytes(s.Paths[i], installed[i]);
+                s.Verify(installed, receipt);
+            }
+            Check(s.Downloads == 3 * pass && s.Probes == pass, "Studio downloaded over local edits");
+            if (pass == 0) s.Install();
+        }
+        s.Publish(badSignature: true);
+        File.WriteAllBytes(s.Receipt, s.Descriptor);
+        s.Publish("0.3.4");
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        Check(s.Downloads == 3 && s.Probes == 1, "Studio trusted a damaged local receipt");
+    }
+
+    private static void StudioDuringDownload()
+    {
+        var s = new Studio();
+        s.AfterDownload = () => s.Playing = true;
+        Reject<InvalidOperationException>(() => s.Open().RefreshStudio());
+        Check(s.Downloads == 3 && s.Probes == 0, "Studio ignored game starting during download");
+        s.Verify(s.Initial, null);
+        s.Playing = false;
+        s.AfterDownload = () => File.WriteAllText(s.ParentPause, "");
+        Check(s.Open().RefreshStudio().Contains("paused") && s.Downloads == 6 && s.Probes == 0,
+            "Studio ignored a pause during download");
+        s.Verify(s.Initial, null);
+        File.Delete(s.ParentPause);
+        byte[] edit = Encoding.ASCII.GetBytes("custom editor during download");
+        s.AfterDownload = () => File.WriteAllBytes(s.Paths[2], edit);
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        Check(s.Downloads == 9 && s.Probes == 0, "Studio missed a concurrent editor change");
+        s.Verify(new[] { s.Initial[0], s.Initial[1], edit }, null);
+    }
+
+    private static void StudioRollback()
+    {
+        var s = new Studio { FailProbe = true };
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        Check(s.Probes == 1, "Studio rollback did not reach the matched-set probe");
+        s.Verify(s.Initial, null);
+        s.FailProbe = false;
+        s.Install();
+        byte[][] first = s.Assets;
+        byte[] receipt = s.Descriptor;
+        s.Publish("0.3.4");
+        using (File.Open(s.Paths[2], FileMode.Open, FileAccess.Read, FileShare.Read))
+            Reject<IOException>(() => s.Open().RefreshStudio());
+        Check(s.Probes == 2, "Studio probed a partial update");
+        s.Verify(first, receipt);
+        s.FailProbe = true;
+        Reject<InvalidDataException>(() => s.Open().RefreshStudio());
+        Check(s.Probes == 3, "Studio did not probe the second signed update");
+        s.Verify(first, receipt);
+        s.FailProbe = false;
+        s.Install();
+    }
+
+    private static void StudioRecovery()
+    {
+        var s = new Studio();
+        s.Install();
+        byte[][] first = s.Assets;
+        byte[] receipt = s.Descriptor;
+        s.Publish("0.3.4");
+        // Simulate losing the ability to roll back between the failed probe
+        // and the first restore. A fresh process must recover before refresh.
+        s.FailProbe = s.StartDuringProbe = true;
+        Reject<InvalidOperationException>(() => s.Open().RefreshStudio());
+        Check(s.Open().StudioInterrupted && !s.Open().Interrupted, "Missing Studio journal");
+        Reject<InvalidOperationException>(() => s.Open().RecoverStudio());
+        for (int i = 0; i < s.Paths.Length; i++) Same(s.Paths[i], s.Assets[i]);
+        s.Playing = false;
+        File.WriteAllText(s.ParentPause, "");
+        Reject<InvalidOperationException>(() => s.Open().SetStudioUpdates(true));
+        Reject<InvalidOperationException>(() => s.Open().SetStudioUpdates(false));
+        s.Open().CheckStudio();
+        Check(s.Open().StudioInterrupted, "Read-only check changed recovery state");
+        // The editor reverted independently. Recovery must recognize either
+        // version of each file and restore the old signed receipt.
+        File.WriteAllBytes(s.Paths[2], first[2]);
+        s.Open().RefreshStudio();
+        s.Verify(first, receipt);
+        Check(s.Checks == 2 && s.Downloads == 6 && s.Probes == 2, "Recovery needed the network");
+        File.Delete(s.ParentPause);
+        s.FailProbe = s.StartDuringProbe = false;
+        s.Install();
+    }
+
+    private static void StudioRecoveryIntegrity()
+    {
+        var s = new Studio { FailProbe = true, StartDuringProbe = true };
+        Reject<InvalidOperationException>(() => s.Open().RefreshStudio());
+        s.Playing = false;
+        string saved = Path.Combine(s.Home, "studio-previous", "modmee_core.dll");
+        byte[] changed = Encoding.ASCII.GetBytes("not part of this update");
+        foreach (string path in new[] { saved, s.Paths[2] }) {
+            byte[] original = File.ReadAllBytes(path);
+            File.WriteAllBytes(path, changed);
+            Reject<InvalidDataException>(() => s.Open().RecoverStudio());
+            Check(s.Open().StudioInterrupted, "Unsafe recovery cleared the Studio journal");
+            Same(path, changed);
+            // Validate the entire recovery set before replacing even the first file.
+            Same(s.Paths[0], s.Assets[0]);
+            Same(s.Paths[1], s.Assets[1]);
+            File.WriteAllBytes(path, original);
+        }
+        s.Open().RecoverStudio();
+        s.Verify(s.Initial, null);
+        Check(s.Checks == 1 && s.Downloads == 3 && s.Probes == 1, "Recovery reached the network");
+    }
+
     private static int Main()
     {
         try {
@@ -491,8 +979,11 @@ internal static class UpdateTests
                 key.PersistKeyInCsp = false;
                 Action[] tests = { ReadOnlyCheck, InstallAndRollback, SignatureChecks, DownloadChecks,
                     Downgrade, ProbeFailure, FileInUse, OfflineAndRunning, LocalChanges, StagedInstall,
+                    LocalStoryUpgrade, LocalStoryProtection,
                     RecoverInterruptedPair, DamagedRollback, LauncherUpgrade, LauncherTrust,
-                    LauncherVersions, LauncherCorruptStage, LauncherProbeFailure };
+                    LauncherVersions, LauncherCorruptStage, LauncherProbeFailure,
+                    StudioUpgrade, StudioOptInAndPause, StudioEnrollment, StudioTrust, StudioLocalChanges,
+                    StudioDuringDownload, StudioRollback, StudioRecovery, StudioRecoveryIntegrity };
                 foreach (Action test in tests) {
                     test();
                     Console.WriteLine("PASS " + test.Method.Name);

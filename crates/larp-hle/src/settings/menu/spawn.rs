@@ -3,6 +3,8 @@ mod catalog;
 pub(super) mod garage;
 mod lead;
 mod sets;
+pub(super) mod shop;
+mod shop_labels;
 mod storm;
 #[cfg(test)]
 mod tests;
@@ -38,11 +40,15 @@ pub(super) struct Browser {
     last_look: Option<Model>,
     last_animal: Option<Model>,
     last_shot: Option<usize>,
+    last_set: usize,
     storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
     placement: [usize; 3],
+    // A confirmation can move just this ride without changing the user's defaults.
+    parking: Option<[usize; 3]>,
     garage: garage::Garage,
+    inspection: Option<shop::Sheet>,
 }
 
 const FAVORITES_LIMIT: usize = 16 * 1024;
@@ -89,11 +95,13 @@ impl Browser {
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.confirm.is_some() || self.choice.is_some() || self.garage.editing()
+        self.confirm.is_some() || self.choice.is_some() || self.garage.editing() || self.inspection.is_some()
     }
 
     pub(super) fn cancel(&mut self) {
+        self.inspection = None;
         self.confirm = None;
+        self.parking = None;
         self.choice = None;
         self.lead_edit = None;
         self.garage.cancel();
@@ -148,26 +156,67 @@ impl Browser {
         }
     }
 
+    fn aim(&mut self, a: u32) {
+        let target = self.parking.get_or_insert(self.placement);
+        // Left / ahead / right in physical order. Up moves the spot farther out.
+        if a & LEFT != 0 {
+            target[0] = [1, 2, 0][target[0]];
+        } else if a & RIGHT != 0 {
+            target[0] = [2, 0, 1][target[0]];
+        } else if a & UP != 0 {
+            target[1] = (target[1] + 1).min(DISTANCE.len() - 1);
+        } else if a & DOWN != 0 {
+            target[1] = target[1].saturating_sub(1);
+        }
+    }
+
+    fn vehicle_help(&self, m: Model) -> String {
+        let [side, dist, seat] = self.parking.unwrap_or(self.placement);
+        let tip = if matches!(visor::life_site(), Some((_, 2 | 3, _))) {
+            "Step out of your vehicle and stand on foot first."
+        } else {
+            "Choose open ground. If occupied, we'll check nearby spaces."
+        };
+        format!(
+            "Spawn {}?   {} / {} / {}.\n{}",
+            m.name, SIDE[side], DISTANCE[dist], SEAT[seat], tip
+        )
+    }
+
     fn flags(&self, m: Model) -> u32 {
-        let [side, space, enter] = self.placement;
+        let [side, space, enter] = self.parking.unwrap_or(self.placement);
         (side | space << 2 | if m.kind == 1 { enter << 4 } else { 0 }) as u32
     }
 }
 
 const SIDE: &[&str] = &["Ahead", "Left", "Right"];
+const PARK_PAD: &str = "Left/Right Side   Up/Down Distance   A Spawn   B Cancel";
+const PARK_KEYS: &str = "Left/Right side   Up/Down distance   Enter spawn   Esc cancel";
 const DISTANCE: &[&str] = &["5 m", "8 m", "12 m"];
 const SEAT: &[&str] = &["Stay on foot", "Enter vehicle"];
-const SET_NAMES: &[&str] = &["Neon Strip", "Bayfront", "Dust County", "Beach Day"];
+const SET_NAMES: &[&str] = &[
+    "Neon Strip", "Bayfront", "Dust County", "Beach Day",
+    "Explosives", "Ocean Drive", "After Hours", "Little Havana",
+    "High Tide", "Night Market", "Starfall", "Sunset Run",
+];
 const SET_CONTENTS: [&str; SET_NAMES.len()] = [
     "Duke 1922, Vom Feuer VF5, Girardi Verro",
     "Klose K17, AdB PD-90, Wortham W-14",
     "Hawk & Little Morgan, Mason & Keen Longshot, Fortune & Son Laird 350",
     "Volleyball, Wheee Disc, Tennis Racket",
+    "Flash Grenade, Frag Grenade, Sticky Bomb",
+    "Girardi ES9, Vom Feuer VF5C, Duke 556",
+    "Klose K17 MCD, Schlamm DW-9, Hillinger Heathen",
+    "Scorpio Akulus, Girardi AZ1200, Kozlov Hind",
+    "Wortham WCR1, Wortham W-10, Wortham W-22",
+    "Schlamm DRX, BZI Vatra, Kozlov KZ-59",
+    "Arras Flasher, Coil Shocker, Hillinger Boomer",
+    "Scorpio Nipper, Shrewsbury Drifter, AdB FRA",
 ];
 
 fn set_preview(pick: usize) -> String {
     format!(
-        "Set {} of {} / {}. Adds only missing items. Your inventory may carry into a save.",
+        "Set {} of {} / {}.\nAdds missing items only. Inventory may carry into a save.",
         pick + 1,
         SET_NAMES.len(),
         SET_CONTENTS[pick],
@@ -301,8 +350,10 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 #[derive(Clone, Copy)]
 enum Action {
     Open(Shelf),
+    Inspect,
     Life,
     Movies,
+    MovieBikes,
     GodMode,
     ShuffleCivilian,
     ShuffleAnimal,
@@ -428,10 +479,21 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
     };
     match page {
         RIDE => {
-            let mut list = Vec::new();
+            let mut list = vec![Item {
+                name: "Inspect this ride",
+                value: "Power & fitted parts".into(),
+                help: "Scan your current vehicle from the driver's seat. See the parts the game reports without saving or changing anything.",
+                action: Action::Inspect,
+            }];
             for i in garage::ORDER {
                 let (name, op, options) = garage::FIELDS[i];
                 list.push(choice(name, op, options, garage::TIPS[i]));
+                if op == 13 {
+                    list.push(choice(
+                        "Nitrous", 22, &["NOS Burst 5x", "Install game kit", "Check game kit", "Remove game kit", "Reset power 1x"],
+                        "Choose a double-tap burst on any ride or manage the game's own nitrous kit on compatible models.",
+                    ));
+                }
             }
             list.push(choice(
                 "Repair",
@@ -521,7 +583,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     action: Action::Option(39, &["Fill all reserves"]),
                 },
                 choice("Weapon sets", 38, SET_NAMES,
-                    "Preview a three-item set with {select}. Use Left or Right to browse. Confirm again to add missing items to this character."),
+                    "Preview with {select}. Left or Right cycles sets, including Explosives. Confirm again to add missing items to this character."),
             ]
             .into_iter()
             .chain(lead_rows())
@@ -545,10 +607,11 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 },action:Action::Open(Shelf::Groups(kind))});
             }
             rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
+            rows.push(Item{name:"Movie bikes",value:format!("{} builds",garage::MOVIE_BIKES.len()),help:"Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike.",action:Action::MovieBikes});
             rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use {pin} on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
             for (i,(name,options,help)) in [
                 ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
-                ("Distance",DISTANCE,"Leave enough room. The game places a model at this offset without checking for obstacles."),
+                ("Distance",DISTANCE,"Choose the starting distance. Vehicles may shift to a nearby clear spot. Leave room for walls and traffic."),
                 ("After spawning a vehicle",SEAT,"Stay on foot by default. Enter vehicle requests the driver's seat only after a successful spawn.")
             ].into_iter().enumerate(){
                 let mut row=choice(name,PLACE+i as u32,options,help);
@@ -557,7 +620,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             }
             // Keep the existing model and trip shortcuts in place.
             rows.push(Item{name:"Leonida road trips",value:format!("{} regions",TRIPS.len()),help:"Six regions, each with a time-and-weather scene and a short list of models that suit it. Trips never move you.",action:Action::Open(Shelf::Trips)});
-            rows.push(Item { name:"Vice Life", value:"Create a character".into(), help:"Design a portrait, earn your first paycheck and buy a home at a real spot in the city. Your Life wallet stays separate.", action:Action::Life });
+            rows.push(Item { name:"Vice Life", value:"Residents & homes".into(), help:"Open your wardrobe, edit a resident, start a job or buy a home. Your Life wallet stays separate.", action:Action::Life });
         }
         Shelf::Storm => return b.storm.rows(),
         Shelf::Trips => {
@@ -600,7 +663,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 });
                 rows.push(Item {
                     name: "Animal Storm",
-                    value: storm::status("6 mixes"),
+                    value: storm::status("6 presets / 6 mixes"),
                     help: "Bring a timed group of animals into the scene. Try Checkout crew on a clear shop floor. Stop & clear ends the wave.",
                     action: Action::Open(Shelf::Storm),
                 });
@@ -662,6 +725,10 @@ fn back(s: &mut State) {
 
 pub(super) fn act(s: &mut State, a: u32) {
     let page = s.menu.page;
+    if page == RIDE && s.menu.spawn.inspection.is_some() {
+        shop::act(s, a);
+        return;
+    }
     if page == GARAGE {
         garage::act(s, a);
         return;
@@ -675,6 +742,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         return;
     };
     if let Some(m) = b.confirm {
+        if m.kind == 1 && a & (BACK | CONFIRM) == 0 {
+            b.aim(a);
+            return;
+        }
         b.confirm = None;
         if a & BACK == 0 && a & CONFIRM != 0 {
             s.menu.note = visor::submit(
@@ -686,6 +757,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             .err()
             .map(String::from);
         }
+        b.parking = None;
         return;
     }
     if let Some(i) = b.choice {
@@ -706,6 +778,10 @@ pub(super) fn act(s: &mut State, a: u32) {
                 return;
             }
             let sent = match op {
+                22 => {
+                    let (command, value) = shop::nitrous_choice(i);
+                    visor::submit(command, value, 0, values[i])
+                }
                 sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
@@ -716,6 +792,9 @@ pub(super) fn act(s: &mut State, a: u32) {
                 }
                 _ => visor::submit(op, i as u64, 0, values[i]),
             };
+            if op == 38 && sent.is_ok() {
+                b.last_set = i;
+            }
             s.menu.note = sent.err().map(String::from);
         } else if a & (UP | LEFT | DOWN | RIGHT) != 0 {
             let len = values.len();
@@ -771,7 +850,9 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.last_shot = shuffled(values.len(), b.last_shot);
             b.choice = b.last_shot;
         }
+        Action::Inspect => shop::open(s),
         Action::Movies => garage::movies(s),
+        Action::MovieBikes => garage::movie_bikes(s),
         Action::Life => { s.menu.page = LIFE; scroll(s); }
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
@@ -795,12 +876,16 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
             None => s.menu.note = Some(LEAD_MISSING.into()),
         },
+        Action::Option(op @ storm::FIRST_PRESET..=storm::LAST_PRESET, _) if page == SPAWN && b.shelf == Shelf::Storm => {
+            s.menu.note = b.storm.confirm(op, 0).err().map(String::from);
+        }
         Action::Option(op, _) => {
             b.choice = Some(match op {
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
                 SCENE.. => 0,
                 PLACE.. => b.placement[(op - PLACE) as usize],
                 20 => 12,
+                38 => b.last_set,
                 _ => 0,
             })
         }
@@ -815,8 +900,11 @@ pub(super) fn act(s: &mut State, a: u32) {
 
 pub(super) fn pad_keys(s: &State) -> &'static str {
     let b = &s.menu.spawn;
-    if b.confirm.is_some() {
-        return "A Spawn   B Cancel";
+    if s.menu.page == RIDE && b.inspection.is_some() {
+        return "Up/Down Inspect   A Refresh   B Back";
+    }
+    if let Some(m) = b.confirm {
+        return if m.kind == 1 { PARK_PAD } else { "A Spawn   B Cancel" };
     }
     if b.choice.is_some() {
         return "Left/Right Choose   A Confirm   B Cancel";
@@ -834,7 +922,12 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
 }
 
 pub(super) fn keys(b: &Browser) -> &'static str {
-    if b.confirm.is_some() {
+    if b.inspection.is_some() {
+        return "Up/Down inspect   Enter refresh   Esc back";
+    }
+    if b.confirm.is_some_and(|m| m.kind == 1) {
+        PARK_KEYS
+    } else if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
@@ -847,6 +940,10 @@ pub(super) fn keys(b: &Browser) -> &'static str {
 
 pub(super) fn show(s: &State) {
     let page = s.menu.page;
+    if page == RIDE && let Some(sheet) = &s.menu.spawn.inspection {
+        sheet.show(s);
+        return;
+    }
     if page == GARAGE {
         garage::show(s);
         return;
@@ -872,16 +969,19 @@ pub(super) fn show(s: &State) {
         },
     };
     let help = if let Some(m) = b.confirm {
-        let [side, dist, seat] = b.placement;
-        let after = if m.kind == 1 {
-            SEAT[seat]
+        let [side, dist, _] = b.placement;
+        if m.kind == 1 {
+            b.vehicle_help(m)
         } else {
-            "Stay on foot"
-        };
-        format!(
-            "Spawn {}?   {} / {} / {}.\nCheck for open ground first. Press {{select}} to confirm.",
-            m.name, SIDE[side], DISTANCE[dist], after
-        )
+            format!(
+                "Spawn {}?   {} / {} / Stay on foot.\nCheck for open ground first. Press {{select}} to confirm.",
+                m.name, SIDE[side], DISTANCE[dist]
+            )
+        }
+    } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        garage::power_help(i + 1).into()
+    } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        shop::nitrous_help(i).into()
     } else if page == SPAWN && b.shelf == Shelf::Storm {
         list.get(at)
             .map_or_else(String::new, |row| b.storm.help(row, b.choice))
@@ -918,6 +1018,8 @@ pub(super) fn show(s: &State) {
                 Action::ShuffleCivilian | Action::ShuffleAnimal if b.confirm.is_some() => "SPAWN?",
                 Action::ShuffleCivilian | Action::ShuffleAnimal => "roll",
                 Action::StopStorm => "stop",
+                Action::Option(storm::FIRST_PRESET..=storm::LAST_PRESET, _) => "start",
+                Action::Inspect => "scan",
                 Action::Option(storm::START, _) => "review",
                 Action::Option(..) => "choose",
                 Action::Unavailable => "off",

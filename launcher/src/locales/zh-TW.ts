@@ -664,6 +664,8 @@ export default {
   "Native PC Actions": "原生 PC 操作",
   "Native action": "原生操作",
   "Native mods": "原生模組",
+  "Neural Rendering (DLSS 5)": "神經算繪 (DLSS 5)",
+  "Neural Rendering resolution": "神經算繪解析度",
   "Newly translated": "本次轉換",
   "No": "否",
   "No GPU reported": "未檢測到顯示卡",

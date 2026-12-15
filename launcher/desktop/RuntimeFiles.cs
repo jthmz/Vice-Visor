@@ -153,6 +153,43 @@ namespace ViceVisorMods
             return new Store(directory,Catalog,IsPlaying,LaunchMutex,Download).Install(index,includeOptional);
         }
 
+        // VODKA discovers Streamline and XeSS beside the runner by itself.
+        // NGX and FidelityFX also need their model/loader folders at startup.
+        // Only pass folders from this installation to this child. No INI
+        // writes, graphics overrides, downloads or DLL loads in the launcher.
+        internal static void ConfigureGraphics(ProcessStartInfo plan,Package[] catalog)
+        {
+            if (String.IsNullOrWhiteSpace(plan.WorkingDirectory)) return;
+            GraphicsFolder(plan,catalog,"LARP_DLSS_PATH","dlss");
+            GraphicsFolder(plan,catalog,"LARP_FSR_PATH","fsr");
+        }
+
+        private static void GraphicsFolder(ProcessStartInfo plan,Package[] catalog,string key,string subdir)
+        {
+            if (!String.IsNullOrWhiteSpace(plan.EnvironmentVariables[key])) return;
+            try
+            {
+                string folder=Path.GetFullPath(Path.Combine(plan.WorkingDirectory,subdir));
+                if (!Directory.Exists(folder)) return;
+                bool ready=false;
+                foreach (var package in catalog)
+                foreach (var file in package.Files)
+                {
+                    if (!file.Name.StartsWith(subdir+"/",StringComparison.Ordinal) ||
+                        !file.Name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) continue;
+                    string path=Path.Combine(plan.WorkingDirectory,file.Name);
+                    CheckPath(path);
+                    if (package.Optional && !File.Exists(path)) continue;
+                    using (var stream=File.OpenRead(path))
+                        if (!Matches(stream,file.Sha,MaxMember)) return;
+                    if (!package.Optional) ready=true;
+                }
+                if (ready) plan.EnvironmentVariables[key]=folder;
+            }
+            catch (IOException) { } // Missing or busy runtime. Other backends can still work.
+            catch (UnauthorizedAccessException) { }
+        }
+
         private static void CheckPath(string file)
         {
             string path=Path.GetFullPath(file);

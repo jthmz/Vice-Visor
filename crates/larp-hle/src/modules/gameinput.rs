@@ -32,6 +32,7 @@ use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
 mod feedback;
+mod fitting;
 mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
@@ -42,6 +43,7 @@ mod touchpad;
 mod visor;
 pub(crate) use feedback::set_feedback_strength;
 use feedback::{Feedback, Motors};
+pub(crate) use fitting::expect_editor;
 pub(crate) use mnk::aim_settings;
 
 /// The F10 settings menu has the input.
@@ -553,7 +555,7 @@ fn menu_input(
     mut pad: PadState, mut keys: Vec<KeyState>, controller: &mut visor::Controller,
     connected: bool, playstation: bool, back: crate::settings::BackPads,
 ) -> (PadState, Vec<KeyState>) {
-    let holding = larp_gpu::pipeline::holding_input();
+    let holding = fitting::active() || larp_gpu::pipeline::holding_input();
     let physical = pad.pressed();
     let actions = controller.sample(&mut pad, connected, f10_open(), holding, Instant::now());
     let (keyboard, buttons) = menu_held(&keys, actions, back.held);
@@ -1649,13 +1651,14 @@ impl Hub {
         let mut auto = AutoHid::default();
         let mut reports = Vec::new();
         let mut controller = visor::Controller::default();
-        hub.poll(&mut auto, &mut reports, &mut controller);
+        let mut editor = crate::settings::visor::editor_active().then(fitting::Reader::default);
+        hub.poll(&mut auto, &mut reports, &mut controller, editor.as_mut());
         std::thread::spawn(move || {
             larp_tracy::thread_name("gameinput: poll");
             super::placement::title_thread();
             loop {
                 std::thread::sleep(POLL);
-                hub.poll(&mut auto, &mut reports, &mut controller);
+                hub.poll(&mut auto, &mut reports, &mut controller, editor.as_mut());
             }
         });
         std::thread::spawn(move || {
@@ -1698,7 +1701,10 @@ impl Hub {
     }
 
     /// Reads the host once; device callbacks run on the calling thread.
-    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>, controller: &mut visor::Controller) {
+    fn poll(
+        &self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>,
+        controller: &mut visor::Controller, editor: Option<&mut fitting::Reader>,
+    ) {
         stats::poll_begins();
         let mode = playstation::mode();
         let (mut pads, host_ids, ps_slots, keys, scripted, script_b) = {
@@ -1743,9 +1749,15 @@ impl Hub {
             }
         }
         stats::host_pads(&pads, now());
+        // All physical sources meet here, before hotkeys, menu navigation,
+        // keyboard emulation and the game's reading history.
+        let mut host_pad = joined_input(mode, &pads, hid_ps_pad);
+        let mut keys = keys;
+        if let Some(editor) = editor {
+            editor.poll(&mut host_pad, &mut keys);
+        }
         #[cfg(feature = "diagnostics")]
         let keys = record_keys(keys);
-        let host_pad = joined_input(mode, &pads, hid_ps_pad);
         let connected = hid_ps_pad.is_some() || pads.iter().any(Option::is_some);
         let ps = activity.or_else(last_input) == Some(LastInput::PlayStationPad);
         let back = if host_pad.buttons & B != 0 {
@@ -1803,7 +1815,7 @@ impl State {
         // One hold decision covers the whole poll. Keep sampling the mouse to
         // track releases, but a menu click must not start the world while
         // the layer compiles pipelines, even on the last poll of the hold.
-        let holding = larp_gpu::pipeline::holding_input();
+        let holding = fitting::active() || larp_gpu::pipeline::holding_input();
         // Menu and View taps last one poll, often between game frames.
         const TAP_MASK: u32 = MENU | VIEW;
         let taps = PadState { buttons: pad.buttons & TAP_MASK, ..Default::default() };

@@ -17,8 +17,8 @@ pub(super) const CUSTOMS: &[Special] = &[
     Special("Ice Machine", "thrax", [1,6,5,2,3], "Harbor Grey and blue on split rims. White light and cyan glass."),
     Special("Pink Noise", "nightblade2", [8,5,0,0,0], "Deep blue trim on pink paint. A cruiser that keeps its original motorcycle fittings."),
     Special("Blue Note", "fcr", [5,3,0,0,0], "Midnight blue and gold on a cafe bike with factory rims."),
-    Special("Manchez / Supermoto", "manchez", [5,3,0,0,0], "Navy and gold with Streamlines graphics, custom bars, dropped mirrors and a high guard. Factory tires."),
-    Special("Sanchez / Supermoto", "sanchez", [6,1,0,0,0], "Blue and silver with Signature graphics, padded bars, dropped mirrors and extended handguards. Factory tires."),
+    Special("Manchez / Supermoto", "manchez", [5,3,0,0,0], "Navy and gold, Streamlines graphics and Sport 2x. Experimental road-bike tread may leave tires stock."),
+    Special("Sanchez / Supermoto", "sanchez", [6,1,0,0,0], "Blue and silver, Signature graphics and Sport 2x. Experimental road-tire cross-fit may leave tires stock."),
 ];
 
 // (Skyline and the other movie cars are available through individual bays.)
@@ -42,6 +42,10 @@ impl Build {
 
     fn grade(self) -> &'static str {
         match self.slot(5) {
+            7 => "Max / 10x",
+            6 => "Overdrive / 7x",
+            5 => "Burst / 5x",
+            4 => "Smooth / 2-1x",
             3 => "S / 5x",
             2 => "A / 2x",
             _ => "Stock / 1x",
@@ -164,7 +168,7 @@ impl Garage {
     fn choices(&self) -> Vec<Build> {
         let mut all = vec![];
         for c in self.data.cars.iter().copied()
-            .chain(CUSTOMS.iter().chain(FILMS.iter()).filter_map(Special::build))
+            .chain(CUSTOMS.iter().chain(FILMS).chain(MOVIE_BIKES).filter_map(Special::build))
             .chain(self.floor.cars)
         {
             if c.displayable() && !all.contains(&c) { all.push(c); }
@@ -289,5 +293,20 @@ impl Garage {
                 _ => "Return to the Garage. The display remains in place.".into(),
             },
         }
+    }
+}
+
+#[test]
+fn smooth_power_survives_saves_and_display_bays() {
+    let rows = "elegy 9a407121\nmanchez 3e400005\nsanchez 1e400006\n";
+    let file = format!("garage-v1 Coast\n{rows}");
+    let saved = Collection::decode(&file).unwrap();
+    assert_eq!(saved.encode(), file);
+    let bays = Floor::decode(&format!("dream-v1\n{rows}")).unwrap();
+    assert_eq!(saved.cars.as_slice(), bays.as_slice());
+    for car in bays {
+        assert_eq!(car.grade(), "Smooth / 2-1x");
+        assert_eq!(car.specs()[0], "Smooth");
+        assert_eq!(finish(car, 0).slot(5), 4);
     }
 }

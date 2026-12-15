@@ -58,6 +58,14 @@ try {
     & $install -RunnerPath $exe
     & $install -RunnerPath $exe -AcceptNativeMod -WhatIf
     if ((Test-Path -LiteralPath $folder) -or $fixture.downloads) { throw 'Dry run changed the fixture.' }
+    foreach ($file in 'vice-visor-wardrobe.txt','plugins\modmee.asi') {
+        $path = Join-Path $dir $file
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        [IO.File]::WriteAllText($path, 'wardrobe fixture')
+        Assert-MandyRefusal 'full clothes editor'
+        if ($fixture.downloads -or [IO.File]::ReadAllText($path) -ne 'wardrobe fixture') { throw 'Wardrobe conflict changed files.' }
+        [IO.File]::Delete($path)
+    }
     $fixture.running = $true
     Assert-MandyRefusal 'Close VODKA'
     $fixture.running = $false

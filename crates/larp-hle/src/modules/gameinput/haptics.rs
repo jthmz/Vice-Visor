@@ -16,9 +16,9 @@
 //! that group's two channels into a ring; a thread of ours plays the ring on
 //! channels 3 and 4 (the actuators) of the controller's 4-channel USB audio
 //! endpoint, "Speakers (DualSense Wireless Controller)", through WASAPI in
-//! shared mode. Channels 1 and 2 (the pad's speaker) stay silent. When the
-//! group has nothing to play the title skips it, and the endpoint plays
-//! silence.
+//! shared mode. Channels 1 and 2 stay silent unless VICE_VISOR_PAD_AUDIO=1
+//! opts into the original F10 cues on a verified single USB pad. See
+//! haptics/chime.rs for limits and the manual verification procedure.
 //!
 //! Gain: the title's audio settings give haptics +14 dB on PC with a PS5
 //! controller (`Haptics_PC_With_PS5_Controller_Gain`, our case: Windows
@@ -36,6 +36,8 @@ use std::sync::Mutex;
 
 #[cfg(all(windows, feature = "diagnostics"))]
 mod cadence;
+#[cfg(any(windows, test))]
+mod chime;
 
 /// The mixer's per-group output step (title offset) and its first 17 bytes
 /// (`push rsi; push rdi; push rbx; sub rsp, 0xa0; mov rsi, [rcx+0x7b0]`, all
@@ -75,6 +77,18 @@ static TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static PLAYER_STARTED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static SPEAKER_READY: AtomicBool = AtomicBool::new(false);
+
+/// Only the verified render stream can request a temporary pad speaker route.
+#[cfg(windows)]
+pub(super) fn speaker_ready() -> bool {
+    SPEAKER_READY.load(Ordering::Acquire)
+        && ACTIVE.load(Ordering::Acquire)
+        && !STOPPING.load(Ordering::Acquire)
+        && super::Feedback::current().enabled()
+}
+
 static LIVE_DISABLED: AtomicBool = AtomicBool::new(false);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static LOG: AtomicBool = AtomicBool::new(false);
@@ -611,14 +625,17 @@ pub(super) unsafe fn apply_asked(base: usize, size: usize) {
 #[cfg(windows)]
 mod player {
     use super::super::Feedback;
-    use super::{BACKLOG, GAIN, LOG, RATE, STOPPING, interleave, lock};
+    use super::{
+        ACTIVE, BACKLOG, GAIN, LOG, RATE, SPEAKER_READY, STOPPING, chime, interleave, lock,
+    };
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::{
-        AUDCLNT_SHAREMODE_SHARED, DEVICE_STATE_ACTIVE, IAudioClient, IAudioRenderClient, IMMDevice,
-        IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
+        AUDCLNT_SHAREMODE_SHARED, DEVICE_STATE_ACTIVE, IAudioClient, IAudioRenderClient,
+        IDeviceTopology, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCommunications,
+        eConsole, eMultimedia, eRender,
     };
     use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
     use windows::Win32::System::Com::{
@@ -632,6 +649,11 @@ mod player {
     const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
         fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
         pid: 14,
+    };
+    // PKEY_Device_InstanceId on the adapter at the far end of the connector.
+    const INSTANCE_ID: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0x78c34fc8_104a_4aca_9ea4_524d52996e57),
+        pid: 256,
     };
     /// Buffer asked of WASAPI and how full we keep it (100 ns units / frames).
     const BUFFER_HNS: i64 = 400_000;
@@ -653,10 +675,10 @@ mod player {
             let before_probe = super::wake_seq();
             // SAFETY: COM calls with parameters built here.
             match unsafe { find() } {
-                Ok(Some((device, name))) => {
+                Ok(Some((device, name, speaker))) => {
                     announced = false;
                     // SAFETY: as above.
-                    if let Err(e) = unsafe { play(&device, &name) } {
+                    if let Err(e) = unsafe { play(&device, &name, speaker) } {
                         if !STOPPING.load(Ordering::Acquire) {
                             tracing::warn!(error = %e, "haptics: playback stopped; looking for the controller again");
                         }
@@ -712,8 +734,68 @@ mod player {
         None
     }
 
+    // The endpoint itself is usually SWD\MMDEVAPI. Inspect its physical
+    // adapter through IDeviceTopology; never interpret an opaque endpoint
+    // ID as a USB path. Failure leaves the existing haptic route alone.
+    fn device_id(device: &IMMDevice) -> windows::core::Result<String> {
+        // SAFETY: IMMDevice allocates a terminated UTF-16 ID with CoTaskMemAlloc.
+        unsafe {
+            let id = device.GetId()?;
+            if id.is_null() {
+                return Ok(String::new());
+            }
+            let text = id.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(id.0 as *const _));
+            Ok(text)
+        }
+    }
+
+    fn speaker_adapter(
+        devices: &IMMDeviceEnumerator,
+        device: &IMMDevice,
+    ) -> windows::core::Result<bool> {
+        // SAFETY: same COM thread as find. Release the allocated device ID
+        // before propagating errors, and always clear the returned variant.
+        unsafe {
+            let selected = device_id(device)?;
+            for role in [eConsole, eMultimedia, eCommunications] {
+                let default = device_id(&devices.GetDefaultAudioEndpoint(eRender, role)?)?;
+                if selected.is_empty() || default.is_empty() || selected.eq_ignore_ascii_case(&default)
+                {
+                    return Ok(false);
+                }
+            }
+            let topology: IDeviceTopology = device.Activate(CLSCTX_ALL, None)?;
+            if topology.GetConnectorCount()? != 1 {
+                return Ok(false);
+            }
+            let id = topology.GetConnector(0)?.GetDeviceIdConnectedTo()?;
+            if id.is_null() {
+                return Ok(false);
+            }
+            let adapter = devices.GetDevice(windows::core::PCWSTR(id.0));
+            CoTaskMemFree(Some(id.0 as *const _));
+            let store = adapter?.OpenPropertyStore(STGM_READ)?;
+            let mut value = store.GetValue(&INSTANCE_ID)?;
+            let inner = &value.Anonymous.Anonymous;
+            let verified = inner.vt == VT_LPWSTR
+                && !inner.Anonymous.pwszVal.is_null()
+                && inner.Anonymous.pwszVal.to_string().is_ok_and(|id| chime::sony_usb(&id));
+            let _ = PropVariantClear(&mut value);
+            Ok(verified)
+        }
+    }
+
+    // Reset on every return, including device invalidation and other COM errors.
+    struct SpeakerLease;
+    impl Drop for SpeakerLease {
+        fn drop(&mut self) {
+            SPEAKER_READY.store(false, Ordering::Release);
+        }
+    }
+
     /// The controller's endpoint: a render endpoint by its name, with 4 channels.
-    unsafe fn find() -> windows::core::Result<Option<(IMMDevice, String)>> {
+    unsafe fn find() -> windows::core::Result<Option<(IMMDevice, String, bool)>> {
         // SAFETY: COM calls with parameters built here; the property and the
         // mix format are read, then freed.
         unsafe {
@@ -741,7 +823,9 @@ mod player {
                 let _ = PropVariantClear(&mut value);
                 candidates.push((device, name));
             }
-            Ok(select_endpoint(candidates, |device, _| {
+            let requested = chime::opted_in(std::env::var("VICE_VISOR_PAD_AUDIO").ok().as_deref());
+            let unique = requested && candidates.iter().filter(|(_, n)| is_dualsense(n)).count() == 1;
+            let selected = select_endpoint(candidates, |device, _| {
                 let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
                 let format = client.GetMixFormat()?;
                 if format.is_null() {
@@ -750,11 +834,18 @@ mod player {
                 let channels = (*format).nChannels;
                 CoTaskMemFree(Some(format as *const _));
                 Ok::<u16, windows::core::Error>(channels)
+            });
+            Ok(selected.map(|(device, name)| {
+                let speaker = unique && speaker_adapter(&devices, &device).unwrap_or(false);
+                if requested {
+                    tracing::info!(speaker, "Vice Visor: verified USB speaker route for menu cues");
+                }
+                (device, name, speaker)
             }))
         }
     }
 
-    unsafe fn play(device: &IMMDevice, name: &str) -> windows::core::Result<()> {
+    unsafe fn play(device: &IMMDevice, name: &str, speaker: bool) -> windows::core::Result<()> {
         // SAFETY: COM calls with parameters built here; the render buffer is
         // written only between `GetBuffer` and `ReleaseBuffer`.
         unsafe {
@@ -777,6 +868,10 @@ mod player {
             let channels = usize::from(f.nChannels);
             let rate = f.nSamplesPerSec;
             let bits = f.wBitsPerSample;
+            let speaker = speaker && channels == 4 && rate == RATE && f.nBlockAlign == bits / 2;
+            let mut cue = chime::Cue::default();
+            let _lease = SpeakerLease;
+            let mut release = Instant::now();
             let result =
                 client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, BUFFER_HNS, 0, format, None);
             CoTaskMemFree(Some(format as *const _));
@@ -821,6 +916,9 @@ mod player {
                 // already submitted to WASAPI, including a fast mute/unmute.
                 let now = Feedback::current();
                 if now != applied {
+                    SPEAKER_READY.store(false, Ordering::Release);
+                    release = Instant::now();
+                    cue = chime::Cue::default();
                     if applied.enabled() {
                         client.Stop()?;
                         client.Reset()?;
@@ -832,6 +930,19 @@ mod player {
                 }
                 if !applied.enabled() {
                     continue;
+                }
+                if speaker {
+                    let allowed = ACTIVE.load(Ordering::Acquire)
+                        && super::super::playstation::sole_usb_dualsense();
+                    cue.observe(allowed, super::super::f10_open());
+                    let at = Instant::now();
+                    if !allowed {
+                        release = at;
+                    } else if cue.playing() {
+                        // Include the last frames still waiting in the USB buffer.
+                        release = at + Duration::from_millis(45);
+                    }
+                    SPEAKER_READY.store(at < release, Ordering::Release);
                 }
                 let padding = client.GetCurrentPadding()?;
                 if padding >= target {
@@ -853,13 +964,17 @@ mod player {
                     }
                     (got, stats)
                 };
-                // Nothing to play: let the endpoint run dry (it plays silence)
-                // rather than add latency ahead of the next haptic sound.
-                if got > 0 && applied.allows() {
-                    let data = render.GetBuffer(got as u32)?;
+                // A short front-pair cue can run while the haptic ring is
+                // empty. Never discard haptic frames to fit a chime.
+                let count = cue.frames(got, want, padding as usize);
+                if count > 0 && applied.allows() {
+                    let data = render.GetBuffer(count as u32)?;
                     let gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
-                    let out = &mut mixed[..got * channels];
+                    let out = &mut mixed[..count * channels];
                     interleave(&frames[..got], gain, channels, out);
+                    if speaker {
+                        cue.mix(out);
+                    }
                     if float {
                         std::ptr::copy_nonoverlapping(out.as_ptr(), data.cast::<f32>(), out.len());
                     } else {
@@ -868,7 +983,7 @@ mod player {
                             *d = (s * 32767.0) as i16;
                         }
                     }
-                    render.ReleaseBuffer(got as u32, 0)?;
+                    render.ReleaseBuffer(count as u32, 0)?;
                     played += got as u64;
                 } else if padding == 0 {
                     starved += 1;

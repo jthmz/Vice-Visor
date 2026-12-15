@@ -1,5 +1,8 @@
 #pragma once
 #include "paint.hpp"
+#include "street.hpp"
+#include "nitrous.hpp"
+#include "burst.hpp"
 
 // Include after ViceHook 0.9.0 main.h and natives.h. Call on the script fiber.
 // Part catalog and example parameters from 0x000NULL/vicehook v0.9.0,
@@ -9,11 +12,13 @@ namespace visor {
 // Keep these one-based choices in sync with garage.rs. Zero leaves a slot
 // alone. Saved files never supply raw part IDs to ViceHook.
 struct Controls {
-    // Bit 27 is independent of the headlight setting. All prior valid
-    // styles have this bit clear. Field 4 remains entirely retired.
+    // Bits 23 and 26-27 are independent of acceleration and lights.
+    // Field 4 remains retired.
     static constexpr uint32_t body_kit = 1u << 27;
+    static constexpr uint32_t options = body_kit | StreetTires::flag | Nitrous::flag;
     static constexpr uint32_t ops[] = {12, 15, 16, 17, 18, 13, 14, 19};
-    static constexpr uint32_t sizes[] = {9, 6, 4, 8, 14, 3, 2, 9};
+    static constexpr uint32_t sizes[] = {9, 6, 4, 8, 14, 7, 2, 9};
+    enum class Tune : unsigned { Normal = 1, Sport, Quick, Smooth, Burst, Seven, Ten };
     static constexpr uint32_t parts[8][14] = {
         {0x1E999670, 0xBD7415B9, 0x05F909B9, 0x61474F9A,
          0xB0682DDC, 0xF2E0D1BB, 0x157F8FF3, 0xC2526BAE, 0xBFA83E59},
@@ -27,8 +32,11 @@ struct Controls {
          0xCFB2612E, 0x011C9F39, 0x41439184, 0xE775A937, 0x1B03E709}
     };
 
-    static bool valid_style(uint32_t style) {
-        style &= ~body_kit;
+    static bool valid_style(uint32_t style, uint64_t model = 0) {
+        if ((style & Nitrous::flag) && !Nitrous::supports(model)) return false;
+        if ((style & StreetTires::flag) && (!StreetTires::supports(model) || (style & 0xf000u)))
+            return false;
+        style &= ~options;
         for (auto n : sizes) {
             if ((style & 15) > n) return false;
             style >>= 4;
@@ -51,31 +59,41 @@ struct Controls {
         // studio choices for this entity, preferring any identifiable part.
         style = owner_ == p && tracked_ == car ? look_ : 0;
         style &= ~(0xffu << 16); // Never save wheel positions or stale acceleration.
-        const unsigned boost = owner_ == p ? power_for(car) : 1;
-        if (boost > 1) set_slot(style, 5, boost == 5 ? 3 : 2);
+        const auto tune = owner_ == p ? power_for(car) : Tune::Normal;
+        if (tune != Tune::Normal) set_slot(style, 5, static_cast<unsigned>(tune));
         for (int i = 0; i < count; ++i)
             for (unsigned field = 0; field < 8; ++field)
                 for (unsigned j = 0; j < sizes[field]; ++j)
                     if (ids[i] && parts[field][j] == ids[i]) set_slot(style, field, j + 1);
+        // A requested fit is not proof. Save the option only on readback.
+        if (!(style & 0xf000u) && StreetTires::installed(car, ids, count))
+            style |= StreetTires::flag;
+        if (Nitrous::installed(PaintReport::model_key(car), ids, count))
+            style |= Nitrous::flag;
         return 1;
     }
 
     // Restore only onto the new entity, never a car selected before a yield.
     // Keep field 4 valid for older saves, but never replay wheel positions.
-    bool restore(Ped p, Vehicle car, uint32_t style, uint32_t request = 0, uint64_t expected = 0) {
+    enum class Fit : int { Accepted = 1, Partial = 9, TiresSkipped = 29 };
+    Fit restore(Ped p, Vehicle car, uint32_t style, uint32_t request = 0, uint64_t expected = 0) {
         select_player(p);
-        if (!p.valid() || car == p || !valid_style(style) || !live_vehicle(car)) return false;
+        if (!p.valid() || car == p || !valid_style(style, expected) || !live_vehicle(car)) return Fit::Partial;
         const bool kit = (style & body_kit) != 0;
+        const bool street = (style & StreetTires::flag) != 0;
+        const bool nitrous = (style & Nitrous::flag) != 0;
         const bool paint = (style & 0xf000000fu) != 0;
-        const uint64_t model = kit || (request && paint) ? PaintReport::model_key(car) : 0;
-        if (model && expected && model != expected) return false;
+        const uint64_t model = street || kit || nitrous || (request && paint) ? PaintReport::model_key(car) : 0;
+        if ((street || nitrous || (model && expected)) && model != expected) return Fit::Partial;
         // Fit the livery and body parts first. Premixes go on last so a kit
         // cannot replace them. No assumption that a stripe uses paint 2.
         bool complete = !kit || (model && fit_body(car, model));
+        if (nitrous && !Nitrous::fit(car, model)) complete = false;
+        const bool tires_ok = !street || tires_.fit(car, model, request);
         bool painted = false;
         constexpr unsigned order[] = {1, 2, 3, 6, 5, 0, 7};
         for (unsigned field : order) {
-            const unsigned n = ((style & ~body_kit) >> (4 * field)) & 15;
+            const unsigned n = ((style & ~options) >> (4 * field)) & 15;
             if (!n) continue;
             if (!apply_field(p, car, field, n - 1)) complete = false;
             else if (field == 0 || field == 7) painted = true;
@@ -84,15 +102,27 @@ struct Controls {
             const bool wash = painted && model && model == expected;
             if (wash) VEHICLE::SET_VEHICLE_DIRT_LEVEL(car, 0.0f);
             // The story loop yields once and ticks before the next dispatch.
-            report_ = {p, car, model, request, style, complete, wash};
+            report_ = {p, car, model, request, style, complete && tires_ok, wash};
         }
-        return complete;
+        if (!complete) return Fit::Partial;
+        return tires_ok ? Fit::Accepted : Fit::TiresSkipped;
     }
 
     // Only a running override needs the script's per-frame wakeup.
-    bool active() const { return rate_ > 1.f; }
-    unsigned power_multiplier() const { return ride_.valid() ? static_cast<unsigned>(rate_) : 1u; }
+    bool active() const { return rate_ > 1.f || smooth_ || burst_mode_; }
+    float power_multiplier() const { return ride_.valid() ? rate_ : 1.f; }
+    // F9 accepts Smooth in hundredths and Burst state in codes 201..210.
+    uint32_t power_sample() const {
+        if (burst_mode_) return burst_.sample();
+        return smooth_ ? static_cast<uint32_t>(rate_ * 100.f + .5f)
+                       : static_cast<uint32_t>(power_multiplier());
+    }
     unsigned armed_count() const { return count_; }
+    // Read the selected tune, independent of a Burst timer, Smooth's
+    // instantaneous multiplier, or any previously requested cosmetics.
+    unsigned selected_tune(Ped player, Vehicle car) const {
+        return static_cast<unsigned>(owner_ == player ? power_for(car) : Tune::Normal);
+    }
 
     // The menu sends a selection index. Acknowledging a void SDK operation
     // means it was issued. The game may still override it during a scene.
@@ -109,6 +139,8 @@ struct Controls {
             return 1;
         case 21:
             return weather(value);
+        case 22:
+            return Nitrous::apply(player, value);
         case 30: {
             if (value > 2) return 5;
             if (!PED::IS_PED_ON_FOOT(player)) return 4;
@@ -132,6 +164,7 @@ struct Controls {
     void tick(Ped player) {
         if (report_.request) report_.inspect(player);
         select_player(player);
+        tires_.tick();
         if (!active() && !count_) return;
         // Amortize parked-car cleanup. A selected ride is always checked now.
         if (count_) {
@@ -149,8 +182,8 @@ struct Controls {
         if (!count_ && !ride_.valid()) return;
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         if (ride_.valid() && ride_ != car) reset();
-        const unsigned power = power_for(car);
-        if (power == 1) {
+        const auto power = power_for(car);
+        if (power == Tune::Normal) {
             if (ride_.valid()) reset();
             return;
         }
@@ -162,11 +195,12 @@ struct Controls {
             if (ride_ == car) reset();
             return;
         }
-        set_rate(player, car, static_cast<float>(power));
+        apply_tune(player, car, power);
     }
 
 private:
     PaintReport report_{};
+    StreetTires tires_{};
     Vehicle tracked_{};
     uint32_t look_ = 0;
     bool fit_body(Vehicle car, uint64_t model) {
@@ -198,9 +232,11 @@ private:
             // Carbon RS: Driftline, race screen, sport seat and mirrors.
             {0x736D06980A834213ull, {0x410D1A61, 0xCFB79890, 0xAF040AB8, 0x744A525F}},
             // Manchez: Streamlines, handguards, bars, mirrors, high guard and seat.
-            {0x502184DCCEADEC47ull, {0x7EFE43E3, 0x07B6D2EC, 0xC4889506, 0xC6284551, 0x4F063BB3, 0x0C7CDD23}},
+            {StreetTires::manchez, {0x7EFE43E3, 0x07B6D2EC, 0xC4889506, 0xC6284551, 0x4F063BB3, 0x0C7CDD23}},
             // Sanchez: Signature, handguards, bars, mirrors, high guard and seat.
-            {0x10D323D555AC74DBull, {0xBFF232EF, 0x0076F84C, 0x814A18BA, 0xF13164D0, 0x13EAB9B9, 0x929BA26B}},
+            {StreetTires::sanchez, {0xBFF232EF, 0x0076F84C, 0x814A18BA, 0xF13164D0, 0x13EAB9B9, 0x929BA26B}},
+            // Enduro: custom front and rear mudguards, extended handguards and custom bars.
+            {StreetTires::enduro, {0x6D97C481, 0x3AAF03DA, 0x12FC5D13, 0x47122FD9}},
         };
         for (const auto& trim : trims) {
             if (trim.model != model) continue;
@@ -217,7 +253,7 @@ private:
     }
     static void set_slot(uint32_t& style, unsigned field, unsigned n) {
         const unsigned shift = 4 * field;
-        style = (style & ~((15u << shift) & ~body_kit)) | (n << shift);
+        style = (style & ~((15u << shift) & ~options)) | (n << shift);
     }
     static int find_field(uint32_t op) {
         for (int i = 0; i < 8; ++i) if (ops[i] == op) return i;
@@ -226,11 +262,11 @@ private:
     bool apply_field(Ped p, Vehicle car, unsigned field, unsigned idx) {
         if (field >= 8 || field == 4 || idx >= sizes[field]) return false;
         if (field == 5) {
-            constexpr unsigned power[] = {1, 2, 5};
-            remember_power(car, power[idx]);
+            const auto tune = static_cast<Tune>(idx + 1);
+            remember_power(car, tune);
             if (PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == car &&
                 VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p)
-                set_rate(p, car, static_cast<float>(power[idx]));
+                apply_tune(p, car, tune);
             return true;
         }
         if (field == 6) VEHICLE::SET_VEHICLE_LIGHTS(car, idx == 0 ? 0 : 3);
@@ -242,9 +278,12 @@ private:
     Ped owner_{};
     Vehicle ride_{};
     float rate_ = 1.0f;
+    bool smooth_ = false;
+    bool burst_mode_ = false;
+    Burst burst_{};
 
     // Compare the complete opaque 16-byte handle. Never key power by model.
-    struct Boost { Vehicle car; unsigned power; };
+    struct Boost { Vehicle car; Tune power; };
     static constexpr unsigned capacity = 12;
     Boost powers_[capacity]{};
     unsigned count_ = 0, scan_ = 0;
@@ -255,15 +294,16 @@ private:
     void select_player(Ped player) {
         if (owner_ == player) return;
         owner_ = player;
+        tires_ = {};
         forget();
         count_ = scan_ = 0;
         tracked_ = {};
         look_ = 0;
     }
-    unsigned power_for(Vehicle car) const {
+    Tune power_for(Vehicle car) const {
         for (unsigned i = 0; i < count_; ++i)
             if (powers_[i].car == car) return powers_[i].power;
-        return 1;
+        return Tune::Normal;
     }
     void remove_power(Vehicle car) {
         for (unsigned i = 0; i < count_; ++i) {
@@ -273,9 +313,9 @@ private:
             return;
         }
     }
-    void remember_power(Vehicle car, unsigned power) {
+    void remember_power(Vehicle car, Tune power) {
         remove_power(car);
-        if (power == 1) return;
+        if (power == Tune::Normal) return;
         // Keep a driven car active if another build is placed beside it.
         if (count_ == capacity) {
             const unsigned oldest = powers_[0].car == ride_ ? 1 : 0;
@@ -294,6 +334,9 @@ private:
     void forget() {
         ride_ = {};
         rate_ = 1.0f;
+        smooth_ = false;
+        burst_mode_ = false;
+        burst_.reset();
     }
 
     static void write_rate(Ped player, Vehicle ride, float rate) {
@@ -307,16 +350,53 @@ private:
         forget();
     }
 
-    void set_rate(Ped player, Vehicle ride, float rate) {
+    // Keep the low-speed punch, then ease off the extra power from 36 to
+    // 90 km/h. No speed limit, transmission edits, or invented RPM values.
+    static float smooth_rate(float mps) {
+        if (!(mps >= 0.f && mps < 25.f)) return 1.f;
+        if (mps <= 10.f) return 2.f;
+        const float t = (mps - 10.f) / 15.f;
+        return 2.f - t * t * (3.f - 2.f * t);
+    }
+    void apply_tune(Ped player, Vehicle ride, Tune tune) {
+        if (tune == Tune::Burst) {
+            // Sample the game's mapped throttle/brake only for the current
+            // driver. Never synthesize a key, change the horn or stack tunes.
+            if (active() && ride_ != ride) reset();
+            const float throttle = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u); // INPUT_VEH_ACCELERATE
+            const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
+            const float rate = burst_.step(GetTickCount64(), throttle, brake);
+            // Log transitions only. A short throttle pulse can begin and end
+            // between F9 samples. Never log continuous pedal input.
+            if (rate > 1.f && (!burst_mode_ || rate_ == 1.f))
+                logLine("Vice Visor / NOS Burst / 5x engaged");
+            else if (rate == 1.f && burst_mode_ && rate_ > 1.f)
+                logLine("Vice Visor / NOS Burst / recharging");
+            if (burst_mode_ && ride_ == ride && rate_ == 1.f && rate == 1.f) return;
+            set_rate(player, ride, rate, false, true);
+        } else if (tune == Tune::Smooth) {
+            const auto rate = smooth_rate(ENTITY::GET_ENTITY_SPEED(ride));
+            if (smooth_ && ride_ == ride && rate_ == 1.f && rate == 1.f) return;
+            set_rate(player, ride, rate, true);
+        } else {
+            const float rate = tune == Tune::Ten ? 10.f : tune == Tune::Seven ? 7.f :
+                               tune == Tune::Quick ? 5.f : tune == Tune::Sport ? 2.f : 1.f;
+            set_rate(player, ride, rate);
+        }
+    }
+    void set_rate(Ped player, Vehicle ride, float rate, bool smooth = false, bool burst = false) {
         // A command may arrive before the next per-frame validation.
         if (active() && ride_ != ride) reset();
         write_rate(player, ride, rate);
-        if (rate == 1.0f) {
+        if (rate == 1.0f && !smooth && !burst) {
             forget();
             return;
         }
         ride_ = ride;
         rate_ = rate;
+        smooth_ = smooth;
+        if (burst_mode_ && !burst) burst_.reset();
+        burst_mode_ = burst;
     }
 
     int vehicle_action(uint32_t op, uint64_t value, Ped player) {

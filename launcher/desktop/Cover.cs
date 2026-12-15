@@ -402,14 +402,31 @@ namespace ViceVisorMods
         private static float[] PointOrNone(string line)
         {
             if(line=="-") return null;
-            string[] xyz=line.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-            if(xyz.Length!=3) throw new FormatException();
+            return ParsePoint(line.Split((char[])null,StringSplitOptions.RemoveEmptyEntries),0);
+        }
+
+        private static float[] ParsePoint(string[] fields,int start)
+        {
+            if(fields.Length!=start+3) throw new FormatException();
             float[] point=new float[3];
             for(int i=0;i<3;i++)
-                if(!Single.TryParse(xyz[i],System.Globalization.NumberStyles.Float,
+                if(!Single.TryParse(fields[start+i],System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture,out point[i]) ||
                     Single.IsNaN(point[i]) || Math.Abs(point[i])>100000f) throw new FormatException();
             return point;
+        }
+
+        // Match life/gigs.rs Record::read for every resident, including inactive slots.
+        private static bool ActiveGig(string line)
+        {
+            var fields=line.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            if(fields.Length<3) throw new FormatException();
+            Number(fields[0],Cap);
+            Number(fields[1],Cap);
+            if(fields[2]=="-" && fields.Length==3) return false;
+            if(fields[2]!="market" && fields[2]!="race") throw new FormatException();
+            ParsePoint(fields,3);
+            return true;
         }
 
         private static bool Doorway(float[] door,float[] room)
@@ -424,11 +441,12 @@ namespace ViceVisorMods
             if(text.IndexOf('\0')>=0) throw new FormatException();
             string[] lines=text.Replace("\r\n","\n").Split('\n');
             bool legacy=lines[0].StartsWith("VV-LIFE-1 ",StringComparison.Ordinal);
-            if(!legacy && !lines[0].StartsWith("VV-LIFE-2 ",StringComparison.Ordinal))
+            bool gigs=lines[0].StartsWith("VV-LIFE-3 ",StringComparison.Ordinal);
+            if(!legacy && !gigs && !lines[0].StartsWith("VV-LIFE-2 ",StringComparison.Ordinal))
                 throw new FormatException();
             int active=Number(lines[0].Substring(10),2);
             int count=lines.Length-(lines[lines.Length-1]=="" ? 1 : 0);
-            if(count!=1+3*(legacy ? 6 : 10)) throw new FormatException();
+            if(count!=1+3*(legacy ? 6 : gigs ? 11 : 10)) throw new FormatException();
 
             var result=new LifeSummary();
             int line=1;
@@ -446,8 +464,9 @@ namespace ViceVisorMods
                 for(int i=0;i<values.Length;i++) values[i]=Number(fields[i],Limits[i]);
                 if(values[12]==0) throw new FormatException();
                 if(!legacy) Number(lines[line++],9); // Outfit, zero means none.
-
-                PointOrNone(lines[line++]); // Shift origin.
+                bool activeGig=gigs && ActiveGig(lines[line++]);
+                var shift=PointOrNone(lines[line++]);
+                if(activeGig && shift!=null) throw new FormatException();
                 var homes=new float[3][];
                 for(int i=0;i<3;i++) homes[i]=PointOrNone(lines[line++]);
                 for(int i=0;i<3;i++)

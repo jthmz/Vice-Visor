@@ -29,6 +29,7 @@ internal sealed partial class Updates
     private sealed class Release
     {
         public int schema { get; set; }
+        public string channel { get; set; }
         public string version { get; set; }
         public string commit { get; set; }
         public string runnerSha256 { get; set; }
@@ -60,6 +61,20 @@ internal sealed partial class Updates
                 var info = new ProcessStartInfo(Path.Combine(dir,"vodka.exe"),"config") {
                     UseShellExecute=false, WorkingDirectory=dir, CreateNoWindow=true
                 };
+                info.EnvironmentVariables.Remove("VICE_VISOR_STORY_EDITOR");
+                if (StudioRoot(dir,home)) {
+                    info.EnvironmentVariables["LARP_DATA_DIR"]=Path.Combine(dir,"data");
+                    info.EnvironmentVariables["LARP_MNK_BINDINGS"]=Path.Combine(dir,"bindings.ini");
+                    info.EnvironmentVariables.Remove("LARP_MODS_DIR");
+                    info.EnvironmentVariables.Remove("LARP_NO_MODS");
+                    info.EnvironmentVariables.Remove("VISE_XINPUT_NO_BOOTSTRAP");
+                    info.EnvironmentVariables["VICE_VISOR_STUDIO"]="1";
+                } else if (File.Exists(Path.Combine(dir,"vice-visor-wardrobe.txt"))) {
+                    // An update probe should never start a fitting session on story saves.
+                    info.EnvironmentVariables.Remove("VICE_VISOR_STUDIO");
+                    info.EnvironmentVariables["VISE_XINPUT_NO_BOOTSTRAP"]="1";
+                    info.EnvironmentVariables["LARP_NO_MODS"]="1";
+                }
                 using (var child=Process.Start(info)) {
                     if (child==null) return false;
                     if (child.WaitForExit(12000)) return child.ExitCode==0;
@@ -124,7 +139,7 @@ internal sealed partial class Updates
     {
         var release=Signed<Release>(bytes);
         Version parsed;
-        if (release.schema!=1 || !Version.TryParse(release.version,out parsed)
+        if (release.schema!=1 || release.channel!=null || !Version.TryParse(release.version,out parsed)
             || parsed.Build<0 || parsed.Revision>=0 || parsed.ToString()!=release.version
             || !Regex.IsMatch(release.commit ?? "",@"\A[a-f0-9]{40}\z")
             || !Regex.IsMatch(release.runnerSha256 ?? "",@"\A[a-fA-F0-9]{64}\z")
@@ -170,17 +185,59 @@ internal sealed partial class Updates
 
     internal bool Interrupted { get { return File.Exists(journal); } }
 
+    // Only an explicit local install writes this file. The signed receipt stays
+    // the version floor, never a claim that the local binaries are published.
+    // The pin is restricted to these two files and that exact authenticated
+    // receipt. It cannot select a download, authorize a new build or lower the floor.
+    private string[] StoryPin(byte[] receipt)
+    {
+        string path=LocalFile("story-local.txt");
+        if (receipt==null || !File.Exists(path)) return null;
+        string[] pin=Encoding.ASCII.GetString(ReadLimited(path,256)).TrimEnd('\n','\r').Replace("\r","").Split('\n');
+        if (pin.Length!=3 || pin[0]!=Digest(receipt) ||
+            !Regex.IsMatch(pin[1],@"\A[A-F0-9]{64}\z") || !Regex.IsMatch(pin[2],@"\A[A-F0-9]{64}\z"))
+            return null;
+        return pin;
+    }
+
+    private bool LocalStory(byte[] receipt,byte[] exe,byte[] asi)
+    {
+        var pin=StoryPin(receipt);
+        return pin!=null && exe.Length>0 && asi.Length>0 && Digest(exe)==pin[1] && Digest(asi)==pin[2];
+    }
+
+    private string CurrentStory(Version version)
+    {
+        if (File.Exists(Path.Combine(home,"story-local.txt"))) {
+            string state=InstalledState();
+            if (state=="Local story build")
+                return "Local story build. No signed update newer than "+version+".";
+            if (!state.StartsWith("Verified stable ",StringComparison.Ordinal)) return state;
+        }
+        return "Current version "+version+".";
+    }
+
+    private void VerifyBaseline(byte[] receipt,Release signed,byte[] exe,byte[] asi)
+    {
+        if (LocalStory(receipt,exe,asi)) return;
+        Verify(exe,signed.runnerBytes,signed.runnerSha256);
+        Verify(asi,signed.pluginBytes,signed.pluginSha256);
+    }
+
     // A private preview can share the receipt from an older stable install.
     // Only label the active pair as signed when *both* files match it.
     internal string InstalledState()
     {
         if (Interrupted) return "Recovery pending";
         if (!File.Exists(current)) return "No signed receipt";
-        var prior=Authenticate(ReadLimited(current,MaxDescriptor));
+        var receipt=ReadLimited(current,MaxDescriptor);
+        var prior=Authenticate(receipt);
         if (!File.Exists(runner) || !File.Exists(plugin)) return "Incomplete installation";
         try {
-            Verify(ReadLimited(runner,134217728),prior.runnerBytes,prior.runnerSha256);
-            Verify(ReadLimited(plugin,33554432),prior.pluginBytes,prior.pluginSha256);
+            byte[] exe=ReadLimited(runner,134217728), asi=ReadLimited(plugin,33554432);
+            if (LocalStory(receipt,exe,asi)) return "Local story build";
+            Verify(exe,prior.runnerBytes,prior.runnerSha256);
+            Verify(asi,prior.pluginBytes,prior.pluginSha256);
             return "Verified stable "+prior.version;
         } catch (InvalidDataException) { return "Local files differ from "+prior.version; }
     }
@@ -206,12 +263,14 @@ internal sealed partial class Updates
             Replace(destination,bytes);
     }
 
-    private static void CheckRestorable(string path, byte[] before, long limit, long size, string hash)
+    private static void CheckRestorable(string path, byte[] before, long limit, long size, string hash,
+                                        string localTarget=null)
     {
         if (!File.Exists(path)) return;
         byte[] data=ReadLimited(path,limit);
-        if (Digest(data)!=Digest(before) && (data.LongLength!=size ||
-            !String.Equals(Digest(data),hash,StringComparison.OrdinalIgnoreCase)))
+        string digest=Digest(data);
+        if (digest!=Digest(before) && digest!=localTarget && (data.LongLength!=size ||
+            !String.Equals(digest,hash,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Rollback stopped. A local copy of "+Path.GetFileName(path)+" has changed.");
     }
 
@@ -226,8 +285,7 @@ internal sealed partial class Updates
             throw new InvalidDataException("The rollback files have changed.");
         if (prior.Length>0) {
             Release old=Authenticate(prior);
-            Verify(a,old.runnerBytes,old.runnerSha256);
-            Verify(b,old.pluginBytes,old.pluginSha256);
+            VerifyBaseline(prior,old,a,b);
         }
         string target=Path.Combine(backup,"next.json");
         // Old installations had no next.json and always backed up a real plugin.
@@ -235,9 +293,13 @@ internal sealed partial class Updates
             throw new InvalidDataException("Missing first-install recovery descriptor.");
         if (!File.Exists(target) && !Interrupted) target=current;
         if (File.Exists(target)) {
-            var next=Authenticate(ReadLimited(target,MaxDescriptor));
-            CheckRestorable(runner,a,134217728,next.runnerBytes,next.runnerSha256);
-            CheckRestorable(plugin,b,33554432,next.pluginBytes,next.pluginSha256);
+            var receipt=ReadLimited(target,MaxDescriptor);
+            var next=Authenticate(receipt);
+            // An initial local install keeps the same signed floor in both
+            // slots. Allow recovery halfway through that exact local swap.
+            var pin=Digest(prior)==Digest(receipt) ? StoryPin(receipt) : null;
+            CheckRestorable(runner,a,134217728,next.runnerBytes,next.runnerSha256,pin==null ? null : pin[1]);
+            CheckRestorable(plugin,b,33554432,next.pluginBytes,next.pluginSha256,pin==null ? null : pin[2]);
         }
         Replace(journal,Encoding.ASCII.GetBytes("recover"));
         if (b.Length==0) File.Delete(plugin);
@@ -293,7 +355,7 @@ internal sealed partial class Updates
         if (bytes==null) return "No stable release published.";
         var next=Authenticate(bytes);
         return new Version(next.version)>version
-            ? "Available "+next.version+" from GitHub." : "Current version "+version+".";
+            ? "Available "+next.version+" from GitHub." : CurrentStory(version);
     }
 
     // Only the explicit installer can add a first plugin. A missing plugin in
@@ -338,7 +400,7 @@ internal sealed partial class Updates
                 return "No stable release published.";
             }
             next=Authenticate(envelope);
-            if (new Version(next.version)<=version) return "Current version "+version+".";
+            if (new Version(next.version)<=version) return CurrentStory(version);
         }
         var a=ReadLimited(runner,134217728);
         bool adding=install && prior==null && !File.Exists(plugin);
@@ -347,10 +409,7 @@ internal sealed partial class Updates
         var b=adding ? new byte[0] : ReadLimited(plugin,33554432);
         // Respect a local rebuild or a different version installed by the
         // upstream launcher after the last successful signed installation.
-        if (prior!=null) {
-            Verify(a,prior.runnerBytes,prior.runnerSha256);
-            Verify(b,prior.pluginBytes,prior.pluginSha256);
-        }
+        if (prior!=null) VerifyBaseline(old,prior,a,b);
         string prefix=Releases+"download/vice-visor-v"+next.version+"/";
         var binary=staged ? ReadLimited(Path.Combine(pending,"vodka.exe"),next.runnerBytes)
                           : fetch(prefix+"vodka.exe",next.runnerBytes);
@@ -363,6 +422,11 @@ internal sealed partial class Updates
         if (adding) {
             if (File.Exists(plugin)) throw new IOException("A plugin appeared during installation.");
         } else Verify(File.ReadAllBytes(plugin),b.Length,Digest(b));
+        if (Paused) throw new IOException("Updates were paused while downloading.");
+        if (prior!=null) {
+            Verify(ReadLimited(current,MaxDescriptor),old.Length,Digest(old));
+            VerifyBaseline(old,prior,a,b);
+        }
         SavePrevious(a,b,old,envelope);
         try {
             RequireIdle();
@@ -586,5 +650,285 @@ internal sealed partial class Updates
         File.Delete(LocalFile("launcher-pending.bin"));
         File.Delete(LocalFile("launcher-origin.sha256"));
         return "Installed launcher "+next.version+" from "+next.commit+".";
+    }
+}
+
+// Studio has its own opt-in, release channel and journal. The three binaries,
+// engine label and signed receipt are one transaction under the launch mutex.
+internal sealed partial class Updates
+{
+    private const string StudioEngine="0.7.3", StudioOpt="updates-on.txt",
+        StudioJournal="studio-update-in-progress", StudioBackup="studio-previous";
+    private static readonly string[] StudioPaths={
+        "vodka.exe", @"mods\ViceVisor.asi", @"plugins\modmee_core\modmee_core.dll",
+        "engine-version.txt", "studio-installed.json"
+    };
+    private static readonly long[] StudioCaps={134217728,33554432,33554432,256,MaxDescriptor};
+
+    private sealed class StudioRelease
+    {
+        public int schema { get; set; }
+        public string channel { get; set; }
+        public string version { get; set; }
+        public string commit { get; set; }
+        public string engine { get; set; }
+        public long runnerBytes { get; set; }
+        public long pluginBytes { get; set; }
+        public long editorBytes { get; set; }
+        public string runnerSha256 { get; set; }
+        public string pluginSha256 { get; set; }
+        public string editorSha256 { get; set; }
+        internal string[] Hashes() { return new[]{runnerSha256,pluginSha256,editorSha256}; }
+        internal long[] Sizes() { return new[]{runnerBytes,pluginBytes,editorBytes}; }
+        internal byte[] Label()
+        {
+            return Encoding.ASCII.GetBytes(engine+"\r\n"+runnerSha256.ToUpperInvariant()+
+                "\r\n"+pluginSha256.ToUpperInvariant()+"\r\n");
+        }
+    }
+
+    private static bool StudioRoot(string dir,string root)
+    {
+        // LocalFile walks every parent. Reject aliases such as a relative
+        // path or a ".." component that could bypass those ancestor checks.
+        string path=root.TrimEnd('\\');
+        return path.Length>3 && path[1]==':' &&
+            String.Equals(path,Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase) &&
+            String.Equals(Path.GetFileName(path),"studio",StringComparison.OrdinalIgnoreCase) &&
+            String.Equals(path,dir.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool StudioHash(string value)
+    {
+        return Regex.IsMatch(value??"",@"\A[0-9a-fA-F]{64}\z");
+    }
+
+    private StudioRelease StudioManifest(byte[] data)
+    {
+        var r=Signed<StudioRelease>(data);
+        if(r.schema!=1 || r.channel!="vice-life-studio" || r.engine!=StudioEngine ||
+            !ValidVersion(r.version) || !Regex.IsMatch(r.commit??"",@"\A[a-f0-9]{40}\z"))
+            throw new InvalidDataException("Unsupported Studio release descriptor.");
+        var hashes=r.Hashes();
+        var sizes=r.Sizes();
+        for(int i=0;i<3;i++)
+            if(!StudioHash(hashes[i]) || sizes[i]<1 || sizes[i]>StudioCaps[i])
+                throw new InvalidDataException("Invalid Studio asset metadata.");
+        return r;
+    }
+
+    private static string[] StudioLines(byte[] bytes,int count)
+    {
+        string text=Encoding.ASCII.GetString(bytes).Replace("\r\n","\n");
+        if(text.EndsWith("\n",StringComparison.Ordinal)) text=text.Substring(0,text.Length-1);
+        string[] lines=text.Split('\n');
+        if(lines.Length!=count || !ValidVersion(lines[0]))
+            throw new InvalidDataException("Invalid Studio version marker.");
+        for(int i=1;i<count;i++)
+            if(!StudioHash(lines[i])) throw new InvalidDataException("Invalid Studio file hash.");
+        return lines;
+    }
+
+    private string StudioSaved(string name)
+    {
+        return LocalFile(Path.Combine(StudioBackup,Path.GetFileName(name)));
+    }
+
+    private byte[][] StudioFiles(bool saved)
+    {
+        var files=new byte[StudioPaths.Length][];
+        for(int i=0;i<files.Length;i++) {
+            string path=saved ? StudioSaved(StudioPaths[i]) : LocalFile(StudioPaths[i]);
+            // Only a first install has no receipt. An existing empty receipt is invalid.
+            files[i]=!saved && i==4 && !File.Exists(path) ? new byte[0] :
+                ReadLimited(path,StudioCaps[i],saved && i==4);
+        }
+        return files;
+    }
+
+    private Version VerifiedStudio(byte[][] files,byte[] opt)
+    {
+        string[] baseline=StudioLines(opt,4), label=StudioLines(files[3],3);
+        var floor=new Version(baseline[0]);
+        // After the first signed installation only its receipt can attest the binaries.
+        var prior=files[4].Length==0 ? null : StudioManifest(files[4]);
+        var hashes=prior==null ? new[]{baseline[1],baseline[2],baseline[3]} : prior.Hashes();
+        var sizes=prior==null ? null : prior.Sizes();
+        if(label[0]!=StudioEngine ||
+            !String.Equals(label[1],hashes[0],StringComparison.OrdinalIgnoreCase) ||
+            !String.Equals(label[2],hashes[1],StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The Studio engine label has changed.");
+        for(int i=0;i<3;i++) Verify(files[i],sizes==null ? files[i].LongLength : sizes[i],hashes[i]);
+        return prior==null || new Version(prior.version)<floor ? floor : new Version(prior.version);
+    }
+
+    internal bool StudioInterrupted {
+        get {
+            if(!StudioRoot(Path.GetDirectoryName(runner),home))
+                throw new InvalidDataException("Studio requires its own installation folder.");
+            return Directory.Exists(home) && File.Exists(LocalFile(StudioJournal));
+        }
+    }
+
+    private bool StudioPaused()
+    {
+        return File.Exists(LocalFile("updates-off")) ||
+            File.Exists(Path.Combine(Directory.GetParent(home.TrimEnd('\\')).FullName,"updates-off"));
+    }
+
+    private static byte[] StudioMark(byte[][] files,byte[] opt,byte[] next)
+    {
+        string stamp=Digest(opt)+Digest(next);
+        foreach(var bytes in files) stamp+=Digest(bytes);
+        return Encoding.ASCII.GetBytes(stamp);
+    }
+
+    // Recheck the exact bytes seen before downloading. A replacement must not
+    // silently take over a developer build, newly-created receipt or changed opt-in.
+    private void CheckStudioFile(int i,byte[] expected)
+    {
+        string path=LocalFile(StudioPaths[i]);
+        if(expected.Length!=0) Verify(ReadLimited(path,StudioCaps[i]),expected.Length,Digest(expected));
+        else if(File.Exists(path)) throw new InvalidDataException("Studio receipt appeared during update.");
+    }
+
+    internal void RecoverStudio()
+    {
+        if(!StudioInterrupted) return;
+        RequireIdle();
+        var old=StudioFiles(true);
+        var opt=ReadLimited(StudioSaved(StudioOpt),256);
+        var envelope=ReadLimited(StudioSaved("next.json"),MaxDescriptor);
+        var mark=StudioMark(old,opt,envelope);
+        Verify(ReadLimited(LocalFile(StudioJournal),512),mark.Length,Digest(mark));
+        var next=StudioManifest(envelope);
+        if(new Version(next.version)<=VerifiedStudio(old,opt))
+            throw new InvalidDataException("Invalid Studio recovery version.");
+        // A crash can leave any mixture of old and new files. Reject any third
+        // version before touching any file, including the label and receipt.
+        var sizes=next.Sizes();
+        var hashes=next.Hashes();
+        var label=next.Label();
+        for(int i=0;i<old.Length;i++) {
+            var meta=i==3 ? label : envelope;
+            CheckRestorable(LocalFile(StudioPaths[i]),old[i],StudioCaps[i],
+                i<3 ? sizes[i] : meta.LongLength,i<3 ? hashes[i] : Digest(meta));
+        }
+        RequireIdle();
+        for(int i=0;i<old.Length;i++) {
+            string path=LocalFile(StudioPaths[i]);
+            // A file held open for reading may have blocked the update. Do not
+            // try to rewrite it if it is already the version we are restoring.
+            if(File.Exists(path) && Digest(ReadLimited(path,StudioCaps[i]))==Digest(old[i])) continue;
+            if(old[i].Length==0) File.Delete(path);
+            else Replace(path,old[i]);
+            CheckStudioFile(i,old[i]);
+        }
+        File.Delete(LocalFile(StudioJournal));
+    }
+
+    internal string CheckStudio() { return UpdateStudio(false); }
+    internal string RefreshStudio() { RecoverStudio(); return UpdateStudio(true); }
+
+    // Called after StudioRuntime.Validate under the game lock. Enrol exactly
+    // once. Toggling updates must never turn a local edit into a trusted build.
+    internal string SetStudioUpdates(bool enable)
+    {
+        RequireIdle();
+        if(StudioInterrupted) throw new InvalidOperationException("Studio recovery pending.");
+        string opt=LocalFile(StudioOpt), pause=LocalFile("updates-off");
+        bool enrolled=File.Exists(opt);
+        if(!enable) {
+            if(!enrolled) return "Studio updates off.";
+            if(!File.Exists(pause)) Replace(pause,new byte[0],true);
+            return "Studio updates paused.";
+        }
+        var files=StudioFiles(false);
+        if(!enrolled && files[4].Length!=0)
+            throw new InvalidDataException("Restore the original Studio updates-on.txt before resuming.");
+        var baseline=enrolled ? ReadLimited(opt,256) : Encoding.ASCII.GetBytes(
+            "0.3.1\r\n"+Digest(files[0])+"\r\n"+Digest(files[1])+"\r\n"+Digest(files[2])+"\r\n");
+        VerifiedStudio(files,baseline);
+        for(int i=0;i<files.Length;i++) CheckStudioFile(i,files[i]);
+        RequireIdle();
+        if(StudioInterrupted) throw new InvalidOperationException("Studio recovery pending.");
+        pause=LocalFile("updates-off");
+        if(File.Exists(pause) && new FileInfo(pause).Length!=0)
+            throw new InvalidDataException("Studio updates paused. Review the custom updates-off file.");
+        if(!enrolled) Replace(LocalFile(StudioOpt),baseline,true);
+        Verify(ReadLimited(LocalFile(StudioOpt),256),baseline.Length,Digest(baseline));
+        if(File.Exists(pause)) {
+            using(var marker=File.Open(LocalFile("updates-off"),FileMode.Open,FileAccess.Read,
+                FileShare.Read|FileShare.Delete)) {
+                if(marker.Length!=0) throw new InvalidDataException("The Studio pause file changed.");
+                File.Delete(pause);
+            }
+        }
+        return StudioPaused() ? "Studio updates paused by the launcher." : "Studio updates on.";
+    }
+
+    private string UpdateStudio(bool install)
+    {
+        if(StudioInterrupted) return "Studio recovery pending.";
+        if(!Directory.Exists(home)) return "Studio updates off.";
+        if(StudioPaused()) return "Studio updates paused.";
+        if(!File.Exists(LocalFile(StudioOpt))) return "Studio updates off.";
+        if(install) RequireIdle();
+        var opt=ReadLimited(LocalFile(StudioOpt),256);
+        var old=StudioFiles(false);
+        Version version=VerifiedStudio(old,opt);
+        var envelope=fetch(Releases+"latest/download/studio.json",MaxDescriptor);
+        if(envelope==null) return "No Studio release published.";
+        var next=StudioManifest(envelope);
+        if(new Version(next.version)<=version) return "Current Studio version "+version+".";
+        if(!install) return "Available "+next.version+" for Studio from GitHub.";
+        string prefix=Releases+"download/"+TagPrefix+next.version+"/";
+        string[] assets={"studio-vodka.exe","studio-ViceVisor.asi","studio-modmee_core.dll"};
+        var sizes=next.Sizes();
+        var hashes=next.Hashes();
+        byte[][] fresh={null,null,null,next.Label(),envelope};
+        for(int i=0;i<assets.Length;i++) {
+            fresh[i]=fetch(prefix+assets[i],sizes[i]);
+            Verify(fresh[i],sizes[i],hashes[i]);
+        }
+
+        RequireIdle();
+        if(StudioPaused()) return "Studio updates paused.";
+        if(StudioInterrupted) throw new InvalidOperationException("Studio recovery pending.");
+        for(int i=0;i<old.Length;i++) CheckStudioFile(i,old[i]);
+        Directory.CreateDirectory(LocalFile(StudioBackup));
+        for(int i=0;i<old.Length;i++) Replace(StudioSaved(StudioPaths[i]),old[i]);
+        Replace(StudioSaved(StudioOpt),opt);
+        Replace(StudioSaved("next.json"),envelope);
+        Verify(ReadLimited(LocalFile(StudioOpt),256),opt.Length,Digest(opt));
+        RequireIdle();
+        if(StudioPaused()) return "Studio updates paused.";
+        Replace(LocalFile(StudioJournal),StudioMark(old,opt,envelope),true);
+        try {
+            for(int i=0;i<4;i++) {
+                RequireIdle();
+                CheckStudioFile(i,old[i]);
+                Replace(LocalFile(StudioPaths[i]),fresh[i]);
+            }
+            // Keep the verified files open through the local config probe
+            // so a different binary cannot be substituted before startup.
+            using(File.OpenRead(LocalFile(StudioPaths[0])))
+            using(File.OpenRead(LocalFile(StudioPaths[1])))
+            using(File.OpenRead(LocalFile(StudioPaths[2]))) {
+                for(int i=0;i<4;i++) CheckStudioFile(i,fresh[i]);
+                RequireIdle();
+                if(!probe()) throw new InvalidDataException("The new Studio runner failed its configuration check.");
+                RequireIdle();
+                CheckStudioFile(3,fresh[3]);
+                CheckStudioFile(4,old[4]);
+                Replace(LocalFile(StudioPaths[4]),envelope,old[4].Length==0);
+                CheckStudioFile(4,envelope);
+                File.Delete(LocalFile(StudioJournal));
+            }
+        } catch {
+            RecoverStudio();
+            throw;
+        }
+        return "Installed Studio "+next.version+" from "+next.commit+".";
     }
 }

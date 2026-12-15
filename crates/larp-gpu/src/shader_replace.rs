@@ -438,9 +438,22 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
 /// `translate`, before any program is translated; each stops on the error,
 /// which names the folders looked for.
 pub fn open() -> Result<(), String> {
+    open_for_play(&[])
+}
+
+/// Older signed installs update the runner and plugin as a pair. Supply the
+/// changed shaders from that same runner when the bundled folder predates
+/// promoted bindings. Leave custom packs and the installed files untouched.
+pub fn open_for_play(upgrade: &[(&str, &[u8])]) -> Result<(), String> {
     FOLDER.get_or_init(|| {
         let dir = folder()?;
-        read(&dir, bundled_dir(&dir))
+        let bundled = bundled_dir(&dir);
+        if needs_upgrade(&dir, bundled) && !upgrade.is_empty() {
+            tracing::info!("using embedded shader updates for a legacy installation");
+            read_pack(&dir, true, upgrade)
+        } else {
+            read(&dir, bundled)
+        }
     }).as_ref().map(|_| ()).map_err(Clone::clone)
 }
 
@@ -622,7 +635,22 @@ fn retired(name: &str) -> bool {
     RETIRED.iter().any(|r| name.strip_prefix(r).is_some_and(|rest| rest.starts_with('.')))
 }
 
+fn needs_upgrade(dir: &Path, bundled: bool) -> bool {
+    bundled && dir.join("2dc364df5d3278b8.compute.dxil").is_file()
+        && !dir.join("2dc364df5d3278b8.compute.cbvs").exists()
+        && !dir.join("0aa7934094794dbf.compute.dxil").exists()
+}
+
 fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
+    read_pack(dir, bundled, &[])
+}
+
+fn read_pack(dir: &Path, bundled: bool, upgrade: &[(&str, &[u8])]) -> Result<Replacements, String> {
+    // Apply the same retirement policy to both sources. In particular,
+    // a patch from a full shader pack must never re-enable a retired file.
+    let included: HashMap<_, _> =
+        upgrade.iter().copied().filter(|(name, _)| !retired(name)).collect();
+    let embedded = |p: &Path| p.file_name().and_then(|s| s.to_str()).and_then(|n| included.get(n).copied());
     let mut files = HashMap::new();
     let mut refused = 0u64;
     let entries = std::fs::read_dir(dir)
@@ -635,7 +663,9 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
             paths.push(path);
         }
     }
+    paths.extend(included.keys().map(|name| dir.join(name)));
     paths.sort();
+    paths.dedup();
     let (declarations, paths): (Vec<PathBuf>, Vec<PathBuf>) =
         paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "views"));
     let (cbv_decls, paths): (Vec<PathBuf>, Vec<PathBuf>) =
@@ -649,7 +679,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
     let (interfaces, paths): (Vec<PathBuf>, Vec<PathBuf>) =
         paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "interface"));
     for path in paths {
-        match load_file(&path, bundled) {
+        match load_file(&path, bundled, embedded(&path)) {
             Ok((key, file)) => {
                 files.insert(key, file);
             }
@@ -672,7 +702,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                     key.0, key.1
                 ));
             }
-            let views = views(&path);
+            let views = views(&path, embedded(&path));
             match views {
                 Ok((views, heap)) => {
                     let file = files.get_mut(&key).expect("checked above");
@@ -701,7 +731,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                 if !files.contains_key(&key) {
                     return Err(format!("a .cbvs declaration with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
-                match read_cbvs(&path) {
+                match upgrade_text(embedded(&path), &path).and_then(|text| cbvs_of(&text)) {
                     Ok(cbvs) => {
                         files.get_mut(&key).expect("checked above").cbvs = cbvs;
                         Ok(())
@@ -726,7 +756,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                 if !files.contains_key(&key) {
                     return Err(format!("a .srvs declaration with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
-                match read_srvs(&path) {
+                match upgrade_text(embedded(&path), &path).and_then(|text| srvs_of(&text)) {
                     Ok((shift_dword, srvs)) => {
                         let f = files.get_mut(&key).expect("checked above");
                         f.srv_shift_dword = Some(shift_dword);
@@ -753,7 +783,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                 if !files.contains_key(&key) {
                     return Err(format!("a .tsrvs declaration with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
-                match read_tsrvs(&path) {
+                match upgrade_text(embedded(&path), &path).and_then(|text| tsrvs_of(&text)) {
                     Ok((shift_dword, tsrvs)) => {
                         let f = files.get_mut(&key).expect("checked above");
                         f.tsrv_shift_dword = shift_dword;
@@ -781,7 +811,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                     return Err(format!("a .tuavs declaration with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
                 let read = if matches!(kind, ShaderKind::Compute | ShaderKind::Pixel) {
-                    read_tuavs(&path)
+                    upgrade_text(embedded(&path), &path).and_then(|text| tuavs_of(&text))
                 } else {
                     Err("table UAVs are for compute and pixel programs".to_owned())
                 };
@@ -810,7 +840,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                 if !files.contains_key(&key) {
                     return Err(format!("an interface with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
-                let interface = read_interface(&path).inspect_err(|_| {
+                let interface = read_interface(&path, embedded(&path)).inspect_err(|_| {
                     if bundled {
                         files.remove(&key);
                     }
@@ -859,8 +889,8 @@ fn key(name: &str, suffix: &str) -> Option<(ReplacementHash, &'static str, Shade
 /// descriptor is 32 bytes), optionally followed by the word `positions`
 /// ([`View`]); and a line `heap` for a replacement that also picks
 /// structures from the view heap. Whether it has that line.
-fn views(path: &Path) -> Result<(Vec<View>, bool), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
+fn views(path: &Path, data: Option<&[u8]>) -> Result<(Vec<View>, bool), String> {
+    let text = upgrade_text(data, path)?;
     let mut views: Vec<View> = Vec::new();
     let mut heap = false;
     for (n, line) in text.lines().enumerate() {
@@ -908,6 +938,7 @@ fn views(path: &Path) -> Result<(Vec<View>, bool), String> {
 /// Native root CBVs a `.cbvs` sidecar declares: one per line,
 /// `<b_reg> <table_root_slot> <entry_index>` (decimal; `#` begins a comment),
 /// `b_reg >= PROMOTED_CBV_BASE` and each at most once.
+#[cfg(test)]
 fn read_cbvs(path: &Path) -> Result<Vec<(u8, u8, u32)>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
     cbvs_of(&text)
@@ -949,6 +980,7 @@ fn cbvs_of(text: &str) -> Result<Vec<(u8, u8, u32)>, String> {
 /// - `shift <user_data_dword>` (required once; holds packed 2-bit 4-byte biases);
 /// - `<t_reg> <table_root_slot> <entry_index> <max_bytes>` (decimal; `#` begins a comment),
 ///   `t_reg` in `PROMOTED_SRV_BASE..PROMOTED_SRV_BASE + 16`, `max_bytes` in `16..=65536`.
+#[cfg(test)]
 fn read_srvs(path: &Path) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
     srvs_of(&text)
@@ -1011,6 +1043,7 @@ fn srvs_of(text: &str) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
 }
 
 /// Tier-3 1-DWORD descriptor-table SRVs a `.tsrvs` sidecar declares (`space2`).
+#[cfg(test)]
 fn read_tsrvs(path: &Path) -> Result<(Option<u32>, Vec<(u8, u8, u32, u8)>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
     tsrvs_of(&text)
@@ -1080,6 +1113,7 @@ fn tsrvs_of(text: &str) -> Result<(Option<u32>, Vec<(u8, u8, u32, u8)>), String>
 const MOST_TABLE_UAVS: usize = 16;
 
 /// 1-DWORD descriptor-table texture UAVs a `.tuavs` sidecar declares (`space2`).
+#[cfg(test)]
 fn read_tuavs(path: &Path) -> Result<Vec<(u8, u8, u32, u8)>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
     tuavs_of(&text)
@@ -1127,8 +1161,15 @@ fn tuavs_of(text: &str) -> Result<Vec<(u8, u8, u32, u8)>, String> {
 }
 
 /// What an `.interface` file declares ([`Interface`]).
-fn read_interface(path: &Path) -> Result<Interface, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
+fn upgrade_text<'a>(data: Option<&'a [u8]>, path: &Path) -> Result<std::borrow::Cow<'a, str>, String> {
+    match data {
+        Some(bytes) => std::str::from_utf8(bytes).map(Into::into).map_err(|e| e.to_string()),
+        None => std::fs::read_to_string(path).map(Into::into).map_err(|e| format!("unreadable: {e}")),
+    }
+}
+
+fn read_interface(path: &Path, data: Option<&[u8]>) -> Result<Interface, String> {
+    let text = upgrade_text(data, path)?;
     let mut f = Interface::default();
     for (n, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or_default().trim();
@@ -1176,17 +1217,20 @@ fn read_interface(path: &Path) -> Result<Interface, String> {
 /// refused.
 fn load(path: &Path) -> Result<(ReplacementKey, File), String> {
     // The guarded variant is loaded lazily after adapter selection.
-    load_file(path, path.parent().and_then(Path::parent).is_some_and(bundled_dir))
+    load_file(path, path.parent().and_then(Path::parent).is_some_and(bundled_dir), None)
 }
 
-fn load_file(path: &Path, bundled: bool) -> Result<(ReplacementKey, File), String> {
+fn load_file(path: &Path, bundled: bool, embedded: Option<&[u8]>) -> Result<(ReplacementKey, File), String> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let Some((hash, stage, kind)) = key(name, ".dxil") else {
         return Err(
             "not named <16 lower-case hex digits>.<vertex|pixel|compute|mesh>.dxil (or .views, a declaration)".to_owned()
         );
     };
-    let mut bytes = std::fs::read(path).map_err(|e| format!("unreadable: {e}"))?;
+    let mut bytes = match embedded {
+        Some(bytes) => bytes.to_vec(),
+        None => std::fs::read(path).map_err(|e| format!("unreadable: {e}"))?,
+    };
     let c = Container::parse(&bytes).map_err(|e| format!("its container does not parse ({e})"))?;
     if c.size != bytes.len() {
         return Err(format!("{} bytes, its container {}", bytes.len(), c.size));
@@ -1771,6 +1815,31 @@ mod tests {
         std::env::var_os("LARP_SHADER_REPLACE").map(std::path::PathBuf::from).unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/vodka-win64/shader-replace")
         })
+    }
+
+    #[test]
+    #[ignore = "requires the compiled replacement shader folder"]
+    fn packaged_upgrade_overlays_the_legacy_folder_in_memory() {
+        use std::fs;
+        let source = packaged_dir();
+        let dir = std::env::temp_dir().join(format!("vv-shaders-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let old = dir.join("2dc364df5d3278b8.compute.dxil");
+        fs::write(&old, b"older release").unwrap();
+        assert!(super::needs_upgrade(&dir, true));
+        assert!(!super::needs_upgrade(&dir, false));
+        assert!(!super::needs_upgrade(&source, true));
+        let artifacts: Vec<_> = fs::read_dir(&source).unwrap().flatten()
+            .filter(|e| e.path().is_file())
+            .map(|e| (e.file_name().into_string().unwrap(), fs::read(e.path()).unwrap())).collect();
+        let files: Vec<_> = artifacts.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
+        let upgraded = super::read_pack(&dir, true, &files).unwrap();
+        let normal = super::read(&source, true).unwrap();
+        assert!(upgraded.files.len() > 50);
+        assert_eq!(upgraded.identity(false), normal.identity(false));
+        assert_eq!(fs::read(&old).unwrap(), b"older release");
+        fs::remove_file(old).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     // #1107: verify the actual DXIL and its fixed bindings even on a

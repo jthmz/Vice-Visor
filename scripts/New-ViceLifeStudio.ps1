@@ -23,6 +23,16 @@ Optional folder for verified dependencies, bindings and the original ViceHook.
 Defaults to preview if installed, otherwise the regular private or stock runtime.
 .PARAMETER OutputDirectory
 New directory under an existing local parent. Defaults to %LOCALAPPDATA%\ViceVisor\studio.
+.PARAMETER StoryWardrobeCore
+Optional trusted Modmee editor core with the Vice Visor Clothes shortcut.
+Requires StoryWardrobeSHA256, BuildDirectory and a new OutputDirectory named
+studio-story-* (or studio-life with -LifeStory). This stages a separate folder and backup only. It does not
+activate a wardrobe or redirect the regular game's saves.
+.PARAMETER StoryWardrobeSHA256
+Expected 64-digit SHA-256 of StoryWardrobeCore from a verified build.
+.PARAMETER LifeStory
+Build a dedicated Vice Life profile with the in-game welcome. Requires a matching
+runner and wardrobe core. The desktop launcher discovers studio-life beside studio.
 .EXAMPLE
 .\scripts\New-ViceLifeStudio.ps1 -ArchiveDirectory C:\Downloads -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi
 .EXAMPLE
@@ -36,12 +46,24 @@ param(
     [Parameter(Mandatory,ParameterSetName='Dashboard')][ValidateNotNullOrEmpty()][string]$BuildDirectory,
     [ValidateNotNullOrEmpty()][string]$RuntimeDirectory,
     [ValidateNotNullOrEmpty()][string]$SaveSource,
-    [ValidateNotNullOrEmpty()][string]$OutputDirectory
+    [ValidateNotNullOrEmpty()][string]$OutputDirectory,
+    [ValidateNotNullOrEmpty()][string]$StoryWardrobeCore,
+    [ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$StoryWardrobeSHA256,
+    [Parameter(ParameterSetName='Dashboard')][switch]$LifeStory
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:OS -ne 'Windows_NT') { throw 'Vice Life Studio requires Windows.' }
+if ($PSBoundParameters.ContainsKey('StoryWardrobeCore') -xor $PSBoundParameters.ContainsKey('StoryWardrobeSHA256')) {
+    throw 'Supply both -StoryWardrobeCore and -StoryWardrobeSHA256.'
+}
+if ($LifeStory -and !$StoryWardrobeCore) {
+    throw 'A separate Vice Life needs the matching -StoryWardrobeCore and -StoryWardrobeSHA256.'
+}
+if ($StoryWardrobeCore -and ($PSCmdlet.ParameterSetName -ne 'Dashboard' -or (!$OutputDirectory -and !$LifeStory))) {
+    throw 'Story wardrobe staging requires -BuildDirectory and an explicit -OutputDirectory named studio-story-*.'
+}
 Add-Type -AssemblyName System.IO.Compression
 
 # Use literal filesystem paths throughout. Check each ancestor before walking
@@ -100,14 +122,18 @@ function Assert-StudioBuild([string]$Path, [bool]$Library) {
         $tail = ''
         $hasSite = $false
         $hasStudio = $Library
+        $hasStory = $Library -or !$StoryWardrobeCore
+        $hasLife = $Library -or !$LifeStory
         while (($n = $file.Read($buffer, 0, $buffer.Length)) -gt 0) {
             $chunk = $tail + [Text.Encoding]::ASCII.GetString($buffer, 0, $n)
             $hasSite = $hasSite -or $chunk.Contains('ViceVisorLifeV2')
             $hasStudio = $hasStudio -or $chunk.Contains('VICE_VISOR_STUDIO')
-            if ($hasSite -and $hasStudio) { return }
-            $tail = $chunk.Substring([Math]::Max(0, $chunk.Length - 16))
+            $hasStory = $hasStory -or $chunk.Contains('VICE_VISOR_STORY_EDITOR')
+            $hasLife = $hasLife -or $chunk.Contains('VICE_VISOR_LIFE_STORY')
+            if ($hasSite -and $hasStudio -and $hasStory -and $hasLife) { return }
+            $tail = $chunk.Substring([Math]::Max(0, $chunk.Length - 32))
         }
-        throw "Build lacks the Vice Life interior or Studio interface: $Path"
+        throw "Build lacks a required Vice Life or wardrobe interface: $Path"
     } finally { $file.Dispose() }
 }
 
@@ -134,6 +160,26 @@ function Copy-StudioFile([string]$Source, [string]$Target, [string]$Expected = '
         $file.Position = 0
         if ((Write-StudioFile $file $Target $file.Length) -ne $hash) { throw "Copy verification failed: $Target" }
         return $hash
+    } finally { $file.Dispose() }
+}
+
+# Validate only the hash-checked staged copy. Match either ASCII or UTF-16LE
+# bytes even if the event spans chunks or starts on an odd byte boundary.
+function Assert-StoryWardrobeCore([string]$Path) {
+    Assert-StudioPath $Path
+    $file = [IO.File]::OpenRead($Path)
+    try {
+        if ($file.Length -lt 1 -or $file.Length -gt 32MB) { throw 'Invalid story wardrobe core size.' }
+        $eventName = 'ViceVisor.Clothes.v1.'
+        $wide = [Text.Encoding]::ASCII.GetString([Text.Encoding]::Unicode.GetBytes($eventName))
+        $buffer = [byte[]]::new(65536)
+        $tail = ''
+        while (($n = $file.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $chunk = $tail + [Text.Encoding]::ASCII.GetString($buffer, 0, $n)
+            if ($chunk.Contains($eventName) -or $chunk.Contains($wide)) { return }
+            $tail = $chunk.Substring([Math]::Max(0, $chunk.Length - $wide.Length + 1))
+        }
+        throw 'The selected editor core lacks the Vice Visor Clothes shortcut.'
     } finally { $file.Dispose() }
 }
 
@@ -260,8 +306,19 @@ if ($PSCmdlet.ParameterSetName -eq 'Dashboard') {
     }
 }
 $saves = if ($SaveSource) { Get-StudioPath $SaveSource } else { "$live\saves" }
-$destination = if ($OutputDirectory) { Get-StudioPath $OutputDirectory } else { "$desktop\studio" }
+$destination = if ($OutputDirectory) { Get-StudioPath $OutputDirectory } elseif ($LifeStory) { "$desktop\studio-life" } else { "$desktop\studio" }
 $parent = [IO.Path]::GetDirectoryName($destination)
+if (([IO.Path]::GetFileName($destination) -eq 'studio-life') -xor $LifeStory.IsPresent) {
+    throw 'The studio-life folder is reserved for a dedicated -LifeStory installation.'
+}
+if ($StoryWardrobeCore) {
+    if ((!$LifeStory -and [IO.Path]::GetFileName($destination) -notmatch '\Astudio-story-[A-Za-z0-9_-]+\z') -or
+        (Test-StudioWithin $destination $preview) -or (Test-StudioWithin $destination $shaderBase)) {
+        throw 'Choose a separate studio-story-* folder or the dedicated studio-life folder outside the runtime and build directories.'
+    }
+    $wardrobe = Get-StudioPath $StoryWardrobeCore
+    Assert-StudioPath $wardrobe
+}
 if (!$parent -or ![IO.Directory]::Exists($parent)) { throw 'Choose a new folder under an existing local directory.' }
 foreach ($p in $parent,$desktop,$preview,$live,$archives,$runner,$plugin,$saves,"$shaderBase\shader-replace") { Assert-StudioPath $p }
 if (![IO.Directory]::Exists("$saves\0009000000000001\00000000-0000-0000-0000-00007952987a")) {
@@ -314,7 +371,17 @@ try {
         foreach ($file in 'LICENSE','NOTICE.md','NOTICE-wardrobe.md','NOTICE-Z-ROX.md') {
             $modmee[$file] = "licenses/Modmee/$file"
         }
+        # Substitute only the core. All loader files and defaults still come
+        # from the pinned archive, never from an existing editor profile.
+        if ($StoryWardrobeCore) { $modmee.Remove('plugins/modmee_core/modmee_core.dll') }
         Expand-StudioMembers "$archives\ModmeeCharacterEditor-0.31.21.zip" 'F197BF17DCD0DE3AF202C95D06BD4AAE7BCA78D8473840C0BE33B07E6E475F9A' '' $modmee
+        if ($StoryWardrobeCore) {
+            $core = "$stage\plugins\modmee_core\modmee_core.dll"
+            $coreHash = Copy-StudioFile $wardrobe $core $StoryWardrobeSHA256 32MB
+            Assert-StoryWardrobeCore $core
+            $profileId = if ($LifeStory) { 'life-v1' } else { 'regular-v1' }
+            [IO.File]::WriteAllLines("$stage\vice-visor-wardrobe.txt", [string[]]@($profileId,$coreHash), [Text.Encoding]::ASCII)
+        }
         Copy-StudioRuntime
         [void](Copy-StudioFile "$preview\mods\ViceHook.dll" "$stage\mods\ViceHook.dll" '09A195F4CA558CF93AC284F2EFB161A5BD6958C11A4FDE89C2E689F049151541')
         $exeHash = Copy-StudioFile $runner "$stage\vodka.exe" '' 128MB

@@ -71,15 +71,24 @@ if ((Get-FileHash -LiteralPath $creator).Hash -ne '1CEA13AA765DF828D1D737B5A6088
 $tools = Join-Path $source 'scripts\wardrobe'
 [void][IO.Directory]::CreateDirectory($tools)
 Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $source 'scripts')
-foreach ($name in @('vice_life_wardrobe.inc', 'wardrobe_test.cpp')) {
+foreach ($name in @('vice_life_wardrobe.inc', 'wardrobe_test.cpp', 'editor_load_test.cpp',
+        'vice_life_random_outfit.inc', 'random_outfit_test.cpp',
+        'vice_life_fitting.inc', 'fitting_test.cpp',
+        'vice_life_load_card.inc', 'vice_life_clothes.inc', 'Set-ViceLifeEditorFlow.ps1', 'Set-ViceLifeEditorStyle.ps1',
+        'Set-ViceLifeThumbnails.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wardrobe\$name") -Destination $tools
+    if ($name.EndsWith('.inc')) {
+        Copy-Item -LiteralPath (Join-Path $tools $name) -Destination $src
+    }
 }
-Copy-Item -LiteralPath (Join-Path $tools 'vice_life_wardrobe.inc') -Destination $src
 
 # Only the complete Surprise routine gets additional time to settle. Keep
 # the original interruption, owner, validity, preview and undo checks.
 $code = [IO.File]::ReadAllText($creator)
 function Update-WardrobeAnchor([string]$Old, [string]$New) {
+    # The ZIP uses LF and a Windows checkout of these scripts may use CRLF.
+    $Old = $Old.Replace("`r`n", "`n")
+    $New = $New.Replace("`r`n", "`n")
     if (!$script:code.Contains($Old) -or $script:code.IndexOf($Old) -ne $script:code.LastIndexOf($Old)) {
         throw "Expected one upstream anchor for $Old."
     }
@@ -159,6 +168,11 @@ Update-WardrobeAnchor '    if (g_wd_copy.ask(want, &why)) {' @'
 '@
 $code = "namespace vv_wardrobe { void order_retry(std::vector<Item>&, const std::vector<Item>&); }`n" + $code
 [IO.File]::WriteAllText($wear, $code, [Text.UTF8Encoding]::new($false))
+. (Join-Path $tools 'Set-ViceLifeEditorStyle.ps1')
+Set-ViceLifeEditorStyle -SourceRoot $src
+. (Join-Path $tools 'Set-ViceLifeEditorFlow.ps1')
+. (Join-Path $tools 'Set-ViceLifeThumbnails.ps1')
+Set-ViceLifeThumbnails -SourceDirectory $src
 Write-Host "Prepared Modmee 0.31.21, VISE 0.5.2 headers, original notices and tests in $source"
 if ($PrepareOnly) { return }
 
@@ -212,6 +226,12 @@ function Invoke-WardrobeCompiler([string]$Command) {
 }
 $cl = 'cl.exe /nologo /std:c++20 /utf-8 /W3 /MT /I..\source\modmee\source\src'
 Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\wardrobe_test.cpp /Fe:wardrobe_test.exe && .\wardrobe_test.exe"
+Assert-WardrobeIdle
+Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\editor_load_test.cpp /Fe:editor_load_test.exe && .\editor_load_test.exe"
+Assert-WardrobeIdle
+Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\random_outfit_test.cpp /Fe:random_outfit_test.exe && .\random_outfit_test.exe"
+Assert-WardrobeIdle
+Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\fitting_test.cpp /Fe:fitting_test.exe && .\fitting_test.exe"
 Assert-WardrobeIdle
 # Same sources, defines, exception model and runtime as Modmee's CMake core target.
 Invoke-WardrobeCompiler "$cl /O2 /EHa /bigobj /DNDEBUG /DLOOK_ONLY /D_CRT_SECURE_NO_WARNINGS /I..\source\VISE\sdk\include /LD ..\source\modmee\source\src\plugin.cpp ..\source\modmee\source\src\thumbcap.cpp /Fe:modmee_core.dll /link /MACHINE:X64"

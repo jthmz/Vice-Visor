@@ -18,10 +18,167 @@ internal static class HomeTests
         return null;
     }
 
+    private static void CheckStoryPlay(string dir,string[] args)
+    {
+        var s=new Home.Status { Preview=new Version(0,7,3) };
+        foreach(string receipt in new[]{"No signed receipt","Local files differ from 0.3.1","Local story build changed"}) {
+            s.SetReceipt(receipt);
+            Check(!s.LocalStory && !s.SignedUpdates && s.UsePreview,"only an exact enrolled pair enables local story Play");
+        }
+        s.SetReceipt("Local story build");
+        Check(s.LocalStory && s.SignedUpdates && !s.HasPreview && !s.UsePreview && s.StoryLife,
+            "regular Play includes Life and replaces the duplicate preview");
+        s.StudioBroken=true;
+        Check(!s.StoryLife && s.LifeAction=="Check Studio","local story keeps Studio repair separate");
+        s.StudioBroken=false;
+        s.StudioRecovery=true;
+        Check(!s.StoryLife && s.LifeAction=="Recover Studio","local story keeps Studio recovery separate");
+        s.StudioRecovery=false;
+        foreach(bool hasStudio in new[]{false,true})
+        {
+            s.Studio=hasStudio;
+            s.Paused=hasStudio;
+            using(var form=new Home(dir,s) { ShowInTaskbar=false,Opacity=0 })
+            {
+                form.Show();
+                var play=(Button)form.AcceptButton;
+                Check(play.Enabled && play.Text=="Play Vice Visor" && play.AccessibleName.Contains("LOCAL STORY") &&
+                    play.AccessibleDescription.Contains("hold Menu or Options") && play.AccessibleDescription.Contains("F10"),
+                    "local story Play names both shortcuts");
+                Check(s.StoryLabel==(s.Paused ? "LOCAL STORY   /   PAUSED" : "LOCAL STORY   /   AUTO UPDATE") &&
+                    play.AccessibleDescription.Contains(s.Paused ? "Automatic updates paused" : "signed game updates"),
+                    "visible and accessible update status agree");
+                Check(VisibleTile(form,"Local preview  ·  0.7.3  ·  Story saves")==null &&
+                    VisibleTile(form,"Play Life preview")==null && VisibleTile(form,"Open Updates")==null,
+                    "enrolled story Play never offers a redundant preview");
+                Tile studio=VisibleTile(form,"Start Vice Life");
+                Check((studio!=null)==hasStudio && (!hasStudio || studio.AccessibleDescription.Contains("separate story saves")),
+                    "only the separate Studio installation gets a second play button");
+                Check(VisibleTile(form,"Vice Life").AccessibleDescription.Contains(hasStudio ? "Studio quick guide" : "Play Vice Visor"),
+                    "Life guide follows the installed build");
+                if(args.Length!=0)
+                using(var image=new Bitmap(form.Width,form.Height))
+                {
+                    form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                    using(var client=image.Clone(new Rectangle(form.PointToScreen(Point.Empty).X-form.Left,
+                        form.PointToScreen(Point.Empty).Y-form.Top,Home.W,Home.H),image.PixelFormat))
+                        client.Save(Path.Combine(args[0],hasStudio ? "home-local-studio.png" : "home-local-story.png"));
+                }
+            }
+            using(var guide=new Handbook(true,hasStudio,false,true,true) { Opacity=0 })
+            {
+                guide.Show();
+                Check(VisibleTile(guide,"Play preview")==null && guide.AccessibleDescription.Contains("local story build") &&
+                    guide.AccessibleDescription.Contains("hold Menu or Options for 0.6 seconds"),"local controller shortcut on regular Play");
+                guide.LifePage();
+                Check((VisibleTile(guide,"Play studio")!=null)==hasStudio &&
+                    guide.AccessibleDescription.Contains(hasStudio ? "Studio uses a separate save" : "Choose Play Vice Visor"),
+                    "Life guide keeps the two save locations distinct");
+            }
+        }
+        s.Studio=true;
+        s.StoryWardrobe=true;
+        using(var form=new Home(dir,s) { ShowInTaskbar=false,Opacity=0 })
+        using(var guide=new Handbook(false,true,false,false,true,true) { Opacity=0 })
+        {
+            form.Show();
+            guide.Show();
+            guide.LifePage();
+            Check(((Button)form.AcceptButton).AccessibleDescription.Contains("Change clothes") &&
+                VisibleTile(form,"Vice Life").AccessibleDescription.Contains("Change clothes") &&
+                guide.AccessibleDescription.Contains("regular save") && guide.AccessibleDescription.Contains("Change clothes") &&
+                guide.AccessibleDescription.Contains("Studio uses a separate save"),"direct clothes path beside separate Studio");
+        }
+        s.StoryWardrobe=false;
+        s.Studio=s.Paused=false;
+        s.SetReceipt("Verified stable 0.3.1");
+        Check(!s.LocalStory && s.UsePreview && s.StoryLabel=="STABLE  0.3.1   /   AUTO UPDATE",
+            "returning to stable brings preview back");
+    }
+
     private static string Digest(string path)
     {
         using(var hash=System.Security.Cryptography.SHA256.Create())
             return BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-","");
+    }
+
+    private static void CheckShortcutVisibility(string dir)
+    {
+        string root=Directory.CreateDirectory(Path.Combine(dir,Guid.NewGuid().ToString("N"))).FullName;
+        string marker=Path.Combine(root,"hide-mods-shortcut");
+        var sample=new Home.Status { HasMods=true };
+        using(var first=new Home(root,sample) { ShowInTaskbar=false,Opacity=0 }) {
+            first.Show();
+            Check(VisibleTile(first,"Hide mods")!=null && VisibleTile(first,"Mods Manager")!=null,
+                "show the installed manager by default");
+            first.ToggleModsShortcut();
+            Check(File.Exists(marker) && VisibleTile(first,"Mods Manager")==null,"hide only the manager shortcut");
+        }
+        using(var reopened=new Home(root,sample) { ShowInTaskbar=false,Opacity=0 }) {
+            reopened.Show();
+            Check(VisibleTile(reopened,"Show mods")!=null && VisibleTile(reopened,"Mods Manager")==null,
+                "shortcut choice survives a fresh dashboard");
+            var garage=VisibleTile(reopened,"Garage");
+            var pad=VisibleTile(reopened,"Controller");
+            var dual=VisibleTile(reopened,"Dual GPU");
+            Check(garage.Left==24 && garage.Right<pad.Left && pad.Right<dual.Left && dual.Right==Home.W-24,
+                "visible shortcuts fill the row without overlap");
+            Check(VisibleTile(reopened,"Vice Life")!=null && VisibleTile(reopened,"Updates")!=null,
+                "other tools stay available");
+            reopened.ToggleModsShortcut();
+            Check(!File.Exists(marker) && VisibleTile(reopened,"Mods Manager").Enabled &&
+                garage.Left==275 && pad.Left==526 && dual.Left==777,"restore the four-card layout");
+        }
+    }
+
+    private static void CheckVerifiedStory(string dir)
+    {
+        var s=new Home.Status { Preview=new Version(0,7,3) };
+        foreach(string version in new[]{"0.4.0","0.10.0","1.0.0"}) {
+            s.SetReceipt("Verified stable "+version);
+            Check(s.StableStory && s.StoryTools && s.StoryLife && !s.LocalStory &&
+                !s.HasPreview && !s.UsePreview && s.SignedUpdates &&
+                s.StoryLabel=="STABLE  "+version+"   /   AUTO UPDATE",
+                "verified story tools keep the signed label without a local pin");
+        }
+        s.SetReceipt("Verified stable 0.4.0");
+        s.Paused=true;
+        using(var form=new Home(dir,s) { ShowInTaskbar=false,Opacity=0 })
+        using(var guide=new Handbook(true,hasPreview:true,stableStory:s.StableStory) { Opacity=0 })
+        {
+            form.Show();
+            var play=(Button)form.AcceptButton;
+            Check(play.AccessibleName.Contains("STABLE  0.4.0") && play.AccessibleDescription.Contains("hold Menu or Options") &&
+                play.AccessibleDescription.Contains("Automatic updates paused") && !play.AccessibleDescription.Contains("Change clothes"),
+                "pausing updates retains controller support without promising the optional wardrobe");
+            Check(VisibleTile(form,"Play Life preview")==null && VisibleTile(form,"Open Updates")==null &&
+                VisibleTile(form,"Vice Life").AccessibleDescription.Contains("Play Vice Visor") &&
+                VisibleTile(form,"Dual GPU").AccessibleDescription.Contains("Story mode"),
+                "stable Play owns Life and Dual GPU instead of the old preview");
+            guide.Show();
+            Check(VisibleTile(guide,"Play preview")==null && guide.AccessibleDescription.Contains("hold Menu or Options") &&
+                !guide.AccessibleDescription.Contains("local story build"),"stable controller instructions");
+            guide.LifePage();
+            Check(guide.AccessibleDescription.Contains("Choose Play Vice Visor"),"stable Life guide");
+        }
+        s.Studio=true;
+        Check(!s.StoryLife && !s.HasPreview && s.LifeAction=="Start Vice Life","Studio remains separate");
+        s.DedicatedLife=true;
+        Check(s.StudioAction=="--life" && s.LifeAction=="Play Vice Life","dedicated Life retains its own launch");
+        s.Studio=false;
+        s.StudioBroken=true;
+        Check(!s.StoryLife && s.LifeAction=="Check Vice Life","no redirection of broken Life to Story saves");
+        s.StudioBroken=s.DedicatedLife=s.Paused=false;
+        foreach(string receipt in new[]{"Verified stable 0.3.1","Verified stable 0.3.99"}) {
+            s.SetReceipt(receipt);
+            Check(s.SignedUpdates && !s.StoryTools && !s.StoryLife && s.UsePreview,"legacy stable keeps preview access");
+        }
+        foreach(string receipt in new[]{"Local files differ from 0.4.0","Verified stable 0.4","Verified stable 0.4.0.0",
+            "Verified stable 0.4.0-preview","Verified stable 0.04.0","No signed receipt"}) {
+            s.SetReceipt("Verified stable 0.4.0");
+            s.SetReceipt(receipt);
+            Check(!s.StoryTools && !s.SignedUpdates && s.UsePreview,"invalid receipt clears stable controls");
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
@@ -45,11 +202,15 @@ internal static class HomeTests
             };
             var env=plan.EnvironmentVariables;
             env["VICE_VISOR_STUDIO"]="inherited";
+            env["VICE_VISOR_LIFE_STORY"]="inherited";
+            env["VICE_VISOR_STORY_EDITOR"]="inherited";
             env["LARP_MODS_DIR"]="other-mods";
             env["LARP_NO_MODS"]="1";
             env["VISE_XINPUT_NO_BOOTSTRAP"]="1";
             env["LARP_MNK_BINDINGS"]="normal-bindings";
             StudioRuntime.Configure(plan,regular,isolated);
+            Check(env["VICE_VISOR_LIFE_STORY"]==null,"dedicated Life cannot leak into regular Play or Studio");
+            Check(env["VICE_VISOR_STORY_EDITOR"]==null,"no inherited story editor in Studio or plain Play");
             if(isolated)
                 Check(env["VICE_VISOR_STUDIO"]=="1" && env["LARP_MODS_DIR"]==null &&
                     env["LARP_NO_MODS"]==null && env["VISE_XINPUT_NO_BOOTSTRAP"]==null &&
@@ -61,6 +222,60 @@ internal static class HomeTests
                     env["LARP_NO_MODS"]=="1" && env["VISE_XINPUT_NO_BOOTSTRAP"]=="1" && env["LARP_DATA_DIR"]==regular &&
                     env["LARP_MNK_BINDINGS"]=="normal-bindings","normal and preview preserve existing overrides");
         }
+        var solo=new Home.Status { Studio=true,DedicatedLife=true,Release="LOCAL STORY" };
+        Check(solo.LifeAction=="Play Vice Life" && solo.StudioAction=="--life" && solo.StudioFolder=="studio-life",
+              "new resident uses the dedicated launch action");
+        solo.StoryWardrobe=true;
+        using(var form=new Home(dir,solo) { ShowInTaskbar=false,Opacity=0 })
+        using(var book=new Handbook(false,true,false,false,true,true,true) { ShowInTaskbar=false,Opacity=0 })
+        {
+            form.Show();
+            Check(VisibleTile(form,"Play Vice Visor")!=null && VisibleTile(form,"Play Vice Life")!=null &&
+                VisibleTile(form,"Start Vice Life")==null,"two distinct play destinations with a dedicated profile");
+            book.Show();
+            book.LifePage();
+            Check(book.AccessibleDescription.Contains("3D appearance") && VisibleTile(book,"Play Vice Life")!=null &&
+                VisibleTile(book,"Play studio")==null,"the Life guide uses its own onboarding and action");
+            if(args.Length!=0)
+            foreach(Form window in new Form[]{form,book})
+            using(var image=new Bitmap(window.Width,window.Height))
+            {
+                window.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                var origin=window.PointToScreen(Point.Empty);
+                using(var client=image.Clone(new Rectangle(origin.X-window.Left,origin.Y-window.Top,
+                    window.ClientSize.Width,window.ClientSize.Height),image.PixelFormat))
+                    client.Save(Path.Combine(args[0],window==form ? "home-life.png" : "guide-life.png"));
+            }
+        }
+        solo.Resident.Started=true;
+        Check(solo.LifeAction=="Continue Vice Life","Life recognizes its returning resident");
+        solo.Studio=false; solo.StudioBroken=true;
+        Check(!solo.UsePreview && !solo.StoryLife && solo.LifeAction=="Check Vice Life","no fallback to the main save");
+        var dedicated=new System.Diagnostics.ProcessStartInfo { WorkingDirectory=Path.Combine(home,solo.StudioFolder),UseShellExecute=false };
+        dedicated.EnvironmentVariables["VICE_VISOR_STORY_EDITOR"]="1";
+        StudioRuntime.Configure(dedicated,regular,true,false,true);
+        var child=dedicated.EnvironmentVariables;
+        Check(child["VICE_VISOR_LIFE_STORY"]=="1" && child["VICE_VISOR_STUDIO"]=="1" && child["VICE_VISOR_STORY_EDITOR"]==null &&
+              child["LARP_DATA_DIR"]==Path.Combine(home,"studio-life","data") &&
+              child["LARP_CACHE_DIR"]==Path.Combine(home,"studio-life","cache") &&
+              child["LARP_MNK_BINDINGS"]==Path.Combine(home,"studio-life","bindings.ini"),"Life launches independently");
+        try { StudioRuntime.Configure(dedicated,regular,false,false,true); throw new Exception("Life uses story folder"); }
+        catch(InvalidDataException) {}
+        var storyPlan=new System.Diagnostics.ProcessStartInfo { WorkingDirectory=regular, UseShellExecute=false };
+        var story=storyPlan.EnvironmentVariables;
+        story["LARP_MODS_DIR"]="mandy-folder";
+        story["LARP_NO_MODS"]="1";
+        story["LARP_DATA_DIR"]=Path.Combine(studio,"data");
+        story["LARP_MNK_BINDINGS"]="regular-bindings";
+        story["VICE_VISOR_STUDIO"]="1";
+        story["VISE_XINPUT_NO_BOOTSTRAP"]="1";
+        StudioRuntime.Configure(storyPlan,regular,false,true);
+        Check(story["VICE_VISOR_STORY_EDITOR"]=="1" && story["VICE_VISOR_STUDIO"]==null &&
+            story["LARP_DATA_DIR"]==regular && story["LARP_MNK_BINDINGS"]=="regular-bindings" &&
+            story["LARP_MODS_DIR"]==null && story["LARP_NO_MODS"]==null && story["VISE_XINPUT_NO_BOOTSTRAP"]==null,
+            "regular wardrobe keeps story data and bindings and excludes inherited mods");
+        try { StudioRuntime.Configure(storyPlan,regular,true,true); throw new Exception("mixed editor profiles"); }
+        catch(InvalidDataException) {}
         Check(!Directory.Exists(home),"configuring child environments creates no user files");
         foreach(string name in new[]{"vodka.exe",@"mods\ViceVisor.asi",@"mods\ViceHook.dll",
             "vise.ini",@"profiles\1.0.2.1.json",@"profiles\natives.1.0.2.1.json",
@@ -72,6 +287,25 @@ internal static class HomeTests
         }
         string settings=Path.Combine(studio,@"data\7952987A\settings.ini");
         string hash=Digest(Path.Combine(studio,"vodka.exe"));
+        Check(!StudioRuntime.ValidateStory(studio),"editor files alone cannot enable regular wardrobe");
+        string marker=Path.Combine(studio,StudioRuntime.WardrobeMarker);
+        foreach(string invalid in new[]{"","regular-v1","regular-v1\nshort","elsewhere\n"+hash,
+            "regular-v1\n"+hash+"\nextra","regular-v1\n"+new string('A',120)}) {
+            File.WriteAllText(marker,invalid);
+            try { StudioRuntime.StoryCore(studio); throw new Exception("accepted invalid story marker"); }
+            catch(InvalidDataException) {}
+        }
+        File.WriteAllLines(marker,new[]{"life-v1",hash});
+        Check(StudioRuntime.EditorRegistration(studio,"life-v1")==hash,"separate Life editor registration");
+        try { StudioRuntime.StoryCore(studio); throw new Exception("accepted Life core on story save"); }
+        catch(InvalidDataException) {}
+        File.WriteAllLines(marker,new[]{"regular-v1",hash});
+        try { StudioRuntime.EditorRegistration(studio,"life-v1"); throw new Exception("accepted regular core on Life save"); }
+        catch(InvalidDataException) {}
+        Check(StudioRuntime.StoryCore(studio)==hash,"explicit wardrobe registration");
+        try { StudioRuntime.ValidateStory(studio); throw new Exception("accepted unverified native editor files"); }
+        catch(InvalidDataException) {}
+        File.Delete(marker);
         File.WriteAllLines(Path.Combine(studio,"engine-version.txt"),new[]{"0.7.3",hash,hash});
         Check(!StudioRuntime.Available(studio) && !File.Exists(settings),"never fall back to regular settings");
         Directory.CreateDirectory(Path.GetDirectoryName(settings));
@@ -108,10 +342,31 @@ internal static class HomeTests
         foreach(bool playing in new[]{true,false})
         using(var guide=new Handbook(false,true,playing) { Opacity=0 })
         {
+            int toggles=0;
+            guide.UpdateControl(false,false,false,delegate(bool enable) {
+                Check(enable==(toggles!=1),"Studio update toggle direction");
+                toggles++;
+            });
             guide.Show();
             Check(VisibleTile(guide,"Play studio")==null,"Studio launch only on Vice Life");
+            Check(VisibleTile(guide,"Enable updates")==null,"Studio controls only on Vice Life");
             guide.LifePage();
             Tile action=VisibleTile(guide,"Play studio");
+            Tile toggle=VisibleTile(guide,"Enable updates");
+            Check(toggle!=null && toggle.Enabled!=playing && toggle.TabStop &&
+                guide.ClientRectangle.Contains(toggle.Bounds),"Studio update control access");
+            toggle.PerformClick();
+            if(!playing) {
+                Check(toggle.Text=="Pause updates","Studio enrolled");
+                toggle.PerformClick();
+                Check(toggle.Text=="Resume updates","Studio paused");
+                toggle.PerformClick();
+                Check(toggle.Text=="Pause updates","Studio resumed");
+            }
+            Check(toggles==(playing ? 0 : 3),"no Studio changes during play");
+            guide.Page(true);
+            Check(!toggle.Visible,"hide Studio controls when switching tabs");
+            guide.LifePage();
             Check(action!=null && action.Enabled!=playing && action.TabStop &&
                 action.AccessibleName.Contains("separate save") && guide.AccessibleDescription.Contains("F5") &&
                 guide.AccessibleDescription.Contains("F10"),"Studio launch status, keys and separate saves");
@@ -218,12 +473,50 @@ internal static class HomeTests
         }
     }
 
+    private static void CheckLifeRecords(string studio,string record,string stats)
+    {
+        string original=stats+"-\n-\n-\n-\n";
+        string legacy="VV-LIFE-1 0\nLucia\n"+original+"Jason\n"+original+"Mandy\n"+original;
+        File.WriteAllText(record,legacy);
+        var old=LifeSummary.Read(studio);
+        Check(old.Started && !old.Unknown && old.Name=="LUCIA" && File.ReadAllText(record)==legacy,
+            "original Life records have no outfit, gigs or doorways");
+
+        string points="-\n-\n-\n-\n-\n-\n-\n";
+        string book="VV-LIFE-3 2\nAlex\n"+stats+"0\n2 3 -\n"+points+
+            "Sam\n"+stats+"1\n1 0 market -12.75 9 1\n"+points+
+            "Jordan\n"+stats.Replace("1450 1 ","300 4 ")+"9\n0 0 race 0 35 8\n"+points;
+        File.WriteAllText(record,book);
+        var current=LifeSummary.Read(studio);
+        var status=new Home.Status { Studio=true,DedicatedLife=true,Resident=current };
+        Check(current.Started && !current.Unknown && current.Name=="JORDAN" && current.Cash==300 &&
+            current.Day==4 && status.LifeAction=="Continue Vice Life" && File.ReadAllText(record)==book,
+            "completed, market and race records keep Continue on the selected resident without rewriting the save");
+
+        foreach(string invalid in new[]{
+            "0 0 race NaN 35 8","0 0 race 0 35","0 0 market 0 35 100001","0 0 chase 0 35 8",
+            "0 0 - 0","100000000 0 -","0 -1 -","0 0","0 0 race 0 35 8 9"
+        }) {
+            File.WriteAllText(record,book.Replace("0 0 race 0 35 8",invalid));
+            Check(LifeSummary.Read(studio).Unknown,"reject invalid gig record "+invalid);
+        }
+        File.WriteAllText(record,book.Replace("market -12.75 9 1\n-","market -12.75 9 1\n0 0 0"));
+        Check(LifeSummary.Read(studio).Unknown,"a shift cannot overlap a gig even for another resident");
+        File.WriteAllText(record,book.Replace("2 3 -\n",""));
+        Check(LifeSummary.Read(studio).Unknown,"each resident needs a gig record in version 3");
+        File.WriteAllText(record,book.Replace("VV-LIFE-3","VV-LIFE-4"));
+        Check(LifeSummary.Read(studio).Unknown,"reject unknown Life versions");
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string dir=AppDomain.CurrentDomain.BaseDirectory;
+        CheckStoryPlay(dir,args);
+        CheckVerifiedStory(dir);
+        CheckShortcutVisibility(dir);
         var sample=new Home.Status { Total=64,Available=42.4,HasMods=true,HasLogs=true };
         string config=Path.Combine(dir,Guid.NewGuid().ToString("N")+".ini");
         sample.ReadSettings(config);
@@ -243,7 +536,9 @@ internal static class HomeTests
         string studio=Directory.CreateDirectory(Path.Combine(dir,Guid.NewGuid().ToString("N"))).FullName;
         string record=Path.Combine(Directory.CreateDirectory(Path.Combine(studio,@"data\7952987A\ram-assist")).FullName,"vice-life.txt");
         Check(!LifeSummary.Read(studio).Started && !LifeSummary.Read(studio).Unknown,"new resident");
-        string fields="1 0 3 2 1 2 2 0 0 1 0 1450 1 100 90 65 0 0 0 0 0 0 0 0\n0\n-\n-\n-\n-\n-\n-\n-\n";
+        string stats="1 0 3 2 1 2 2 0 0 1 0 1450 1 100 90 65 0 0 0 0 0 0 0 0\n";
+        CheckLifeRecords(studio,record,stats);
+        string fields=stats+"0\n-\n-\n-\n-\n-\n-\n-\n";
         string book="VV-LIFE-2 1\nLucia\n"+fields+"Joe Wilkes\n"+fields+"Mandy\n"+fields;
         File.WriteAllText(record,book);
         LifeSummary summary=LifeSummary.Read(studio);
@@ -260,7 +555,9 @@ internal static class HomeTests
             sample.StudioBroken=i==5;
             sample.Resident=i==4 ? summary : new LifeSummary();
             sample.Release="STABLE  0.3.1";
-            sample.Launcher="1.1.0";
+            sample.Launcher="1.2.0";
+            sample.StudioAuto=i==4 || i==6;
+            sample.StudioPaused=i==6;
             sample.Preview=i==0 || i==6 ? null : new Version(0,7,3);
             sample.HasMods=i==0 || sample.Studio;
             if(i==0) sample.Ram="Auto";
@@ -274,6 +571,8 @@ internal static class HomeTests
                 form.DrawToBitmap(image,new Rectangle(0,0,image.Width,image.Height));
                 var play=(Button)form.AcceptButton;
                 Check(play.Enabled!=sample.Playing,"Play must respect an active game");
+                Check(play.AccessibleDescription.Contains("F10") && !play.AccessibleDescription.Contains("hold Menu"),
+                    "stable 0.3.1 opens with F10");
                 var preview=VisibleTile(form,"Local preview  ·  0.7.3  ·  Story saves");
                 Check((preview!=null)==(sample.Preview!=null && !sample.UsePreview),"no duplicate play actions");
                 if(preview!=null)
@@ -323,7 +622,32 @@ internal static class HomeTests
                         i==3 ? "home-studio.png" : i==4 ? "home-resume.png" :
                         i==5 ? "home-repair.png" : i==6 ? "home-only-studio.png" : "home-preview.png"));
                 }
+                if(i==1) {
+                    form.ResumeAfterExit(new Home.Status { Playing=true });
+                    Check(!play.Enabled && !lifeAction.Enabled,"another active game keeps Play disabled");
+                    form.ResumeAfterExit(new Home.Status { Playing=false,Studio=true });
+                    Check(play.Enabled && play.Text=="Play Vice Visor" && lifeAction.Enabled,
+                        "Play unlocks after a delayed shutdown without refocusing the dashboard");
+                }
             }
+        }
+        foreach(bool playing in new[]{false,true})
+        using(var guide=new Handbook(true,true,playing,true) { Opacity=0 })
+        {
+            guide.Show();
+            Tile preview=VisibleTile(guide,"Play preview");
+            Check(preview!=null && preview.TabStop && preview.Enabled!=playing &&
+                  preview.AccessibleName.Contains("story saves") && VisibleTile(guide,"Play studio")==null,
+                  "Controller preview must respect the active game and name the right save");
+            Check(guide.AccessibleDescription.Contains("0.3.1 opens with F10") &&
+                  guide.AccessibleDescription.Contains("hold Menu or Options"),"controller shortcuts by build");
+            guide.LifePage();
+            Check(!preview.Visible && VisibleTile(guide,"Play studio")!=null,"keep Studio and story launches separate");
+            guide.Page(false);
+            Check(!preview.Visible && VisibleTile(guide,"Play studio")==null,"hide play buttons during garage tour");
+            guide.Page(true);
+            preview.PerformClick();
+            Check(guide.DialogResult==(playing ? DialogResult.None : DialogResult.Yes),"preview never requests Studio");
         }
         using(var guide=new Handbook(false) { Opacity=0 })
         {
@@ -367,6 +691,24 @@ internal static class HomeTests
                 "only regular Play marks the dashboard handoff");
         Check(Home.ChildPlan(Path.Combine(dir,"ViceVisor-Mods.exe")).EnvironmentVariables[resume]==inherited &&
             Environment.GetEnvironmentVariable(resume)==inherited,"no marker leaked to Mods Manager or the user's session");
+        using(var padGuide=new Handbook(true,false,false,false,true) { Opacity=0,ShowInTaskbar=false }) {
+            string sandbox=Path.Combine(dir,"test-pad");
+            Directory.CreateDirectory(sandbox);
+            var marker=Path.Combine(sandbox,"dualsense-effects-on");
+            padGuide.ControllerEffects(sandbox);
+            padGuide.Show();
+            VisibleTile(padGuide,"DualSense FX   Off").PerformClick();
+            Check(File.Exists(marker) && VisibleTile(padGuide,"DualSense FX   On").Selected,"explicit DualSense opt in");
+            padGuide.LifePage();
+            Check(VisibleTile(padGuide,"DualSense FX   On")==null,"only visible on controller tab");
+            padGuide.Page(true);
+            VisibleTile(padGuide,"DualSense FX   On").PerformClick();
+            Check(!File.Exists(marker),"DualSense opt out");
+            if(args.Length!=0) using(var image=new Bitmap(padGuide.Width,padGuide.Height)) {
+                padGuide.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                image.Save(Path.Combine(args[0],"dualsense.png"));
+            }
+        }
         CheckStudio(dir,args);
         CheckSourceChoice(dir);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.3.1"),"Install update","update-confirm",args);
@@ -386,18 +728,29 @@ internal static class HomeTests
         using(var window=new RuntimePanel(dir,rows) { ShowInTaskbar=false, Opacity=0 })
         {
             window.Show();
-            for(int i=0;i<3;i++)
+            for(int i=0;i<4;i++)
             {
                 if(i==1) VisibleTile(window,"Updates").PerformClick();
                 if(i==2) {
+                    Check(VisibleTile(window,"Advanced")!=null && VisibleTile(window,"Play Vice Visor")!=null,
+                        "normal updates do not require a compiler");
+                    VisibleTile(window,"Advanced").PerformClick();
+                    Check(VisibleTile(window,"Hide advanced")!=null && !VisibleTile(window,"Build").Enabled,
+                        "advanced tools require a source selection");
                     window.Log("Downloaded Vice Visor main at a12f892.");
                     window.SelectSource(new SourceChoice { Folder=@"C:\Preview\sources\a12f892",Commit="a12f892",
                         Engine=new Version(0,7,3) });
                 }
-                Check((VisibleTile(window,"Check for updates")!=null)==(i!=0),"update action visibility");
+                if(i==3) {
+                    VisibleTile(window,"LarpCity").PerformClick();
+                    foreach(string name in LarpCity.Vendors) Check(VisibleTile(window,name)!=null,"GPU choices are available");
+                    Check(VisibleTile(window,"Play Series X")==null && VisibleTile(window,"Play Vice Visor")==null,
+                        "uninstalled community edition cannot accidentally launch either game");
+                }
+                Check((VisibleTile(window,"Check for updates")!=null)==(i==1 || i==2),"update action visibility");
                 foreach(string text in new[]{"Update source","Choose folder","Build","Open builds"})
-                    Check((VisibleTile(window,text)!=null)==(i!=0),"build action visibility "+text);
-                if(i>0) Check(VisibleTile(window,"Build").Enabled==(i==2),"build needs a selected source");
+                    Check((VisibleTile(window,text)!=null)==(i==2),"advanced build action visibility "+text);
+                if(i==2) Check(VisibleTile(window,"Build").Enabled,"build uses the selected source");
                 int visible=0;
                 foreach(Control a in window.Controls)
                 {
@@ -407,14 +760,14 @@ internal static class HomeTests
                     foreach(Control b in window.Controls)
                         Check(!b.Visible || a==b || !a.Bounds.IntersectsWith(b.Bounds),"runtime controls overlap");
                 }
-                Check(visible==(i==0 ? 7+catalog.Length : 8),"runtime page controls");
+                Check(visible==(i==0 ? 8+catalog.Length : i==1 ? 7 : i==2 ? 11 : 9),"runtime page controls");
                 if(args.Length==0) continue;
                 using(var image=new Bitmap(window.Width,window.Height))
                 {
                     window.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
                     using(var client=image.Clone(new Rectangle(window.PointToScreen(Point.Empty).X-window.Left,
                         window.PointToScreen(Point.Empty).Y-window.Top,window.ClientSize.Width,window.ClientSize.Height),image.PixelFormat))
-                        client.Save(Path.Combine(args[0],i==0 ? "runtime.png" : i==1 ? "builds.png" : "advanced.png"));
+                        client.Save(Path.Combine(args[0],i==0 ? "runtime.png" : i==1 ? "builds.png" : i==2 ? "advanced.png" : "larpcity.png"));
                 }
             }
             VisibleTile(window,"Runtime files").PerformClick();

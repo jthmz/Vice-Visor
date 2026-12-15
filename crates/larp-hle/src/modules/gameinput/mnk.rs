@@ -179,7 +179,7 @@ pub(crate) fn note_button(message: u32, wparam: usize) -> bool {
     let Some((vk, held)) = button_message(message, wparam) else {
         return false;
     };
-    if held && (MENU_OPEN.load(Relaxed) || larp_gpu::pipeline::holding_input()) {
+    if held && (menu_open() || larp_gpu::pipeline::holding_input()) {
         // The menu or hold may end before the next poll sees this press.
         SWALLOWED.fetch_or(1 << vk, Relaxed);
         return true;
@@ -281,7 +281,7 @@ fn wheel() -> MutexGuard<'static, Wheel> {
 /// A `WM_MOUSEWHEEL` delta from the window procedure: counted while mouse
 /// and keyboard is on, the window has the focus and F10 is closed.
 pub(crate) fn wheel_scroll(hwnd: HWND, delta: i32) {
-    if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
+    if enabled() && !menu_open() && unsafe { wm::GetForegroundWindow() } == hwnd {
         wheel().scroll(delta);
         crate::native_actions::note_wheel(delta);
     }
@@ -291,7 +291,7 @@ pub(crate) fn wheel_scroll(hwnd: HWND, delta: i32) {
 /// latching with live `GetAsyncKeyState` while respecting `SWALLOWED`, a click
 /// that brought the window to the front (`FOCUS_CLICK`) and UI focus).
 pub(crate) fn mouse_button_held(vk: u8, presses: u32) -> bool {
-    if !is_mouse_button(vk) || MENU_OPEN.load(Relaxed) || crate::mouselook::ui_mode() != UiMode::None {
+    if !is_mouse_button(vk) || menu_open() || crate::mouselook::ui_mode() != UiMode::None {
         return false;
     }
     if larp_gpu::pipeline::holding_input() || ignored_buttons() & (1 << vk) != 0 {
@@ -310,7 +310,7 @@ pub(crate) fn user_unlocked() -> bool {
 }
 
 pub(crate) fn menu_open() -> bool {
-    MENU_OPEN.load(Acquire)
+    MENU_OPEN.load(Acquire) || super::fitting::active()
 }
 
 /// The native look's settings (`crate::mouselook`): `NativeAim` (1, or 0
@@ -1829,7 +1829,7 @@ pub(crate) fn reset_defaults() -> Result<PathBuf, String> {
 /// and the cursor held at the window's centre for the look.
 pub(crate) fn hides_cursor() -> bool {
     enabled()
-        && !MENU_OPEN.load(Relaxed)
+        && !menu_open()
         && !USER_UNLOCKED.load(Relaxed)
         && (crate::mouselook::captured() || mouse().centered)
 }
@@ -2403,6 +2403,13 @@ pub(super) struct Sample {
     pub retain_taps: bool,
 }
 
+fn physical_mouse_buttons() -> u32 {
+    [1u8, 2, 4, 5, 6].into_iter()
+        // SAFETY: plain Win32 query for the mouse button's current state.
+        .filter(|vk| unsafe { GetAsyncKeyState((*vk).into()) } < 0)
+        .fold(0u32, |v, vk| v | 1 << vk)
+}
+
 /// The pad mouse and keyboard make now, `keys` the keyboard's held keys as
 /// the poll has them; `None` while off.
 pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
@@ -2413,7 +2420,12 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let hwnd = unsafe { wm::GetForegroundWindow() };
     let mut pid = 0;
     unsafe { wm::GetWindowThreadProcessId(hwnd, &mut pid) };
-    if MENU_OPEN.load(Relaxed) || hwnd.is_null() || pid != std::process::id() {
+    if menu_open() || hwnd.is_null() || pid != std::process::id() {
+        // The editor owns its own window, so an initiating mouse-down may
+        // never pass through this window's note_button. Respect mouse binds.
+        if super::fitting::active() && pid == std::process::id() {
+            SWALLOWED.fetch_or(physical_mouse_buttons(), Relaxed);
+        }
         crate::mouselook::set_captured(hwnd, false);
         crate::mouselook::set_right_stick_override(false);
         crate::mouselook::set_stick_routed(false);
@@ -2428,11 +2440,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     }
     m.sync_window(hwnd as usize, &LATCHED, taps);
     // The mouse buttons held now, a bit per virtual key.
-    // SAFETY: plain Win32 queries.
-    let physical = [1u8, 2, 4, 5, 6]
-        .into_iter()
-        .filter(|vk| unsafe { GetAsyncKeyState((*vk).into()) } < 0)
-        .fold(0u32, |v, vk| v | 1 << vk);
+    let physical = physical_mouse_buttons();
     // On the title's menus and map the mouse is theirs (`menumouse`): its
     // buttons and wheel are not the bindings'. Back in the world, a button
     // still held from a menu's click does nothing until let go.
@@ -2869,7 +2877,7 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
         return Some(0);
     }
     crate::mouselook::window_message(hwnd, message, lparam);
-    if !MENU_OPEN.load(Relaxed)
+    if !menu_open()
         && matches!(
             message,
             wm::WM_LBUTTONDOWN
@@ -2900,9 +2908,9 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
     match message {
         wm::WM_KEYDOWN => {
             let is_repeat = (lparam & (1 << 30)) != 0;
-            if !is_repeat && !MENU_OPEN.load(Relaxed) {
+            if !is_repeat && !menu_open() {
                 match wparam {
-                    0x74 /* VK_F5 */ if !crate::settings::visor::studio_mode() => {
+                    0x74 /* VK_F5 */ if !crate::settings::visor::editor_active() => {
                         let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                         tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (F5)");
                     }

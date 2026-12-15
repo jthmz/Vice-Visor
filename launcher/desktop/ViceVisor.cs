@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Offline VODKA shortcut for Vice Visor")]
 [assembly: AssemblyProduct("Vice Visor")]
 [assembly: AssemblyCompany("Joe Martin")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
 
 internal static class ViceVisor
 {
@@ -35,10 +35,10 @@ internal static class ViceVisor
         if (!File.Exists(path)) throw new FileNotFoundException("Could not find " + path);
     }
 
-    private static ProcessStartInfo Plan(bool preview=false,bool studio=false)
+    private static ProcessStartInfo Plan(bool preview=false,bool studio=false,bool life=false)
     {
         string config = Path.Combine(Home,"config.json");
-        string dir=studio ? Path.Combine(DesktopHome,"studio") :
+        string dir=studio ? Path.Combine(DesktopHome,life ? "studio-life" : "studio") :
             preview ? Path.Combine(DesktopHome,"preview") : Runner;
         string exe=Path.Combine(dir,"vodka.exe");
         if(studio) ViceVisorMods.StudioRuntime.Validate(dir);
@@ -48,6 +48,26 @@ internal static class ViceVisor
         Require(exe);
         Require(Path.Combine(dir,@"mods\ViceHook.dll"));
         Require(Path.Combine(dir,@"mods\ViceVisor.asi"));
+        string game=GamePath();
+        var plan = new ProcessStartInfo(exe, "run \"" + game + "\" --execute");
+        plan.WorkingDirectory = dir;
+        plan.UseShellExecute = false;
+        plan.CreateNoWindow = true;
+        plan.RedirectStandardOutput = true;
+        plan.RedirectStandardError = true;
+        plan.EnvironmentVariables["LARP_GAME_DIR"] = Path.GetDirectoryName(game);
+        bool storyEditor=!preview && !studio && dir==PrivateRuntime &&
+            ViceVisorMods.StudioRuntime.ValidateStory(dir);
+        ViceVisorMods.StudioRuntime.Configure(plan,Data,studio,storyEditor,life);
+        if(File.Exists(Path.Combine(DesktopHome,"dualsense-effects-on")))
+            plan.EnvironmentVariables["VICE_VISOR_PAD_AUDIO"]="1";
+        return plan;
+    }
+
+    private static string GamePath()
+    {
+        string config=Path.Combine(Home,"config.json");
+        Require(config);
         Preferences settings = new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(config));
         if (settings==null || string.IsNullOrWhiteSpace(settings.GameExe))
             throw new InvalidDataException("Please set the game path in Americas Launcher.");
@@ -57,21 +77,15 @@ internal static class ViceVisor
         if (!String.Equals(Path.GetFileName(game), "game_scarlett_master.exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Please check the game path in Americas Launcher.");
         Require(game);
-        var plan = new ProcessStartInfo(exe, "run \"" + game + "\" --execute");
-        plan.WorkingDirectory = dir;
-        plan.UseShellExecute = false;
-        plan.CreateNoWindow = true;
-        plan.RedirectStandardOutput = true;
-        plan.RedirectStandardError = true;
-        plan.EnvironmentVariables["LARP_GAME_DIR"] = Path.GetDirectoryName(game);
-        ViceVisorMods.StudioRuntime.Configure(plan,Data,studio);
-        return plan;
+        return game;
     }
 
-    private static int Play(ProcessStartInfo plan)
+    private static int Play(ProcessStartInfo plan,bool city=false)
     {
-        Directory.CreateDirectory(Logs);
-        string path = Path.Combine(Logs,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".log");
+        string logFolder=city ? Path.Combine(plan.WorkingDirectory,"logs") : Logs;
+        string title=city ? "LarpCity" : "VODKA";
+        Directory.CreateDirectory(logFolder);
+        string path = Path.Combine(logFolder,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".log");
         using (var stream = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read))
         using (var log = new StreamWriter(stream))
         using (var game = new Process())
@@ -84,12 +98,12 @@ internal static class ViceVisor
             };
             game.OutputDataReceived+=writer;
             game.ErrorDataReceived+=writer;
-            if (!game.Start()) throw new InvalidOperationException("VODKA could not start.");
+            if (!game.Start()) throw new InvalidOperationException(title+" could not start.");
             game.BeginOutputReadLine();
             game.BeginErrorReadLine();
             game.WaitForExit();
             if (game.ExitCode!=0)
-                MessageBox.Show("VODKA exited with code "+game.ExitCode+".\n\nThe game log is at\n"+path,
+                MessageBox.Show(title+" exited with code "+game.ExitCode+".\n\nThe game log is at\n"+path,
                     "Vice Visor", MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return game.ExitCode;
         }
@@ -97,9 +111,7 @@ internal static class ViceVisor
 
     private static bool IsPlaying()
     {
-        var active=Process.GetProcessesByName("vodka");
-        foreach (var p in active) p.Dispose();
-        return active.Length!=0;
+        return ViceVisorMods.Home.Status.Running();
     }
 
     private static void Report(string message)
@@ -274,40 +286,79 @@ internal static class ViceVisor
             return FinishDashboardUpdate(action=="--finish-launcher-home",args[1]);
         if (args.Length==1 && (action=="--check-launcher" || action=="--update-launcher"))
             return RefreshDashboard(action=="--update-launcher");
+        bool city=action=="--larpcity" || action=="--larpcity-s" || action=="--check-larpcity";
         bool preview=action=="--preview" || action=="--check-preview";
-        bool studio=action=="--studio" || action=="--check-studio";
-        bool check=action=="--check" || action=="--check-preview" || action=="--check-studio";
-        bool maintenance=args.Length!=0 && action!="--home" && action!="--preview" && action!="--studio";
-        if (args.Length>1 || (maintenance && !check && action!="--update" &&
+        bool life=action=="--life" || action=="--check-life";
+        bool studio=life || action=="--studio" || action=="--check-studio";
+        bool studioSettings=action=="--enable-studio-updates" || action=="--pause-studio-updates";
+        bool studioCheck=action=="--check-studio-updates";
+        bool check=action=="--check-larpcity" || action=="--check-life" || action=="--check" || action=="--check-preview" || action=="--check-studio";
+        bool maintenance=(!city || check) && args.Length!=0 && action!="--home" && action!="--preview" && action!="--studio" && action!="--life";
+        if (args.Length>1 || (maintenance && !check && !studioSettings && !studioCheck && action!="--update" &&
             action!="--apply-pending" && action!="--rollback")) return 2;
         try {
             // The dashboard starts a separate launcher process for each game.
             if ((args.Length==0 || action=="--home") && StartDashboardUpdate(action=="--home")) return 0;
             if (action=="--home") return ViceVisorMods.Home.ShowDashboard(DesktopHome);
             if (check) {
-                var plan=Plan(preview,studio);
+                var plan=city ? ViceVisorMods.LarpCity.Plan(DesktopHome,GamePath(),false) : Plan(preview,studio,life);
                 Console.WriteLine(plan.FileName);
                 Console.WriteLine(plan.Arguments);
                 Console.WriteLine(plan.WorkingDirectory);
                 Console.WriteLine(plan.EnvironmentVariables["LARP_DATA_DIR"]);
                 Console.WriteLine(plan.EnvironmentVariables["LARP_GAME_DIR"]);
+                if(city) {
+                    Console.WriteLine("LarpCity "+ViceVisorMods.LarpCity.Version+" / separate saves and cache");
+                    return 0;
+                }
                 if(studio) {
                     Console.WriteLine(plan.EnvironmentVariables["LARP_MNK_BINDINGS"]);
-                    Console.WriteLine("Local studio / separate story saves");
-                } else Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
+                    Console.WriteLine(life ? "Vice Life / personal profile / separate saves" : "Local studio / separate story saves");
+                } else {
+                    if(plan.EnvironmentVariables["VICE_VISOR_STORY_EDITOR"]=="1")
+                        Console.WriteLine("Regular saves / Life > Change clothes");
+                    Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
+                }
                 return 0;
             }
             bool first;
             using (var guard=new Mutex(true,GameLock,out first)) {
                 if (!first || IsPlaying()) {
                     if (maintenance) { Report("Update deferred while VODKA is open."); return 3; }
-                    MessageBox.Show("VODKA is already running. Switch to the open game with Alt + Tab.",
+                    MessageBox.Show("A game is already running. Switch to the open game with Alt + Tab.",
                         "Vice Visor",MessageBoxButtons.OK,MessageBoxIcon.Information);
                     return 0;
                 }
-                // All channels use the same launch mutex. A local build
-                // cannot consume a signed release or change its receipt.
-                if (preview || studio) return Play(Plan(preview,studio));
+                if (city) return Play(ViceVisorMods.LarpCity.Plan(DesktopHome,GamePath(),action=="--larpcity-s"),true);
+                if (preview) return Play(Plan(true,false));
+                // The private Life runner has its own save root and is outside the Studio update channel.
+                if (life) return Play(Plan(false,true,true));
+                if (studio || studioSettings || studioCheck) {
+                    string folder=Path.Combine(DesktopHome,"studio");
+                    var channel=Updates.ForDesktop(folder,folder,IsPlaying);
+                    // Recovery must precede validation if the previous swap stopped
+                    // between files. Maintenance checks never repair or install.
+                    bool recovering=channel.StudioInterrupted;
+                    if (recovering && !studio)
+                        throw new InvalidDataException("Start Studio to recover its previous update first.");
+                    if (recovering) channel.RecoverStudio();
+                    ViceVisorMods.StudioRuntime.Validate(folder);
+                    if (studioCheck) { Console.WriteLine(channel.CheckStudio()); return 0; }
+                    if (studioSettings) {
+                        Report(channel.SetStudioUpdates(action=="--enable-studio-updates"));
+                        return 0;
+                    }
+                    try {
+                        // Give the player one launch of the recovered set before retrying.
+                        Report(recovering ? "Studio / Recovered the previous build." :
+                            "Studio / "+channel.RefreshStudio());
+                    } catch (Exception e) {
+                        Report("Studio update unavailable. "+e.GetBaseException().Message);
+                        if (channel.StudioInterrupted) throw;
+                    }
+                    if (IsPlaying()) return 3;
+                    return Play(Plan(false,true));
+                }
                 var updater=Updates.ForDesktop(Runner,DesktopHome,IsPlaying);
                 updater.Recover();
                 if (action=="--rollback") {

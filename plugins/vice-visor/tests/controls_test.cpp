@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -33,13 +34,20 @@ struct Scene {
     bool is_vehicle = true, allow_parts = true;
     int calls = 0, hour = -1, lights = -1;
     bool fixed = false, washed = false;
-    float body = 0, engine = 0, tank = 0;
+    float body = 0, engine = 0, tank = 0, speed = 0;
+    float throttle = 0, brake = 0;
     unsigned cleaned = 0;
     int count = 0;
     uint32_t part = 0;
     uint64_t model = 0;
     bool can_read_model = true;
     bool can_read_slots = true, can_read_rgb = true;
+    uint64_t now = 0;
+    unsigned waits = 0;
+    void (*on_wait)(unsigned) = nullptr;
+    uint32_t boost_slot = 0xCF237743;
+    uint32_t tire_slot = 0x85BE39BE, road_slot = 0x85BE39BE, preset_slot = 0x892F1B11, reject = 0;
+    std::vector<uint32_t> removed;
     int part_reads = 0, rgb_reads = 0;
     std::vector<uint32_t> installed;
     std::vector<std::string> logs;
@@ -60,7 +68,21 @@ struct Scene {
 } // namespace fake
 using fake::scene;
 
+namespace { Ped local_player() { return scene.player; } }
+void scriptWait(unsigned ms) {
+    ++scene.waits;
+    scene.now += ms ? ms : 16;
+    if (scene.on_wait) scene.on_wait(scene.waits);
+}
+namespace PAD {
+float GET_CONTROL_NORMAL(int index, uint32_t key) {
+    CHECK(index == 0 && (key == 0x5B9FD4E2u || key == 0x6E1F639Bu));
+    return key == 0x5B9FD4E2u ? scene.throttle : scene.brake;
+}
+}
+
 namespace ENTITY {
+float GET_ENTITY_SPEED(Entity e) { scene.check_car(e); return scene.speed; }
 int DOES_ENTITY_EXIST(Entity e) { ++scene.calls; return e.valid() && e != scene.deleted; }
 int IS_ENTITY_A_VEHICLE(Entity e) { ++scene.calls; return scene.is_vehicle && e.valid() && e != scene.deleted; }
 }
@@ -97,13 +119,20 @@ void SET_VEHICLE_CHEAT_POWER_INCREASE(Vehicle v, float rate) {
     scene.rates.push_back({v, rate});
 }
 }
+uint64_t GetTickCount64() { return scene.now; }
+bool removeVehiclePart(Vehicle v, uint32_t id) {
+    scene.check_car(v);
+    CHECK(id == 0x4F358237u || id == 0x587B20F4u); // Tread rollback or explicit Nitrous removal.
+    scene.removed.push_back(id);
+    return scene.allow_parts && scene.reject != id;
+}
 bool addVehiclePart(Vehicle v, uint32_t id) {
     if (v == scene.parked) CHECK(v.valid() && v != scene.deleted);
     else scene.check_car(v);
     CHECK(id != 0);
     scene.parts.push_back(id);
     scene.part = id;
-    return scene.allow_parts;
+    return scene.allow_parts && scene.reject != id;
 }
 int getVehicleParts(Vehicle v, uint32_t* out, int cap) {
     if (v == scene.parked) CHECK(v.valid() && v != scene.deleted);
@@ -138,6 +167,12 @@ template<class T> T invoke(uint64_t hash, uint32_t item) {
     case 0x1E999670: return 0x6111A819;
     case 0x1B03E709: return 0x0EE0D415;
     case 0xD129E425: return 0x805D8F10;
+    case 0x9FDFDD32: case 0x14D06071: case 0xA70104D4: case 100: return scene.tire_slot;
+    case 0x33BC8B03: return scene.road_slot;
+    case 0xDEF5D9C1: case 0x37E6CF97: case 0x9D8CC7A6: return scene.preset_slot;
+    case 0x4F358237: case 101: return 0x892F1B11;
+    case 0x587B20F4: return scene.boost_slot;
+    case 102: return 0xCF237743; // Another boost part.
     default: return 0;
     }
 }
@@ -165,6 +200,7 @@ void SET_WEATHER_TYPE(Hash key, bool a, bool b, bool c, float duration, bool d, 
 namespace {
 using namespace fake;
 using visor::Controls;
+using Fit = Controls::Fit;
 
 void reject_bad_commands() {
     scene = {};
@@ -172,8 +208,8 @@ void reject_bad_commands() {
     CHECK(!c.active() && c.apply(20, 7, Ped{}) == 2);
     CHECK(c.apply(999, 0, joe) == 2);
     constexpr struct { uint32_t op, count; } cases[] = {
-        {10, 1}, {11, 1}, {12, 9}, {13, 3}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
-        {20, 24}, {21, 7}, {30, 3}, {31, 4}
+        {10, 1}, {11, 1}, {12, 9}, {13, 7}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
+        {20, 24}, {21, 7}, {22, 3}, {30, 3}, {31, 4}
     };
     for (auto entry : cases) {
         CHECK(c.apply(entry.op, entry.count, joe) == 5);
@@ -210,16 +246,17 @@ void garage() {
     scene.driver = other;
     CHECK(c.capture(joe, car, style) == 6);
     scene.driver = joe;
-    CHECK(!c.restore(joe, coupe, 0xFFFFFFFFu));
+    CHECK(c.restore(joe, coupe, 0xFFFFFFFFu) == Fit::Partial);
     for (int i = 0; i < 8; ++i) {
         CHECK(!Controls::valid_style((Controls::sizes[i]+1) << (4*i)));
-        CHECK(c.apply(Controls::ops[i], Controls::sizes[i]-1, joe) == (i == 4 ? 5 : 1));
+        const auto choice = i == 5 ? 3u : Controls::sizes[i]-1; // Preserve legacy Smooth fixture.
+        CHECK(c.apply(Controls::ops[i], choice, joe) == (i == 4 ? 5 : 1));
     }
     scene.count = 1;
-    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x92308469u);
-    CHECK(c.restore(joe, car, style));
+    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0x92408469u);
+    CHECK(c.restore(joe, car, style) == Fit::Accepted);
     CHECK(scene.lights == 3 && scene.part == 0x1B03E709 && !scene.washed);
-    scene.last_rate(coupe, 5.f);
+    scene.last_rate(coupe, 2.f);
     scene.count = 513;
     CHECK(c.capture(joe, car, style) == 10);
     scene.count = -1;
@@ -229,10 +266,10 @@ void garage() {
     scene.part = 0xCCB1EBDE;
     CHECK(c.capture(joe, car, style) == 1 && style == 0x300);
     scene.allow_parts = false;
-    CHECK(!c.restore(joe, van, 0x300));
+    CHECK(c.restore(joe, van, 0x300) == Fit::Partial);
     scene.driver = other;
-    CHECK(c.restore(joe, van, 0x200000));
-    scene.last_rate(coupe, 5.f);
+    CHECK(c.restore(joe, van, 0x200000) == Fit::Accepted);
+    scene.last_rate(coupe, 2.f);
     c.tick(joe);
     CHECK(!c.active());
     scene.last_rate(coupe, 1.f);
@@ -245,12 +282,12 @@ void model_trim() {
     constexpr auto kit = Controls::body_kit;
     constexpr uint64_t elegy = 0xD3A19CECE719C563ull;
     scene.model = static_cast<uint32_t>(elegy); // Matching low bits are insufficient.
-    CHECK(!c.restore(joe, coupe, kit) && scene.parts.empty());
+    CHECK(c.restore(joe, coupe, kit) == Fit::Partial && scene.parts.empty());
     scene.model = elegy;
     scene.can_read_model = false;
-    CHECK(!c.restore(joe, coupe, kit) && scene.parts.empty());
+    CHECK(c.restore(joe, coupe, kit) == Fit::Partial && scene.parts.empty());
     scene.can_read_model = true;
-    CHECK(c.restore(joe, coupe, 0x9a307121u));
+    CHECK(c.restore(joe, coupe, 0x9a307121u) == Fit::Accepted);
     const std::vector<uint32_t> expected = {
         0xD129E425, 0x9EF04B6F, 0xEBB33006, 0x9D331A30, 0x11B61978,
         0x616A4F6A, 0x6B5C3311, 0x568675D0, 0x1E999670, 0x1B03E709
@@ -264,13 +301,222 @@ void model_trim() {
     for (const auto model : {0x502184DCCEADEC47ull, 0x10D323D555AC74DBull}) {
         scene.model = model;
         scene.parts.clear();
-        CHECK(c.restore(joe, coupe, kit));
+        CHECK(c.restore(joe, coupe, kit) == Fit::Accepted);
         CHECK(scene.parts.size() == 6);
         CHECK(scene.parts.front() == (model == 0x502184DCCEADEC47ull ? 0x7EFE43E3u : 0xBFF232EFu));
     }
+    scene.model = 0xC63881012176A9D4ull;
+    scene.parts.clear();
+    CHECK(c.restore(joe, coupe, kit) == Fit::Accepted);
+    const std::vector<uint32_t> enduro = {0x6D97C481, 0x3AAF03DA, 0x12FC5D13, 0x47122FD9};
+    CHECK(scene.parts == enduro);
     scene.allow_parts = false;
-    CHECK(!c.restore(joe, coupe, kit));
+    CHECK(c.restore(joe, coupe, kit) == Fit::Partial);
     CHECK(c.capture(joe, v, style) == 1 && !(style & kit));
+}
+
+void street_tire_stock_pairs() {
+    using Tires = visor::StreetTires;
+    constexpr auto bit = Tires::flag;
+    struct Pair { uint64_t model; uint32_t tire, pattern; };
+    constexpr Pair stock[] = {
+        // ViceHook requests 20, 21, 45, 46, then the Enduro catalog pair.
+        {Tires::manchez, 0xA70104D4, 0xDEF5D9C1},
+        {Tires::sanchez, 0x9FDFDD32, 0x9D8CC7A6},
+        {Tires::sanchez, 0x14D06071, 0xDEF5D9C1},
+        {Tires::manchez, 0xA70104D4, 0x37E6CF97},
+        {Tires::enduro,  0xA70104D4, 0x37E6CF97},
+    };
+    enum Result { Fitted, Missing, Rejected, SlotsChanged, Replaced };
+    for (const auto& pair : stock) {
+        for (auto outcome : {Fitted, Missing, Rejected, SlotsChanged, Replaced}) {
+            scene = {};
+            scene.ride = coupe;
+            scene.model = pair.model;
+            scene.installed = {pair.tire, pair.pattern};
+            if (outcome == Rejected) scene.reject = Tires::tread;
+            Controls c;
+            const auto result = c.restore(joe, coupe, bit, 20, pair.model);
+            CHECK(result == (outcome == Rejected ? Fit::TiresSkipped : Fit::Accepted));
+            Vehicle bike{};
+            uint32_t saved = 0;
+            CHECK(c.capture(joe, bike, saved) == 1 && !(saved & bit));
+            if (outcome == Fitted) scene.installed = {Tires::road, Tires::tread};
+            if (outcome == Missing || outcome == SlotsChanged) scene.installed = {10}; // Paint only.
+            if (outcome == SlotsChanged) scene.preset_slot = 0;
+            if (outcome == Replaced) scene.installed = {100, 101}; // Player's new selection.
+            scene.now = 401;
+            c.tick(joe);
+            std::vector<uint32_t> expected = {Tires::road, Tires::tread};
+            if (outcome == Rejected || outcome == Missing) expected.push_back(pair.tire);
+            if (outcome == Missing) expected.push_back(pair.pattern);
+            CHECK(scene.parts == expected && scene.removed.empty());
+            CHECK(c.capture(joe, bike, saved) == 1 && saved == (outcome == Fitted ? bit : 0u));
+            if (outcome == Fitted) {
+                scene.installed.push_back(pair.tire);
+                CHECK(c.capture(joe, bike, saved) == 1 && !(saved & bit));
+            }
+        }
+    }
+    constexpr Pair unknown[] = {
+        {Tires::manchez, 0x14D06071, 0xDEF5D9C1},
+        {Tires::sanchez, 0xA70104D4, 0x37E6CF97},
+        {Tires::enduro,  0xA70104D4, 0xDEF5D9C1},
+        {Tires::sanchez, 0x14D06071, 0x37E6CF97},
+        {Tires::manchez, 0xA70104D4, 0},
+        {Tires::manchez, 0xA70104D4, 101},
+    };
+    auto reject = [=](Pair pair) {
+        scene.ride = coupe;
+        scene.model = pair.model;
+        scene.installed = {pair.tire, pair.pattern};
+        Controls c;
+        CHECK(c.restore(joe, coupe, bit, 45, pair.model) == Fit::TiresSkipped);
+        CHECK(scene.parts.empty() && scene.removed.empty());
+    };
+    for (auto pair : unknown) {
+        scene = {};
+        reject(pair);
+    }
+    scene = {};
+    scene.tire_slot = scene.road_slot = 123;
+    reject(stock[0]); // Shared but unverified slot.
+    scene = {};
+    scene.preset_slot = 0;
+    reject(stock[2]);
+}
+
+void street_tire_cross_fit_failures(uint64_t target);
+
+void street_tires() {
+    using Tires = visor::StreetTires;
+    constexpr auto bit = Tires::flag;
+    CHECK(!Controls::valid_style(bit));
+    CHECK(!Controls::valid_style(bit, 0xD3A19CECE719C563ull));
+    constexpr struct { uint64_t model; uint32_t style; unsigned trim; const char* name; } builds[] = {
+        {Tires::manchez, 0x3e200005u, 6, "Manchez"},
+        {Tires::sanchez, 0x1e200006u, 6, "Sanchez"},
+        // Movie bikes use their own paint pairs.
+        {Tires::manchez, 0x6e200007u, 6, "Manchez"},
+        {Tires::sanchez, 0x8e200003u, 6, "Sanchez"},
+        {Tires::enduro,  0x5e200003u, 4, "Enduro"},
+    };
+    for (const auto& build : builds) {
+        const auto model = build.model;
+        const auto style = build.style;
+        CHECK(!Controls::valid_style(bit, static_cast<uint32_t>(model)));
+        CHECK(!Controls::valid_style(bit | 0x1000u, model));
+        scene = {};
+        scene.ride = coupe;
+        scene.model = model;
+        scene.installed = {Tires::dirt, 101};
+        Controls c;
+        CHECK(Controls::valid_style(style, model));
+        CHECK(c.restore(joe, coupe, style, 17, model) == Fit::Accepted);
+        CHECK(scene.parts.size() == build.trim + 4);
+        CHECK(scene.parts[build.trim] == Tires::road && scene.parts[build.trim + 1] == Tires::tread);
+        CHECK(scene.lights == 3 && c.power_multiplier() == 2 && scene.removed.empty());
+        Vehicle v{};
+        uint32_t captured = 0;
+        CHECK(c.capture(joe, v, captured) == 1 && !(captured & bit));
+        c.tick(joe); // paint readback only
+        const int before = scene.part_reads;
+        scene.now = 399;
+        c.tick(joe);
+        CHECK(scene.part_reads == before);
+        scene.now = 400;
+        scene.installed = {Tires::road, Tires::tread};
+        c.tick(joe);
+        c.tick(joe);
+        CHECK(scene.part_reads == before + 1 && scene.logs.back().find("road tire and tread reported") != std::string::npos);
+        CHECK(scene.logs.back().find(build.name) != std::string::npos);
+        CHECK(c.capture(joe, v, captured) == 1 && captured == style);
+        for (uint32_t conflict : {100u, 101u}) {
+            scene.installed.push_back(conflict);
+            CHECK(c.capture(joe, v, captured) == 1 && !(captured & bit));
+            scene.installed.pop_back();
+        }
+        CHECK(c.apply(14, 0, joe) == 1 && c.capture(joe, v, captured) == 1);
+        CHECK(captured == (style ^ 0x03000000u));
+        CHECK(c.apply(17, 0, joe) == 1 && c.capture(joe, v, captured) == 1);
+        CHECK(!(captured & bit) && (captured & 0x1000u));
+    }
+    street_tire_stock_pairs();
+    street_tire_cross_fit_failures(Tires::sanchez);
+    street_tire_cross_fit_failures(Tires::enduro);
+
+    // An incompatible road tire must leave the Enduro trim and paint usable.
+    scene = {};
+    scene.ride = coupe;
+    scene.model = Tires::enduro;
+    scene.installed = {Tires::dirt};
+    scene.road_slot = 0;
+    Controls enduro;
+    constexpr uint32_t movie = 0x5e200003u;
+    CHECK(enduro.restore(joe, coupe, movie, 27, scene.model) == Fit::TiresSkipped);
+    CHECK(scene.parts.size() == 6 && scene.removed.empty());
+    Vehicle vehicle{};
+    uint32_t saved = 0;
+    CHECK(enduro.capture(joe, vehicle, saved) == 1 && saved == (movie & ~bit));
+
+    // Independent Dream Garage slots can stream in together.
+    scene = {};
+    scene.ride = coupe;
+    scene.parked = van;
+    scene.model = Tires::manchez;
+    scene.installed = {Tires::dirt};
+    Controls c;
+    CHECK(c.restore(joe, coupe, bit, 25, scene.model) == Fit::Accepted);
+    CHECK(c.restore(joe, van, bit, 26, scene.model) == Fit::Accepted);
+    scene.installed = {Tires::road, Tires::tread};
+    scene.now = 500;
+    c.tick(joe);
+    CHECK(scene.part_reads == 4 && scene.logs.size() == 2);
+}
+
+void street_tire_cross_fit_failures(uint64_t target) {
+    using Tires = visor::StreetTires;
+    constexpr auto bit = Tires::flag;
+    for (int i = 0; i < 7; ++i) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = target;
+        scene.installed = {Tires::dirt};
+        if (i == 0) scene.can_read_model = false;
+        if (i == 1) scene.model = Tires::manchez;
+        if (i == 2) scene.can_read_slots = false;
+        if (i == 3) scene.road_slot = 0;
+        if (i == 4) scene.road_slot = 124;
+        if (i == 5) scene.installed = {100}; // Different tire.
+        if (i == 6) scene.installed = {Tires::dirt, Tires::road};
+        CHECK(c.restore(joe, coupe, bit, 23, target) == (i < 2 ? Fit::Partial : Fit::TiresSkipped));
+        CHECK(scene.parts.empty() && scene.removed.empty());
+    }
+    for (int i = 0; i < 8; ++i) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = target;
+        scene.installed = {Tires::dirt};
+        if (i == 0) scene.reject = Tires::tread;
+        if (i == 3) scene.installed.push_back(101);
+        CHECK(c.restore(joe, coupe, bit, 24, target) == (i == 0 ? Fit::TiresSkipped : Fit::Accepted));
+        if (i == 0) CHECK(scene.parts.size() == 3 && scene.parts.back() == Tires::dirt);
+        if (i == 1) scene.installed = {Tires::road};
+        if (i == 2 || i == 3) scene.installed = {Tires::dirt, Tires::tread};
+        if (i == 4) scene.installed = {100, 101}; // User changed both slots.
+        if (i == 5) scene.deleted = coupe;
+        if (i == 6) scene.model = Tires::manchez;
+        if (i == 7) scene.player = other;
+        scene.now = 401;
+        c.tick(scene.player);
+        if (i == 1) CHECK(scene.parts.size() == 3 && scene.parts.back() == Tires::dirt);
+        if (i == 3) CHECK(scene.parts.size() == 3 && scene.parts.back() == 101);
+        if (i >= 4) CHECK(scene.parts.size() == 2);
+        if (i >= 5) CHECK(scene.part_reads == 1);
+        CHECK(scene.removed.size() == (i == 2 ? 1u : 0u));
+    }
 }
 
 void paint_readback() {
@@ -279,9 +525,9 @@ void paint_readback() {
     scene = {};
     scene.parked = coupe;
     scene.model = elegy;
-    CHECK(!c.restore(joe, coupe, 1, 40, elegy ^ (1ull << 32)));
+    CHECK(c.restore(joe, coupe, 1, 40, elegy ^ (1ull << 32)) == Fit::Partial);
     CHECK(scene.parts.empty() && !scene.washed);
-    CHECK(c.restore(joe, coupe, 0x98000001u, 41, elegy));
+    CHECK(c.restore(joe, coupe, 0x98000001u, 41, elegy) == Fit::Accepted);
     CHECK(scene.washed && scene.logs.empty() && scene.part_reads == 0 && !c.active());
     // The next frame can report components, including colors the catalog
     // did not identify. Numeric RGB must never be guessed or clamped.
@@ -299,12 +545,12 @@ void paint_readback() {
 
     scene.can_read_rgb = false;
     scene.installed.push_back(11);
-    CHECK(c.restore(joe, coupe, 1, 42, elegy));
+    CHECK(c.restore(joe, coupe, 1, 42, elegy) == Fit::Accepted);
     c.tick(joe);
     CHECK(scene.logs[4].find("primary multiple") != std::string::npos && scene.rgb_reads == 2);
     scene.allow_parts = false;
     scene.washed = false;
-    CHECK(!c.restore(joe, coupe, 1, 43, elegy) && !scene.washed);
+    CHECK(c.restore(joe, coupe, 1, 43, elegy) == Fit::Partial && !scene.washed);
     c.tick(joe);
     CHECK(scene.logs[6].find("fit partial / wash skipped") != std::string::npos);
 
@@ -316,7 +562,7 @@ void paint_readback() {
         scene.model = elegy;
         scene.can_read_model = i != 0;
         scene.can_read_slots = i != 1;
-        CHECK(c.restore(joe, coupe, 1, 44, elegy));
+        CHECK(c.restore(joe, coupe, 1, 44, elegy) == Fit::Accepted);
         CHECK(scene.washed == (i != 0));
         if (i == 2) scene.model ^= (1ull << 32);
         if (i == 3) { scene.deleted = coupe; scene.ride = van; }
@@ -339,7 +585,7 @@ void factory_wheel_positions() {
     for (unsigned i = 0; i < 14; ++i) {
         CHECK(c.apply(18, i, joe) == 5);
         const uint32_t legacy = (i + 1) << 16;
-        CHECK(Controls::valid_style(legacy) && c.restore(joe, coupe, legacy));
+        CHECK(Controls::valid_style(legacy) && c.restore(joe, coupe, legacy) == Fit::Accepted);
         CHECK(scene.parts.empty());
         scene.part = positions[i];
         scene.count = 1;
@@ -347,18 +593,288 @@ void factory_wheel_positions() {
         uint32_t style = 0;
         CHECK(c.capture(joe, car, style) == 1 && style == 0);
     }
-    CHECK(!c.restore(joe, coupe, 15u << 16));
+    CHECK(c.restore(joe, coupe, 15u << 16) == Fit::Partial);
     // A saved position plus a rim and paint still applies both safe parts.
-    CHECK(c.restore(joe, coupe, 0x000E7001u));
+    CHECK(c.restore(joe, coupe, 0x000E7001u) == Fit::Accepted);
     CHECK(scene.parts.size() == 2 && scene.parts[0] == 0x568675D0u && scene.parts[1] == 0x1E999670u);
     CHECK(c.apply(17, 7, joe) == 1 && scene.parts.back() == 0x7A98FF1Au);
+}
+
+void nitrous() {
+    using Gas = visor::Nitrous;
+    constexpr uint64_t elegy = 0xD3A19CECE719C563ull;
+    constexpr uint32_t part = 0x587B20F4, bit = 1u << 23;
+    static_assert(Gas::flag == bit && Gas::part == part);
+    CHECK(Controls::valid_style(bit | 0x00500000u, elegy));
+    CHECK(!Controls::valid_style(bit) && !Controls::valid_style(bit, static_cast<uint32_t>(elegy)));
+    CHECK(!Controls::valid_style(bit, visor::StreetTires::manchez));
+    CHECK(!Gas::installed(elegy, nullptr, 1) && !Gas::installed(elegy, &part, 513));
+
+    Controls c;
+    scene = {};
+    CHECK(c.apply(22, 0, joe) == 3);
+    scene.ride = coupe;
+    scene.driver = other;
+    CHECK(c.apply(22, 0, joe) == 6);
+    scene.driver = joe;
+    scene.model = static_cast<uint32_t>(elegy);
+    CHECK(c.apply(22, 0, joe) == 33 && !scene.part_reads);
+    scene.model = elegy;
+    for (int bad : {-1, 0, 513}) {
+        scene.count = bad;
+        CHECK(c.apply(22, 0, joe) == 10);
+    }
+    scene.installed = {10};
+    scene.can_read_slots = false;
+    CHECK(c.apply(22, 0, joe) == 10);
+    scene.can_read_slots = true;
+    scene.boost_slot = 0x892F1B11; // A different slot is never interchangeable.
+    CHECK(c.apply(22, 0, joe) == 10);
+    scene.boost_slot = 0xCF237743;
+    scene.installed = {10, 102};
+    CHECK(c.apply(22, 0, joe) == 34);
+    scene.installed.push_back(part);
+    CHECK(c.apply(22, 2, joe) == 34);
+    Vehicle v{};
+    uint32_t saved = 0;
+    CHECK(c.capture(joe, v, saved) == 1 && !(saved & bit));
+    scene.installed = {10};
+    CHECK(c.apply(22, 1, joe) == 36 && c.apply(22, 2, joe) == 36);
+    CHECK(scene.parts.empty() && scene.removed.empty() && !scene.waits);
+    scene.on_wait = [](unsigned n) { if (n == 2) scene.installed.push_back(0x587B20F4); };
+    CHECK(c.apply(22, 0, joe) == 1 && scene.waits == 2);
+    CHECK(c.apply(22, 1, joe) == 1 && c.apply(22, 0, joe) == 1);
+    CHECK(scene.parts.size() == 1 && scene.parts[0] == part && scene.waits == 2);
+    CHECK(c.apply(13, 2, joe) == 1);
+    CHECK(c.capture(joe, v, saved) == 1 && v == coupe && saved == (bit | 0x00300000u));
+    scene.on_wait = [](unsigned) { scene.installed = {10}; };
+    CHECK(c.apply(22, 2, joe) == 37 && scene.waits == 3);
+    CHECK(scene.removed.size() == 1 && scene.removed[0] == part);
+    CHECK(c.capture(joe, v, saved) == 1 && saved == 0x00300000u);
+
+    // Never repeat the write or follow the player into a different car.
+    for (int event = 0; event < 8; ++event) {
+        scene = {};
+        scene.ride = coupe;
+        scene.model = elegy;
+        scene.installed = {10};
+        if (event == 0) scene.on_wait = [](unsigned) { scene.player = other; };
+        if (event == 1) scene.on_wait = [](unsigned) { scene.driver = other; };
+        if (event == 2) scene.on_wait = [](unsigned) { scene.ride = van; };
+        if (event == 3) scene.on_wait = [](unsigned) { scene.deleted = coupe; };
+        if (event == 4) scene.on_wait = [](unsigned) { scene.model ^= 1ull << 32; };
+        if (event == 5) scene.on_wait = [](unsigned) { scene.installed = {10, 102}; };
+        if (event == 6) scene.on_wait = [](unsigned) { scene.can_read_slots = false; };
+        const int expected = event < 5 ? 7 : event == 5 ? 34 : event == 6 ? 10 : 35;
+        CHECK(c.apply(22, 0, joe) == expected);
+        CHECK(scene.parts.size() == 1 && scene.removed.empty());
+        CHECK(scene.waits >= 1 && scene.waits <= 4 && scene.now <= 400);
+        if (event < 5) CHECK(scene.part_reads == 1);
+    }
+    scene = {};
+    scene.parked = van;
+    scene.model = elegy;
+    scene.installed = {10};
+    CHECK(!Gas::fit(van, 0x4892BE1F9E76DE37ull)); // Same eligibility, different model.
+    scene.installed.push_back(102);
+    CHECK(!Gas::fit(van, elegy) && scene.parts.empty());
+    scene.installed = {10};
+    CHECK(c.restore(joe, van, bit, 0, elegy) == Fit::Accepted);
+    CHECK(scene.parts.size() == 1 && scene.parts[0] == part && !scene.waits);
+    scene.installed.push_back(part);
+    CHECK(Gas::fit(van, elegy) && scene.parts.size() == 1);
+    scene.installed = {10};
+    scene.reject = part;
+    CHECK(!Gas::fit(van, elegy) && !scene.waits);
+}
+
+void high_power() {
+    constexpr uint64_t elegy = 0xD3A19CECE719C563ull;
+    for (unsigned choice : {5u, 6u}) {
+        const unsigned rate = choice == 5 ? 7u : 10u;
+        const unsigned packed = (choice + 1u) << 20;
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = elegy;
+        CHECK(c.apply(13, choice, joe) == 1 && c.active() && c.power_sample() == rate);
+        CHECK(c.selected_tune(joe, coupe) == choice + 1);
+        CHECK(c.selected_tune(other, coupe) == 1 && c.selected_tune(joe, van) == 1);
+        scene.last_rate(coupe, static_cast<float>(rate));
+        Vehicle car{};
+        uint32_t saved = 0;
+        CHECK(c.capture(joe, car, saved) == 1 && car == coupe && saved == packed);
+        // The extra bit in the same nibble describes a real, fitted part.
+        scene.installed = {10, 0x587B20F4};
+        CHECK(c.capture(joe, car, saved) == 1 && saved == (packed | visor::Nitrous::flag));
+        CHECK(Controls::valid_style(saved, elegy) && !Controls::valid_style(saved));
+        scene.installed = {10};
+        scene.ride = van;
+        c.tick(joe);
+        CHECK(!c.active() && c.power_sample() == 1);
+        scene.last_rate(coupe, 1.f);
+        scene.ride = coupe;
+        c.tick(joe);
+        scene.last_rate(coupe, static_cast<float>(rate));
+        CHECK(c.restore(joe, van, packed) == Fit::Accepted && c.armed_count() == 2);
+        scene.ride = van;
+        c.tick(joe);
+        CHECK(c.power_sample() == rate);
+        scene.last_rate(van, static_cast<float>(rate));
+        CHECK(c.apply(13, 0, joe) == 1 && !c.active() && c.armed_count() == 1);
+        scene.last_rate(van, 1.f);
+        scene.ride = coupe;
+        c.tick(joe);
+        CHECK(c.power_sample() == rate);
+        c.tick({});
+        CHECK(!c.active() && !c.armed_count());
+    }
+}
+
+void burst_power() {
+    auto pedal = [](Controls& c, float throttle, float brake = 0.f, unsigned elapsed = 100) {
+        scene.now += elapsed;
+        scene.throttle = throttle;
+        scene.brake = brake;
+        c.tick(joe);
+    };
+    auto fire = [&](Controls& c) {
+        scene = {};
+        scene.ride = coupe;
+        CHECK(c.apply(13, 4, joe) == 1 && c.active());
+        CHECK(c.selected_tune(joe, coupe) == 5);
+        CHECK(c.power_sample() == 201 && c.power_multiplier() == 1.f);
+        pedal(c, 1.f);
+        pedal(c, 0.f);
+        CHECK(c.power_sample() == 201 && c.power_multiplier() == 1.f);
+        pedal(c, 1.f);
+        CHECK(c.power_sample() == 204 && c.power_multiplier() == 5.f);
+        CHECK(scene.logs.size() == 1 && scene.logs[0] == "Vice Visor / NOS Burst / 5x engaged");
+        scene.last_rate(coupe, 5.f);
+    };
+    {
+        Controls c;
+        fire(c);
+        Vehicle car{};
+        uint32_t saved = 0;
+        CHECK(c.capture(joe, car, saved) == 1 && car == coupe && saved == 0x00500000u);
+        // A full three seconds of boost followed by six seconds of cooling.
+        for (unsigned t = 100; t < 9000; t += 100) {
+            pedal(c, 1.f);
+            const auto expected = t < 3000 ? 204 - t / 1000 : 210 - (t - 3000) / 1000;
+            CHECK(c.power_sample() == expected && c.power_multiplier() == (t < 3000 ? 5.f : 1.f));
+        }
+        CHECK(scene.logs.size() == 2 && scene.logs[1] == "Vice Visor / NOS Burst / recharging");
+        pedal(c, 1.f);
+        CHECK(c.power_sample() == 201 && c.power_multiplier() == 1.f);
+        // A held pedal at recharge is not the first tap of another burst.
+        pedal(c, 0.f);
+        pedal(c, 1.f);
+        CHECK(c.power_sample() == 201);
+        pedal(c, 0.f);
+        pedal(c, 1.f);
+        CHECK(c.power_sample() == 204);
+    }
+    for (int stop = 0; stop < 5; ++stop) {
+        Controls c;
+        fire(c);
+        if (stop == 0) pedal(c, 0.f);
+        if (stop == 1) pedal(c, 1.f, .5f);
+        if (stop == 2) pedal(c, 1.f, 0.f, 251);
+        if (stop == 3) pedal(c, std::numeric_limits<float>::quiet_NaN());
+        if (stop == 4) pedal(c, 1.f, std::numeric_limits<float>::infinity());
+        CHECK(c.power_sample() == 210 && c.power_multiplier() == 1.f);
+        scene.last_rate(coupe, 1.f);
+        pedal(c, 1.f);
+        pedal(c, 0.f);
+        pedal(c, 1.f);
+        CHECK(c.power_sample() == 210 && c.power_multiplier() == 1.f);
+    }
+    for (unsigned choice : {0u, 1u, 2u, 3u, 5u, 6u}) {
+        Controls c;
+        fire(c);
+        constexpr unsigned samples[] = {1, 2, 5, 200, 0, 7, 10};
+        CHECK(c.apply(13, choice, joe) == 1 && c.power_sample() == samples[choice]);
+        CHECK(c.apply(13, 4, joe) == 1 && c.power_sample() == 201 && c.power_multiplier() == 1.f);
+    }
+    for (int transition = 0; transition < 4; ++transition) {
+        Controls c;
+        fire(c);
+        if (transition == 0) scene.ride = van; // Same ID, new generation.
+        if (transition == 1) scene.driver = other;
+        if (transition == 2) scene.deleted = coupe;
+        if (transition == 3) scene.driver = scene.player = other;
+        c.tick(scene.player);
+        CHECK(!c.active() && c.power_sample() == 1);
+        if (transition < 2) scene.last_rate(coupe, 1.f);
+        else CHECK(c.armed_count() == 0);
+        scene.deleted = {};
+        scene.ride = coupe;
+        scene.player = scene.driver = joe;
+        pedal(c, 1.f);
+        CHECK(c.power_multiplier() == 1.f && c.power_sample() == (transition < 2 ? 201u : 1u));
+    }
+}
+
+void smooth_power() {
+    Controls c;
+    scene = {};
+    scene.ride = coupe;
+    CHECK(c.apply(13, 3, joe) == 1 && c.active() && c.power_sample() == 200);
+    scene.last_rate(coupe, 2.f);
+    float previous = 2.f;
+    for (int i = 0; i <= 300; ++i) {
+        scene.speed = i / 10.f;
+        c.tick(joe);
+        const float rate = c.power_multiplier();
+        CHECK(rate <= previous && rate >= 1.f && previous - rate < .011f);
+        if (i <= 100) CHECK(rate == 2.f && c.power_sample() == 200);
+        if (i == 175) CHECK(rate == 1.5f && c.power_sample() == 150);
+        if (i >= 250) CHECK(rate == 1.f && c.power_sample() == 100);
+        previous = rate;
+    }
+    const auto before = scene.rates.size();
+    c.tick(joe);
+    CHECK(c.active() && scene.rates.size() == before);
+    Vehicle v{};
+    uint32_t style = 0;
+    CHECK(c.capture(joe, v, style) == 1 && style == 0x00400000u);
+    scene.speed = 17.5f;
+    c.tick(joe);
+    scene.last_rate(coupe, 1.5f);
+    for (auto bad : {-1.f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        scene.speed = bad;
+        c.tick(joe);
+        CHECK(c.power_sample() == 100);
+        scene.last_rate(coupe, 1.f);
+    }
+    scene.ride = van;
+    c.tick(joe);
+    CHECK(c.power_sample() == 1 && !c.active());
+    scene.speed = 5.f;
+    scene.ride = coupe;
+    c.tick(joe);
+    CHECK(c.active() && c.power_sample() == 200);
+    CHECK(c.apply(13, 2, joe) == 1 && c.power_sample() == 5);
+    CHECK(c.apply(13, 0, joe) == 1 && c.power_sample() == 1 && !c.armed_count());
+    scene.ride = {};
+    CHECK(c.restore(joe, coupe, style) == Fit::Accepted && !c.active() && c.armed_count() == 1);
+    scene.ride = coupe;
+    scene.driver = other;
+    c.tick(joe);
+    CHECK(!c.active() && c.power_sample() == 1);
+    scene.driver = joe;
+    c.tick(joe);
+    CHECK(c.power_sample() == 200);
+    c.tick({});
+    CHECK(!c.active() && !c.armed_count() && c.power_sample() == 1);
 }
 
 void parked_power() {
     scene = {};
     Controls c;
     scene.parked = coupe;
-    CHECK(c.restore(joe, coupe, 0x003E7001u));
+    CHECK(c.restore(joe, coupe, 0x003E7001u) == Fit::Accepted);
     CHECK(scene.parts.size() == 2 && scene.ride == Vehicle{});
     CHECK(!c.active() && c.armed_count() == 1 && c.power_multiplier() == 1);
     c.tick(joe);
@@ -401,8 +917,8 @@ void parked_power() {
     CHECK(c.capture(joe, car, style) == 1 && style == 0x00007001u);
     // A parked Normal preset also cancels any pending boost for that ride.
     scene.ride = {};
-    CHECK(c.restore(joe, coupe, 0x00300000u) && c.armed_count() == 1);
-    CHECK(c.restore(joe, coupe, 0x00100000u) && !c.armed_count());
+    CHECK(c.restore(joe, coupe, 0x00300000u) == Fit::Accepted && c.armed_count() == 1);
+    CHECK(c.restore(joe, coupe, 0x00100000u) == Fit::Accepted && !c.armed_count());
     scene.ride = coupe;
     c.tick(joe);
     CHECK(!c.active() && scene.rates.size() == before);
@@ -412,7 +928,7 @@ void bound_power_to_live_rides() {
     scene = {};
     Controls c;
     for (unsigned i = 1; i <= 13; ++i) {
-        CHECK(c.restore(joe, Vehicle{2, i}, 0x00300000u));
+        CHECK(c.restore(joe, Vehicle{2, i}, 0x00300000u) == Fit::Accepted);
         CHECK(c.armed_count() == (i < 12 ? i : 12));
     }
     scene.ride = coupe; // Oldest of 13 evicted.
@@ -454,7 +970,7 @@ void bound_power_to_live_rides() {
     scene.ride = coupe;
     CHECK(c.apply(13, 1, joe) == 1);
     for (unsigned i = 2; i <= 13; ++i)
-        CHECK(c.restore(joe, Vehicle{2, i}, 0x00300000u));
+        CHECK(c.restore(joe, Vehicle{2, i}, 0x00300000u) == Fit::Accepted);
     c.tick(joe);
     CHECK(c.armed_count() == 12 && c.power_multiplier() == 2);
     scene.last_rate(coupe, 2.f);
@@ -565,13 +1081,18 @@ int main() {
     reject_bad_commands();
     garage();
     model_trim();
+    street_tires();
     paint_readback();
     factory_wheel_positions();
+    nitrous();
+    high_power();
+    burst_power();
+    smooth_power();
     parked_power();
     bound_power_to_live_rides();
     service_and_parts();
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 11 groups passed, including paint readback, body kits, factory wheel positions and parked power.");
+    std::puts("Vice Visor offline controls: 16 groups passed, including Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

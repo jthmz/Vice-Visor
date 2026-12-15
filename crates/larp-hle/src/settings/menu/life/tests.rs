@@ -18,6 +18,80 @@ fn state_for(file: &Path) -> State {
     }
 }
 #[test]
+fn life_wallet_adds_only_the_confirmed_amount_to_the_active_resident() {
+    let root = std::env::temp_dir().join(format!("vv-life-wallet-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.ini");
+    let file = Life::path(&path);
+    let mut s = state_for(&path);
+    s.menu.page = LIFE;
+    s.menu.life.story_editor = true;
+    s.menu.life.book.index = 1;
+    s.menu.life.book.people[1].start = Some([10., 12., 3.]);
+    let mut expected = s.menu.life.book.clone();
+    let press = |s: &mut State, key| act_at(s, key, None);
+    press(&mut s, UP);
+    let at = s.menu.cursor[LIFE];
+    assert_eq!(options(&s.menu.life, None)[at].0, "Add Life money");
+    press(&mut s, CONFIRM);
+    assert!(s.menu.life.page == PageLife::Wallet);
+    let rows = options(&s.menu.life, None);
+    for (i, (label, amount)) in LIFE_MONEY.iter().enumerate() {
+        assert_eq!(rows[i].0, *label);
+        assert_eq!(rows[i].1, format!("To ${}", homes::money(1450 + *amount)));
+        assert!(rows[i].3.contains("Jason") && rows[i].3.contains("Story money"));
+        press(&mut s, CONFIRM);
+        assert_eq!(s.menu.life.pending, Some(Action::Deposit(i)));
+        press(&mut s, BACK);
+        assert_eq!(s.menu.life.book, expected);
+        assert!(!file.exists());
+        press(&mut s, DOWN);
+    }
+    press(&mut s, DOWN);
+    press(&mut s, CONFIRM);
+    press(&mut s, CONFIRM);
+    expected.people[1].cash += 1000;
+    assert_eq!(s.menu.life.book, expected);
+    assert_eq!(Life::load(&path).book, expected);
+    assert!(!path.exists());
+    assert!(s.menu.note.as_deref().unwrap().contains("$2,450"));
+    press(&mut s, BACK);
+    assert!(s.menu.life.page == PageLife::Today);
+    assert_eq!(s.menu.cursor[LIFE], at);
+    fs::write(&file, "newer edit").unwrap();
+    assert!(s.menu.life.apply(&path, Action::Deposit(2), None).is_err());
+    assert_eq!(s.menu.life.book, expected);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "newer edit");
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(root.join("ram-assist")).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn life_wallet_rejects_over_limit_invalid_and_locked_requests() {
+    let mut p = Resident::new(0);
+    p.cash = CAP - 250;
+    p.change(Action::Deposit(0), None).unwrap();
+    assert_eq!(p.cash, CAP);
+    for index in [0, LIFE_MONEY.len(), usize::MAX] {
+        assert!(p.change(Action::Deposit(index), None).is_err());
+        assert_eq!(p.cash, CAP);
+    }
+    let mut s = state_for(&std::env::temp_dir().join("vv-life-limit").join("settings.ini"));
+    s.menu.page = LIFE;
+    jump(&mut s, PageLife::Wallet, 0);
+    s.menu.life.book.people[0] = p;
+    act_at(&mut s, CONFIRM, None);
+    assert!(s.menu.life.pending.is_none());
+    assert!(s.menu.note.as_deref().unwrap().contains("limit"));
+    s.menu.life.book.people[0].cash = 0;
+    s.menu.life.locked = true;
+    act_at(&mut s, CONFIRM, None);
+    assert!(s.menu.life.pending.is_none());
+    assert_eq!(s.menu.note.as_deref(), Some(SAFE));
+}
+
+#[test]
 fn life_home_needs_and_tiered_progression() {
     let mut p = Resident::new(0);
     assert!(p.change(deed(0, 0.), None).is_err());
@@ -113,7 +187,11 @@ fn life_home_card_follows_the_owner_and_handles_missing_samples() {
     assert_eq!(away.1, "2.4 km W");
     assert!(away.3.contains("compass") && away.3.contains("for free"));
     assert_eq!(life.status(0, None), CONNECT);
-    assert!(options(&life, None)[4].3.contains("Waiting for your location"));
+    assert!(
+        options(&life, None)[4]
+            .3
+            .contains("Waiting for your location")
+    );
     for (mode, site, tip) in [
         (1, None, "room to load"),
         (1, Some(false), "walk inside"),
@@ -248,6 +326,7 @@ fn life_pages_fit_and_keep_their_own_cursor() {
         PageLife::Jobs,
         PageLife::Visitors,
         PageLife::Decor,
+        PageLife::Wallet,
     ] {
         jump(&mut s, page, 0);
         let rows = options(&s.menu.life, foot(0.));
@@ -274,7 +353,8 @@ fn life_pages_fit_and_keep_their_own_cursor() {
     close_with(&mut s, 0);
     assert!(!s.menu.life.busy());
     assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (0, 0));
-    act(&mut s, UP);
+    act(&mut s, UP); // Add Life money
+    act(&mut s, UP); // Wardrobe
     act(&mut s, CONFIRM);
     assert_eq!(s.menu.page, PLAYER);
     assert!(s.menu.cursor[PLAYER] > 0);
@@ -609,6 +689,219 @@ fn life_price_card_and_all_steps() {
 }
 
 #[test]
+fn first_life_welcome_waits_for_idle_on_foot_samples_and_recovers_after_stalls() {
+    let mut l = Life::default();
+    let now = Instant::now();
+    let sample = |life: &mut Life, ms, busy, loc| {
+        life.ready_for_creator(now + Duration::from_millis(ms), busy, || loc)
+    };
+    assert!(!sample(&mut l, 0, false, None));
+    assert!(!sample(&mut l, 250, false, foot(0.)));
+    let soon = now + Duration::from_millis(260);
+    assert!(!l.ready_for_creator(soon, false, || panic!("polled too soon")));
+    assert!(!sample(&mut l, 500, false, Some(([0.; 3], 2, None))));
+    assert!(l.welcome_since.is_none());
+    assert!(!sample(&mut l, 750, false, foot(0.)));
+    assert!(!sample(&mut l, 800, true, foot(0.)));
+    assert!(l.welcome_since.is_none());
+    assert!(!sample(&mut l, 1000, false, foot(0.)));
+    assert!(!sample(&mut l, 4200, false, foot(0.)));
+    for ms in (4450..6700).step_by(250) {
+        assert!(!sample(&mut l, ms, false, foot(0.)));
+    }
+    assert!(sample(&mut l, 6700, false, foot(0.)));
+}
+
+#[test]
+fn standalone_life_guides_a_new_resident_then_resumes_without_auto_spending() {
+    let root = std::env::temp_dir().join(format!("vv-first-day-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.life = Life::load_in(&path, visor::EditorMode::Studio, true);
+    assert_eq!(s.menu.life.player().person.name, "Alex");
+    assert_eq!(s.menu.life.player().cash, 450);
+    for mode in [visor::EditorMode::Off, visor::EditorMode::Story] {
+        let ordinary = Life::load_in(&path, mode, true);
+        assert!(!ordinary.life_story && !ordinary.welcome);
+        assert_eq!(ordinary.book, Book::default());
+        assert!(!options(&ordinary, None).iter().any(|row| row.0 == "Side gigs"));
+    }
+    s.menu.open = true;
+    first_open(&mut s);
+    assert_eq!(s.menu.page, LIFE);
+    assert!(!s.menu.life.welcome);
+    assert!(!s.menu.life.auto_open(false));
+    let initial = s.menu.life.draft.clone().unwrap();
+    for i in 0..creator::TIPS.len() {
+        assert_eq!(s.menu.life.editor_tip, i);
+        act_on(&mut s, RIGHT);
+    }
+    assert_eq!(s.menu.life.editor_tip, 0);
+    act_on(&mut s, LEFT);
+    assert_eq!(s.menu.life.editor_tip, creator::TIPS.len() - 1);
+    assert_eq!(s.menu.life.draft.as_ref(), Some(&initial));
+    assert!(!Life::path(&path).exists());
+    act_on(&mut s, UP);
+    act_on(&mut s, CONFIRM);
+    let selected = |s: &State| options(&s.menu.life, None)[s.menu.cursor[LIFE]].0;
+    assert_eq!(selected(&s), "Side gigs");
+    assert!(!s.menu.life.busy());
+    let saved = fs::read(Life::path(&path)).unwrap();
+    for (working, housed, expected) in [
+        (false, false, "Side gigs"),
+        (true, false, "Finish shift"),
+        (false, true, "Start shift"),
+    ] {
+        s.menu.life = Life::load_in(&path, visor::EditorMode::Studio, true);
+        let l = &mut s.menu.life;
+        l.book.people[0].start = working.then_some([0.; 3]);
+        l.book.people[0].homes[0] = housed.then_some([0.; 3]);
+        assert!(!l.auto_open(false));
+        let before = l.book.clone();
+        first_open(&mut s);
+        assert_eq!(selected(&s), expected);
+        assert!(!s.menu.life.busy());
+        assert_eq!(before, s.menu.life.book);
+        assert_eq!(fs::read(Life::path(&path)).unwrap(), saved);
+    }
+    // A delivery is an actual walk between two current location samples.
+    // Resume mid-job, earn enough for a first home and buy the room.
+    s.menu.life = Life::load_in(&path, visor::EditorMode::Studio, true);
+    first_open(&mut s);
+    let press = |s: &mut State, button, x| act_at(s, button, foot(x));
+    press(&mut s, CONFIRM, 0.);
+    assert_eq!(selected(&s), "Market delivery");
+    press(&mut s, BACK, 0.);
+    assert_eq!(selected(&s), "Side gigs");
+    press(&mut s, CONFIRM, 0.);
+    for (index, expected) in [(0, 850), (1, 1275)] {
+        let x = index as f32 * 125.;
+        press(&mut s, CONFIRM, x);
+        assert!(s.menu.life.pending.is_some() && s.menu.life.player().gigs.active.is_none());
+        press(&mut s, CONFIRM, x);
+        let working = s.menu.life.book.clone();
+        s.menu.life = Life::load_in(&path, visor::EditorMode::Studio, true);
+        assert_eq!(working, s.menu.life.book);
+        first_open(&mut s);
+        assert_eq!(selected(&s), "Side gigs");
+        press(&mut s, CONFIRM, x);
+        assert_eq!(selected(&s), "Deliver on foot");
+        press(&mut s, CONFIRM, x + 125.);
+        press(&mut s, CONFIRM, x + 124.);
+        assert_eq!(working, s.menu.life.book);
+        press(&mut s, CONFIRM, x + 125.);
+        press(&mut s, CONFIRM, x + 125.);
+        assert_eq!(s.menu.life.player().cash, expected);
+    }
+    assert_eq!(s.menu.life.player().social, 85);
+    press(&mut s, UP, 250.);
+    assert_eq!(selected(&s), "Homes");
+    assert!(options(&s.menu.life, None).last().unwrap().1.contains("Sunset Courts"));
+    press(&mut s, CONFIRM, 250.);
+    assert_eq!(selected(&s), "Sunset Courts");
+    press(&mut s, CONFIRM, 250.);
+    press(&mut s, CONFIRM, 250.);
+    let loaded = Life::load_in(&path, visor::EditorMode::Studio, true);
+    assert_eq!(loaded.player().cash, 75);
+    assert_eq!(loaded.player().home(foot(250.)), Ok(0));
+    assert_eq!(loaded.book.people[1].cash, 450);
+    fs::remove_file(Life::path(&path)).unwrap();
+    fs::remove_dir(root.join("ram-assist")).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn three_jobs_with_a_contact_unlock_one_party_discount_per_resident() {
+    use gigs::{Choice::*, Job::*};
+    for (contact, job, mode, distance) in [(0, Market, 1, 125.), (1, Race, 2, 450.)] {
+        let mut l = Life::default();
+        let p = &mut l.book.people[0];
+        p.shifts[contact] = 1;
+        let origin = Some(([0.; 3], mode, None));
+        let end = Some(([distance, 0., 0.], mode, None));
+        p.play_gig(Start(job), origin).unwrap();
+        p.play_gig(Collect, end).unwrap();
+        assert_eq!(p.party_fee(0), 50);
+        p.play_gig(Start(job), origin).unwrap();
+        let note = p.play_gig(Collect, end).unwrap();
+        assert!(note.contains(FRIENDS[contact]) && note.contains("$25"));
+        l.book = Book::decode(&l.book.encode()).unwrap();
+        l.page = PageLife::Visitors;
+        let visitors = options(&l, foot(0.));
+        assert!(visitors[contact].1.contains("friend"));
+        assert!(visitors[1 - contact].1.contains("contact"));
+        assert!(visitors[2].1.contains("contact"));
+        assert_eq!(l.book.people[1].party_fee(0), 50);
+        let p = &mut l.book.people[0];
+        p.change(deed(0, 0.), foot(0.)).unwrap();
+        let before = p.cash;
+        p.change(Action::Party, foot(0.)).unwrap();
+        assert_eq!((p.cash, p.social), (before - 25, 100));
+        p.upgraded[0] = true;
+        assert_eq!(p.party_fee(0), 0);
+    }
+}
+
+#[test]
+fn underground_gigs_charge_once_recheck_the_driver_and_offer_exclusive_payouts() {
+    use gigs::{Choice::*, Job::*};
+    let drive = |x| Some(([x, 35., 8.], 2, None));
+    let mut book = Book::default();
+    book.people[0].cash = 450;
+    let old = book.encode();
+    assert!(old.starts_with("VV-LIFE-2 "));
+    let mut book = Book::decode(&old).unwrap();
+    let player = &mut book.people[0];
+    let before = player.clone();
+    for loc in [None, foot(0.), Some(([0.; 3], 3, None))] {
+        assert!(player.play_gig(Start(Race), loc).is_err());
+        assert_eq!(*player, before);
+    }
+    player.play_gig(Start(Race), drive(0.)).unwrap();
+    assert_eq!((player.cash, player.energy, player.food), (300, 80, 80));
+    let during = book.encode();
+    assert!(during.starts_with("VV-LIFE-3 "));
+    assert_eq!(Book::decode(&during), Some(book.clone()));
+    for invalid in ["0 0 race NaN 35 8", "0 0 race 0 35", "0 0 chase 0 35 8", "0 0 - 0"] {
+        assert!(Book::decode(&during.replace("0 0 race 0 35 8", invalid)).is_none());
+    }
+    let mut overlapping = book.clone();
+    overlapping.people[0].start = Some([0.; 3]);
+    assert!(Book::decode(&overlapping.encode()).is_none());
+    let runner = book.people[0].clone();
+    for (choice, loc) in [
+        (Start(Race), drive(0.)),
+        (Start(Market), foot(0.)),
+        (Collect, drive(449.)),
+        (Collect, foot(450.)),
+        (LongRun, drive(899.)),
+    ] {
+        assert!(book.people[0].play_gig(choice, loc).is_err());
+        assert_eq!(book.people[0], runner);
+    }
+    assert!(book.people[0].change(Action::Shift, foot(0.)).is_err());
+    for (choice, amount, social) in [(Quit, 300, 65), (Collect, 900, 65), (LongRun, 1450, 45)] {
+        let mut player = runner.clone();
+        player.play_gig(choice, drive(900.)).unwrap();
+        assert_eq!((player.cash, player.social), (amount, social));
+        assert!(player.play_gig(Collect, drive(900.)).is_err());
+        assert_eq!(player.cash, amount);
+    }
+    let mut blocked = runner;
+    blocked.social = 19;
+    assert!(blocked.play_gig(LongRun, drive(900.)).is_err());
+    blocked.cash = CAP;
+    assert!(blocked.play_gig(Collect, drive(900.)).is_err());
+    assert!(blocked.gigs.active.is_some());
+    blocked.play_gig(Quit, None).unwrap();
+    blocked.cash = 149;
+    let before = blocked.clone();
+    assert!(blocked.play_gig(Start(Race), drive(0.)).is_err());
+    assert_eq!(blocked, before);
+}
+
+#[test]
 fn studio_starts_in_the_world_and_returns_to_the_same_draft_after_f5() {
     let root = std::env::temp_dir().join(format!("vv-founder-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
@@ -645,10 +938,299 @@ fn studio_starts_in_the_world_and_returns_to_the_same_draft_after_f5() {
     assert_eq!(loaded.player().cash, 1450);
     assert!(loaded.player().homes.iter().all(Option::is_none));
     assert!(!s.menu.life.busy());
+    assert_eq!(
+        options(&s.menu.life, None)[s.menu.cursor[LIFE]].0,
+        "Edit resident"
+    );
     s.menu.life.studio_mode = false;
+    s.menu.cursor[LIFE] = 0;
     act_on(&mut s, CONFIRM);
     assert!(!appearance_key(&mut s, &[0x74]));
     fs::remove_file(Life::path(&path)).unwrap();
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn studio_wardrobe_shortcut_opens_once_and_preserves_the_resident() {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{CreateEventW, WaitForSingleObject},
+    };
+    let path = std::env::temp_dir()
+        .join(format!("vv-wardrobe-{}", std::process::id()))
+        .join("settings.ini");
+    let mut s = state_for(&path);
+    let book = Book::default();
+    s.menu.life = Life {
+        studio_mode: true,
+        welcome: true,
+        prev: Some(book.encode()),
+        ..Default::default()
+    };
+    s.menu.open = true;
+    first_open(&mut s);
+    assert_eq!(s.menu.page, LIFE);
+    let rows = options(&s.menu.life, None);
+    assert_eq!((rows[0].0, rows[1].0), ("Change clothes", "Edit resident"));
+    assert!(!s.menu.life.busy());
+    // Stock editor builds have no event. Keep the menu and explain the
+    // shortcut for the current input device instead of opening Player.
+    for (device, back, shortcut, tabs, resume) in [
+        (
+            prompts::Device::Keyboard,
+            "Esc",
+            "Press F5",
+            "Page Up/Down",
+            "press F10",
+        ),
+        (
+            prompts::Device::Xbox,
+            "B",
+            "Hold RB, then tap D-pad Right",
+            "LB/RB",
+            "hold Menu",
+        ),
+        (
+            prompts::Device::PlayStation,
+            "Circle",
+            "Hold R1, then tap D-pad Right",
+            "L1/R1",
+            "hold Options",
+        ),
+    ] {
+        let help = device.help(&rows[0].3);
+        assert!(help.contains(tabs) && help.contains("Outfits") && !help.contains('{'));
+        assert!(wrap(&help, 74).len() <= 3);
+        let mut guide = String::new();
+        for tip in 0..creator::TIPS.len() {
+            let hint = creator::editor_help(device, tip);
+            let hint = device.help(&hint);
+            assert!(!hint.contains('{') && wrap(&hint, 74).len() <= 3);
+            guide.push_str(&hint);
+        }
+        for term in [
+            resume,
+            tabs,
+            "Face",
+            "Hair and beard",
+            "Makeup and nails",
+            "Outfits",
+            "Save current character",
+        ] {
+            assert!(guide.contains(term), "Guide missing {term}");
+        }
+        s.menu.prompts = device;
+        act_on(&mut s, CONFIRM);
+        assert!(s.menu.open && s.menu.page == LIFE && !s.menu.life.busy());
+        let note = s.menu.note.as_deref().unwrap();
+        assert_eq!(
+            note,
+            format!("Press {back} to close. {shortcut}. Choose Clothes.")
+        );
+        assert!(note.len() <= 74);
+        // On a stock editor the first press explains the shortcut and
+        // the second releases the controls while retaining the draft.
+        creator::begin(&mut s);
+        let draft = s.menu.life.draft.clone();
+        act_on(&mut s, CONFIRM);
+        assert!(s.menu.open && s.menu.note.as_ref().unwrap().contains(shortcut));
+        act_on(&mut s, CONFIRM);
+        assert!(!s.menu.open && s.menu.life.draft == draft);
+        s.menu.open = true;
+        jump(&mut s, PageLife::Today, 0);
+    }
+    let event_name: Vec<_> = format!(r"Local\ViceVisor.Clothes.v1.{}", std::process::id())
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: this test owns the sole listener, named just like the Studio
+    // editor. Waits are non-blocking and the test releases its handle below.
+    let listener = unsafe { CreateEventW(std::ptr::null(), 0, 0, event_name.as_ptr()) };
+    assert!(!listener.is_null());
+    assert!(appearance_key(&mut s, &[0x74]));
+    assert!(!s.menu.open);
+    // F5 is seen directly by the editor and must not send an extra request.
+    assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+    for (keys, pad) in [(0, CONFIRM), (CONFIRM, 0)] {
+        s.menu.open = true;
+        for _ in 0..2 {
+            poll_devices(&mut s, keys, pad, false, true, &[], [0; BACK_PADS]);
+            assert!(!s.menu.open && !s.menu.life.busy());
+        }
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_OBJECT_0);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+        poll_devices(&mut s, 0, 0, false, false, &[], [0; BACK_PADS]);
+    }
+    // Regular Play must not create a draft or route the first menu opening
+    // through Studio onboarding, even on a fresh Life profile.
+    for saved in [false, true] {
+        s.menu.life = Life {
+            story_editor: true,
+            prev: saved.then(|| book.encode()),
+            ..Default::default()
+        };
+        s.menu.open = true;
+        s.menu.page = SPAWN;
+        first_open(&mut s);
+        assert_eq!(s.menu.page, SPAWN);
+        assert!(!s.menu.life.busy());
+        s.menu.page = LIFE;
+        s.menu.cursor[LIFE] = 0;
+        let rows = options(&s.menu.life, None);
+        assert_eq!(rows[0].0, "Change clothes");
+        assert!(rows[0].3.contains("regular save"));
+        assert_eq!(rows[1].0, "Random outfit");
+        assert_eq!(rows.len(), 16);
+        assert_eq!(
+            rows.iter().filter(|r| r.4 == Pick::Do(Action::Wardrobe)).count(),
+            1
+        );
+        assert_eq!(
+            rows[2].0,
+            if saved { "Edit resident" } else { "Create a character" }
+        );
+        for (keys, pad) in [(CONFIRM, 0), (0, CONFIRM)] {
+            s.menu.open = true;
+            poll_devices(&mut s, keys, pad, false, true, &[], [0; BACK_PADS]);
+            assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_OBJECT_0);
+            assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+            assert!(!s.menu.open && !s.menu.life.busy());
+            poll_devices(&mut s, 0, 0, false, false, &[], [0; BACK_PADS]);
+        }
+        // Unlike F5, explicit selection sends one request to open Clothes.
+        s.menu.open = true;
+        act_on(&mut s, DOWN);
+        act_on(&mut s, DOWN);
+        act_on(&mut s, CONFIRM);
+        let draft = s.menu.life.draft.clone().unwrap();
+        act_on(&mut s, CONFIRM);
+        assert!(!s.menu.open && s.menu.life.fitting.is_none());
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_OBJECT_0);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+        poll_devices(&mut s, 0, TOGGLE, true, true, &[], [0; BACK_PADS]);
+        poll_devices(&mut s, 0, 0, true, false, &[], [0; BACK_PADS]);
+        assert!(s.menu.open && s.menu.page == LIFE);
+        assert_eq!(s.menu.life.draft.as_ref(), Some(&draft));
+        act_on(&mut s, BACK);
+        assert_eq!(s.menu.cursor[LIFE], 2);
+        assert_eq!(s.menu.life.book, book);
+        assert!(!Life::path(&path).exists());
+    }
+    assert_ne!(unsafe { CloseHandle(listener) }, 0);
+    assert!(
+        !wardrobe::request_clothes(),
+        "the runner leaked its event handle"
+    );
+    assert_eq!(s.menu.life.book, book);
+    assert!(!Life::path(&path).exists());
+}
+
+#[test]
+fn story_random_outfit_signals_once_per_press_without_changing_the_profile() {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{CreateEventW, WaitForSingleObject},
+    };
+    let path = std::env::temp_dir()
+        .join(format!("vv-random-outfit-{}", std::process::id()))
+        .join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    s.menu.life.story_editor = true;
+    // The active Life profile is independent of the story character.
+    s.menu.life.book.index = 2;
+    let before = s.menu.life.book.clone();
+    act_on(&mut s, DOWN);
+    let rows = options(&s.menu.life, None);
+    assert_eq!(s.menu.cursor[LIFE], 1);
+    assert_eq!((rows[0].0, rows[1].0), ("Change clothes", "Random outfit"));
+    assert!(rows[1].4 == Pick::Do(Action::RandomOutfit));
+    for (device, select) in [
+        (prompts::Device::Keyboard, "Enter"),
+        (prompts::Device::Xbox, "A"),
+        (prompts::Device::PlayStation, "Cross"),
+    ] {
+        let help = device.help(&rows[1].3);
+        assert!(help.starts_with(&format!("Press {select} ")));
+        assert!(help.contains("Lucia or Jason") && help.contains("face, hair and Life profile"));
+        assert!(wrap(&help, 74).len() <= 3);
+        s.menu.prompts = device;
+        act_on(&mut s, CONFIRM);
+        let note = s.menu.note.as_deref().unwrap();
+        assert!(note.contains(wardrobe::shortcut(device)));
+        assert!(note.contains("Clothes > Surprise me") && note.len() <= 74);
+        assert!(s.menu.open && !s.menu.life.busy());
+        assert_eq!(s.menu.cursor[LIFE], 1);
+    }
+
+    let name: Vec<_> = format!(r"Local\ViceVisor.RandomOutfit.v1.{}", std::process::id())
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: this test owns a process-scoped, auto-reset event and closes it below.
+    let listener = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+    assert!(!listener.is_null());
+    assert!(appearance_key(&mut s, &[0x74]));
+    assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+    for (keys, pad, ps) in [(CONFIRM, 0, false), (0, CONFIRM, false), (0, CONFIRM, true)] {
+        s.menu.open = true;
+        poll_devices(&mut s, keys, pad, ps, true, &[], [0; BACK_PADS]);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_OBJECT_0);
+        // Consume the signal before polling a held input to catch repeat sends.
+        poll_devices(&mut s, keys, pad, ps, true, &[], [0; BACK_PADS]);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+        assert!(!s.menu.open && !s.menu.life.busy());
+        assert_eq!(s.menu.cursor[LIFE], 1);
+        poll_devices(&mut s, 0, 0, ps, false, &[], [0; BACK_PADS]);
+    }
+    assert_ne!(unsafe { CloseHandle(listener) }, 0);
+    assert!(!wardrobe::request_random_outfit());
+    assert_eq!(s.menu.life.book, before);
+    assert!(!Life::path(&path).exists());
+}
+
+#[test]
+fn life_back_returns_to_the_selected_row_with_or_without_studio() {
+    let mut s = state_for(
+        &std::env::temp_dir()
+            .join("vv-life-nav")
+            .join("settings.ini"),
+    );
+    s.menu.page = LIFE;
+    for (studio_mode, story_editor) in [(false, false), (true, false), (false, true)] {
+        s.menu.life = Life {
+            studio_mode,
+            story_editor,
+            ..Default::default()
+        };
+        s.menu.life.book.people[0].start = Some([0.; 3]);
+        let rows = options(&s.menu.life, None);
+        assert_eq!(rows.len(), if story_editor { 17 } else { 16 });
+        assert_eq!(
+            rows.iter().filter(|r| r.4 == Pick::Do(Action::RandomOutfit)).count(),
+            usize::from(story_editor)
+        );
+        if story_editor {
+            s.menu.cursor[LIFE] = 0;
+            act_on(&mut s, UP);
+            assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (16, 17 - VISIBLE));
+            act_on(&mut s, DOWN);
+            assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (0, 0));
+        }
+        for (index, row) in rows.iter().enumerate() {
+            if !matches!(row.4, Pick::Go(_) | Pick::Do(Action::Create)) {
+                continue;
+            }
+            s.menu.cursor[LIFE] = index;
+            act_on(&mut s, CONFIRM);
+            assert!(s.menu.life.page != PageLife::Today || s.menu.life.busy());
+            act_on(&mut s, BACK);
+            assert!(s.menu.life.page == PageLife::Today && !s.menu.life.busy());
+            assert_eq!(s.menu.cursor[LIFE], index, "{}", row.0);
+        }
+        assert_eq!(rows[rows.len() - 2].0, "Cancel shift");
+        assert_eq!(rows.last().unwrap().0, "Add Life money");
+    }
 }

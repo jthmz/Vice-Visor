@@ -5,7 +5,7 @@ use super::*;
 // Class labels and dates draw on Kerosene 9bdbe08 (MIT, see docs/catalog.md).
 // The three bars are our coarse class guide for speed, acceleration and
 // handling. They stay fixed when editing a build. F9 reports actual speed.
-fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
+pub(super) fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
     if model.kind != 1 {
         return None;
     }
@@ -80,6 +80,10 @@ pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, s
                 SIDE[side].to_lowercase()
             )
         }
+    } else if build.style & NITROUS != 0 {
+        format!("Nitrous kit  /  {}", build.finish())
+    } else if build.street_tires() {
+        format!("{}  /  Street tires (test)", build.finish())
     } else {
         build.finish()
     };
@@ -188,14 +192,62 @@ mod tests {
     }
 
     #[test]
+    fn movie_bikes_open_from_spawn_and_garage_and_keep_the_selected_bike() {
+        let mut s = menu(SPAWN);
+        let row = items(&s.menu.spawn, SPAWN)
+            .iter()
+            .position(|item| matches!(item.action, Action::MovieBikes))
+            .unwrap();
+        s.menu.cursor[SPAWN] = row;
+        assert_eq!(selected(&s, "2x"), [3, 4, 5]);
+        crate::settings::menu::spawn::act(&mut s, CONFIRM);
+        assert_eq!(s.menu.page, GARAGE);
+        assert!(matches!(s.menu.spawn.garage.view, View::MovieBikes));
+        assert_eq!(
+            s.menu.spawn.garage.preview(0).unwrap().model.code,
+            "manchez"
+        );
+        act(&mut s, DOWN);
+        act(&mut s, CONFIRM);
+        let bike = s.menu.spawn.garage.preview(0).unwrap();
+        assert_eq!(bike.model.code, "sanchez");
+        assert!(bike.street_tires());
+        act(&mut s, BACK);
+        assert_eq!(s.menu.cursor[GARAGE], 1);
+        act(&mut s, BACK);
+        assert!(matches!(s.menu.spawn.garage.view, View::Home));
+        assert_eq!(s.menu.cursor[GARAGE], 3);
+        act(&mut s, CONFIRM);
+        assert!(matches!(s.menu.spawn.garage.view, View::MovieBikes));
+        assert_eq!(s.menu.cursor[GARAGE], 0);
+        for model in MODELS
+            .iter()
+            .filter(|&&m| class_guide(m).is_some_and(|(class, _)| class == "Dirt bike"))
+        {
+            let preset = MOVIE_BIKES.iter().find(|p| p.1 == model.code).unwrap();
+            assert!(preset.build().unwrap().street_tires());
+        }
+    }
+
+    #[test]
     fn showcase_bays_and_studio_keep_class_separate_from_configured_power() {
         let mut s = menu(GARAGE);
-        for (view, list) in [(View::Movies, FILMS), (View::Customs, CUSTOMS)] {
+        for (view, list) in [
+            (View::Movies, FILMS),
+            (View::MovieBikes, MOVIE_BIKES),
+            (View::Customs, CUSTOMS),
+        ] {
             s.menu.spawn.garage.view = view;
             for (at, preset) in list.iter().enumerate() {
                 s.menu.cursor[GARAGE] = at;
                 let car = preset.build().unwrap();
-                assert_eq!(selected(&s, "5x"), class_guide(car.model).unwrap().1);
+                let street = class_guide(car.model).unwrap().0 == "Dirt bike";
+                let boost = if street { "2x" } else { "5x" };
+                assert_eq!(selected(&s, boost), class_guide(car.model).unwrap().1);
+                assert_eq!(
+                    field(&metadata(car, false), 98).contains("Street tires (test)"),
+                    street
+                );
             }
         }
         s.menu.spawn.garage.view = View::Dream;
@@ -203,11 +255,98 @@ mod tests {
             s.menu.cursor[GARAGE] = i + 1;
             assert_eq!(selected(&s, "5x"), class_guide(car.model).unwrap().1);
         }
+        s.menu.spawn.garage.edit = Some(Edit::Lineup(4));
+        for (bay, boost) in [(1, "2x"), (2, "5x"), (3, "2x")] {
+            s.menu.cursor[GARAGE] = bay;
+            selected(&s, boost);
+        }
         let ride = stock("sanchez");
         s.menu.spawn.garage.view = View::Studio(ride, None);
-        for (choice, power) in ["1x", "1x", "2x", "5x"].into_iter().enumerate() {
+        for (choice, power) in ["1x", "1x", "2x", "5x", "Smooth", "Burst", "7x", "10x"].into_iter().enumerate() {
             s.menu.spawn.garage.edit = Some(Edit::Part(5, choice));
             assert_eq!(selected(&s, power), [3, 4, 5]);
+        }
+    }
+
+    #[test]
+    fn smooth_is_an_opt_in_fourth_choice_for_every_vehicle() {
+        let live = items(&Browser::default(), RIDE);
+        let row = live.iter().find(|r| r.name == "Acceleration").unwrap();
+        let Action::Option(13, choices) = row.action else {
+            panic!("expected live acceleration option")
+        };
+        assert_eq!(choices[3], "Smooth 2-1x");
+        for model in MODELS.iter().filter(|m| m.kind == 1) {
+            let mut draft = Build::checked(model.key, 0).unwrap();
+            assert_eq!(draft.specs()[0], "1x");
+            draft.set(5, 4);
+            assert_eq!(draft.part(5), choices[3]);
+            assert_eq!(draft.spawn_style(), 4 << 20);
+            assert_eq!(Build::checked(model.key, draft.spawn_style()), Some(draft));
+            assert_eq!(field(&metadata(draft, false), 107), "Smooth");
+        }
+    }
+
+    #[test]
+    fn nitrous_kit_survives_every_tune_and_never_overlaps_delete() {
+        let mut count = 0;
+        for model in MODELS.iter().filter(|m| m.kind == 1) {
+            let mut car = Build::checked(model.key, 0).unwrap();
+            if !car.supports_nitrous() {
+                assert!(Build::checked(model.key, NITROUS).is_none());
+                continue;
+            }
+            count += 1;
+            let mut s = menu(GARAGE);
+            enter(&mut s, View::Studio(car, Some(0)), car.nitrous_row());
+            act(&mut s, CONFIRM);
+            let View::Studio(changed, Some(0)) = s.menu.spawn.garage.view else { panic!() };
+            assert_eq!(changed.style, NITROUS);
+            assert_eq!(changed.remove_row(), changed.nitrous_row() + 1);
+            car = changed;
+            for power in 0..=7 {
+                car.set(5, power);
+                assert_eq!(car.spawn_style(), NITROUS | ((power as u32) << 20));
+                assert_eq!(car.slot(5), power);
+                assert_eq!(Build::checked(model.key, car.spawn_style()), Some(car));
+                let saved = Collection { theme: 0, cars: vec![car] }.encode();
+                assert_eq!(Collection::decode(&saved).unwrap().cars, [car]);
+                assert!(field(&metadata(car, false), 98).contains("Nitrous kit"));
+            }
+        }
+        assert_eq!(count, 29);
+    }
+
+    #[test]
+    fn tire_and_rim_choices_are_exclusive_and_preview_cancels_cleanly() {
+        let mut s = menu(GARAGE);
+        let rims = 2 + ORDER.iter().position(|&i| i == 3).unwrap();
+        for code in ["manchez", "sanchez", "enduro"] {
+            let bike = stock(code);
+            let preview = |s: &State| s.menu.spawn.garage.preview(s.menu.cursor[GARAGE]).unwrap();
+            enter(&mut s, View::Studio(bike, Some(0)), TIRES);
+            act(&mut s, CONFIRM);
+            assert_eq!(preview(&s).style, STREET);
+            s.menu.cursor[GARAGE] = rims;
+            act(&mut s, CONFIRM);
+            act(&mut s, RIGHT);
+            assert_eq!(preview(&s).style, 1 << 12);
+            act(&mut s, BACK);
+            assert_eq!(preview(&s).style, STREET);
+            for key in [CONFIRM, RIGHT, CONFIRM] {
+                act(&mut s, key);
+            }
+            assert_eq!(preview(&s).style, 1 << 12);
+            s.menu.cursor[GARAGE] = TIRES;
+            act(&mut s, CONFIRM);
+            assert_eq!(preview(&s).style, STREET);
+            act(&mut s, CONFIRM);
+            assert_eq!(preview(&s), bike);
+            act(&mut s, DOWN);
+            assert_eq!(s.menu.cursor[GARAGE], TIRES + 1);
+            act(&mut s, CONFIRM);
+            assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::Delete)));
+            act(&mut s, BACK);
         }
     }
 
@@ -222,9 +361,14 @@ mod tests {
         let bmx = metadata(stock("bmx"), true);
         assert_eq!(field(&bmx, 98), "12 m right  /  Driver seat");
         assert_eq!(field(&metadata(stock("tempesta"), true), 96), "Supercar");
-        for code in ["manchez", "sanchez"] {
+        for code in ["manchez", "sanchez", "enduro"] {
             let bike = metadata(stock(code), true);
-            assert_eq!(field(&bike, 96), "Dirt bike");
+            let label = if code == "enduro" {
+                "1972  /  Dirt bike"
+            } else {
+                "Dirt bike"
+            };
+            assert_eq!(field(&bike, 96), label);
             assert_eq!(field(&bike, 97), "Supermoto");
         }
     }

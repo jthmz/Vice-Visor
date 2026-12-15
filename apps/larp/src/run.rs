@@ -7,6 +7,64 @@ use crate::{Console, Unimplemented};
 #[path = "gi_ultra.rs"]
 mod gi_ultra;
 
+// The signed updater transfers the runner and plugin only. The four promoted
+// binding sets must match their compiled shaders, even on the first launch
+// after upgrading a 0.3.1 install. Carry the changed groups in this binary.
+// Read them through the same DXIL and metadata validators as local files.
+macro_rules! upgrades {
+    ($($name:literal),* $(,)?) => {
+        &[$(($name, include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shader-replace/", $name)) as &[u8])),*]
+    };
+}
+
+fn shader_upgrades() -> &'static [(&'static str, &'static [u8])] {
+    const PATCHES: &[(&str, &[u8])] = upgrades![
+        "0aa7934094794dbf.compute.dxil",
+        "2dc364df5d3278b8.compute.dxil",
+        "2dc364df5d3278b8.compute.cbvs",
+        "2dc364df5d3278b8.compute.srvs",
+        "2dc364df5d3278b8.compute.tsrvs",
+        "2dc364df5d3278b8.compute.tuavs",
+        "34fb51b8a0312e82.compute.dxil",
+        "34fb51b8a0312e82.compute.cbvs",
+        "34fb51b8a0312e82.compute.srvs",
+        "34fb51b8a0312e82.compute.tsrvs",
+        "34fb51b8a0312e82.compute.tuavs",
+        "940c2635dc1312f4.compute.dxil",
+        "940c2635dc1312f4.compute.cbvs",
+        "940c2635dc1312f4.compute.srvs",
+        "940c2635dc1312f4.compute.tsrvs",
+        "940c2635dc1312f4.compute.tuavs",
+        "d3c330847c597f3c.compute.dxil",
+        "e4a9f58e3acfcf7b.compute.dxil",
+        "e4a9f58e3acfcf7b.compute.interface",
+        "ecbdc68c0c21db6f.compute.dxil",
+        "f0c91b4d2578f5bf.compute.dxil",
+        "f0c91b4d2578f5bf.compute.cbvs",
+        "f0c91b4d2578f5bf.compute.srvs",
+        "f0c91b4d2578f5bf.compute.tsrvs",
+        "f0c91b4d2578f5bf.compute.tuavs",
+    ];
+    PATCHES
+}
+
+#[test]
+fn shader_upgrade_carries_matched_promoted_groups() {
+    let files = shader_upgrades();
+    assert_eq!(files.len(), 25);
+    for (name, bytes) in files {
+        assert!(!bytes.is_empty());
+        let stem = name.rsplit_once('.').unwrap().0;
+        assert!(files.iter().any(|(n, _)| *n == format!("{stem}.dxil")));
+        if name.ends_with(".cbvs") {
+            for suffix in ["srvs", "tsrvs", "tuavs"] {
+                assert!(files.iter().any(|(n, _)| *n == format!("{stem}.{suffix}")));
+            }
+        }
+    }
+}
+
 pub fn run(
     exe: &Path,
     unimplemented: Unimplemented,
@@ -47,7 +105,7 @@ pub fn run(
     let images = cfg.cache_subdir("images")?;
     larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     // Our replacement shaders, before the title starts.
-    larp_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
+    larp_hle::modules::d3d12x::shader_replace::open_for_play(shader_upgrades()).map_err(anyhow::Error::msg)?;
     // DirectStorage's decoded results, beside the translations.
     larp_hle::modules::dstorage::use_cache(cfg.cache_subdir("dstorage")?);
     let image = larp_loader::load(&prepared, &images)?;

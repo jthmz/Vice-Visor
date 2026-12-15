@@ -17,15 +17,25 @@ The F10 drawings use vehicle silhouettes, paint samples and stylized reflections
 
 ## Build a supermoto pair
 
-At the bottom of **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic. These are styling packages with 5× acceleration. Both keep the original tires and wheel positions.
+At the bottom of **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic.
 
-To start from stock, highlight either dirt bike in **Spawn → Vehicles → Motorcycles**, press **V** and switch **Body kit** to **Supermoto**. This lets you keep the standard power setting and pick your own colors.
+Road rubber is part of the look. For a real-world reference, [Suzuki’s DR-Z4SM](https://suzukicycles.com/SuperMoto/2026/DR-Z4SM) has 17-inch wheels and sport tires. In this source preview, both presets start at **Sport 2×** and request **Street tires (test)**. The game keeps the original wheel dimensions and positions. Existing saves keep their settings.
+
+The next [Movie bikes](garage.md#movie-cars-and-night-rides) menu adds the same setup to **Manchez / Night Shift**, **Sanchez / Dust Devil** and **Enduro / Sun Chaser**. The Enduro uses its own custom mudguards and handlebars.
+
+**Street tires (test)** is just below **Body kit**. Switch it on for the next spawn. It returns the rims to Factory. Choosing custom rims disables the tire request. Turn the switch off and spawn again for stock tires.
+
+The Manchez lists a tire and tread shared with the Carbon RS. The Sanchez and Enduro catalogs lack that pair. Vice Visor checks the original parts and their slots, then checks again after the game has had time to fit the pair. If the game reports only a partial change, the plugin tries to restore the affected parts. Search for **Vice Visor / street tires** in `ViceHook.log` for the result. Check both wheels from the side and behind in daylight. A listed part alone cannot confirm visible tread or a change in grip.
+
+To start from stock, highlight a dirt bike in **Spawn → Vehicles → Motorcycles**, press **V** and switch **Body kit** to **Supermoto**. Choose the tires separately. For a gentler launch into cruising speed, try [Smooth acceleration](garage.md#when-a-bike-sounds-stuck-in-gear).
 
 ## Park the lineup
 
 ![Dream Garage with all three bays parked in the simulated session](midnight/dream-live.png)
 
 **F10 → G → Dream Garage** opens a three-bay plan. Pick a bay for an individual change, or use **Choose lineup** to replace all three together. Review before you confirm.
+
+If the game declines a street tire request, Dream Garage can still fill the other bays. F10 shows a warning when the lineup finishes. Other placement and part failures still pause the lineup.
 
 | Lineup | Left | Center | Right |
 | --- | --- | --- | --- |

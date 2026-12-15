@@ -1,8 +1,26 @@
-# Vice Life wardrobe preview
+# Vice Life wardrobe
 
-This is an optional local build of [Modmee Character Editor 0.31.21](https://github.com/Modmee/modmee-character-editor/tree/v0.31.21) for a separate offline preview. It changes the **whole-character Surprise me** action. Choosing a shirt by hand, rolling a single page, or loading a saved outfit still uses Modmee's original behavior.
+This is an optional local build of [Modmee Character Editor 0.31.21](https://github.com/Modmee/modmee-character-editor/tree/v0.31.21) for offline play. It includes a shortcut to Clothes, a loading fix and changes to **whole-character Surprise me**. Manual choices, single-page rolls and saved outfits still use Modmee's original fitting logic.
+
+## Open the wardrobe
+
+When the **Play Vice Visor** card shows the wardrobe shortcut, choose **F10 → Life → Change clothes**. It's the first row, even before you've created a resident. **Enter**, **A** or **Cross** opens Clothes directly. The request carries no outfit or character data. Older editor builds show [instructions for opening Clothes manually](vice-life.md#change-clothes). **F5** and **RB or R1 followed by D-pad Right** open the full editor from gameplay.
+
+**Regular Play uses your usual saves.** Back them up and try changes in a new slot. Keep Mandy Love inactive in this installation. The separate **Studio** button uses its own saves, editor settings and outfit collection. First-time Studio setup still opens the creator.
+
+The regular wardrobe is an opt-in local setup. The launcher checks the editor files at startup, excludes extra native plugins and keeps the signed game update check on the regular runner. A regular game update covers the runner and Vice Visor plugin. The optional third-party editor files remain local.
+
+The panel highlights your current tab in mint. At the bottom, look for the page buttons that lead to **Outfits**. The three segments on the preview card represent creating the preview, fitting clothes and finishing the look. The card reflects actual progress, so a second clothing request can bring it back to fitting.
+
+**Why the editor could take 20 seconds.** When Jason had his original appearance, the loading screen could wait for an alternate look that was never going to arrive. That wait could follow you back to Lucia. The preview now checks who is loading and whether Jason actually has a look pending. It still waits for genuine clothing requests and hidden models. You can close with **B** or **Esc** if a preview stalls.
 
 ## What changed
+
+**Fitting room in the next local build**. Clothes, Jewellery and Outfits hold Lucia’s or Jason’s preview still once the clothes have loaded. **Resume movement** lets the preview animate for the rest of the visit. **Hold still** pauses it again. A second **Surprise me** press while the last outfit is loading asks you to wait. It won’t queue another change.
+
+With the updated runner and editor together, the editor keeps controller and keyboard input away from gameplay until the story character is visible again. Release any buttons you held while leaving the editor before pressing them in the game. This includes **Y**, **Triangle** and your keyboard binding for entering a vehicle. If the editor stops responding, the runner releases the input hold after 1.5 seconds without a signal.
+
+**Random outfit** in regular Play opens a temporary fitting on the Clothes page. It uses the editor's compatible clothing catalog. On Lucia's usual body, the button favors dresses, skirts and shorts. The preview waits for the current character and catalog, then abandons the request after 18 seconds if either is unavailable. Changing character or leaving the rack cancels the preview. Only an explicit **Keep this outfit** accepts it, and Undo can take you back. The regular Clothes and whole-character Surprise actions retain their own weights and controls.
 
 After **Surprise me**, the note at the bottom of F5 shows how many pieces matched. For example, **13/14 matched. Soft E-Girl is missing. Try again or Undo.** The note names the first missing design when the catalog provides a name. **Unconfirmed** means the editor ran out of time or could not confirm the result. A newer menu action keeps its own message.
 
@@ -63,7 +81,7 @@ From the Vice Visor repository root, point the script at those ZIPs and choose a
 .\scripts\Build-ViceLifeWardrobe.ps1 -ArchiveDirectory C:\src -OutputDirectory C:\build\fit
 ~~~
 
-The script checks both ZIPs, `creator.inc`, `wear_ui.inc` and `plugin.cpp` against pinned SHA-256 values, stages source and notices, runs a synthetic wardrobe test, and then compiles only `modmee_core.dll`. It installs nothing. Add `-PrepareOnly` to inspect the staged source without invoking the compiler, and use a different output path for a later full build. A digest mismatch stops the build. Check the revision and source before changing any pins.
+The script checks both ZIPs and the five upstream source files it changes against pinned SHA-256 values. It stages source and notices, tests the wardrobe, loading logic and shortcut, and compiles `modmee_core.dll`. It installs nothing. Add `-PrepareOnly` to inspect the staged source without invoking the compiler, and use a different output path for a later full build. A digest mismatch stops the build. Check the revision and source before changing any pins.
 
 ## Try it and roll back
 
@@ -72,7 +90,8 @@ Use [an isolated Studio](vice-life-research.md#install-a-local-studio) already s
 1. Open the character editor, choose **Surprise me** on the whole character, and wait for the preview to settle.
 2. Check the front and back of the model. Repeat for several looks. Check `plugins\modmee.log` for `vice wardrobe: conflict`, `vice wardrobe: prior miss`, `vice wardrobe: readback changed`, `vice wardrobe: missing kind` and the final `creator: surprise done` counts. No conflict or retry lines are expected on a clean roll.
 3. Check that one Undo returns to the earlier look. Try a shirt by hand and confirm no substitute appears.
-4. To roll back, close the preview and restore the original DLL from the backup.
+4. With the matching runner, stand beside a parked bike. Open **Life → Change clothes** and try several rapid rolls. Check the pose toggle, then close with vehicle entry held. The character should stay on foot until you release and press it again. Check that F10 opens after the handoff. Repeat on the keyboard.
+5. To roll back, close the preview and restore the original DLL from the backup.
 
 ## Credit and source
 

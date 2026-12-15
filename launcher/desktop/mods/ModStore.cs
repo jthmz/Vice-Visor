@@ -50,16 +50,18 @@ namespace ViceVisorMods
         private readonly Func<bool> playing;
         private readonly Func<byte[]> download;
         private readonly string expected, previous, mutex;
+        internal readonly bool SeparateAmericas;
 
         internal ModStore(string localPath, Func<bool> active = null, Func<byte[]> fetch = null,
                           string pinned = Digest, string older = Previous,
-                          string mutexName = @"Local\ViceVisor.OfflineLaunch")
+                          string mutexName = @"Local\ViceVisor.OfflineLaunch", bool separateAmericas = false)
         {
             string local = localPath;
             Home = Path.Combine(local, "ViceVisor");
             gameConfig = Path.Combine(local, @"AmericasLauncher\config.json");
             string preview = Path.Combine(Home, "runtime");
-            Runner = File.Exists(Path.Combine(preview, "vice-visor-local.txt")) ? preview :
+            SeparateAmericas = separateAmericas;
+            Runner = !SeparateAmericas && File.Exists(Path.Combine(preview, "vice-visor-local.txt")) ? preview :
                 Path.Combine(local, @"AmericasLauncher\sources\vodka\target\release");
             Mods = Path.Combine(Runner, "mods");
             Saves = Path.Combine(local, @"larp\data\7952987A\saves");
@@ -74,11 +76,23 @@ namespace ViceVisorMods
             mutex = mutexName;
         }
 
+        // Only surface another existing installation. Never redirect the normal
+        // install button, copy the mod or accept an arbitrary runtime path.
+        internal ModStore ExistingAmericas()
+        {
+            if (Runner != Path.Combine(Home, "runtime")) return null;
+            var other = new ModStore(Path.GetDirectoryName(Home), playing, download, expected, previous, mutex, true);
+            return File.Exists(other.plugin) ? other : null;
+        }
+
         private static bool IsPlaying()
         {
-            Process[] running = Process.GetProcessesByName("vodka");
-            foreach (var process in running) process.Dispose();
-            return running.Length != 0;
+            foreach(string name in new[]{"vodka","larp"}) {
+                Process[] running=Process.GetProcessesByName(name);
+                foreach(var process in running) process.Dispose();
+                if(running.Length!=0) return true;
+            }
+            return false;
         }
 
         private static byte[] Fetch()
@@ -203,8 +217,11 @@ namespace ViceVisorMods
                 CheckConfiguration();
                 s.Compatible = true;
                 string preview = Path.Combine(Home, "runtime");
-                if (File.Exists(Path.Combine(preview, "vice-visor-local.txt")) != (Runner == preview))
+                if (File.Exists(Path.Combine(preview, "vice-visor-local.txt")) != (SeparateAmericas || Runner == preview))
                     throw new IOException("The selected runtime changed. Reopen Vice Visor Mods.");
+                if (File.Exists(Path.Combine(Runner,"vice-visor-wardrobe.txt")) ||
+                    File.Exists(Path.Combine(Runner,@"plugins\modmee.asi")))
+                    throw new IOException("The full clothes editor is active in Play. Keep Mandy Love separate to protect your outfits.");
                 foreach (string name in new[] { "vodka.exe", @"mods\ViceVisor.asi", @"mods\ViceHook.dll" })
                 {
                     string file = Path.Combine(Runner, name);
@@ -225,6 +242,8 @@ namespace ViceVisorMods
                 s.Current = s.Binary == expected;
                 s.Older = s.Binary == previous;
                 s.Ini = Fingerprint(ini, 65536);
+                if (SeparateAmericas && (!s.Installed || s.Ini == null))
+                    throw new IOException("The Americas Launcher character mod or its settings are missing. Check its mods folder.");
                 s.Settings = SwapSettings.Read(ini);
                 if (s.Installed && s.Binary != expected && s.Binary != previous)
                     throw new IOException("Unknown mandy-love.asi. Review it in the mods folder before making changes.");

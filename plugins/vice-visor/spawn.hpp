@@ -42,7 +42,7 @@ struct KeptPeds {
         Ped old = slots[next];
         slots[next] = ped;
         next = (next + 1) % capacity;
-        if (old.valid() && old != player && ENTITY::DOES_ENTITY_EXIST(old))
+        if (old.valid() && old != player && (ENTITY::DOES_ENTITY_EXIST(old) & 0xff))
             ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&old));
     }
 } kept_peds;
@@ -77,6 +77,176 @@ void adjust_terrain(Vector3& at) {
         at.z = height[0];
 }
 
+// Single vehicle spawns only. The scene manager owns the showroom's fixed bays.
+// Collision registration can lag a successful spawn, so briefly reserve its
+// world position as well. No entity handles, ownership or cleanup calls.
+struct VehicleSpots {
+    struct Spot { Vector3 at{}; uint64_t until = 0; };
+    static constexpr unsigned capacity = 8;
+    Spot recent[capacity]{};
+    unsigned next = 0;
+
+    void reserve(Vector3 at) {
+        recent[next] = {at, GetTickCount64() + 2000};
+        next = (next + 1) % capacity;
+    }
+    static float distance2(Vector3 a, Vector3 b) {
+        const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+        return x*x + y*y + z*z;
+    }
+    bool reserved(Vector3 at, uint64_t now) const {
+        for (const auto& spot : recent)
+            if (now < spot.until && distance2(spot.at, at) < 6.f * 6.f) return true;
+        return false;
+    }
+
+    int choose(Ped p, Vector3 offset, bool side, Vector3& at) const {
+        if (!nativeExists(0xBC7CEFEA7DA35C12ull)) return 26; // IS_POSITION_OCCUPIED
+        const auto here = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+        if (!std::isfinite(here.x) || !std::isfinite(here.y) || !std::isfinite(here.z)) return 7;
+        const auto now = GetTickCount64();
+        // Prefer the requested spot. Search at most two spaces each way,
+        // keeping the selected distance along the original axis. Leave more
+        // room end-to-end than side-by-side. This cannot rule out walls.
+        constexpr float radius = 2.6f;
+        constexpr float shifts[] = {0.f, 1.f, -1.f, 2.f, -2.f};
+        for (float shift : shifts) {
+            if (shift != 0.f) {
+                Vector3 candidate = offset;
+                if (side) candidate.y += 7.5f * shift;
+                else candidate.x += 6.25f * shift;
+                at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, candidate);
+                if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return 7;
+            }
+            if (distance2(here, at) <= radius * radius || reserved(at, now)) continue;
+            if (!(MISC::IS_POSITION_OCCUPIED(at, radius, FALSE, TRUE, TRUE, FALSE, FALSE, p, FALSE) & 0xff))
+                return 1;
+        }
+        return 30;
+    }
+} vehicle_spots;
+
+// Both the initial write and each short-lived follow-up operate on the
+// original script reference. Never look up a nearby or current vehicle.
+inline bool same_spawn(Ped player, Vehicle car, uint64_t expected, bool allow_driver) {
+    if (!expected || !player.valid() || !car.valid() || car == player ||
+        local_player() != player || (!allow_driver && !(PED::IS_PED_ON_FOOT(player) & 0xff)) ||
+        !(ENTITY::DOES_ENTITY_EXIST(car) & 0xff) || !nativeExists(0xA03313B33C26950Bull) ||
+        !(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff))
+        return false;
+
+    // Spawning can yield. Confirm the full model key (the SDK's Hash
+    // wrapper truncates it), script ownership and an empty cabin first.
+    constexpr uint64_t model = 0x6DEF2C9A2589560Cull;
+    if (!nativeExists(model) || !nativeExists(0xB24B442EEC7E6F09ull) || // mission entity
+        !nativeExists(0x341ECCCD9DD4E67Full) || // belongs to this script
+        !nativeExists(0x8F49AC9944BF22DDull) || // driver
+        !nativeExists(0x355B131B1FAD3E4Eull) || // seat free
+        !nativeExists(0x8832864DA60C0E9Aull) || // passenger count
+        vh::invoke<uint64_t>(model, car) != expected ||
+        ((ENTITY::IS_ENTITY_A_MISSION_ENTITY(car) & 0xff) &&
+         !(ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT(car) & 0xff)) ||
+        VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car) != 0)
+        return false;
+    const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1);
+    return driver.valid() ? allow_driver && driver == player :
+        (VEHICLE::IS_VEHICLE_SEAT_FREE(car, -1) & 0xff) != 0;
+}
+
+// In-game part IDs and slot semantics documented by the Kerosene team:
+// https://kerosene.gg/research/vehicles/trackers/ . Signatures from the
+// pinned ViceHook SDK. Do not swap presets or touch unrelated parts.
+struct NewCarChecks {
+    static constexpr uint32_t slot = 0x8C570222u;
+    static constexpr uint64_t read_part = 0x5F92584040AFFA8Bull;
+    static constexpr uint64_t remove_part = 0xBAF45734DD937C4Eull;
+    struct Pending {
+        Ped owner{};
+        Vehicle car{};
+        uint64_t model = 0, born = 0;
+        unsigned step = 0;
+    };
+    Pending pending[32]{};
+    unsigned next = 0;
+
+    static bool known(uint32_t item) {
+        return item == 0x8BC8BE8Du || item == 0x3A402C7Eu || item == 0xBCD8A25Fu ||
+               item == 0x6CFDDD3Eu || item == 0x2147F71Cu;
+    }
+    static uint32_t read(Vehicle car) {
+        return vh::invoke<uint32_t>(read_part, car, uint64_t(slot));
+    }
+    static void clear_tracker(Vehicle car, bool final) {
+        uint32_t part = read(car);
+        if (known(part)) {
+            vh::invoke<void>(remove_part, car, uint64_t(part));
+            part = read(car);
+            if (known(part)) {
+                vh::invoke<void>(remove_part, car, uint64_t(slot));
+                part = read(car);
+            }
+        }
+        if (final) logLine(!part ? "Vice Visor / new vehicle / tracker slot clear" :
+            known(part) ? "Vice Visor / new vehicle / tracker still fitted" :
+                          "Vice Visor / new vehicle / tracker slot unknown, left unchanged");
+    }
+    void start(Ped player, Vehicle car, uint64_t model) {
+        if (!nativeExists(read_part) || !nativeExists(remove_part)) {
+            logLine("Vice Visor / new vehicle / tracker check unavailable");
+            return;
+        }
+        clear_tracker(car, false);
+        for (auto& old : pending) if (old.car == car) old = {};
+        for (auto& job : pending) if (!job.car.valid()) {
+            job = {player, car, model, GetTickCount64(), 0};
+            return;
+        }
+        logLine("Vice Visor / new vehicle / late tracker checks at capacity");
+    }
+    // A preset can install its parts after the spawner returns. Limit
+    // follow-ups to one due vehicle per existing script tick, never wait.
+    void tick(Ped player, uint64_t now) {
+        constexpr unsigned delays[] = {300, 1500, 5000};
+        for (unsigned i = 0; i < 32; ++i) {
+            const unsigned at = (next + i) % 32;
+            auto& job = pending[at];
+            if (!job.car.valid()) continue;
+            const auto age = now - job.born;
+            if (job.owner != player || age > 8000) { job = {}; continue; }
+            if (age < delays[job.step]) continue;
+            next = (at + 1) % 32;
+            if (!same_spawn(player, job.car, job.model, true) ||
+                !nativeExists(read_part) || !nativeExists(remove_part)) {
+                job = {};
+                return;
+            }
+            const bool final = age >= delays[2];
+            clear_tracker(job.car, final);
+            if (final) job = {};
+            else job.step = age >= delays[1] ? 2u : 1u;
+            return;
+        }
+    }
+};
+NewCarChecks new_car_checks;
+
+inline void prepare_new_vehicle(Ped player, Vehicle car, uint64_t expected) {
+    if (!same_spawn(player, car, expected, false)) return;
+
+    // These are independent optional natives. A missing flag must not
+    // break spawning, seating, paint or the player's existing vehicles.
+    if (nativeExists(0x12C6863A44A5C057ull)) VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(car, TRUE);
+    if (nativeExists(0x200DA36593CD037Eull)) VEHICLE::SET_VEHICLE_IS_STOLEN(car, FALSE);
+    if (nativeExists(0xAF1B44ADE11A2AB3ull)) VEHICLE::SET_VEHICLE_ALARM(car, FALSE);
+    new_car_checks.start(player, car, expected);
+
+    // Report what the game actually returned, not success from a void call.
+    if (nativeExists(0x14E9193CDDCCA2CFull) && (VEHICLE::IS_VEHICLE_STOLEN(car) & 0xff))
+        logLine("Vice Visor / new vehicle / still marked stolen");
+    if (nativeExists(0xBADBA0A62170658Bull) && (VEHICLE::IS_VEHICLE_ALARM_ACTIVATED(car) & 0xff))
+        logLine("Vice Visor / new vehicle / alarm still active");
+}
+
 int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* visibility = nullptr) {
     // Low bits choose forward / left / right. Bits 2-3 select spacing.
     const unsigned side = r.flags & 3;
@@ -84,7 +254,7 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
     const bool enter = (r.flags & 16) != 0;
     if (!r.value || r.flags >= 32 || side == 3 || space == 3 ||
         (enter && r.op != 1)) return 5;
-    if (!PED::IS_PED_ON_FOOT(p)) return 4;
+    if (!(PED::IS_PED_ON_FOOT(p) & 0xff)) return 4;
     constexpr float metres[] = {5.f, 8.f, 12.f};
     const float d = metres[space];
     const Vector3 offset{side == 1 ? -d : side == 2 ? d : 0.f, side ? 0.f : d, 0.f, 0.f};
@@ -99,14 +269,23 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
     Entity out{};
     BOOL accepted = FALSE;
     switch (r.op) {
-        case 1: accepted = spawnVehicle(r.value, at, heading, &out); break;
+        case 1: {
+            const int space_result = vehicle_spots.choose(p, offset, side != 0, at);
+            if (space_result != 1) return space_result;
+            accepted = spawnVehicle(r.value, at, heading, &out);
+            break;
+        }
         // Headings are radians in this game (ViceHook v0.9.0 docs/lua-api.md).
         // Adding 180 turned the ped about 233 degrees, never to face the player.
         case 2: accepted = spawnPed(r.value, at, heading + 3.14159265f, &out); break;
         case 3: accepted = spawnObject(r.value, at, &out); break;
         default: return 5;
     }
-    if (!accepted || !out.valid() || !ENTITY::DOES_ENTITY_EXIST(out)) return 2;
+    if (!accepted || !out.valid() || !(ENTITY::DOES_ENTITY_EXIST(out) & 0xff)) return 2;
+    if (r.op == 1) {
+        vehicle_spots.reserve(at);
+        prepare_new_vehicle(p, out, r.value);
+    }
     if (r.op == 2) {
         PedVisibility local{};
         const int result = show_spawned_ped(out, p, visibility ? *visibility : local);
@@ -115,7 +294,7 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
     if (spawned) *spawned = out;
     // A spawn can yield across game frames. Recheck before taking the seat.
     if (enter) {
-        if (local_player() != p || !PED::IS_PED_ON_FOOT(p) ||
+        if (local_player() != p || !(PED::IS_PED_ON_FOOT(p) & 0xff) ||
             VEHICLE::GET_PED_IN_VEHICLE_SEAT(out, -1).valid()) return 8;
         PED::SET_PED_INTO_VEHICLE(p, out, -1);
         scriptWait(0);

@@ -1693,6 +1693,36 @@ mod tests {
     }
 
     #[test]
+    fn picture_changes_preserve_2x_and_the_generator_on_reload() {
+        use std::fs;
+        let path = std::env::temp_dir().join(format!("larp-fg-persist-{}.ini", std::process::id()));
+        let get = |target| SETTINGS.iter().find(|s| s.target == target).unwrap();
+        for generator in ["default", "dlss"] {
+            let start = format!(
+                "[picture]\r\nframe_generator = {generator}\r\nframe_generation = off\r\nupscaler_mode = balanced\r\n"
+            );
+            fs::write(&path, &start).unwrap();
+            let mut ini = file::File::parse(&start);
+            save_choice(&path, &mut ini, get(Target::FrameGeneration), "2x").unwrap();
+            // A later edit, even from a stale menu, must retain the new multiplier.
+            let mut stale = file::File::parse(&start);
+            save_choice(&path, &mut stale, get(Target::UpscalerScale), "quality").unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert_eq!(text, start.replace("off", "2x").replace("balanced", "quality"));
+            let opts = options(&path, &file::File::parse(&text));
+            for (target, expected) in [
+                (Target::FrameGeneration, "2x"),
+                (Target::FrameGenerator, generator),
+                (Target::UpscalerScale, "quality"),
+            ] {
+                let opt = opts.iter().find(|o| o.def.target == target).unwrap();
+                assert_eq!(opt.running, parse(opt.def, expected).unwrap());
+            }
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn ray_reconstruction_changes_live_and_saves_from_picture_menu() {
         let def = SETTINGS.iter().find(|setting| setting.target == Target::RayReconstruction).unwrap();
         let path = std::env::temp_dir().join(format!("larp-rr-menu-{}.ini", std::process::id()));

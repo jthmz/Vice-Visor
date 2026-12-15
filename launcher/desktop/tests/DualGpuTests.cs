@@ -42,6 +42,7 @@ internal static class DualGpuTests
         File.WriteAllBytes(path,new byte[]{255,254,0,1});
         Blocked(delegate { DualProfile.Read(path); });
         string before="\uFEFF[picture]\r\nframe_rate = 60 ; unchanged\r\n; dual_gpu = off\n"+
+            "frame_generation = 2x\r\nframe_generator = dlss\r\nupscaler_mode = quality\r\n"+
             "# dual_gpu = auto\r\ndual_gpu = test\r\n  dual_gpu \t=   2.0  # mode\r\n"+
             "ram_assist = auto\nDUAL_GPU = off\r\n[untested]\r\nexample = ¡Hola!";
         Write(path,before);

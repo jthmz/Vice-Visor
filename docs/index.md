@@ -39,11 +39,11 @@ Get the F9 overlay, F10 menu, Auto RAM Assist, vehicle spawner and Garage. This 
 
 <div markdown="1">
 
-**Source · Launcher 1.1.0**
+**Development · Launcher 1.2.0**
 
 ### Add the dashboard
 
-Use the current source to add Mods Manager, runtime checks and build tools. Older launchers need this one-time upgrade.
+Install from source for Mods Manager, runtime checks and build tools. Your existing game version stays in place.
 
 [Install the dashboard](desktop-updates.md#install-the-shortcut)
 
@@ -95,7 +95,9 @@ Find a room you can walk into. In **Homes**, choose **Sunset Courts** and confir
 
 Choose **Play Vice Visor** for the signed game. With Studio installed, **Start Vice Life** or **Continue Vice Life** opens its own copy of your saves. The dashboard shows your last saved resident, day and balance.
 
-Launcher 1.1.0 checks for its own signed updates in the background. **Release 0.3.1 has no launcher update.** Future verified dashboard updates apply on the next normal start with VODKA closed. The game and launcher have separate version numbers.
+The dashboard checks for signed updates in the background and applies them on the next start with VODKA closed. **Stable 0.3.1 has no dashboard or Studio update.**
+
+**Launcher 1.2.0 (development)** adds [opt-in Studio updates](desktop-updates.md#studio-updates). With Studio installed and VODKA closed, choose **Vice Life guide → Enable updates**. Studio then checks at launch and updates its runner, story plugin and Modmee editor together. The local preview keeps your own build.
 
 [How updates work](desktop-updates.md#dashboard-updates) · [Runtime files and NVIDIA profile](desktop-updates.md#runtime-files-and-nvidia-profile)
 
@@ -111,9 +113,9 @@ Launcher 1.1.0 checks for its own signed updates in the background. **Release 0.
 
 ### Studio · 3D appearance
 
-In the creator, highlight **3D appearance** and press **F5** for [Modmee’s editor with VISE](vice-life-research.md). These third-party mods require separate setup. The updated Studio build lets Modmee request a redraw for [17 face sliders](vice-life-research.md#face-edits-and-outfit-checks), from the jaw to the lips. Check the result on your character.
+With the [wardrobe build](vice-life-wardrobe.md), open **F10 → Life → Change clothes** and press **Enter**, **A** or **Cross**. Dress your current character, then switch to **Outfits** with **LB/RB** or **Page Up/Page Down**. [Save a set and wear it again](vice-life.md#save-and-wear-an-outfit) · [Controller guide](vice-life.md#change-clothes).
 
-The optional [wardrobe experiment](vice-life-wardrobe.md) checks for conflicting clothing slots and retries missing pieces when you use **Surprise me** on a whole character. Check the result in game. Some garments can still hide others.
+For [Modmee’s full editor with VISE](vice-life-research.md), press **F5** during play or hold **RB / R1** and tap **D-pad Right**. These mods require separate setup. Studio supports live refresh for [17 face sliders](vice-life-research.md#face-edits-and-outfit-checks). After **Surprise me**, turn the character around to check for hidden layers.
 
 </div>
 
@@ -124,6 +126,8 @@ The optional [wardrobe experiment](vice-life-wardrobe.md) checks for conflicting
 Want to play Lucia as Mandy? Stable 0.3.1 includes the controls for DeathWeaver’s separate **Mandy Love** mod. The [Mods Manager from source](mods-manager.md#getting-the-manager) adds installation help, save backups and an [outfit gallery](mods-manager.md#three-photo-albums).
 
 In the regular Life preview, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
+
+The preview runner saves [Photo Mode shots](mods-manager.md#photo-mode-in-the-source-preview) as local PNGs in `%LOCALAPPDATA%\ViceVisor\Photos`. Use **Choose file** in the gallery to add a shot to an album.
 
 </div>
 
@@ -151,9 +155,11 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 ### F10 · Take the long way home
 
-Start with [12 movie-inspired presets](garage.md), dial in the paint and acceleration, then save up to 32 builds. The preview’s [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
+Stable 0.3.1 includes [12 movie-inspired presets](garage.md). Dial in the paint and acceleration, then save up to 32 builds. The preview’s [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The stable [spawner](spawn.md) has **269 models**, including 16 animals. The [preview catalog](catalog.md) has **285** across 205 vehicles, 32 animals, 36 civilians and 12 props. Try [Animal Storm](animal-storm.md) or [Midnight Customs and Dream Garage](midnight.md) for 14 designs, two supermoto styles and three display bays.
+The stable [spawner](spawn.md) has **269 models**, including 16 animals. The [preview catalog](catalog.md) has **285**, including 205 vehicles and 32 animals. Try [Animal Storm](animal-storm.md) or browse the 14 builds in [Midnight Customs and Dream Garage](midnight.md).
+
+**In the preview**, choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The upcoming [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
 
 </div>
 
