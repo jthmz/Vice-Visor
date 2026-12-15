@@ -6,7 +6,7 @@
 
 **Vice Life** opens in regular Play with **F10 → Life**. The 0.4.0 release includes the runner and story plugin, the launcher, their signed manifests, source and notices. Optional native mods and the full wardrobe are separate. Existing [Studio](vice-life-research.md#install-a-local-studio) installations use copied saves. Dedicated `studio-life` remains private and outside the public update channels.
 
-> This guide covers Vice Visor **0.4.0** and dashboard **1.2.2**. Check the version on [GitHub Releases](https://github.com/jthmz/Vice-Visor/releases/latest). If it still shows **0.3.1**, use **F10** to open the menu. The new Life and controller features need **0.4.0**.
+> **Which version matters?** Check the game version on the Story mode card. Vice Life and the controller shortcut arrived in [0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0). An older 0.3.1 game still needs **F10** even after the dashboard updates.
 
 ## Install the shortcut
 
@@ -34,7 +34,7 @@ The available RAM reading refreshes when the window regains focus. RAM Assist an
 
 Select the cover beside Play to view or change it. Your copy stays in `%LOCALAPPDATA%\ViceVisor\cover.png`. **Mods Manager → Outfit gallery** opens [three photo albums](mods-manager.md#three-photo-albums). Mandy has nine built-in gameplay examples. Lucia and Jason each have nine slots for your photos. Choose **Characters** to manage Mandy Love.
 
-**Garage**, **Controller** and **Vice Life guide** explain the shortcuts. In 0.4.0, hold **Menu ☰ / Options** for 0.6 seconds or press **F10**. Stable 0.3.1 requires **F10** to open the panel. [Compare controller shortcuts](vice-visor.md#controller-shortcuts).
+**Garage**, **Controller** and **Vice Life guide** explain the shortcuts. From 0.4.0 onward, hold **Menu ☰ / Options** for 0.6 seconds or press **F10**. [Compare controller shortcuts](vice-visor.md#controller-shortcuts).
 
 Choose **Play Vice Visor → F10 → Life** to create a resident, choose a job and tour homes. **Change clothes** and the **F5** editor require a separately installed wardrobe. Keep Mandy Love and the full editor in separate runtimes.
 
@@ -56,7 +56,7 @@ Select **Runtime** for a local SHA-256 check. The example shows one missing depe
 
 To check **DLSS 2×**, open **F10 → Performance** and highlight **Frame generation**. The value is your saved request. The recent average shows what DLSS actually presented once samples arrive. **Frame generator** on its default setting prefers DLSS where available. Regular Play and Studio keep separate settings.
 
-In the next desktop build, Play checks the installed DLSS and FidelityFX libraries against the catalog and passes their folders to VODKA at launch. It respects custom runtime paths. If the log says a folder is unset, open **Runtime** and check the files in the installation you launched. Changing runtime files requires a restart. Play leaves the FPS limit, generator and multiplier under your control.
+In dashboard source builds after 1.2.2, Play checks the installed DLSS and FidelityFX libraries against the catalog and passes their folders to VODKA at launch. It respects custom runtime paths. If the log says a folder is unset, open **Runtime** and check the files in the installation you launched. Changing runtime files requires a restart. Play leaves the FPS limit, generator and multiplier under your control.
 
 ### Signed updates and local builds
 
@@ -66,7 +66,7 @@ In the next desktop build, Play checks the installed DLSS and FidelityFX librari
 
 ### Is my VODKA version current?
 
-The next desktop build shows two version numbers. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
+**Dashboard source builds after 1.2.2** show two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
 
 For example, Play can run engine 0.7.3 while VODKA lists 0.7.5. Your signed Vice Visor installation can still be current. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
 

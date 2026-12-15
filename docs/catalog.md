@@ -1,6 +1,6 @@
 # Vice Visor spawn catalog
 
-Open **F10 → Spawn** in offline story mode. The development preview includes **286 models** across 206 vehicles, 32 animals, 36 civilian NPCs and 12 props. The 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
+Open **F10 → Spawn** in offline story mode. **Vice Visor 0.4.0** includes **285 models** across 205 vehicles, 32 animals, 36 civilian NPCs and 12 props. The source catalog below adds the Boomazoom scooter for **286 models**. The earlier 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
 
 ## Find a motorcycle
 
@@ -25,7 +25,7 @@ The 17 motorcycles are Alvino V1, Avarus, Carbon RS, Cliffhanger (1972), Double-
 | Luxury & coupes | 14 | Paragon, Penumbra FF, Vectre |
 | SUVs | 18 | Granger, Toros, Landstalker XL |
 | Pickups | 23 | Bison, Rebel, Yosemite 1500 |
-| Bicycles & scooters | 11 | Boomazoom scooter, BMX, Scorcher |
+| Bicycles & scooters | 10 in 0.4.0, 11 in source | BMX, Scorcher, Boomazoom scooter (source) |
 | Vans | 15 | Burrito (1998), Speedo, Taco Van |
 | Trucks & utility | 18 | Hauler, Mule, Caddy |
 
@@ -61,7 +61,7 @@ For a first sighting, try an **American alligator** near the water or a **Florid
 
 **Shuffle animal** previews one of all 32 animals. Cancel and roll again for a different pick. For timed groups, open [Animal Storm](animal-storm.md) at the end of the Wildlife list. The four new groups and both new controls require the matching preview build. All names and keys are catalog entries. Their appearance in your game still needs testing.
 
-**Already pinned a polar bear?** In the preview, **Wild mammals → Polar bear** uses the female model (`crm_bear_polar_f_00`). Vice Visor recognizes the old code (`crm_bear_polar_m_00`) as the same favorite. You can keep your pin and leave the file alone. [How wildlife loading works](spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
+**Already pinned a polar bear?** In 0.4.0, **Wild mammals → Polar bear** uses the female model (`crm_bear_polar_f_00`). Vice Visor recognizes the old code (`crm_bear_polar_m_00`) as the same favorite. You can keep your pin and leave the file alone. [How wildlife loading works](spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
 
 ![Alligator placement confirmation in the Wildlife menu](visor-wildlife.png)
 

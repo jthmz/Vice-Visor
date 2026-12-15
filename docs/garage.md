@@ -1,6 +1,6 @@
 # Your first Vice Visor Garage build
 
-For the development preview, [try Midnight Customs and park a three-car lineup in Dream Garage](midnight.md).
+Starting with 0.4.0, [try Midnight Customs and park a three-car lineup in Dream Garage](midnight.md).
 
 **Try the silver and blue Elegy first.** Stand on foot in a clear, level spot in offline story mode. Open **F10 → Spawn → Movie cars → Skyline / Silver Rush**. Highlight **Spawn this build** and press **Enter / A** twice. The second press confirms the placement. You can also open **F10 → G → Movie cars**.
 
@@ -8,15 +8,15 @@ For the development preview, [try Midnight Customs and park a three-car lineup i
 
 *F10 preview with a simulated connection. The illustration shows your paint choices. The model determines which panels can use them.*
 
-**Parking side by side in the next build.** Stay on foot in an open lot. Highlight **Spawn this build** and confirm once. Pick a side with **Left / Right** and a distance with **Up / Down**, then confirm again. The plugin checks up to five spaces before giving up. The adjustment lasts for one spawn. Dream Garage keeps its three fixed bays. [Read the parking checks and loading messages](spawn.md#parking-several-vehicles-in-the-next-build).
+**Parking side by side.** Stay on foot in an open lot. Highlight **Spawn this build** and confirm once. Pick a side with **Left / Right** and a distance with **Up / Down**, then confirm again. The plugin checks up to five spaces before giving up. The adjustment lasts for one spawn. Dream Garage keeps its three fixed bays. [Read the parking checks and loading messages](spawn.md#parking-several-vehicles).
 
 **Why can a stripe be a different color?** The body, secondary paint and livery are separate parts. For example, Silver Rush requests Harbor Grey and Met Blue on the Elegy. Its Twin Stripe wrap runs across the hood and roof. A blue secondary paint request alone cannot guarantee blue stripes.
 
-The development plugin fits the trim first, then applies paint and cleans the new car. On the next script update it writes a single inspection to `ViceHook.log` beside the plugin. Search for **Vice Visor / paint** and the request number to compare the installed materials, reported RGB values and livery. **Unreported** means the sampled parts did not expose a value. A successful request only confirms the part was accepted. Inspect the car in daylight to judge the finish.
+The story plugin fits the trim first, then applies paint and cleans the new car. On the next script update it writes a single inspection to `ViceHook.log` beside the plugin. Search for **Vice Visor / paint** and the request number to compare the installed materials, reported RGB values and livery. **Unreported** means the sampled parts did not expose a value. A successful request only confirms the part was accepted. Inspect the car in daylight to judge the finish.
 
 ## Read the performance bars
 
-The preview runner shows a **Class Guide** for each of the 206 vehicle choices. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
+The **Class Guide** covers all 205 vehicle choices in 0.4.0 and the extra scooter in newer source builds. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
 
 | Movie build | Stock motorcycle |
 | --- | --- |
@@ -26,7 +26,7 @@ The preview runner shows a **Class Guide** for each of the 206 vehicle choices. 
 
 ## Power, nitrous and shop parts
 
-These controls are in the next local build and need a matching runner and plugin. **F10 → Vehicle → Inspect this ride** reads the vehicle in the driver's seat. Use it before and after visiting a mod shop. Select any row and press **Enter**, **A** or **Cross** to refresh the whole snapshot. **Esc**, **B** or **Circle** returns to Vehicle. Scanning makes no changes to the vehicle or your Garage.
+These controls arrived in 0.4.0 and need a matching runner and plugin. **F10 → Vehicle → Inspect this ride** reads the vehicle in the driver's seat. Use it before and after visiting a mod shop. Select any row and press **Enter**, **A** or **Cross** to refresh the whole snapshot. **Esc**, **B** or **Circle** returns to Vehicle. Scanning makes no changes to the vehicle or your Garage.
 
 The first number to check is **Vice Visor power**. This is the engine-power setting the plugin requests. A **1×** car can still have a turbo, racing brakes and a shop transmission. **5×** can get you to the next gear sooner, but it doesn’t make a 100 mph car reach 500 mph. Tires can spin, and the gearbox can still run out of gears. **F9** gives your actual road speed in mph and km/h. The five-segment bars in F10 compare broad vehicle classes.
 
@@ -41,7 +41,7 @@ The first number to check is **Vice Visor power**. This is the engine-power sett
 
 **Try a burst.** Choose **Vehicle → Nitrous → NOS Burst 5x**. Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge. Each tune replaces the last one, so selecting Burst on a 10× build gives you 1× between bursts. Choose **Reset power 1x** to turn it off.
 
-**Boomazoom exception in the next build.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
+**Boomazoom in source builds after 0.4.0.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
 
 **The game also has a nitrous part.** In **Vehicle → Nitrous**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
 
@@ -51,7 +51,7 @@ The first number to check is **Vice Visor power**. This is the engine-power sett
 
 ## How to check your acceleration with F9
 
-1. Open a build in **F10** and check its settings before spawning. In 0.3.1 all 12 **Movie cars** presets, including the Carbon RS and Sanchez bikes, start with **Acceleration → Quick 5x** and **Headlights → On**.
+1. Open a build in **F10** and check its settings before spawning. From 0.4.0, the three supermotos start at **Sport 2x** in **Movie bikes**. The older 0.3.1 menu grouped all 12 presets under **Movie cars** with **Quick 5x** and **Headlights → On**.
 2. Leave **After spawning a vehicle** on **Stay on foot** if you want a look first. Take the driver's seat when you're ready. Power applies when you drive, pauses when you get out and resumes if you get back into that same vehicle.
 3. Press **F9** from hidden. You might see **67 mph / 108 km/h** beside **Power 5x**. The two speeds describe the same motion in different units. The multiplier shows which power setting is active. A parked car can show **0 mph** and **Power 5x** while you're at the wheel.
 4. To compare settings on one stretch of road, switch to **F10 → Vehicle → Acceleration → Normal 1x**. This cancels the boost on that ride. You can also choose **Sport 2x**.
@@ -66,7 +66,7 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 
 Run the same stretch on the same bike with **F9** visible. In **F10 → Vehicle → Acceleration**, select **Normal 1x**, accelerate, briefly let go and accelerate again. Repeat with **Sport 2x**. Listen for where the pitch changes and watch whether the speed keeps climbing. A high engine note alone doesn't tell you which gear is engaged.
 
-The source preview adds **Smooth 2-1x**. It gives you Sport power off the line, then gradually eases off the boost. F9 shows the current multiplier in gold. You can also save Smooth in a Garage build.
+Select **Smooth 2-1x** in 0.4.0 or later. It gives you Sport power off the line, then gradually eases off the boost. F9 shows the current multiplier in gold. You can also save Smooth in a Garage build.
 
 | Speed | Smooth power |
 | --- | --- |
@@ -103,7 +103,7 @@ Choose a part and press **Enter / A**. Use the arrows to preview a choice and pr
 
 You can choose two paint surfaces, six tints, four underglow colors, eight rim styles, acceleration and headlights. Some vehicles reject parts or hide the second paint color. The preview stripe represents an accent color. Damage, inventory, license plates and individually selected shop parts are outside the saved build. The capture can miss parts the game reports as several components.
 
-In the **development preview**, look for **Body kit** below **Send to Dream Garage**. Press **Enter / A** to alternate between the model's custom trim and factory trim. The choice applies to the next spawn. You can change the paint or lights independently. Save the draft itself to keep the full kit for later. Existing saves start with factory trim.
+Look for **Body kit** below **Send to Dream Garage**. Press **Enter / A** to alternate between the model's custom trim and factory trim. The choice applies to the next spawn. You can change the paint or lights independently. Save the draft itself to keep the full kit for later. Existing saves start with factory trim.
 
 ## Why did my tires disappear?
 
@@ -113,9 +113,9 @@ After updating, get out and **spawn a fresh copy** of the build on open ground. 
 
 ## Movie cars and night rides
 
-The development preview pairs each design with bodywork and graphics from the in-game catalog. Film references describe the inspiration. The base car, proportions and graphics come from your copy of the game. For example, Silver Rush uses the 1990 Elegy's own twin stripe and race wing. The game determines stripe color.
+Vice Visor 0.4.0 pairs each design with bodywork and graphics from the in-game catalog. Film references describe the inspiration. The base car, proportions and graphics come from your copy of the game. For example, Silver Rush uses the 1990 Elegy's own twin stripe and race wing. The game determines stripe color.
 
-**Looking for the Manchez?** In the next source build open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Hold **Menu / Options** on a controller, then use **LT / L2** for Garage. The three dirt bikes start with **Supermoto**, **Sport 2x** and **Street tires (test)**. The Carbon RS keeps its road setup. Factory spawns and builds you already saved keep their settings.
+**Looking for the Manchez?** Open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Hold **Menu / Options** on a controller, then use **LT / L2** for Garage. The three dirt bikes start with **Supermoto**, **Sport 2x** and **Street tires (test)**. The Carbon RS keeps its road setup. Factory spawns and builds you already saved keep their settings.
 
 In an earlier preview with no **Movie bikes** row, open **Garage → Midnight Customs** and scroll to the last two designs. The gold-and-pink Sanchez in that build’s **Movie cars** list uses Quick 5x and stock tires.
 
@@ -147,6 +147,6 @@ The model-specific part IDs come from Kerosene's [part names](https://github.com
 
 Press **G** while F10 is open. Select a numbered slot to edit it, spawn it or remove it. **Save changes** updates the selected slot. Removing a build requires a second confirmation and leaves the live vehicle alone. The Garage and chosen **Visor theme** are saved next to the title settings in `ram-assist/garage.txt`. Copy this file with the game closed to back it up. If another program changes it while the game is open, reload before editing again.
 
-**Coast** keeps the original mint, navy and sunset look. Try **Sunset**, **Lagoon** or **Midnight** under **Garage → Visor theme**. The development preview adds **Carbon**, **Ocean Drive** and **Contrast**. Contrast uses white text and yellow highlights on black. Browse to see the colors change, then confirm to save.
+**Coast** keeps the original mint, navy and sunset look. Try **Sunset**, **Lagoon** or **Midnight** under **Garage → Visor theme**. Version 0.4.0 includes **Carbon**, **Ocean Drive** and **Contrast**. Contrast uses white text and yellow highlights on black. Browse to see the colors change, then confirm to save.
 
 [Install on Windows](install.md) · [Spawn and controls](spawn.md) · [Animals and motorcycles](catalog.md) · [Live performance](vice-visor.md)

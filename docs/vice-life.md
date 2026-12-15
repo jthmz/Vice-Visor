@@ -10,9 +10,9 @@ To change what you're wearing, open **F10 → Life → Change clothes** in a ses
 | **Start Vice Life** or **Continue Vice Life** under **Studio** | Experimental character editing with [Modmee and VISE](vice-life-research.md#install-a-local-studio). The button appears after local setup. | A copy of story saves and settings, with a fresh Life wallet |
 | **Local preview** or **Play Life preview** | Vice Life and the optional Mandy Love fitting room | Regular story saves and settings |
 | **Play Vice Visor** with **F10 → Life → Change clothes** on the card | Local build with the full editor enabled and Mandy Love inactive | Regular story saves and settings |
-| **Play Vice Visor** on stable 0.3.1 | Signed stable version with automatic updates. Release 0.3.1 predates Life. | Regular story saves and settings |
+| **Play Vice Visor** with [signed updates](desktop-updates.md) | **F10 → Life** from 0.4.0 onward. Includes a resident portrait, jobs and homes. The full 3D editor is optional. | Regular story saves and settings |
 
-Press **F10 → Life**, between Player and Favorites. On a controller, hold Menu or Options and use the shoulder buttons to change tabs. The first F10 in a new Studio opens the creator directly.
+Press **F10 → Life**, between Player and Favorites. On a controller, hold **Menu / Options** for 0.6 seconds and use the shoulder buttons to change tabs. The first F10 in a new Studio opens the creator directly. If you still have 0.3.1, update the game on the dashboard to get Life.
 
 ![Example of a returning resident with a saved wallet and day](art/vice-life-continue.png)
 
@@ -34,9 +34,26 @@ When you return, open **F10** or hold **Menu / Options**. Life highlights your a
 
 A local developer install uses `New-ViceLifeStudio.ps1 -LifeStory` with the matching dashboard build, the verified VISE and Modmee archives and the [custom wardrobe core](vice-life-wardrobe.md). It requires a new folder named `studio-life`. Use `ViceVisor-Launch.exe --check-life` to validate the launch plan without launching the game. The separate local build stays outside Studio updates. Original Studio remains available through `--studio`.
 
+### Find a section in 3D appearance
+
+In the updated local creator, **01 / 10** means you’re on **Clothes**, the first of ten sections. The names beside the number show where Left and Right will take you. From **Clothes**, press **Left** once to reach **Save look**. Browsing leaves your appearance alone. Press **A**, **Cross** or **Enter** to open a section.
+
+| Index | Section | What you can do |
+| --- | --- | --- |
+| 01 | Clothes | Try individual pieces. |
+| 02 | Face | Adjust facial features. |
+| 03 | Body | Change proportions and check your fit. |
+| 04 | Hair | Choose a style or color. |
+| 05 | Makeup | Browse makeup where available. |
+| 06 | Nails | Try nail designs on supported characters. |
+| 07 | Accessories | Check hats, jewelry and other details with your outfit. |
+| 08 | Surprise me | Try a clothes-only fitting and keep it or back out. |
+| 09 | Outfits | Save a set or wear one again. |
+| 10 | Save look | Save the full 3D character, then return to Life to finish your resident. |
+
 ## Change clothes
 
-In a regular Play session with the [full wardrobe](vice-life-wardrobe.md), **Change clothes** is the first row under **Life**. Hold **Menu** or **Options** for 0.6 seconds, switch to **Life** with the shoulder buttons, then press **A** or **Cross**. On a keyboard press **F10**, choose **Life** and press **Enter**. The editor opens on Clothes for the current character. Opening it leaves your resident, job, house and wallet alone.
+In regular Play or dedicated **Play Vice Life** with the [full wardrobe](vice-life-wardrobe.md), **Change clothes** is the first row under **Life**. Hold **Menu** or **Options** for 0.6 seconds, switch to **Life** with the shoulder buttons, highlight **Change clothes**, then press **A** or **Cross**. On a keyboard press **F10**, choose **Life → Change clothes** and press **Enter**. The editor opens on Clothes for the current character. Opening it leaves your resident, job, house and wallet alone.
 
 **Appearance changes can carry into regular story saves.** Keep a backup and use a fresh save slot when trying a new look. Studio still uses a separate copy of your saves and has its own first-run creator.
 
@@ -53,7 +70,7 @@ With the original Modmee editor, close the Life menu and use the shortcut below.
 
 ### Try a random outfit
 
-In regular Play with the updated editor, **Life → Random outfit** sits just below **Change clothes**. It opens a fitting for the character you're playing. Lucia's picks favor dresses and skirts when they fit. Jason's picks use the clothing pool for his current body. Your face, body, hair and Life profile stay the same.
+In the updated local build, **Random outfit** sits directly under **Change clothes** in **F10 → Life** in both regular Play and dedicated **Play Vice Life**. Both need the full wardrobe. It opens a fitting for the character you're playing. Lucia's picks favor dresses and skirts when they fit. Jason's picks use the clothing pool for his current body. Your face, body, hair and Life profile stay the same.
 
 Release the button while the preview loads. Once you're happy with the fit, choose **Keep this outfit** with **A**, **Cross** or **Enter**. Move off the row or close the editor to discard it. Keeping it changes what you wear. To put a copy in your collection, use **Outfits** below.
 
@@ -175,6 +192,8 @@ The three illustrations are price tiers for a building you find. **Sunset Courts
 2. Outside, look for an open entrance. **Possible room NE** means a nearby loaded room was detected northeast of you. There may be a wall, a locked door or a business in that direction. You can try any other door. Only your own movement counts.
 3. Walk in, out and back in through the same doorway. If you started indoors, walk out and back in. Take a few steps beyond the threshold each time and wait for the next instruction. Stay on the same floor. Getting into a vehicle, losing the location signal or leaving by another entrance can end the walk.
 4. When you see **Door checked**, stay inside near the entrance. Reopen **Homes**. Select the same row to review the price and balance, then confirm to save. If you're still short, come back after a few shifts and repeat the walk. **Cancel tour** costs nothing.
+
+**Lost the door?** Once you start crossing, the guide sets nearby room suggestions aside. If it says **Checking the room**, stay on foot while the interior loads. Follow the prompt to step farther in or out. After your first crossing, wandering more than 3 m from the entrance brings up a compass direction back to the side you visited. A height difference takes priority. These hints work while the menu is closed and in the active listing. You still need to find a clear path and use the same door.
 
 **Test the door from the street first.** Walk in, back out and in again during free play. A room can load even when its entrance is boarded up. In our Studio test at the motel opposite Taco Bomb, the rooms behind the police tape were blocked on that save. The closest we got was 5.7 m from a previously saved room. Buying Sunset Courts there did not open the door. If your address is blocked, use the free move below at a place you can enter.
 

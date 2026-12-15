@@ -1,12 +1,12 @@
 # Animal Storm
 
-Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. In **F10 → Spawn → Wildlife**, you can pick an animal, roll a surprise or start one short wave. These are offline story controls for the matching Vice Visor preview runner and plugin.
+Bring a cat and a Chihuahua to the checkout, or invite a flamingo to the beach. In **F10 → Spawn → Wildlife**, you can pick an animal, roll a surprise or start one short wave. Animal Storm is included in the signed Windows release starting with 0.4.0.
 
 In an outdoor story test, the American shorthair and Chihuahua appeared together ahead of the player. The game also reported the Maltese and female Alpine goat ready to render and on camera in larger waves. These three replacement models stand in for the earlier generic cat, dachshund and male goat. Blocked spots can still reduce a wave. Shop interiors and the full range of mixes have yet to be checked in play.
 
 ## Start a preset in one press
 
-In the next local build, open **F10 → Spawn → Wildlife → Animal Storm**. From the first Wildlife group, **Up** jumps to Animal Storm. On foot, highlight a preset below **Stop & clear** and press **Enter / A / Cross** once. That starts the wave immediately. Your custom mix, timer and placement settings stay as you left them.
+Open **F10 → Spawn → Wildlife → Animal Storm**. From the first Wildlife group, **Up** jumps to Animal Storm. On foot, highlight a preset below **Stop & clear** and press **Enter / A / Cross** once. That starts the wave immediately. Your custom mix, timer and placement settings stay as you left them.
 
 | Preset | What to expect | Space to leave | Timer |
 | --- | --- | --- | --- |

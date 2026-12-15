@@ -1,8 +1,8 @@
 ---
 title: Vice Visor · GTA 6 FPS overlay, Garage and Vice Life for VODKA
 description: >-
-  Get the signed Vice Visor 0.3.1 release for GTA 6 on VODKA, LARP and Americas Launcher.
-  Explore the Windows dashboard, in-game character creator and homes in the Vice Life preview.
+  Download signed Vice Visor releases for GTA 6 on VODKA, LARP and Americas Launcher.
+  Use the Windows dashboard, F9 performance overlay and F10 Vice Life menu for jobs and homes.
 permalink: /
 landing: true
 ---
@@ -13,7 +13,7 @@ landing: true
 
 # GTA 6 on VODKA, from frame times to your first home
 
-Tap **F9** to spot a stutter. Open **F10** to tune the game or build a car. Try the **Vice Life preview** to create a resident and buy a place on the coast.
+Tap **F9** to spot a stutter. Open **F10** to tune the game or build a car. Choose **Life** in that same menu to create a resident, take a job and buy a place you can walk into.
 
 Vice Visor is Joe Martin’s free, open source toolkit for Grand Theft Auto VI in offline story mode. It uses a custom build of **VODKA**, the Windows fork of **LARP**. Bring your existing **Americas Launcher** setup and your own game files.
 
@@ -27,23 +27,23 @@ Vice Visor is Joe Martin’s free, open source toolkit for Grand Theft Auto VI i
 
 <div markdown="1">
 
-**Stable · 0.3.1**
+**Windows · Signed release**
 
 ### Play story mode
 
-Get the F9 overlay, F10 menu, Auto RAM Assist, vehicle spawner and Garage. This shortcut opens the game directly.
+Open **Play Vice Visor** for F9, Auto RAM Assist, Dream Garage, Animal Storm and Vice Life. Press **F10** or hold **Menu / Options** for 0.6 seconds.
 
-[Download 0.3.1](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1) · [Install on Windows](install.md)
+[Download latest stable](https://github.com/jthmz/Vice-Visor/releases/latest) · [Install on Windows](install.md)
 
 </div>
 
 <div markdown="1">
 
-**Development · Launcher 1.2.0**
+**Dashboard · Included in setup**
 
-### Add the dashboard
+### Update your game
 
-Install from source for Mods Manager, runtime checks and build tools. Your existing game version stays in place.
+Choose **Updates → Check for updates**. The dashboard also manages runtime files and optional mods. Older shortcuts that launch directly need a one-time dashboard install.
 
 [Install the dashboard](desktop-updates.md#install-the-shortcut)
 
@@ -51,13 +51,13 @@ Install from source for Mods Manager, runtime checks and build tools. Your exist
 
 <div markdown="1">
 
-**Preview · Vice Life**
+**Optional · Separate saves**
 
-### Create a character
+### Edit your character in 3D
 
-Build a separate preview for the Life tab. The local preview shares story saves. Experimental Studio starts with a copy.
+The regular Life tab includes a resident portrait. Install Studio separately for the experimental 3D editor with Modmee and VISE. Studio starts with a copy of your saves.
 
-[Local preview](desktop-updates.md#play-a-local-preview) · [Studio setup](vice-life-research.md#install-a-local-studio)
+[Compare Life options](vice-life.md) · [Studio setup](vice-life-research.md#install-a-local-studio)
 
 </div>
 
@@ -69,15 +69,15 @@ Build a separate preview for the Life tab. The local preview shares story saves.
 
 <div markdown="1">
 
-**Vice Life · In-game preview**
+**Vice Life · Regular Play**
 
 ## What would you do with $1,450?
 
 Open **F10 → Life** once the world loads. [Name your resident](vice-life.md#create-your-resident), pick a trait and choose a job. Walk a block for Kiki Bell, scout a location for Sol Reyes or take the night shift behind the wheel.
 
-Find a room you can walk into. In **Homes**, choose **Sunset Courts** and confirm the $1,200 purchase. You’ll have $250 left in your Life wallet. The pictures represent price tiers. Locked doors stay locked, and your story money stays separate.
+Find a room you can walk into and revisit. In **Homes**, the **Sunset Courts** tier costs $1,200. With a $1,450 starting balance, you’ll have $250 left. The pictures represent price tiers. Locked doors stay locked, and your story money stays separate.
 
-[Tour a home](vice-life.md#find-your-place) · [Start your first shift](vice-life.md#your-first-afternoon) · [Vice Life guide](vice-life.md)
+[Find a home](vice-life.md#find-your-place) · [Start your first shift](vice-life.md#your-first-afternoon) · [Vice Life guide](vice-life.md)
 
 </div>
 
@@ -89,15 +89,15 @@ Find a room you can walk into. In **Homes**, choose **Sunset Courts** and confir
 
 <div markdown="1">
 
-**Dashboard · Current source**
+**Dashboard · Signed updates**
 
 ## One shortcut, separate saves
 
 Choose **Play Vice Visor** for the signed game. With Studio installed, **Start Vice Life** or **Continue Vice Life** opens its own copy of your saves. The dashboard shows your last saved resident, day and balance.
 
-The dashboard checks for signed updates in the background and applies them on the next start with VODKA closed. **Stable 0.3.1 has no dashboard or Studio update.**
+The dashboard checks signed updates for regular Play and for the launcher separately. Close VODKA and reopen the dashboard to apply a staged launcher update.
 
-**Launcher 1.2.0 (development)** adds [opt-in Studio updates](desktop-updates.md#studio-updates). With Studio installed and VODKA closed, choose **Vice Life guide → Enable updates**. Studio then checks at launch and updates its runner, story plugin and Modmee editor together. The local preview keeps your own build.
+[Vice Visor 0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0) pairs VODKA 0.7.3 with dashboard 1.2.2. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
 
 [How updates work](desktop-updates.md#dashboard-updates) · [Runtime files and NVIDIA profile](desktop-updates.md#runtime-files-and-nvidia-profile)
 
@@ -121,13 +121,13 @@ For [Modmee’s full editor with VISE](vice-life-research.md), press **F5** duri
 
 <div markdown="1">
 
-### Local preview · Fitting room
+### Optional mod · Mandy Love
 
-Want to play Lucia as Mandy? Stable 0.3.1 includes the controls for DeathWeaver’s separate **Mandy Love** mod. The [Mods Manager from source](mods-manager.md#getting-the-manager) adds installation help, save backups and an [outfit gallery](mods-manager.md#three-photo-albums).
+The controls for DeathWeaver’s **Mandy Love** are in the game menu. The mod needs a separate install. [Mods Manager](mods-manager.md#getting-the-manager) provides installation help, save backups and an [outfit gallery](mods-manager.md#three-photo-albums).
 
-In the regular Life preview, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
+With Mandy Love installed and active, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
 
-The preview runner saves [Photo Mode shots](mods-manager.md#photo-mode-in-the-source-preview) as local PNGs in `%LOCALAPPDATA%\ViceVisor\Photos`. Use **Choose file** in the gallery to add a shot to an album.
+Vice Visor saves [Photo Mode shots](mods-manager.md#photo-mode) as local PNGs in `%LOCALAPPDATA%\ViceVisor\Photos`. Use **Choose file** in the gallery to add a shot to an album.
 
 </div>
 
@@ -155,11 +155,11 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 ### F10 · Take the long way home
 
-Stable 0.3.1 includes [12 movie-inspired presets](garage.md). Dial in the paint and acceleration, then save up to 32 builds. The preview’s [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
+Browse [10 movie cars and four movie bikes](garage.md#movie-cars-and-night-rides) in version 0.4.0. Dial in paint and acceleration, then save up to 32 builds. The [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The stable [spawner](spawn.md) has **269 models**, including 16 animals. The [preview catalog](catalog.md) has **286**, including 206 vehicles and 32 animals. Try [Animal Storm](animal-storm.md) or browse the 15 builds in [Midnight Customs and Dream Garage](midnight.md).
+The [0.4.0 spawner](spawn.md) includes **285 models**, with 205 vehicles and 32 animals. Try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md). Newer [source builds](catalog.md) add the Boomazoom scooter.
 
-**In the preview**, choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The upcoming [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
+Choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
 
 </div>
 
@@ -172,7 +172,7 @@ The stable [spawner](spawn.md) has **269 models**, including 16 animals. The [pr
 1. Set up Americas Launcher with your own game files. Launch VODKA once, close it and back up your saves. Story controls need offline build **1.0.2.1**.
 2. Get [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) separately, [verify its hash](install.md#verify-vicehook-090) and follow the [installation guide](install.md) to place its DLL.
 3. Download the [release’s source ZIP](https://github.com/jthmz/Vice-Visor/releases/latest), extract it and run **Install Vice Visor.cmd**. The installer fetches the signed runner and plugin.
-4. Open **Vice Visor** from your desktop. Press **F9** for readings and **F10** for the menu.
+4. Open **Vice Visor** from your desktop and choose **Play Vice Visor**. Press **F9** for readings and **F10** for the menu.
 
 [Backups and rollback](install.md#roll-back) · [Controller shortcuts](vice-visor.md#controller-shortcuts) · [Source on GitHub](https://github.com/jthmz/Vice-Visor)
 
@@ -192,7 +192,7 @@ The menus and cache live in this VODKA fork. Use its `vodka.exe`. Dropping the p
 
 ### Why isn’t Life showing in F10?
 
-Stable 0.3.1 predates Life. [Build and install a matching preview](desktop-updates.md#play-a-local-preview) and open it from the dashboard. A launcher upgrade alone leaves your game version in place.
+Check the **Story mode** version. Life arrived in **0.4.0**. If your game still shows **0.3.1**, close VODKA and select **Updates → Check for updates**. Confirm installation, then start **Play Vice Visor**. A launcher update alone leaves your game version in place.
 
 ### F9 works but F10 Spawn is offline. What’s missing?
 
@@ -207,5 +207,5 @@ No. It is an independent community project for offline story mode with no affili
 [Smart cache for repeat drives](smart-cache.md) · [RAM cache research](ram-assist-research.md) · [Replay a session CSV](recorder.md) · [Play your music in Vice Radio](vice-radio.md)
 
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Vice Visor","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","softwareVersion":"0.3.1","description":"FPS overlay, stutter diagnostics, RAM cache and offline story mode trainer for Grand Theft Auto VI on VODKA, LARP and Americas Launcher.","url":"https://vice-visor.lovable.app/","sameAs":"https://github.com/jthmz/Vice-Visor","downloadUrl":"https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.3.1","license":"https://github.com/jthmz/Vice-Visor/blob/main/LICENSE","author":{"@type":"Person","name":"Joe Martin","url":"https://github.com/jthmz"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Vice Visor","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","description":"FPS overlay, stutter diagnostics, RAM cache and offline story mode trainer for Grand Theft Auto VI on VODKA, LARP and Americas Launcher.","url":"https://vice-visor.lovable.app/","sameAs":"https://github.com/jthmz/Vice-Visor","downloadUrl":"https://github.com/jthmz/Vice-Visor/releases/latest","license":"https://github.com/jthmz/Vice-Visor/blob/main/LICENSE","author":{"@type":"Person","name":"Joe Martin","url":"https://github.com/jthmz"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>

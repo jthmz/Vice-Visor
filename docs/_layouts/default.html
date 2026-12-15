@@ -127,15 +127,17 @@ footer { border-top:1px solid var(--line); background:#090b19; color:var(--soft)
 <a href="{{ '/gta-6-garage-car-customization/' | relative_url }}">Garage</a>
 <a href="{{ '/install/' | relative_url }}">Install</a>
 </nav>
-<a class="get" href="{{ site.repo }}/releases/tag/vice-visor-v0.3.1">Download 0.3.1</a>
+<a class="get" href="{{ site.repo }}/releases/latest">Download latest</a>
 </div></header>
 <main id="main" class="{% if page.landing %}landing{% else %}guide{% endif %}">
 {% if page.channel %}
 <aside class="channel">
 {% case page.channel %}
-{% when 'preview' %}<strong>Development preview</strong> Requires a <a href="{{ '/desktop-shortcut-updates/' | relative_url }}#play-a-local-preview">local build</a>. Stable 0.3.1 predates this feature.
+{% when 'life' %}<strong>Vice Life</strong> Open F10 → Life in regular Play from 0.4.0 onward. Studio and the 3D editor require separate setup.
+{% when 'story' %}<strong>Story mode</strong> Included since 0.4.0. <a href="{{ site.repo }}/releases/latest">Get the signed release</a>.
+{% when 'experimental' %}<strong>Experimental</strong> Available in the Windows release. Check the hardware requirements before enabling it.
 {% when 'studio' %}<strong>Experimental Studio</strong> Uses third-party mods and separate saves. <a href="{{ '/vice-life.html' | relative_url }}">Compare Vice Life options</a>.
-{% when 'source' %}<strong>Dashboard from source</strong> Use the <a href="{{ '/desktop-shortcut-updates/' | relative_url }}#install-the-shortcut">current launcher installer</a> to add this to an existing game.
+{% when 'dashboard' %}<strong>Windows dashboard</strong> Included in setup. If your shortcut skips the dashboard, <a href="{{ '/desktop-shortcut-updates/' | relative_url }}#install-the-shortcut">install it once</a>.
 {% endcase %}
 </aside>
 {% endif %}

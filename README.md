@@ -10,7 +10,7 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
 
-> This guide covers Vice Visor **0.4.0** and dashboard **1.2.2**. Check the version on [GitHub Releases](https://github.com/jthmz/Vice-Visor/releases/latest). If it still shows **0.3.1**, use **F10** to open the menu. The new Life and controller features need **0.4.0**.
+> **Life and the controller shortcut shipped in [Vice Visor 0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0).** Press **F10** or hold **Menu / Options** for 0.6 seconds. For the newest signed game and dashboard, use [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Features marked **source** or **private lab** need separate setup.
 
 ## Which download do I need?
 
@@ -20,7 +20,7 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 | --- | --- |
 | **Play tonight** | [Install Vice Visor](docs/install.md) for F9, F10, RAM Assist, Dream Garage, Animal Storm, Vice Life and experimental Dual GPU. Setup downloads the compiled game tools. |
 | **Update an existing copy** | Close VODKA. In the Windows dashboard choose **Updates → Check for updates** and confirm **Install update** if offered. Use **Advanced** only for developer builds. |
-| **Get the dashboard** | Launcher **1.2.2** has its own signed update. If your old shortcut skips the dashboard, [install it once](#the-vice-visor-launcher). |
+| **Get the dashboard** | The launcher has its own signed update. If your old shortcut skips the dashboard, [install it once](#the-vice-visor-launcher). |
 | **Edit a character in 3D on a separate save** | [Set up Vice Life Studio](docs/vice-life-research.md#install-a-local-studio) with separately obtained Modmee and VISE. Create your resident **in the game**. |
 
 **Three version numbers, one Play button.** Vice Visor **0.4.0** uses [VODKA **0.7.3**](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7). Launcher **1.2.2** manages updates separately. Use **Play Vice Visor** for your regular saves. Americas Launcher has its own VODKA build controls, which can overwrite a shared runtime. [Keep the two installations separate](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
@@ -124,7 +124,7 @@ Want to try a house right away? Open **F10 → Life** and press **Up** from the 
 | **Play Vice Life** or **Continue Vice Life** with **Your story** | Dedicated profile with the in-game creator and Side gigs | A separate copy in `studio-life` |
 | **Start Vice Life** or **Continue Vice Life** with **Studio** | Experimental Studio with the F5 character editor | A separate copy of your story saves and settings. Progress stays in Studio. |
 | **Local preview** on older installs | F10 Life, plus a fitting room if you use [Mandy Love](#install-mandy-love) | Your regular story saves and settings. Back them up first. |
-| **Play Vice Visor** | Stable **0.4.0** includes **F10 → Life**, a resident portrait, jobs, homes and controller shortcuts. The full 3D wardrobe requires a separate editor. | Your regular story saves and settings. |
+| **Play Vice Visor** | Since **0.4.0**, regular Play includes **F10 → Life**, a resident portrait, jobs, homes and controller shortcuts. The full 3D wardrobe requires a separate editor. | Your regular story saves and settings. |
 
 For a separate 3D editing session, [install Studio](docs/vice-life-research.md#install-a-local-studio) first. It uses **Modmee Character Editor 0.31.21** and **VISE 0.5.2**, two optional native plugins you obtain separately. Read the setup guide and back up your saves before trying them.
 
@@ -158,10 +158,10 @@ The Lucia, Jason and Mandy profiles track separate progress. Choosing a profile 
 | :---: | :---: |
 | ![F10 Homes with Sunset Courts, Marina Lofts and Palma House price tiers](docs/art/vice-life-homes.png) | ![Vice Life menu with work and home activities](docs/art/vice-life-today.png) |
 
-The next development build adds a [guided walk](docs/vice-life.md#find-your-place) and [ten in-game appearance shortcuts](docs/vice-life-wardrobe.md). These changes haven't been released or verified in play.
+**Vice Visor 0.4.0** lets you mark a door and confirm from inside. **Source builds after 0.4.0** add a [guided return trip](docs/vice-life.md#find-your-place) and [ten in-game appearance shortcuts](docs/vice-life-wardrobe.md). The shortcuts need the separately installed wardrobe.
 
-1. **Pick a door.** Outside, choose **F10 → Life → Homes → Sunset Courts**. In the guided version the menu closes for you. Walk in, back out and in again through the same door within five minutes. Follow the small guide at the top right. On earlier builds, close F10 yourself and look for **Inside** when you reopen it.
-2. **Check the price.** Once the guide says **Door checked**, reopen the same listing inside the room. Review the $1,200 purchase and confirm. That leaves $250 in classic Studio or $75 after two market deliveries in dedicated Vice Life. The listings set the price tier for the place you found. A purchase leaves locked doors and story ownership unchanged.
+1. **Pick a door.** Find a room you can enter again. Outside, choose **F10 → Life → Homes → Sunset Courts**. In 0.4.0, close F10 and walk inside. If the menu closes automatically and a guide appears, follow it through the same door in, out and back in. You have five minutes.
+2. **Check the price.** Reopen the same listing inside the room. In the guided build, wait for **Door checked** first. Review the $1,200 purchase and confirm. That leaves $250 in classic Studio or $75 after two market deliveries in dedicated Vice Life. The listings set the price tier for the place you found. A purchase leaves locked doors and story ownership unchanged.
 3. **Take a shift.** Choose **Career → Foot courier** and **Start shift** on foot. Walk at least 100 m away, then reopen **Life → Finish shift** on foot. The game measures the distance between your two check-ins. A lap back to the front door pays nothing.
 
 [Tour rules and moving](docs/vice-life.md#find-your-place) · [Careers and home upgrades](docs/vice-life.md#your-first-afternoon) · [Back up your progress](docs/vice-life.md#your-progress)
@@ -282,10 +282,10 @@ Vice Visor 0.4.0 marks its new vehicles as player-owned, clears the stolen flag 
 | :---: | :---: |
 | ![Silver Rush with a 5x power setting, race wheels, blue glow and speed, acceleration and handling bars](docs/art/vehicle-stats.png) | ![Dream Garage preview with three display bays and an open showroom option](docs/midnight/dream-neon.png) |
 
-The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acceleration and handling by vehicle class for all 206 choices. Try **Remix this build** on one of 15 **Midnight Customs** designs. Try the [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos) or send a road car to a **Dream Garage** bay.
+The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acceleration and handling by vehicle class. Version **0.4.0** includes 205 vehicles and 14 **Midnight Customs** designs. Remix a build or send it to a **Dream Garage** bay. The [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos) is an extra design in source builds after 0.4.0.
 
 - **F10 → Spawn → Movie bikes** starts with the Manchez, Sanchez and Enduro supermotos. All three use Sport 2x and request **Street tires (test)**. The game may keep the original tires. In earlier previews, find the [Manchez and Sanchez in Midnight Customs](docs/midnight.md#build-a-supermoto-pair).
-- **[Bike CVT](docs/garage.md#bike-cvt)** gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
+- **Source builds after 0.4.0** · [Bike CVT](docs/garage.md#bike-cvt) gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
 - **[Surron fitting bay](docs/e-moto.md)** is a separate Windows experiment. We've ridden the Light Bee X and Ultra Bee using private models. The current source separates suspension travel from rider contact points, shades the tires and motor against the road, and adds a **Whine only** sound option. That option mutes the rest of the game while you ride. The public download includes no branded models. [Creator tools and credits](https://github.com/jthmz/Vice-Visor-EMoto#for-creators)
 - **F10 → Vehicle → [Inspect this ride](docs/garage.md#power-nitrous-and-shop-parts)** reads fitted parts. Check it before and after a shop visit. **Acceleration** now goes up to an experimental **10×**. That number describes requested power. **F9** measures actual mph and km/h.
 - **Vehicle → Nitrous → NOS Burst 5x** gives you a short boost. Tap the gas, release and hold the second press. Watch the three-second countdown and six-second recharge on F9. The same menu offers a separate game kit on 29 catalog-listed rides.
@@ -296,7 +296,7 @@ The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acc
 <details>
 <summary><strong>Browse the four F10 palettes and movie builds</strong></summary>
 
-Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Four favorites are shown below. The development preview also includes **Carbon**, **Ocean Drive** and **Contrast**. Try Contrast for white text and yellow highlights on black.
+Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Four favorites are shown below. Version 0.4.0 also includes **Carbon**, **Ocean Drive** and **Contrast**. Try Contrast for white text and yellow highlights on black.
 
 | Coast · Silver Rush | Sunset · Solar Flare |
 | :---: | :---: |
@@ -310,7 +310,7 @@ Open **Garage → Visor theme**. Browse to preview the palette, then confirm. Fo
 
 ## GTA 6 story mode menu and hotkeys
 
-**Controller connected but holding Menu opens pause?** Check the label above **Play Vice Visor**. **Stable 0.4.0** and **Local Story** open with **Menu ☰ / Options** held for 0.6 seconds or **F10**. **Stable 0.3.1** needs **F10** to open the panel. The D-pad, confirm, back and shoulder buttons work inside it. [Compare the update options](docs/desktop-updates.md#signed-updates-and-local-builds).
+**Controller connected but holding Menu opens pause?** Check the label above **Play Vice Visor**. **Vice Visor 0.4.0 or later** and **Local Story** open with **Menu ☰ / Options** held for 0.6 seconds or **F10**. The older **0.3.1** release needs **F10** to open the panel. The D-pad, confirm, back and shoulder buttons work inside it. [Compare the update options](docs/desktop-updates.md#signed-updates-and-local-builds).
 
 **DualSense FX** is optional. With the game closed, choose **Controller → DualSense FX → On** for the next launch. Open and close F10 to try the menu lighting and two original chimes. For sound, use one USB DualSense or Edge without a headset. Keep your usual speakers or headphones as Windows defaults. [Check audio and lighting requirements](docs/desktop-updates.md#dualsense-fx).
 
@@ -332,7 +332,7 @@ Use **S**, **G**, **V** and **R** while browsing F10. Hold a controller button f
 
 **Try a wildlife shoot.** The [spawn catalog](docs/catalog.md) has 286 choices, including 32 animals. In a clearing, open **F10 → Spawn → Wildlife**. Press **Up** from the first group to find **Animal Storm**. Among the [seven new one-press presets](docs/animal-storm.md#start-a-preset-in-one-press), **Aftershock** packs three predator rounds into 60 seconds. It opens with **Apex Hour**, swaps in the reptiles of **Swamp Break**, then finishes with the big cats of **Midnight Prowl**. Leave 8 m clear in every direction. **Stop & clear** cancels the whole sequence. If visibility is unconfirmed, [check the area first](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
 
-**[Photo Mode](docs/mods-manager.md#photo-mode-in-the-source-preview)** saves each successful shot as a dated PNG on your PC. Press **Win + R** and paste `%LOCALAPPDATA%\ViceVisor\Photos` to open the folder. In the [outfit gallery](docs/mods-manager.md#three-photo-albums), **Choose file** opens that folder once it exists.
+**[Photo Mode](docs/mods-manager.md#photo-mode)** saves each successful shot as a dated PNG on your PC. Press **Win + R** and paste `%LOCALAPPDATA%\ViceVisor\Photos` to open the folder. In the [outfit gallery](docs/mods-manager.md#three-photo-albums), **Choose file** opens that folder once it exists.
 
 ### Install Mandy Love
 
@@ -357,7 +357,7 @@ For [in-game fittings](docs/vice-life.md#see-your-outfit-in-the-world), use **Pl
 
 **The game closed. Why is Play still busy?** Let the game finish closing. The dashboard rechecks while it’s visible. If another launch or update is finishing, wait for it to complete. In launcher **1.2.2**, you can keep the exit message open to copy the log path while you retry. If the entire PC lost power, investigate that first.
 
-**I updated the launcher. Where is Life?** Check the Story mode card for **0.4.0**. Choose **Play Vice Visor → F10 → Life**. If you still see **0.3.1**, close VODKA and use **Updates → Check for updates**. For the optional full editor and separate saves, see [Vice Life Studio](#vice-life-studio).
+**I updated the launcher. Where is Life?** Check the Story mode card for **0.4.0 or later**. Choose **Play Vice Visor → F10 → Life**. If you still see **0.3.1**, close VODKA and use **Updates → Check for updates**. For the optional full editor and separate saves, see [Vice Life Studio](#vice-life-studio).
 
 **F9 works, but Spawn says offline.** Check the game version and both files in the runner’s `mods` folder. A stock VODKA runner has a different F10 menu. [Read the plugin status messages](docs/spawn.md#why-is-the-f10-spawn-menu-missing-or-offline).
 

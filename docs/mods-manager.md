@@ -6,9 +6,9 @@ Open **Vice Visor → Mods Manager**. Choose **Characters** for Mandy Love or **
 
 ## Getting the manager
 
-Use [Windows setup](install.md) from a source package that includes `launcher\desktop\mods`. Normal setup puts one Vice Visor shortcut on your desktop. Upgrades back up the original unmodified Mods shortcut. Your game files, saves and character settings stay in place.
+Use [Windows setup](install.md) from the [latest release ZIP](https://github.com/jthmz/Vice-Visor/releases/latest). Normal setup puts one Vice Visor shortcut on your desktop. Upgrades back up the original unmodified Mods shortcut. Your game files, saves and character settings stay in place.
 
-Already using Vice Visor? Version 0.3.1 includes the in-game controls. To add the manager, extract the [current source ZIP](https://github.com/jthmz/Vice-Visor/archive/refs/heads/main.zip) and open PowerShell in the folder containing `Install Vice Visor.cmd`. Use `.\scripts\Install-ViceVisorShortcut.ps1` for the complete dashboard. For an older launcher, the following optional command adds just the manager and its separate shortcut. It also works with the [separate private runtime](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
+**Upgrading from 0.3.1?** That version includes in-game controls. To add the manager, extract the [latest release ZIP](https://github.com/jthmz/Vice-Visor/releases/latest) and open PowerShell in the folder containing `Install Vice Visor.cmd`. Use `.\scripts\Install-ViceVisorShortcut.ps1` for the complete dashboard. For an older launcher, the following optional command adds just the manager and its separate shortcut. It also works with the [separate private runtime](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 
 ```powershell
 .\scripts\Install-ViceVisorShortcut.ps1 -ModsOnly
@@ -60,12 +60,14 @@ Already installed? The manager reads your current choices. Use **Save changes** 
 **Lucia** and **Jason** each start with nine empty slots for your own screenshots. Pick any number to organize an outfit you like. Browsing, adding and removing photos leaves the character, outfit and game save alone.
 
 1. In the game, find good light and face the camera. For Mandy, select the matching number in **F10 → Player → Mandy’s outfit**, close F10 and wait for the clothes to change.
-2. In the source preview, use the game's **Photo Mode** shutter. In **Mods Manager → Outfit gallery**, select the character and slot. **Choose file** opens the Photo Mode directory when it's present. For an older build, hide F9, press **Win + Shift + S**, frame the outfit and choose **Paste**.
+2. Since 0.4.0, use the game's **Photo Mode** shutter. In **Mods Manager → Outfit gallery**, select the character and slot. **Choose file** opens the Photo Mode directory when it's present. For an older build, hide F9, press **Win + Shift + S**, frame the outfit and choose **Paste**.
 3. Check the preview. Choose **Save photo** or **Replace photo** to keep it, or **Esc** to cancel. **Remove copy** restores Mandy’s included photo or empties the selected Lucia or Jason slot. Your original screenshot stays intact.
 
 The manager reads the clipboard only when you choose **Paste**. Your copies stay in separate `Mandy`, `Lucia` and `Jason` folders under `%LOCALAPPDATA%\ViceVisor\gallery`. No photos are uploaded.
 
-### Photo Mode in the source preview
+<a id="photo-mode-in-the-source-preview"></a>
+
+### Photo Mode
 
 Press **Win + R**, paste `%LOCALAPPDATA%\ViceVisor\Photos` and press **Enter**. Each successful shot creates a new date-stamped PNG at the game's scene resolution. The runner reads the game scene directly. Separate menu layers and desktop windows are excluded. Anything drawn into the scene itself can appear. HDR scenes are converted to SDR for the PNG. There is no Xbox upload or capture library.
 
@@ -87,7 +89,7 @@ Open **Mods Manager → Characters → Mandy → Beachwear**. The numbers match 
 
 These are three of the nine outfits in the supported Mandy Love build. **All 9** takes you back to the full collection. Clothing from a save can appear when you first load. If that happens, try another number and switch back before taking a photo.
 
-The preview runner also has **F10 → Player → Beachwear**. Choose **Mandy** and **Her own outfit** first if Lucia’s clothes are taking priority. Press **A / Enter**, browse with left and right, then confirm or cancel with **B / Esc**. Only confirmation writes the outfit number. Older runners can select the same numbers under **Mandy's outfit**.
+Vice Visor 0.4.0 also includes **F10 → Player → Beachwear**. Choose **Mandy** and **Her own outfit** first if Lucia’s clothes are taking priority. Press **A / Enter**, browse with left and right, then confirm or cancel with **B / Esc**. Only confirmation writes the outfit number. Older runners can select the same numbers under **Mandy's outfit**.
 
 ## Updates, repair and removal
 

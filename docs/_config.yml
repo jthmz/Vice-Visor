@@ -1,10 +1,10 @@
 # GitHub Pages site for the guides in this folder.
 # Settings > Pages > Deploy from a branch > main, /docs.
 title: Vice Visor
-tagline: GTA 6 performance tools, story mode and the Vice Life preview for VODKA
+tagline: GTA 6 performance tools, story mode and Vice Life for VODKA
 description: >-
   Track GTA 6 frame times, tune RAM Assist and build a garage in offline story
-  mode on Windows. Explore the Vice Life character and homes preview for VODKA.
+  mode on Windows. Create a Vice Life resident, choose a career and find a home.
 url: https://jthmz.github.io
 baseurl: /Vice-Visor
 lang: en
@@ -39,11 +39,11 @@ defaults:
       image: /art/vice-visor-arcade.png
   - scope: { path: "vice-life.md" }
     values:
-      channel: preview
+      channel: life
       image: /art/vice-life-homes.png
       description: >-
         Create a resident in F10, take a shift and buy a home inside an accessible
-        building. Learn which Vice Life preview uses a separate copy of your saves.
+        building. Learn which Vice Life setup uses a separate copy of your saves.
   - scope: { path: "vice-life-research.md" }
     values:
       channel: studio
@@ -60,7 +60,7 @@ defaults:
         conflicts and retries missing pieces when randomizing a whole character.
   - scope: { path: "dual-gpu.md" }
     values:
-      channel: preview
+      channel: experimental
       permalink: /dual-gpu/
       description: >-
         Try an optional second graphics card for texture work. Compare CPU time with GPU copy and processing time in Vice Visor.
@@ -86,7 +86,7 @@ defaults:
         Signed files, automatic backup, rollback steps and fixes when setup stops.
   - scope: { path: "mods-manager.md" }
     values:
-      channel: source
+      channel: dashboard
       permalink: /mods-manager/
       description: >-
         Install Mandy Love for offline play on VODKA with Vice Visor Mods.
@@ -102,28 +102,28 @@ defaults:
     values:
       permalink: /gta-6-spawn-list/
       description: >-
-        The Vice Visor story mode preview includes 285 models across 205 vehicles
-        including 17 motorcycles, 32 animals, 36 civilian NPCs and 12 props.
+        Vice Visor 0.4.0 offers 285 models across 205 vehicles
+        (including 17 motorcycles), 32 animals, 36 civilian NPCs and 12 props.
   - scope: { path: "midnight.md" }
     values:
-      channel: preview
+      channel: story
       image: /midnight/dream-neon.png
       description: >-
         Design a car in Midnight Customs, save three builds to Dream Garage
-        and set up a photo shoot in the offline Vice Visor preview.
+        and set up a photo shoot in offline story mode.
   - scope: { path: "animal-storm.md" }
     values:
-      channel: preview
+      channel: story
       image: /midnight/storm.png
       description: >-
         Pick one of six wildlife mixes, set a short timer and clear the wave
-        with Animal Storm in the offline Vice Visor preview.
+        with Animal Storm in offline story mode.
   - scope: { path: "garage.md" }
     values:
       permalink: /gta-6-garage-car-customization/
       description: >-
         Customize cars in GTA 6 story mode: paint, tint, underglow, rims and acceleration.
-        Try 12 movie-inspired builds and save 32 of your own.
+        Try ten movie cars and four movie bikes, then save up to 32 builds of your own.
       image: /art/after-hours-garage.jpg
   - scope: { path: "ram-assist-explained.md" }
     values:
@@ -149,7 +149,7 @@ defaults:
       permalink: /desktop-shortcut-updates/
       image: /art/vice-visor-launcher.png
       description: >-
-        Install the Vice Visor desktop dashboard from source, check signed launcher
+        Install the Vice Visor desktop dashboard, check signed launcher
         and game updates separately, recover a backup or build a local preview.
 
 exclude:

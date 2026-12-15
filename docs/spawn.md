@@ -10,14 +10,16 @@ Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** me
 
 Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.
 
-1. Press **F10** or, in the [local controller preview](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** for about **0.6 seconds**. If you're on another page, press **S**, Xbox **X** or PlayStation **Square** to open **Spawn**.
+1. Press **F10** or, with [controller support](vice-visor.md#controller-shortcuts) in 0.4.0 or later, hold **Menu ☰** or **Options** for about **0.6 seconds**. If you're on another page, press **S**, Xbox **X** or PlayStation **Square** to open **Spawn**.
 2. Choose **Vehicles → Sports & supercars → Banshee**. Press **Enter**, **A** or **Cross** to open each row.
 3. Check the placement, distance and seat. Press the same button again to send one request. **Esc**, **B** or **Circle** cancels. Holding the button cannot repeat the request.
 4. Look at the result near the bottom of the panel. Close F10 and walk over to the car. If you prefer to get in automatically, change **After spawning a vehicle** to **Enter vehicle** before picking your next car.
 
 **No route, timer or RAM preset is required.** The game supplies all models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself, especially near walls or traffic.
 
-### Parking several vehicles in the next build
+<a id="parking-several-vehicles-in-the-next-build"></a>
+
+### Parking several vehicles
 
 Leave **After spawning a vehicle** on **Stay on foot**. At the confirmation screen, press **Left / Right** for the side and **Up / Down** for distance. The D-pad works too. These changes apply to one ride. Confirming or backing out returns to your usual placement.
 
@@ -33,14 +35,14 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
-| Vehicles | 206 | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| Vehicles | 205 in 0.4.0, 206 in newer source | Sports cars, classics, pickups, 17 motorcycles and city cars |
 | Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
 **Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
 
-**Check the build in F10, then drive with F9.** Stable 0.3.1 uses **Quick 5x** acceleration and **Headlights → On** for all 12 movie presets. In the next source build choose [Movie bikes](garage.md#movie-cars-and-night-rides) for the Manchez, Sanchez and Enduro supermotos at **Sport 2x**, or the Carbon RS at **Quick 5x**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Compare acceleration settings](garage.md#how-to-check-your-acceleration-with-f9).
+**Check the build in F10, then drive with F9.** The earlier 0.3.1 release uses **Quick 5x** acceleration and **Headlights → On** for all 12 movie presets. From 0.4.0, choose [Movie bikes](garage.md#movie-cars-and-night-rides) for the Manchez, Sanchez and Enduro supermotos at **Sport 2x**, or the Carbon RS at **Quick 5x**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Compare acceleration settings](garage.md#how-to-check-your-acceleration-with-f9).
 
 **Wildlife** · Stand on foot facing open, level ground. Try **F10 → Spawn → Wildlife → Wild mammals → Polar bear**. Choose **Ahead** and confirm once. [See all 32 animals and how older polar bear favorites work](catalog.md#wildlife).
 
@@ -137,7 +139,7 @@ The plugin checks the gameplay camera, visibility, movement, water, slope, colli
 | **Benchmark** | **End** opens the optional stopwatch, splits and saved checkpoints. |
 | **Drive, Controls, Labs** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
 
-**In the next local build**, **Vehicle → Inspect this ride** reads the current vehicle and its fitted parts from the driver's seat. **Vehicle → Nitrous** offers a double-tap boost and a separate kit on supported vehicles. The [power and parts guide](garage.md#power-nitrous-and-shop-parts) explains what the 1×–10× choices mean and how to check measured speed in F9.
+**From 0.4.0**, **Vehicle → Inspect this ride** reads the current vehicle and its fitted parts from the driver's seat. **Vehicle → Nitrous** offers a double-tap boost and a separate kit on supported vehicles. The [power and parts guide](garage.md#power-nitrous-and-shop-parts) explains what the 1×–10× choices mean and how to check measured speed in F9.
 
 **Acceleration** pauses when you get out and resumes when you drive that ride again. Choose **Vehicle → Acceleration → Normal 1x** to cancel it. **Movement** on foot ends when you enter a vehicle or switch characters. **Sent to game** means the game received a request. Story scenes can override it.
 
@@ -167,7 +169,7 @@ Open **F10 → Player** in offline story mode. These actions need a matching run
 
 **Weapon sets** opens a preview. Use **Left / Right** or the D-pad to browse. Check the three items, then confirm with **Enter / A** or cancel with **Esc / B**. The original four choices are **Neon Strip**, **Bayfront**, **Dust County** and **Beach Day**.
 
-The **next source build** expands the offline catalog to 12 sets and remembers the last submitted selection until you restart. The eight new choices are **Explosives**, **Ocean Drive**, **After Hours**, **Little Havana**, **High Tide**, **Night Market**, **Starfall** and **Sunset Run**. They require the matching runner and plugin. The game can decline individual items. A result such as **2 of 3 confirmed** reports the latest inventory check, including items already owned.
+Version **0.4.0** expands the offline catalog to 12 sets and remembers the last submitted selection until you restart. The eight new choices are **Explosives**, **Ocean Drive**, **After Hours**, **Little Havana**, **High Tide**, **Night Market**, **Starfall** and **Sunset Run**. They require the matching runner and plugin. The game can decline individual items. A result such as **2 of 3 confirmed** reports the latest inventory check, including items already owned.
 
 Vice Visor requests only missing items. The game decides which items stay in your inventory. If the first check is incomplete, the next plugin checks again for a short time without repeating the request. If a set is partial or interrupted, check your inventory before retrying. The plugin stops if your character changes.
 
@@ -197,7 +199,7 @@ Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA o
 | **Play Lucia as** | Lucia, Mandy | `mod = off` for Lucia. `mod = on` and `lucia = mandy` for Mandy. |
 | **Mandy's outfit** | Outfit 1 to 9 | `lucia_look`, from 0 to 8 |
 | **Mandy wears** | Lucia's wardrobe, Her own outfit | `lucia_clothes` |
-| **Beachwear** (preview) | [02 Leopard bikini, 05 Red wrap + shorts, 08 Pink bikini top + shorts](mods-manager.md#beachwear) | `lucia_look` only, set to 1, 4 or 7 |
+| **Beachwear** (0.4.0 and later) | [02 Leopard bikini, 05 Red wrap + shorts, 08 Pink bikini top + shorts](mods-manager.md#beachwear) | `lucia_look` only, set to 1, 4 or 7 |
 
 **Shuffle Mandy outfit** picks a different preset for review. Confirm to save it. The shuffle uses the same setting as **Mandy's outfit**.
 

@@ -2,9 +2,9 @@
 
 **Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update**. You can leave **Advanced** closed. No source build is needed for regular Play.
 
-**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. **0.4.0** is the game package, **1.2.2** is the dashboard and **0.7.3** is the underlying VODKA version. Americas Launcher manages its own VODKA build separately.
+**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. For example, Vice Visor **0.4.0** pairs dashboard **1.2.2** with VODKA **0.7.3**. Americas Launcher manages its own VODKA build separately.
 
-> This guide covers Vice Visor **0.4.0** and dashboard **1.2.2**. Check the version on [GitHub Releases](https://github.com/jthmz/Vice-Visor/releases/latest). If it still shows **0.3.1**, use **F10** to open the menu. The new Life and controller features need **0.4.0**.
+> **Check the game version on the Story mode card.** Vice Life and the controller shortcut arrived in 0.4.0. On 0.3.1, press **F10** and update the game through the dashboard to get both features.
 
 ## First time
 
@@ -56,7 +56,7 @@ The installer uses Windows’ built-in .NET tools and the public release key bun
 - **Updates paused.** Setup preserves the pause. See [resume updates](desktop-updates.md#pause-recover-or-check-manually).
 - **Release file check failed.** A download or an installed file differs from its signed version. Preserve local changes before restoring the original files from the matching release. Re-run setup after checking your connection.
 - **Shortcut conflict.** Check for an unrelated `Vice Visor.lnk` on the desktop. If the signed files installed and shortcut creation failed, run setup again.
-- **No Life tab.** Look for **Stable 0.4.0** above **Play Vice Visor**. If the card still shows 0.3.1, use **Updates → Check for updates**, confirm the install and launch from that card. Choose **F10 → Life** in story mode.
+- **No Life tab.** Look for **0.4.0 or later** above **Play Vice Visor**. If the card still shows 0.3.1, use **Updates → Check for updates**, confirm the install and launch from that card. Choose **F10 → Life** in story mode.
 - **“Nothing was built. Click Build.”** Americas Launcher downloaded upstream VODKA source. If Vice Visor is already installed, go back to its dashboard and choose **Updates → Check for updates**. If this is your first install, finish setting up VODKA in Americas Launcher first. [Advanced build tools](desktop-updates.md#signed-updates-and-local-builds) make a separate developer copy.
 - **Windows blocks setup.** Follow your device's software policy. The [release notes](https://github.com/jthmz/Vice-Visor/releases/latest) also explain how to install manually.
 

@@ -1,8 +1,8 @@
 # Dual GPU in Vice Visor
 
-**Experimental · Windows development preview · Off by default**
+**Experimental · Windows · Off by default**
 
-The [current launcher](desktop-updates.md#install-the-shortcut) can save a mode for the next regular preview launch. The texture work and the F9 comparison require the [development runner](../README.md#build-this-fork). Signed Vice Visor 0.3.1 predates Dual GPU. Choose **Play Life preview** or **Local preview** for a [shared-settings preview](desktop-updates.md#play-a-local-preview). Studio copies the settings once at setup. Once in Studio, use **F10 → R → ↓** to change its own mode.
+Dual GPU is included in the [0.4.0 release](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0). The [dashboard](desktop-updates.md#install-the-shortcut) can save a mode for your next **Play Vice Visor** launch. Studio copies the settings once at setup. Once in Studio, use **F10 → R → ↓** to change its own mode.
 
 The main card still draws the game. When the game reads a texture, it sometimes has to rearrange small blocks of pixels into straight rows. The main card already handles many of those jobs. A second card can try some of the work that would otherwise fall to the CPU. The catch is travel time. Sending the blocks to another card and copying the answer back can take longer than doing the work locally.
 
@@ -16,7 +16,7 @@ You can save a preference on a one-card PC. A comparison needs two supported ada
 
 ## Try it in a few minutes
 
-1. Start the preview runner. Leave the other graphics and RAM settings alone so you can compare the same scene.
+1. Choose **Play Vice Visor**. Leave the other graphics and RAM settings alone so you can compare the same scene.
 2. Press **F10**, then **R**, then **↓** once. Check that **Dual GPU** shows **Test**. To change it, press **Enter**, choose a mode and confirm. The in-game change takes effect immediately.
 3. Close F10 and press **F9** twice from hidden. Drive into a new part of town. Repeated trips can reuse cached files and give the sampler less work.
 4. Compare the two bars. Shorter means less time. **GPU + copy** includes the trip to the helper and back. **Tests** counts timed comparisons across jobs. **GPU jobs** counts only results actually used in the game.
