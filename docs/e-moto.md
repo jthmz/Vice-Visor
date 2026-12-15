@@ -129,4 +129,14 @@ To start the two measured manual rigs with **Whine only**, pass `VICE_VISOR_ELEC
 
 For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release. For audio, compare **Strong** and **Whine only** while stopped near traffic and again under acceleration. Check that the traffic sound returns on dismount and when you switch back to **Strong**.
 
+## Review a recorded ride
+
+Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. Regular Play does not need either setting. Leave replay off during normal riding. Choose `Light` or `Ultra`. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
+
+```powershell
+.\scripts\Measure-ViceVisorBikeRide.ps1 -LogPath .\ride.log -Bike Light | ConvertTo-Json
+```
+
+Motion and burnout require a mounted sample that passed the GPU visibility check. The optional ride probe samples tire contact, a usable road plane, electric audio isolation and speed while mounted. Peak mph is the fastest logged sample. An interruption entry records a rate-limited message, so its count cannot measure lost frames or time. A `null` field means the log lacks that measurement. Check the actual picture and sound before judging quality.
+
 Vice Visor and E-Moto by Joe Martin. See the [SDK and community credits](spawn.md) and [model sources](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md).
