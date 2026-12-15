@@ -103,6 +103,8 @@ The renderer draws four separate parts onto a private copy of the scene before t
 
 The V5 renderer projects the fitted mesh along an estimated sun direction onto the local road slope. One shared mask keeps the frame, fork and wheels from darkening the same spot several times. The estimate uses story time, weather and interior checks. Older plugins and unavailable readings fall back to contact shadows. Compare a clear morning with late afternoon and night on the same patch of road.
 
+For calibration, we parked at one spot and compared the rider's shadow at six times between 10 a.m. and 5 p.m. The current arc reaches its highest point around 1:20 p.m. Outside those hours the angle is an estimate. Check for a detached front wheel shadow on a bank, a fading shadow at sunset and a clipped tail on a low camera. The road can drop out under the wheels on uneven terrain.
+
 This projection has limits. The game can place its sun differently. The bike does not enter the game's shadow maps or reflections. Walls, steps, tunnels and sharp changes of grade can break the projection. Passing headlights may affect the light estimate. Check for ghosting with frame generation because the model has no motion vectors.
 
 ## Offline verification for developers
@@ -134,6 +136,18 @@ To start the two measured manual rigs with **Whine only**, pass `VICE_VISOR_ELEC
 For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release. For audio, compare **Strong** and **Whine only** while stopped near traffic and again under acceleration. Check that the traffic sound returns on dismount and when you switch back to **Strong**.
 
 ## Review a recorded ride
+
+### Comparing engine sounds in a private test
+
+**Whine only** fades the entire native game mix during a confirmed ride. **Strong** leaves the street audible alongside both motors. A new experiment tests whether a specific signal can be lowered while the horn, voices and traffic stay audible. This is a diagnostic in the source build. There is no verified engine-only mute in the signed release.
+
+On an isolated lab copy with the ride replay enabled, the optional `VICE_VISOR_BIKE_METERS=1` switch collects channel levels and tone summaries, without storing PCM. Keep logs local. The group numbers change between rides, and a passing vehicle can reuse an old number.
+
+With lab, replay, meters and electric Solo enabled, setting `VICE_VISOR_BIKE_MOTOR_TRIAL=1` also bypasses the usual whole-game fade and permits one comparison per process. After mounting, wait at idle, then compare three similar stationary revs. If two distinct mixer groups start together and remain stable, the test lowers the four-channel candidate by 9 dB for three seconds. It leaves the main output alone. Uncertain readings cancel the comparison. Restart the private lab without the diagnostic switches to return to the usual sound options.
+
+Check the final output and listen for the horn, other traffic and dialogue. A change in the candidate's input level alone cannot establish what players hear.
+
+### Reading the ride log
 
 Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. Regular Play does not need either setting. Leave replay off during normal riding. Choose `Light` or `Ultra`. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
 
