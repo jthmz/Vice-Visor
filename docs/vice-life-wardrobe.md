@@ -16,7 +16,9 @@ After switching to Lucia, stand on foot in free play and let the character finis
 
 On December 14 we saw the same four empty slots on a switch and a fresh load. The face, head, upper and lower body were missing even though the outfit had 44 or 50 pieces. Both times the previous editor waited about 2.07 seconds to request the repair. Its live check passed. That check alone says nothing about what your next save will load.
 
-The next source build checks Lucia in free roam as soon as her story model and street outfit are ready. Two readings at least 100 ms apart must match on the same character. A missing face alone, an incomplete read, a different look or a new outfit request cannot trigger the faster path. Ambiguous cases keep the regular delayed check. This change uses the existing live outfit repair and leaves the stored appearance alone. It does not force the last editor outfit over the game's street clothes.
+The wardrobe checks Lucia in free roam as soon as her story model and street outfit are ready. Two readings at least 100 ms apart must match on the same character. A missing face alone, an incomplete read, a different look or a new outfit request cannot trigger the faster path. Ambiguous cases keep the regular delayed check. The existing live outfit repair leaves the stored appearance alone.
+
+On December 15 the same four slots were empty in both the 50-piece live outfit and the 45-piece stored appearance in repeated bike-lab loads. The log showed the replacement outfit applied about 0.35 seconds after the free-roam capture and confirmed all four parts at the next check. That explains why the symptom can return on reload. We haven't identified how those slots became empty. Avoid saving over the only copy of your story while investigating.
 
 For a repeatable test, reload a copied save, then switch away and back. In `plugins/modmee.log` compare `startup capture`, `vice arrival` and `verified on played body`. Check the face on screen too. A stored count of zero can mean the read was unavailable. Keep the original save intact until a fresh load works.
 
@@ -52,11 +54,17 @@ If you use a custom editor shortcut that includes **X** or **Square**, use the *
 
 ## What changed
 
-**Fitting room in the next local build**. Hair, Makeup, Nails, Tattoos, Clothes, Accessories and Outfits can hold Lucia’s or Jason’s preview still once the clothes have loaded. **Resume movement** lets the preview animate for the rest of the visit. **Hold still** pauses it again. A second **Surprise me** press while the last outfit is loading asks you to wait. It won’t queue another change.
+**Fitting room** can hold Lucia’s or Jason’s preview still on Hair, Makeup, Nails, Tattoos, Clothes, Accessories and Outfits. **Resume movement** lets the preview animate for the rest of the visit. **Hold still** pauses it again. During a refit the updated camera keeps its last aim for up to 0.45 seconds if the preview jumps vertically. A deliberate zoom, new view or different character gets fresh framing. The save shortcut and new outfit or character buttons ask you to wait if the editor copy is still dressing.
 
 With the updated runner and editor together, the editor keeps controller and keyboard input away from gameplay until the story character is visible again. Release any buttons you held while leaving the editor before pressing them in the game. This includes **Y**, **Triangle** and your keyboard binding for entering a vehicle. If the editor stops responding, the runner releases the input hold after 1.5 seconds without a signal.
 
-**Random outfit** in regular Play opens a temporary fitting on the Clothes page. It uses the editor's compatible clothing catalog. On Lucia's usual body, the button favors dresses, skirts and shorts. The preview waits for the current character and catalog, then abandons the request after 18 seconds if either is unavailable. Changing character or leaving the rack cancels the preview. Only an explicit **Keep this outfit** accepts it, and Undo can take you back. The regular Clothes and whole-character Surprise actions retain their own weights and controls.
+**Random outfit** in regular Play opens a temporary fitting on the Clothes page. On Lucia's usual body, the button favors dresses, skirts and shorts. The preview waits up to 18 seconds for the current character and catalog.
+
+1. Wait for **Checking the fit** to change to **Keep this outfit**. The count covers the new clothes and shoes. It leaves existing accessories, hair and makeup out. A wardrobe kit only counts when its parts match. The editor checks twice, at least 0.3 seconds apart.
+2. Look at the sleeves, shoes and face before pressing **A**, **Cross** or **Enter**. The game can report the right item IDs while a mesh is still invisible. The editor checks the pieces again when you press Keep. Undo can take you back.
+3. To cancel, move off the row. If the clothes fail the checks for eight seconds the temporary fitting cancels itself. Once **Keep** appears you can take your time. Changing character or leaving the rack also cancels the preview.
+
+**Waiting for Lucia** means the stock preview reported all four core body pieces missing. If that persists, leave the editor and check Lucia in the street. The preview never requests a body repair on the playable character. Regular Clothes and whole-character Surprise actions retain their own controls.
 
 After **Surprise me**, the note at the bottom of F5 shows how many pieces matched. For example, **13/14 matched. Soft E-Girl is missing. Try again or Undo.** The note names the first missing design when the catalog provides a name. **Unconfirmed** means the editor ran out of time or could not confirm the result. A newer menu action keeps its own message.
 

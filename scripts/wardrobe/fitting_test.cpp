@@ -93,6 +93,17 @@ int main() {
     target[2]+=0.09f; scale=1.1f; step=2;
     steady(current,1,0,2,target,scale);
     assert(target[2]==4 && scale==1);
+    // A missing head landmark shifts the vertical target by much more
+    // than breathing. Bridge a transient only during a refit.
+    target[2]=3.15f; scale=1.45f;
+    steady(current,1,0,2,target,scale);
+    assert(target[2]==4 && scale==1);
+    step=4; g_now+=0.15; target[2]=3.35f;
+    steady(current,1,0,2,target,scale);
+    assert(target[2]==4);
+    step=2; g_now+=0.31; target[2]=3.35f;
+    steady(current,1,0,2,target,scale);
+    assert(target[2]==3.35f && !visit.frame.actor); // bounded, no stale lock
     step=4; target[2]=4.1f;
     steady(current,1,0,1,target,scale);
     assert(target[2]==4.1f); // user zoom

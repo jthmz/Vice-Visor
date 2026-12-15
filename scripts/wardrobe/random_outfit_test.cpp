@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Standalone C++17 fixture for the same preview logic included by Modmee.
 // No editor DLL, game, saved character or filesystem access.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -25,9 +27,24 @@ struct CcView {
 };
 struct { bool open = true, cmp = false; int page = P_WD - 3, sel = 0, top = 4; std::string search; } g_cc;
 struct { bool on = false; } g_pe, g_sul, g_su_surp, g_lc;
-struct { uint32_t who = 0; uintptr_t ptr = 1; uint64_t model = 0; } g_doll;
-struct { uint32_t real_who = 0; } g_subj;
-struct WearSet { int outfit = 7; uint32_t hair = 11, hat = 22; } worn;
+struct {
+    uint32_t who = 0, h = 17;
+    uintptr_t ptr = 1, owner = 4;
+    uint64_t model = 0, look = 0;
+    bool want = true;
+} g_doll;
+struct { uint32_t real_who = 0; double since = 5; bool cross = false; } g_subj;
+struct { bool enabled = false; } g_cfg;
+namespace body_preset { struct { uint32_t body = 0; } saved; }
+struct Item {
+    uint32_t h = 0;
+    bool operator==(const Item& other) const { return h == other.h; }
+};
+struct WearSet {
+    int outfit = 7;
+    uint32_t hair = 11, hat = 22;
+    std::map<int,std::vector<Item>> kinds{{0,{{7}}},{15,{{100}}},{31,{{11}}}};
+} worn;
 struct {
     bool on = false, pe = false, pe_dirty = false, cross = false, subj_changed = false;
     uint32_t owner = 0, originalHair = 0, originalHat = 0;
@@ -38,14 +55,38 @@ struct {
 } g_sup;
 uint32_t g_cc_who, g_who_played;
 bool g_npc_browse, g_ccam_doll_auto, g_wear_cross, g_su_reselect, g_wd_slots_done, g_wd_changed_in_subj;
-int g_wd_sel[5]{}, g_wd_gen;
+int g_wd_sel[5]{};
+uint32_t g_wd_gen, g_load_over_gen;
+bool g_load_screen = false;
 double g_now;
 std::string g_cc_note;
 struct {
     int step = 4, sex = 1, rolls = 0, saves = 0, returns = 0;
     bool pieces = true, kits = true, baking = false, busy = false, available = true, feminine = false;
+    bool owner = true, dressing = false, hollow = false, partial = false, valid = true;
+    int reads = 0;
 } host;
 
+namespace story_body {
+struct Seen { Item f,h,u,l; };
+Seen inspect(const std::vector<Item>&) { return host.hollow ? Seen{} : Seen{{1},{2},{3},{4}}; }
+}
+namespace vv_wardrobe {
+bool dressing() { return host.dressing; }
+bool equipped(const std::vector<Item>& actual, uint32_t h) {
+    return std::find(actual.begin(),actual.end(),Item{h}) != actual.end();
+}
+}
+bool in_owner_script(uintptr_t owner) { return host.owner && owner == g_doll.owner; }
+bool exists(uint32_t h) { return host.valid && h == g_doll.h; }
+uintptr_t cc_pose_target() { return host.valid ? g_doll.ptr : 0; }
+std::vector<Item> capture(uint32_t h) {
+    CHECK(in_owner_script(g_doll.owner) && exists(h));
+    ++host.reads;
+    std::vector<Item> items(16, Item{70});
+    if (!host.partial) items.push_back({71});
+    return items;
+}
 void logf(const char*, ...) {}
 void tb_stop(const char*) { host.baking = false; }
 bool tb_busy() { return host.baking; }
@@ -65,6 +106,8 @@ bool su_surprise_page(int page, bool feminine) {
     host.feminine = feminine;
     if (!host.available) return false;
     worn.outfit = 70;
+    worn.kinds[0] = {{70}};
+    worn.kinds[11] = {{71}};
     return true;
 }
 void cc_touch() { ++host.saves; } // scheduling an autosave is observable
@@ -86,6 +129,11 @@ CcView start(uint32_t who = PERSCHAR_LUCIA, int sex = 1) {
     g_cc = {};
     g_sup = {};
     g_doll = {};
+    g_subj = {};
+    g_cfg = {};
+    body_preset::saved = {};
+    g_load_screen = false;
+    g_load_over_gen = 1;
     g_cc_who = g_who_played = g_subj.real_who = g_doll.who = who;
     g_sul.on = g_su_surp.on = g_lc.on = g_pe.on = false;
     g_npc_browse = g_wear_cross = g_wd_changed_in_subj = false;
@@ -98,7 +146,7 @@ CcView start(uint32_t who = PERSCHAR_LUCIA, int sex = 1) {
     host = {};
     host.sex = sex;
     vv_outfit::visit = {};
-    vv_outfit::confirm_after = 0;
+    vv_outfit::fit = {};
     vv_outfit::begin();
     return {};
 }
@@ -127,7 +175,7 @@ void ready_and_keep() {
     CHECK(vv_outfit::show(v) && vv_outfit::active());
     CHECK(host.rolls == 1 && host.feminine && worn.outfit == 70 && g_wd_gen == 11);
     CHECK(g_sup.saved.outfit == 7 && g_sup.originalHair == worn.hair && g_sup.originalHat == worn.hat);
-    CHECK(v.enter == "Keep" && !g_wd_changed_in_subj && !host.saves);
+    CHECK(v.enter == "Wait" && !g_wd_changed_in_subj && !host.saves);
     CHECK(vv_outfit::press(v.rows[2]) && vv_outfit::active()); // opening button
     g_now += 0.54;
     CHECK(vv_outfit::press(v.rows[2]) && vv_outfit::active());
@@ -139,8 +187,14 @@ void ready_and_keep() {
     CHECK(vv_outfit::press(v.rows[2]) && vv_outfit::active());
     host.pieces = true;
     CHECK(vv_outfit::show(v) && !host.saves && host.rolls == 1);
+    CHECK(v.enter == "Wait" && host.reads == 1 && v.rows[2].value == "2/2 pieces");
+    CHECK(vv_outfit::press(v.rows[2]) && vv_outfit::active() && !host.saves);
+    g_now += 0.31;
+    CHECK(vv_outfit::show(v) && v.enter == "Keep" && host.reads == 2);
+    g_now += 20;
+    CHECK(vv_outfit::show(v) && v.enter == "Keep" && host.reads == 2);
     CHECK(vv_outfit::press(v.rows[2]) && !vv_outfit::active());
-    CHECK(host.saves == 1 && g_wd_changed_in_subj && g_sup.piece == -1);
+    CHECK(host.reads == 3 && host.saves == 1 && g_wd_changed_in_subj && g_sup.piece == -1);
     g_cc.open = false;
     CHECK(!vv_outfit::show(v));
     su_prev_back("editor closed");
@@ -175,11 +229,104 @@ void cancellation_and_timeout() {
     CHECK(host.rolls == 1 && !host.saves && g_wd_gen == 10 && worn.outfit == 7);
 }
 
+void missing_pieces_and_changed_fits() {
+    for (int reason = 0; reason < 6; ++reason) {
+        auto v = start();
+        CHECK(vv_outfit::show(v) && vv_outfit::active());
+        switch (reason) {
+            case 0: host.partial = true; break;
+            case 1: host.hollow = true; break;
+            case 2: host.owner = false; break;
+            case 3: host.valid = false; break;
+            case 4: host.dressing = true; break;
+            case 5: host.baking = true; break;
+        }
+        for (int n = 0; n < 5; ++n) {
+            g_now += 1;
+            CHECK(vv_outfit::show(v) && v.enter == "Wait");
+            CHECK(vv_outfit::press(v.rows[2]) && !host.saves);
+        }
+        if (!reason) CHECK(v.rows[2].value == "1/2 pieces");
+        if (reason == 1) CHECK(v.rows[2].text == "Waiting for Lucia");
+        if (reason >= 2) CHECK(!host.reads);
+        g_now += 3;
+        CHECK(!vv_outfit::show(v) && !vv_outfit::active());
+        CHECK(host.returns == 1 && !host.saves && worn.outfit == 7);
+    }
+    // An incomplete first reading may settle. Two good ones are needed
+    // from then on and an item can still disappear on the final press.
+    auto v = start();
+    CHECK(vv_outfit::show(v));
+    host.partial = true;
+    g_now += 1;
+    CHECK(vv_outfit::show(v) && v.enter == "Wait");
+    host.partial = false;
+    g_now += 0.31;
+    CHECK(vv_outfit::show(v) && v.enter == "Wait");
+    g_now += 0.31;
+    CHECK(vv_outfit::show(v) && v.enter == "Keep");
+    host.partial = true;
+    CHECK(vv_outfit::press(v.rows[2]) && !host.saves && vv_outfit::active());
+    g_now += 8;
+    CHECK(vv_outfit::press(v.rows[2]) && !host.saves && worn.outfit == 7);
+    for (int reason = 0; reason < 7; ++reason) {
+        v = start();
+        CHECK(vv_outfit::show(v));
+        switch (reason) {
+            case 0: ++g_doll.ptr; break;
+            case 1: ++g_doll.h; break;
+            case 2: ++g_doll.owner; break;
+            case 3: ++g_subj.since; break;
+            case 4: ++g_load_over_gen; break;
+            case 5: ++g_wd_gen; break;
+            case 6: g_load_screen = true; break;
+        }
+        g_now += 1;
+        CHECK(!vv_outfit::show(v) && !vv_outfit::active() && !host.reads && !host.saves);
+    }
+    // Deliberate alternate body presets need not expose stock part IDs.
+    v = start();
+    body_preset::saved.body = 1;
+    host.hollow = true;
+    CHECK(vv_outfit::show(v));
+    g_now += 1;
+    CHECK(vv_outfit::show(v));
+    g_now += 1;
+    CHECK(vv_outfit::show(v) && v.enter == "Keep");
+}
+
+void save_guard() {
+    auto v = start();
+    CHECK(!vv_outfit::save_ready()); // queued
+    CHECK(vv_outfit::show(v) && !vv_outfit::save_ready()); // temporary
+    v.sel = 1;
+    CHECK(!vv_outfit::show(v) && vv_outfit::save_ready());
+    for (bool* flag : {&host.dressing, &host.busy, &host.baking, &g_load_screen,
+                       &g_sul.on, &g_su_surp.on, &g_lc.on, &g_sup.on}) {
+        *flag = true;
+        CHECK(!vv_outfit::save_ready());
+        *flag = false;
+    }
+    host.step = 2;
+    CHECK(!vv_outfit::save_ready());
+    g_doll.want = false;
+    CHECK(vv_outfit::save_ready()); // deliberate no-copy editor
+    g_doll.want = true;
+    host.step = 4;
+    g_doll.who = PERSCHAR_JASON;
+    CHECK(!vv_outfit::save_ready());
+    g_doll.who = PERSCHAR_LUCIA;
+    CHECK(vv_outfit::save_ready() && !host.saves);
+}
+
 void ownership_and_style() {
     auto v = start(PERSCHAR_JASON, 2);
     CHECK(vv_outfit::show(v) && vv_outfit::active() && !host.feminine);
     CHECK(g_sup.owner == PERSCHAR_JASON);
     g_now += 1;
+    CHECK(vv_outfit::show(v) && v.enter == "Wait");
+    g_now += 0.31;
+    CHECK(vv_outfit::show(v) && v.enter == "Keep");
     CHECK(vv_outfit::press(v.rows[2]) && host.saves == 1 && worn.outfit == 70);
 
     // The styling preference applies to Lucia only, with a compatible body.
@@ -210,5 +357,7 @@ int main() {
     ready_and_keep();
     cancellation_and_timeout();
     ownership_and_style();
-    std::puts("Story outfit preview: readiness, confirmation, cancellation, timeout, ownership and styling passed.");
+    missing_pieces_and_changed_fits();
+    save_guard();
+    std::puts("Story outfit preview: copy checks, kit readback, timeout, owner, body, cancellation and save guards passed.");
 }

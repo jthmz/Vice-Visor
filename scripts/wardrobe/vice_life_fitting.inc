@@ -7,6 +7,7 @@ struct Framing {
     uint32_t who = 0;
     int view = -1, low = 0;
     float distance = 0, target[3] = {}, height = 1;
+    double bridge_until = 0;
 };
 struct Visit {
     Framing frame;
@@ -51,7 +52,17 @@ void steady(uintptr_t actor, int view, int low, float distance, float* raw, floa
     if (frame.actor == actor && frame.who == g_cc_who && frame.view == view &&
         frame.low == low && std::abs(frame.distance - distance) < 0.002f) {
         const float x = raw[0] - frame.target[0], y = raw[1] - frame.target[1], z = raw[2] - frame.target[2];
-        if (x*x + y*y + z*z <= 0.25f * 0.25f) {
+        // During a redress, missing head or heel bones can send the same
+        // actor's camera aim straight up or down for a few frames. Preserve
+        // the last settled framing across that gap, never track a stale
+        // actor or lock a deliberate zoom. Use one deadline per excursion.
+        const bool vertical = x*x + y*y < 0.12f * 0.12f && std::abs(z) < 1.25f;
+        const bool near_target = x*x + y*y + z*z <= 0.25f * 0.25f;
+        if (near_target) frame.bridge_until = 0;
+        else if (vertical && !frame.bridge_until && (g_sul.on || su_load_step() != 4 ||
+                 !subj_pieces_ready() || tb_busy()))
+            frame.bridge_until = g_now + 0.45;
+        if (near_target || (vertical && frame.bridge_until && g_now < frame.bridge_until)) {
             std::copy_n(frame.target, 3, raw);
             height = frame.height;
             return;

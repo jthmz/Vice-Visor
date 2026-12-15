@@ -209,13 +209,7 @@ Update-WardrobeAnchor 'void cc_toggle()' @'
 // be accepted or discarded before the player can store the look.
 bool vv_save_ready()
 {
-    if (g_sup.on)
-        g_cc_note = "Choose Wear first, or move off this preview to discard it.";
-    else if (vv_outfit::visit.who || g_sul.on || g_su_surp.on || g_lc.on)
-        g_cc_note = "Wait for the look to finish loading before saving.";
-    else
-        return true;
-    return false;
+    return vv_outfit::save_ready();
 }
 void cc_toggle(vv_clothes::Page destination = vv_clothes::Page::none)
 '@
