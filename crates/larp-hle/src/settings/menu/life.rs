@@ -9,6 +9,7 @@ mod homes;
 mod studio;
 mod walk;
 mod wardrobe;
+pub(super) mod work;
 use homes::doorway_ok;
 use walk::Tour;
 
@@ -189,18 +190,31 @@ impl Resident {
             .ok_or("Save a little more first. Try a shift.")?;
         Ok(())
     }
-    fn after_deposit(&self, i: usize) -> Result<u32, &'static str> {
-        let &(_, amount) = LIFE_MONEY.get(i).ok_or("Choose a Life money amount.")?;
+    fn balance_after_credit(&self, amount: u32) -> Option<u32> {
         self.cash
             .checked_add(amount)
             .filter(|&balance| balance <= CAP)
+    }
+    fn after_deposit(&self, i: usize) -> Result<u32, &'static str> {
+        let &(_, amount) = LIFE_MONEY.get(i).ok_or("Choose a Life money amount.")?;
+        self.balance_after_credit(amount)
             .ok_or("This would exceed the $99,999,999 Life limit. No money added.")
     }
-    fn shift_pay(&self, completed: u32) -> u32 {
-        CAREERS[self.work].3 + completed.min(6) * 45
+    // Never consume the job or its rewards if the full payout won't fit.
+    fn collect_pay(&mut self, pay: u32) -> Result<(), &'static str> {
+        self.cash = self
+            .balance_after_credit(pay)
+            .ok_or("Wallet full. Spend some Life money before collecting.")?;
+        Ok(())
+    }
+    fn shift_pay(job: usize, completed: u32) -> u32 {
+        CAREERS[job].3 + completed.min(6) * 45
+    }
+    fn quote(&self, job: usize) -> u32 {
+        Self::shift_pay(job, self.shifts[job]) + if self.social >= 75 { 80 } else { 0 }
     }
     fn reward(&self) -> u32 {
-        self.shift_pay(self.shifts[self.work]) + if self.social >= 75 { 80 } else { 0 }
+        self.quote(self.work)
     }
     fn change(&mut self, action: Action, loc: Location) -> Result<String, &'static str> {
         let (job, mode, meters, _) = CAREERS[self.work];
@@ -246,7 +260,7 @@ impl Resident {
                         return Err("Keep going. Check the remaining distance under Finish shift.");
                     }
                     let pay = self.reward();
-                    self.cash = (self.cash + pay).min(CAP);
+                    self.collect_pay(pay)?;
                     self.shifts[self.work] = (self.shifts[self.work] + 1).min(CAP);
                     self.energy = self
                         .energy
@@ -771,9 +785,9 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
             Line(label, value, tag, help, Do(Deposit(i)))
         }).collect(),
         Jobs=>(0..3).map(|i|{
-            let (j,m,d,base)=CAREERS[i];
+            let (j,m,d,_)=CAREERS[i];
             Line(j,format!("{} / {} shifts",FRIENDS[i],p.shifts[i]),if p.work==i{"current"}else{"choose"},
-              format!("{} pays ${base} plus bonuses. Start and finish {} at least {d} m apart. Six raises are available.",FRIENDS[i],if m==2{"as the driver"}else{"on foot"}),Do(Career(i)))
+              format!("{} offers ${} for your next shift. Start and finish {} at least {d} m apart. Pay includes current bonuses.",FRIENDS[i],p.quote(i),if m==2{"as the driver"}else{"on foot"}),Do(Career(i)))
         }).collect(),
         Visitors=>(0..3).map(|i|Line(FRIENDS[i],format!("{} / {}",GUESTS[i],if p.contact_jobs(i)>=3{"friend"}else{"contact"}),"invite",
             "At home on foot, invite a visitor 5 m ahead using a local civilian model. Leave space. Visitors are temporary and may walk away.".into(),Do(Guest(i)))).collect(),

@@ -2,7 +2,7 @@
 
 To change what you're wearing, open **F10 → Life → Change clothes** in a session with the full wardrobe. You can dress the character you're playing before creating a resident.
 
-> **In development** · The ten appearance shortcuts, keyboard naming and guided door check below are source changes after 0.4.0. They need a rebuilt runner, matching Vice Visor plugin and, for direct editor links, the updated [optional wardrobe](vice-life-wardrobe.md). The ten-section creator below shows the new layout. Other screens may show earlier builds. A standard signed update leaves your optional wardrobe installation alone.
+> **In development** · The ten appearance shortcuts, keyboard naming, work HUD and guided door check below are source changes after 0.4.0. They need a rebuilt runner, matching Vice Visor plugin and, for direct editor links, the updated [optional wardrobe](vice-life-wardrobe.md). The ten-section creator below shows the new layout. Other screens may show earlier builds. A standard signed update leaves your optional wardrobe installation alone.
 
 | On the dashboard | What you play | Save location |
 | --- | --- | --- |
@@ -22,15 +22,48 @@ Check the label above **Continue Vice Life**. **Your story** loads your dedicate
 
 ![Vice Life dashboard guide showing character setup, side gigs and homes](art/vice-life-first-night.png)
 
-Choose **Play Vice Life** under **Your story**. Once you have control, stand on foot and let go of the controls for about three seconds. On a fresh profile, the creator opens automatically once the game reports a steady location. You can open it immediately with **F10** or by holding **Menu / Options** for 0.6 seconds. The game starts from a copied story world. The underlying protagonist and missions still exist.
+Choose **Your story → Play Vice Life**. You start with **$450** in a separate Life wallet. The copied story world still has its original protagonist and missions. Once you have control, stand on foot and release the controls for about three seconds. The creator opens when your location is steady. You can also open it yourself.
 
-1. **Pick a look.** On **3D appearance**, press Left or Right to browse. Press **A**, **Cross** or **Enter** to open the section you want. Try **Hair** first, then **Clothes** and **Accessories**. A **SKETCH** is an illustration. Check the actual fit on your character. Choose **Resume movement** if you want the pose to move again.
-2. **Keep the look.** Close the editor, return to **Life** and choose **3D appearance → Save look**. Confirm **Save current character**. Return to Life again to choose a name, trait and career, then **Begin life**. The resident and the 3D appearance have separate saves. Switching residents leaves the live model alone.
-3. **Earn your keys.** You start with $450. In **Side gigs**, choose **Market delivery** on foot and confirm. Close the menu, walk 125 m away, reopen **Side gigs** and confirm **Deliver on foot**. Repeat once from your new starting point. The deliveries pay $400 and $425, leaving $1,275.
-4. **Or take a risk.** Start **Underground run** in the driver's seat. Entry costs $150. Collect $600 at 450 m or keep driving to 900 m for $1,150 at a cost of 20 Social. Pick one payout. These are straight-line distances from where you started. Cancelling forfeits the stake. Both job types cost 20 Energy and 10 Food.
-5. **Find a place.** On foot, choose **Homes → Sunset Courts**. [Check the door](#find-your-place) from both sides. When the guide says **Door checked**, reopen Homes and select Sunset Courts inside the room. Review the $1,200 price and confirm. After two market deliveries you'll have $75 left. Try inviting a friend, placing a prop or sleeping until morning.
+| In Vice Visor | Keyboard | Xbox | PlayStation controller on PC |
+| --- | --- | --- | --- |
+| Open the menu | F10 | Hold Menu for 0.6 seconds | Hold Options for 0.6 seconds |
+| Close the menu from any tab | F10 | Tap Menu | Tap Options |
+| Switch tabs | Page Up / Page Down | LB / RB | L1 / R1 |
+| Move between rows | ↑ / ↓ | D-pad Up / Down | D-pad Up / Down |
+| Select or confirm | Enter | A | Cross |
+| Back out of a review | Esc | B | Circle |
 
-When you return, open **F10** or hold **Menu / Options**. Life highlights your active gig or shift. Between jobs it suggests Side gigs, Homes or a new shift based on your wallet and home ownership. You can leave the highlighted row without spending anything. To resume an unfinished run, open **Side gigs** and check the distance from your original starting point.
+### Make your resident
+
+On **3D appearance**, use Left and Right to browse the [ten sections](#find-a-section-in-3d-appearance). Select **Hair**, **Clothes** or **Accessories** to try a change. A **SKETCH** is an illustration. Check the fit on the character. Save the model in **Saved characters → Save current character**, then close the editor with **Esc**, **B** or **Circle**. Reopen Vice Visor to return to your draft.
+
+Choose your name, trait and career, then select **Begin life**. To try the default resident straight away, press **Up** once from **3D appearance** and select **Begin life**. You can return through **Life → Edit resident**. The resident and the 3D appearance have separate saves.
+
+### Save for a $1,200 home
+
+1. **Start near a doorway you know.** If you can already walk into a building, start your first delivery on the pavement nearby. Otherwise, any open street works. **Begin life** highlights **Side gigs**. Select it, select **Market delivery**, then confirm. Close the menu.
+2. **Walk a little over 125 m away.** The top-right **Vice Life** card shows the job, payout, metres, progress bar and next action. Distance is measured in a straight line from where you started. Walking back makes the bar shrink. Stay on foot when you collect.
+3. **Collect the first $400.** When the card says **READY**, stop and reopen the menu. Select **Deliver on foot** and confirm. If you changed tabs, use **Life → Side gigs**. Your balance is now **$850**. The game checks your distance and whether you're on foot again when you confirm.
+4. **Take another Market delivery** from where you finished. Walk back toward your first starting point. Once you're 125 m from the second start, collect **$425** the same way. You now have **$1,275**. Each delivery costs 20 Energy and 10 Food and adds 10 Social.
+
+**Prefer a shorter walk back?** With **Foot courier** as your career, finish one market delivery, go back from **Side gigs** and select **Start shift**. Confirm, close the menu and walk 100 m away. When ready, reopen **Life → Finish shift** and confirm. Your first delivery raised Social from 65 to 75, so the $320 shift gets an $80 bonus. You have **$1,250**, enough for the same home with **$50** left.
+
+### Turn a doorway into your home
+
+**Sunset Courts is the $1,200 price tier.** You choose the building. There is no preset destination to drive to. Find an entrance you can walk through in free play. A locked or boarded door stays closed.
+
+1. Stand outside on foot. From the first row in **Side gigs**, press **Up** once to reach **Homes**, or open **Life → Homes**. Select **Sunset Courts** once to start the free five-minute tour.
+2. Walk inside until **Inside** appears, walk back out through the same door until **Last step**, then walk back in. Take a few steps past the threshold each time. Starting indoors also works if you can walk out and return. [Read the door prompts](#find-your-place) if the guide gets stuck.
+3. At **Door checked**, stay inside by the entrance. Reopen the menu, select **Sunset Courts** to review, then confirm to pay. Two deliveries leave you **$75** after the purchase. To leave without buying, back out of the review and choose **Cancel tour**.
+4. While **At home** appears, try **Grab a bite** for free. Select **Sleep until morning** and confirm to begin the next Life day with full energy. The story clock stays the same.
+
+### Read the work card
+
+The card appears during a shift or gig in dedicated Vice Life while the menu is closed. **READY** means you can collect by confirming in the menu. A full bar with **Finish on foot** or **Finish in the driver's seat** means you need to change how you're travelling. Home tours and directions take priority in the same corner. Finish or cancel the tour to see your active job again.
+
+**Why does Underground run say READY at 50%?** Start in the driver's seat. You spend $150, 20 Energy and 10 Food. At 450 m you can choose **Cash out $600** for a $450 profit. If eligible, the bar now shows the optional 900 m goal. Keep driving and select **Push for $1,150** for a $1,000 profit at a cost of 20 Social. Pick one payout. Cancelling forfeits the stake.
+
+When you return, open the menu. Life highlights your active gig or shift. Between jobs it suggests Side gigs, Homes or a new shift based on your wallet and home ownership. An unfinished job still measures from its original starting point.
 
 A local developer install uses `New-ViceLifeStudio.ps1 -LifeStory` with the matching dashboard build, the verified VISE and Modmee archives and the [custom wardrobe core](vice-life-wardrobe.md). It requires a new folder named `studio-life`. Use `ViceVisor-Launch.exe --check-life` to validate the launch plan without launching the game. The separate local build stays outside Studio updates. Original Studio remains available through `--studio`.
 
@@ -195,7 +228,7 @@ The three illustrations are price tiers for a building you find. **Sunset Courts
 3. Walk in, out and back in through the same doorway. If you started indoors, walk out and back in. Take a few steps beyond the threshold each time and wait for the next instruction. Stay on the same floor. Getting into a vehicle, losing the location signal or leaving by another entrance can end the walk.
 4. When you see **Door checked**, stay inside near the entrance. Reopen **Homes**. Select the same row to review the price and balance, then confirm to save. If you're still short, come back after a few shifts and repeat the walk. **Cancel tour** costs nothing.
 
-**No direction yet?** The guide samples nearby rooms on your floor out to 23 m. On an empty street, waiting will not reveal a home across town. Walk closer to a building or choose **Homes → Cancel tour** before driving elsewhere. If you already have access to a home, try starting the free tour indoors. Walk outside, then come back through the same door and wait for **Door checked**. A direction is optional. The guide follows your actual steps either way.
+**No direction yet?** The guide looks for nearby rooms on your floor out to 23 m. On an empty street, **Local search** appears after about 12 seconds. At 40 seconds it suggests another street. Walk closer to a building or choose **Homes → Cancel tour** before driving elsewhere. If you already have access to a home, try starting indoors. A direction is optional. The guide follows your actual steps either way.
 
 **Lost the door?** Once you start crossing, the guide sets nearby room suggestions aside. If it says **Checking the room**, stay on foot while the interior loads. Follow the prompt to step farther in or out. After your first crossing, wandering more than 3 m from the entrance brings up a compass direction back to the side you visited. A height difference takes priority. These hints work while the menu is closed and in the active listing. You still need to find a clear path and use the same door.
 

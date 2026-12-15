@@ -17,6 +17,7 @@
 
 mod font;
 mod visor;
+mod work;
 pub mod perf;
 
 use std::sync::{Mutex, OnceLock};
@@ -100,7 +101,8 @@ pub struct Panel {
 
 /// A place a panel is drawn at, each with a panel of its own: the middle
 /// of the output (the menu's, [`show`]), its top left corner
-/// ([`show_in_corner`]) and the middle of its top ([`show_at_top`]).
+/// ([`show_in_corner`]) and the middle of its top ([`show_at_top`]). The
+/// top right is shared by [`home_walk`] and [`life_work`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
     Middle = 0,
@@ -182,6 +184,13 @@ pub fn home_walk(hint: Option<&str>) {
             line(Band::Plain, hint, Tone::Value),
         ],
     });
+}
+
+/// Report a changed shift or side gig without taking control of the game.
+/// The Life menu prioritizes home directions and clears either with
+/// `home_walk(None)`. Reuse the last upload between whole-metre updates.
+pub fn life_work(job: &str, earned_m: u32, goal_m: u32, pay: u32, guidance: &str, ready: bool) {
+    put(Place::Tour, work::panel(job, earned_m, goal_m, pay, guidance, ready));
 }
 
 /// Shows `panel` in the top left corner from the next present on, in place
@@ -1163,6 +1172,23 @@ mod copy {
             assert_eq!(Anchor::Top(16).at(1280, 720, 380, 594), Some((450, 16)));
             assert_eq!(Anchor::TopRight(16).at(1280, 720, 380, 70), Some((884, 16)));
             assert_eq!(Anchor::TopRight(16).at(390, 720, 380, 70), None);
+        }
+
+        #[test]
+        fn life_work_fits_the_top_right_at_720p() {
+            let panel = super::super::work::panel("Underground run", 900, 900, 1150, &"x".repeat(42), true);
+            let output = Output::new(Place::Tour, 1280, 720, DXGI_FORMAT_R8G8B8A8_UNORM);
+            for dpi in [96, 120, 144, 192] {
+                let look = fit_corner(&panel, output, dpi, 720).unwrap();
+                let image = raster(&panel, look);
+                let inset = look.px(CORNER_INSET);
+                let (x, y) = Anchor::TopRight(inset).at(1280, 720, image.width, image.height).unwrap();
+                assert_eq!((x + image.width, y), (1280 - inset, inset));
+                assert!(y + image.height <= 180);
+                if dpi == 96 {
+                    assert!(image.width <= 420 && image.height <= 76);
+                }
+            }
         }
 
         #[test]

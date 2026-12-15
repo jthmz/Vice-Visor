@@ -12,6 +12,7 @@ mod quick;
 mod prompts;
 mod routes;
 mod spawn;
+mod street;
 
 use std::time::{Duration, Instant};
 
@@ -201,7 +202,7 @@ pub(super) struct Menu {
     routes: routes::Routes,
     spawn: spawn::Browser,
     life: life::Life,
-    walk_display: Option<&'static str>,
+    street: street::Display,
     last_tick: Option<Instant>,
     sweep: Option<Instant>,
     frame: u8,
@@ -278,19 +279,8 @@ pub(crate) fn input_with_pad_ids(
     };
     let stats = s.menu.open && pad & !s.menu.held & PAD_STATS != 0;
     let taken = poll_devices(s, keys, pad, ps, anything, raw_vks, ids);
-    // F10 owns the detailed tour when open. While walking, give the player
-    // just the next step without capturing their controller or touching F9.
-    let room = super::visor::scout_room(!s.menu.open && s.menu.life.looking_for_door());
-    let instruction = if s.menu.open { None } else { room.or_else(|| s.menu.life.walk_hint()) };
-    if instruction != s.menu.walk_display {
-        overlay::home_walk(instruction);
-        // Scene captures precede the HUD. Keep the same on-screen prompts
-        // in a private replay, without logging a name or address.
-        if s.menu.replay_focus.is_some() {
-            tracing::info!("Vice Life / walk replay / {}", instruction.unwrap_or("closed"));
-        }
-        s.menu.walk_display = instruction;
-    }
+    // The street prompt never captures the controller or owns F9.
+    s.menu.street.refresh(&s.menu.life, s.menu.open, s.menu.prompts, s.menu.replay_focus.is_some());
     let closing = s.menu.swallow.as_ref().map_or(0, |hold| hold.sources);
     if stats && s.menu.open {
         drop(guard);

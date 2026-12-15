@@ -63,17 +63,19 @@ impl Resident {
     }
 
     fn savings_hint(&self, shortfall: u32) -> String {
-        // Estimate gross earnings at this job, including guaranteed raises only.
-        let mut shifts = 0;
-        let mut remaining = shortfall;
+        // Use the same quote as Start/Finish shift. Later raises are known,
+        // but the resident's Social level can change before the next job.
+        let next = self.reward();
+        let mut shifts = 1;
+        let mut remaining = shortfall.saturating_sub(next);
         while remaining > 0 {
-            remaining = remaining.saturating_sub(self.shift_pay(self.shifts[self.work] + shifts));
+            remaining = remaining.saturating_sub(Self::shift_pay(self.work, self.shifts[self.work] + shifts));
             shifts += 1;
         }
         let job = CAREERS[self.work].0;
         let unit = if shifts == 1 { "shift" } else { "shifts" };
         format!(
-            "{job} / About {shifts} {unit} to earn ${} more. Includes raises, before bonuses and spending.",
+            "{job} / About {shifts} {unit} to earn ${} more. Next pays ${next}. Counts raises, excludes later bonuses.",
             money(shortfall)
         )
     }

@@ -4,6 +4,11 @@ use super::*;
 use std::fmt::Write;
 
 pub(super) const STARTING_CASH: u32 = 450;
+pub(super) const GIG_ENERGY: u32 = 20;
+pub(super) const GIG_FOOD: u32 = 10;
+pub(super) const RACE_PAY: u32 = 600;
+pub(super) const LONG_PAY: u32 = 1150;
+pub(super) const LONG_SOCIAL: u32 = 20;
 const ENTRY: u32 = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,7 +89,7 @@ impl Job {
         }
     }
 
-    fn distance(self, long: bool) -> u32 {
+    pub(super) fn distance(self, long: bool) -> u32 {
         match self {
             Self::Market => 125,
             Self::Race if long => 900,
@@ -123,7 +128,7 @@ impl Resident {
         })
     }
 
-    fn market_pay(&self) -> u32 {
+    pub(super) fn market_pay(&self) -> u32 {
         400 + 25 * self.gigs.deliveries.min(4)
     }
 
@@ -149,14 +154,14 @@ impl Resident {
                 return Err("Finish or cancel the current shift or gig first.");
             }
             let pos = job.position(loc)?;
-            if self.energy < 20 || self.food < 10 {
+            if self.energy < GIG_ENERGY || self.food < GIG_FOOD {
                 return Err("Take a breather or grab a bite first. No fee charged.");
             }
             if job == Job::Race {
                 self.price(ENTRY)?;
             }
-            self.energy -= 20;
-            self.food -= 10;
+            self.energy -= GIG_ENERGY;
+            self.food -= GIG_FOOD;
             self.gigs.active = Some((job, pos));
             return Ok(match job {
                 Job::Market => "Kiki needs a hand. Walk 125 m from here, then reopen Side gigs.",
@@ -182,26 +187,22 @@ impl Resident {
         if range(pos, origin) < job.distance(long) as f32 {
             return Err("Keep going. Distance is measured straight from the start.");
         }
-        if long && self.social < 20 {
+        if long && self.social < LONG_SOCIAL {
             return Err("Need 20 Social for the long run. Take the short payout instead.");
         }
         let pay = match job {
             Job::Market => self.market_pay(),
-            Job::Race if long => 1150,
-            Job::Race => 600,
+            Job::Race if long => LONG_PAY,
+            Job::Race => RACE_PAY,
         };
-        self.cash = self
-            .cash
-            .checked_add(pay)
-            .filter(|&n| n <= CAP)
-            .ok_or("Wallet full. Spend some Life money before collecting.")?;
+        self.collect_pay(pay)?;
         if job == Job::Market {
             self.gigs.deliveries = (self.gigs.deliveries + 1).min(CAP);
             self.social = (self.social + 10).min(100);
         } else {
             self.gigs.races = (self.gigs.races + 1).min(CAP);
             if long {
-                self.social -= 20;
+                self.social -= LONG_SOCIAL;
             }
         }
         self.gigs.active = None;

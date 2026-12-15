@@ -1,5 +1,23 @@
 use super::*;
 use std::fs;
+
+#[test]
+fn comparing_jobs_shows_the_residents_next_pay_without_changing_careers() {
+    let mut life = Life { page: PageLife::Jobs, ..Life::default() };
+    let p = &mut life.book.people[0];
+    p.social = 75;
+    p.work = 1;
+    p.shifts = [1, 6, 7];
+    let before = life.book.clone();
+    let jobs = options(&life, None);
+    for (i, offered) in [445, 1030, 830].into_iter().enumerate() {
+        assert!(jobs[i].3.contains(&format!("${offered} ")));
+        let mut hired = life.player().clone();
+        hired.change(Action::Career(i), None).unwrap();
+        assert_eq!(hired.reward(), offered);
+    }
+    assert_eq!(life.book, before);
+}
 fn foot(x: f32) -> Location {
     Some(([x, 35., 8.], 1, Some(true)))
 }
@@ -89,6 +107,27 @@ fn life_wallet_rejects_over_limit_invalid_and_locked_requests() {
     act_at(&mut s, CONFIRM, None);
     assert!(s.menu.life.pending.is_none());
     assert_eq!(s.menu.note.as_deref(), Some(SAFE));
+}
+
+#[test]
+fn shift_and_gig_preserve_the_entire_job_until_full_pay_fits() {
+    use gigs::{Choice::*, Job::Market};
+    for (start, finish, pay) in [
+        (Action::Shift, Action::Shift, 320),
+        (Action::Gig(Start(Market)), Action::Gig(Collect), 400),
+    ] {
+        let mut p = Resident::new(0);
+        p.cash = CAP - pay + 1;
+        p.change(start, foot(0.)).unwrap();
+        let active = p.clone();
+        assert!(p.change(finish, foot(125.)).unwrap_err().contains("Wallet full"));
+        assert_eq!(p, active);
+        p.cash -= 1;
+        p.change(finish, foot(125.)).unwrap();
+        assert_eq!(p.cash, CAP);
+        assert!(p.start.is_none() && p.gigs.active.is_none());
+        assert_eq!(p.contact_jobs(0), 1);
+    }
 }
 
 #[test]
@@ -207,12 +246,20 @@ fn life_home_card_follows_the_owner_and_handles_missing_samples() {
 }
 
 #[test]
-fn life_savings_estimate_uses_earned_raises_and_ignores_social_bonus() {
+fn life_savings_estimate_counts_current_pay_and_raises_without_repeating_the_bonus() {
     let mut life = Life::default();
+    life.book.people[0].cash = 850;
+    life.book.people[0].social = 74;
+    assert!(life.listings(None)[0].3.contains("2 shifts to earn $350"));
+    life.book.people[0].social = 75;
+    assert!(life.listings(None)[0].3.contains("1 shift to earn $350"));
+    life.book.people[0].cash = 400;
+    // $400 now and $365 next time leave $35 to earn.
+    assert!(life.listings(None)[0].3.contains("3 shifts to earn $800"));
     let p = &mut life.book.people[0];
     p.cash = 250;
     p.social = 100;
-    // Seven shifts earn $3,185, then the eighth covers the $3,350 shortfall.
+    // Seven shifts earn $3,185 plus the current $80 bonus, still short of $3,350.
     let hint = &life.listings(None)[1].3;
     assert!(hint.contains("8 shifts") && hint.contains("$3,350"));
     life.book.people[0].work = 1;
@@ -1026,6 +1073,98 @@ fn standalone_life_guides_a_new_resident_then_resumes_without_auto_spending() {
     fs::remove_file(Life::path(&path)).unwrap();
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn market_then_courier_survives_a_restart_and_buys_a_first_home() {
+    let root = std::env::temp_dir().join(format!("vv-life-courier-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.ini");
+    let file = Life::path(&path);
+    let load = || Life::load_in(&path, visor::EditorMode::Studio, true);
+    let mut s = state_for(&path);
+    let selected = |s: &State| options(&s.menu.life, None)[s.menu.cursor[LIFE]].0;
+    let press = |s: &mut State, keys: &[u32], x| {
+        for &key in keys {
+            act_at(s, key, foot(x));
+        }
+    };
+    s.menu.life = load();
+    s.menu.open = true;
+    first_open(&mut s);
+    act_on(&mut s, UP);
+    act_on(&mut s, CONFIRM);
+    assert_eq!(selected(&s), "Side gigs");
+    press(&mut s, &[CONFIRM, CONFIRM, CONFIRM], 0.);
+    assert_eq!(selected(&s), "Deliver on foot");
+    press(&mut s, &[CONFIRM, CONFIRM], 125.);
+    let p = s.menu.life.player();
+    assert_eq!((p.cash, p.social, p.reward()), (850, 75, 400));
+    assert!(s.menu.life.listings(None)[0].3.contains("1 shift to earn $350"));
+    press(&mut s, &[BACK, DOWN], 125.);
+    assert_eq!(selected(&s), "Start shift");
+    press(&mut s, &[CONFIRM, CONFIRM], 125.);
+    let working = s.menu.life.book.clone();
+    assert_eq!(working.people[0].start, Some([125., 35., 8.]));
+    s.menu.life = load();
+    first_open(&mut s);
+    assert_eq!(s.menu.life.book, working);
+    assert_eq!(selected(&s), "Finish shift");
+    for bad in [foot(26.), Some(([25., 35., 8.], 2, None)), None] {
+        act_at(&mut s, CONFIRM, foot(25.));
+        act_at(&mut s, CONFIRM, bad);
+        assert_eq!(s.menu.life.book, working);
+        assert_eq!(load().book, working);
+    }
+    // Another writer changed the file during the walk. Do not lose
+    // their change or consume the active shift in memory on a failed save.
+    let mut newer = working.clone();
+    newer.people[1].person.name = "Robin".into();
+    fs::write(&file, newer.encode()).unwrap();
+    press(&mut s, &[CONFIRM, CONFIRM], 25.);
+    assert_eq!(s.menu.life.book, working);
+    s.menu.life = load();
+    assert_eq!(s.menu.life.book, newer);
+    first_open(&mut s);
+    press(&mut s, &[CONFIRM, CONFIRM], 25.);
+    let p = s.menu.life.player();
+    assert_eq!((p.cash, p.shifts, p.contact_jobs(0)), (1250, [1, 0, 0], 2));
+    assert!(p.start.is_none() && p.gigs.active.is_none());
+    press(&mut s, &[DOWN, CONFIRM], 25.);
+    assert_eq!(selected(&s), "Sunset Courts");
+    press(&mut s, &[CONFIRM], 25.);
+    walk_through(&mut s.menu.life, 25.);
+    s.menu.open = true;
+    press(&mut s, &[CONFIRM, CONFIRM], 25.);
+    let saved = load();
+    assert_eq!(saved.player().cash, 50);
+    assert_eq!(saved.player().home(foot(25.)), Ok(0));
+    assert_eq!(saved.book.people[1], newer.people[1]);
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(root.join("ram-assist")).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn courier_first_blocks_overlapping_gigs_and_does_not_earn_a_retroactive_bonus() {
+    use gigs::{Choice::*, Job::*};
+    let mut p = Resident::new(0);
+    p.cash = gigs::STARTING_CASH;
+    let fresh = p.clone();
+    p.change(Action::Shift, foot(0.)).unwrap();
+    let working = p.clone();
+    assert!(p.play_gig(Start(Market), foot(0.)).is_err());
+    assert!(p.play_gig(Start(Race), Some(([0.; 3], 2, None))).is_err());
+    assert_eq!(p, working);
+    p.change(Action::Cancel, None).unwrap();
+    assert_eq!(p, fresh);
+    p.change(Action::Shift, foot(0.)).unwrap();
+    p.change(Action::Shift, foot(100.)).unwrap();
+    assert_eq!(p.cash, 770);
+    p.play_gig(Start(Market), foot(100.)).unwrap();
+    p.play_gig(Collect, foot(-25.)).unwrap();
+    assert_eq!((p.cash, p.contact_jobs(0)), (1170, 2));
+    assert!(p.change(deed(0, -25.), foot(-25.)).is_err());
 }
 
 #[test]

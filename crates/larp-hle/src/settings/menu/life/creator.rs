@@ -318,7 +318,8 @@ pub(super) fn show(s: &State, d: &Character) {
     }
     let p = l.player();
     let first = l.prev.is_none();
-    let (job, mode, meters, reward) = CAREERS[l.job];
+    let (job, mode, meters, _) = CAREERS[l.job];
+    let reward = p.quote(l.job);
     let cash = format!("${}", homes::money(p.cash));
     let rows = [
         (
@@ -345,7 +346,7 @@ pub(super) fn show(s: &State, d: &Character) {
         ),
     ];
     let job_info = format!(
-        "{} offers ${reward} for your first shift. Travel {meters} m {} and check in for your pay.",
+        "{} offers ${reward} for your next shift. Travel {meters} m {} and check in for your pay.",
         FRIENDS[l.job],
         if mode == 1 {
             "on foot"

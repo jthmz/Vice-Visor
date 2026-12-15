@@ -81,6 +81,13 @@ fn same_level(a: Point, b: Point, metres: f32) -> bool {
     range(a, b) <= metres && (a[2] - b[2]).abs() <= 1.5
 }
 
+// Reports are normally ~300 ms apart. Bound a delayed step too, allowing
+// a little jitter without bridging a warp or a change of floor.
+fn walking_step(from: Point, to: Point, elapsed: Duration) -> bool {
+    let dz = (to[2] - from[2]).abs();
+    dz <= 2. && range(from, to).hypot(dz) <= (6. * elapsed.as_secs_f32() + 0.4).min(4.)
+}
+
 impl Tour {
     pub(super) fn start(slot: usize, pos: Point, indoor: bool, now: Instant) -> Self {
         Self {
@@ -188,10 +195,7 @@ impl Tour {
             self.guidance = Some(LOADING);
             return;
         };
-        // Reject a warp or a floor change. Most game reports are ~300 ms
-        // apart. Cap even a delayed step, with a little slack for jitter.
-        let step = range(here, pos).hypot(here[2] - pos[2]);
-        if step > (6. * elapsed.as_secs_f32() + 0.4).min(4.) || (pos[2] - here[2]).abs() > 2. {
+        if !walking_step(here, pos, elapsed) {
             self.stage = Retry(JUMP);
             return;
         }
@@ -270,6 +274,7 @@ pub(super) struct HomeGuide {
     poll: Instant,
     until: Instant,
     crossing: Option<Tour>,
+    threshold: Option<(Instant, Point)>,
     hint: &'static str,
 }
 
@@ -279,12 +284,14 @@ impl HomeGuide {
             poll: now,
             until: now + Duration::from_secs(900),
             crossing: None,
+            threshold: None,
             hint: "Finding your saved entrance",
         }
     }
 
     fn update(&mut self, now: Instant, sample: Option<(Instant, visor::LifeSite)>, p: &Resident) {
         self.poll = now + SAMPLE;
+        let threshold = self.threshold.take();
         let i = p.current;
         let (Some(door), Some(room)) = (p.doors[i], p.homes[i]) else { return };
         let Some((sent, loc @ (pos, mode, indoor))) =
@@ -295,10 +302,28 @@ impl HomeGuide {
             return;
         };
 
+        // A loaded porch can briefly have no assigned room. Retain one
+        // real on-foot sample before the first indoor reading. Repeated
+        // polls of that sample neither extend the gap nor prove entry.
+        if mode == 1 && indoor.is_none()
+            && let Some(t) = &self.crossing
+            && t.stage == Stage::Enter && t.crossing.is_none()
+            && threshold.is_none_or(|old| old == (sent, pos))
+            && sent > t.last.0 && now.saturating_duration_since(t.last.0) <= GAP
+            && same_level(door, pos, DOOR_RADIUS) && same_level(t.last.1, pos, DOOR_RADIUS)
+            && walking_step(t.last.1, pos, sent.duration_since(t.last.0))
+        {
+            self.threshold = Some((sent, pos));
+            self.hint = LOADING;
+            return;
+        }
+
         // The existing tour verifies continuous on-foot movement and two
         // independent interior observations. An indoor flag on a nearby
         // street, by itself, never produces a welcome.
         if mode == 1 && indoor == Some(true)
+            && threshold.is_none_or(|(at, from)| sent > at && same_level(from, pos, DOOR_RADIUS)
+                && walking_step(from, pos, sent.duration_since(at)))
             && let Some(t) = &mut self.crossing
         {
             t.observe(now, Some((sent, loc)));
@@ -416,6 +441,20 @@ mod tests {
     }
 
     #[test]
+    fn stopped_tour_returns_the_street_to_the_job_without_losing_retry() {
+        let mut life = Life { life_story: true, studio_mode: true, ..Life::default() };
+        let here = Some(([0.; 3], 1, Some(false)));
+        life.book.people[0].change(super::super::Action::Shift, here).unwrap();
+        let mut t = street();
+        t.stage = Retry(SIGNAL);
+        life.tour = Some(t);
+        assert!(life.work_card(here).is_none());
+        life.tour.as_mut().unwrap().poll -= Duration::from_secs(10);
+        assert!(life.work_card(here).is_some());
+        assert!(matches!(life.tour.unwrap().stage, Retry(_)));
+    }
+
+    #[test]
     fn empty_street_offers_a_way_out_without_disabling_room_hints() {
         let mut life = Life { tour: Some(street()), ..Life::default() };
         let before = life.book.clone();
@@ -482,6 +521,61 @@ mod tests {
         assert!(life.walk_hint().is_none() && life.tour.is_none());
         assert!(life.checked_door(0, [0.; 3]).is_err());
         assert_eq!(life.book, before);
+    }
+
+    #[test]
+    fn a_saved_visit_can_cross_one_unclassified_porch_sample() {
+        let start = Instant::now();
+        let mut p = Resident::new(0);
+        p.doors[0] = Some([0., 0., 8.]);
+        p.homes[0] = Some([0., 2., 8.2]);
+        let mut guide = HomeGuide::start(start);
+        for (ms, sent_ms, y, z, site, expected) in [
+            (0, 0, 0., 8., Some(false), WALK_IN),
+            (300, 300, 0.45, 8.1, None, LOADING),
+            (400, 300, 0.45, 8.1, None, LOADING), // same report, no new evidence
+            (600, 600, 1.3, 8.2, Some(true), STEP_IN),
+            (800, 600, 1.3, 8.2, Some(true), STEP_IN),
+            (900, 900, 1.8, 8.2, Some(true), ARRIVED),
+        ] {
+            let now = start + Duration::from_millis(ms);
+            let sent = start + Duration::from_millis(sent_ms);
+            guide.update(now, Some((sent, ([0., y, z], 1, site))), &p);
+            assert_eq!(guide.hint, expected);
+        }
+        assert!(guide.crossing.is_none() && guide.threshold.is_none());
+    }
+
+    #[test]
+    fn an_unknown_threshold_never_bridges_a_gap_jump_or_second_unknown() {
+        let start = Instant::now();
+        let mut p = Resident::new(0);
+        p.doors[0] = Some([0.; 3]);
+        p.homes[0] = Some([0., 2., 0.]);
+        let porch = ([0., 0.45, 0.], 1, None);
+        for (threshold, next_ms, y, site) in [
+            (None, 600, 1., Some(true)), // missing position
+            (Some(([0., 0.45, 0.], 2, None)), 600, 1., Some(true)),
+            (Some(([0., 0.45, 1.6], 1, None)), 600, 1., Some(true)),
+            (Some(([0., 2.5, 0.], 1, None)), 600, 1., Some(true)), // jump onto porch
+            (Some(porch), 600, 2.9, Some(true)), // jump off porch
+            (Some(porch), 600, 0.6, None), // another distinct unknown
+            (Some(porch), 1600, 1., Some(true)), // original approach expired
+            (Some(porch), 300, 1., Some(true)), // changed at the same timestamp
+        ] {
+            let mut guide = HomeGuide::start(start);
+            guide.update(start, Some((start, ([0.; 3], 1, Some(false)))), &p);
+            let at = start + Duration::from_millis(300);
+            guide.update(at, threshold.map(|sample| (at, sample)), &p);
+            let next = start + Duration::from_millis(next_ms);
+            guide.update(next, Some((next, ([0., y, 0.], 1, site))), &p);
+            assert!(guide.crossing.is_none() && guide.threshold.is_none());
+            for (ms, dy) in [(300, 0.6), (600, 1.2)] {
+                let at = next + Duration::from_millis(ms);
+                guide.update(at, Some((at, ([0., y + dy, 0.], 1, Some(true)))), &p);
+                assert_eq!(guide.hint, APPROACH);
+            }
+        }
     }
 
     #[test]
