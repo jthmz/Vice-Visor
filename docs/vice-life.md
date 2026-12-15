@@ -190,10 +190,12 @@ The three illustrations are price tiers for a building you find. **Sunset Courts
 
 **Tour before buying.** The walk is free even if you don't have the money yet.
 
-1. On foot, open **F10 → Life → Homes**. Pick a price tier. The menu closes and a small guide appears at the upper right. You have five minutes.
+1. Find a building you can enter in free play. Stand outside its open door or start inside a room you can leave. Open **F10 → Life → Homes** on foot and pick a price tier. The menu closes and a small guide appears at the upper right. You have five minutes.
 2. Outside, look for an open entrance. **Possible room NE** means a nearby loaded room was detected northeast of you. There may be a wall, a locked door or a business in that direction. You can try any other door. Only your own movement counts.
 3. Walk in, out and back in through the same doorway. If you started indoors, walk out and back in. Take a few steps beyond the threshold each time and wait for the next instruction. Stay on the same floor. Getting into a vehicle, losing the location signal or leaving by another entrance can end the walk.
 4. When you see **Door checked**, stay inside near the entrance. Reopen **Homes**. Select the same row to review the price and balance, then confirm to save. If you're still short, come back after a few shifts and repeat the walk. **Cancel tour** costs nothing.
+
+**No direction yet?** The guide samples nearby rooms on your floor out to 23 m. On an empty street, waiting will not reveal a home across town. Walk closer to a building or choose **Homes → Cancel tour** before driving elsewhere. If you already have access to a home, try starting the free tour indoors. Walk outside, then come back through the same door and wait for **Door checked**. A direction is optional. The guide follows your actual steps either way.
 
 **Lost the door?** Once you start crossing, the guide sets nearby room suggestions aside. If it says **Checking the room**, stay on foot while the interior loads. Follow the prompt to step farther in or out. After your first crossing, wandering more than 3 m from the entrance brings up a compass direction back to the side you visited. A height difference takes priority. These hints work while the menu is closed and in the active listing. You still need to find a clear path and use the same door.
 

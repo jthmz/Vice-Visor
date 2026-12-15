@@ -68,29 +68,41 @@ struct Scout {
     void update(Vector3 at, Site here) {
         if (!hint) return;
         const auto state = hint(0);
-        if (!state || here != Outside) {
+        if (!state || here != Outside || !std::isfinite(at.x) ||
+            !std::isfinite(at.y) || !std::isfinite(at.z)) {
             cursor = remaining = 0;
             if (state > 1) hint(1);
             return;
         }
         // Drop cached candidates when the menu begins a fresh search.
         if (state == 1) remaining = 0;
-        constexpr float axis[] = {0.f, .707107f, 1.f, .707107f, 0.f, -.707107f, -1.f, -.707107f};
-        constexpr float radii[] = {7.f, 14.f, 23.f};
-        const auto bearing = cursor % 8;
-        const float radius = radii[cursor / 8];
-        cursor = (cursor + 1) % 24;
-        Vector3 test = at;
-        test.x += radius * axis[bearing];
-        test.y += radius * axis[(bearing + 2) % 8];
         const float distance = std::hypot(target.x - at.x, target.y - at.y);
-        if (remaining) --remaining;
-        if (std::abs(target.z - at.z) > 2.f || distance > 28.f || distance < 1.f) remaining = 0;
-        if ((!remaining || radius < distance) && room(test)) {
-            target = test;
-            // A full sweep is 24 reports. Let the same point renew its
-            // hint on that tick, without a gap while the player stands still.
-            remaining = 24;
+        if (std::abs(target.z - at.z) > 1.5f || distance > 23.01f || distance < 1.f) remaining = 0;
+        // Renew the actual lead on its own tick, not whichever compass
+        // point comes next. Streaming can invalidate even a stationary tip.
+        constexpr unsigned lifetime = 24;
+        if (remaining && --remaining == 0) {
+            target.z = at.z;
+            if (room(target)) remaining = lifetime;
+        } else {
+            // Start at the doorstep. Sweep the eight compass spokes, then
+            // the gaps between them, at the player's elevation throughout.
+            constexpr float axis[] = {0.f, .382683f, .707107f, .923880f, 1.f, .923880f, .707107f, .382683f,
+                0.f, -.382683f, -.707107f, -.923880f, -1.f, -.923880f, -.707107f, -.382683f};
+            constexpr float radii[] = {2.5f, 7.f, 14.f, 23.f};
+            const unsigned bearing = (cursor % 8) * 2 + cursor / 32;
+            const float radius = radii[(cursor / 8) % 4];
+            cursor = (cursor + 1) % 64;
+            // Keep similarly close rooms from trading places every tick.
+            if (!remaining || radius + .5f < distance) {
+                Vector3 test = at;
+                test.x += radius * axis[bearing];
+                test.y += radius * axis[(bearing + 4) % 16];
+                if (room(test)) {
+                    target = test;
+                    remaining = lifetime;
+                }
+            }
         }
         if (!remaining) {
             if (state != 1) hint(1);

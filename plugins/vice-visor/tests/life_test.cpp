@@ -25,6 +25,8 @@ int location = 0, collision = 0, outside = 0x100;
 unsigned probes = 0, validations = 0, checks = 0, old_calls = 0, calls = 0;
 unsigned locations = 0, collisions = 0, outside_checks = 0;
 bool scouting = false;
+bool tiny_room = false;
+Vector3 room_center{};
 uint32_t advice = 0;
 uint32_t hint(uint32_t v) {
     CHECK(v <= 9);
@@ -42,7 +44,7 @@ int GET_INTERIOR_FROM_ENTITY(Ped p) {
 void check_position(Vector3 at) {
     if (scouting) {
         const float d = std::hypot(at.x - sample_point.x, at.y - sample_point.y);
-        CHECK(d > 6.9f && d < 23.1f && at.z == sample_point.z);
+        CHECK(d >= 1.f && d < 23.01f && at.z == sample_point.z);
         return;
     }
     CHECK(at.x == sample_point.x && at.y == sample_point.y && at.z == sample_point.z);
@@ -51,6 +53,7 @@ void check_position(Vector3 at) {
 int GET_INTERIOR_AT_COORDS(Vector3 at) {
     check_position(at);
     ++locations;
+    if (tiny_room && std::hypot(at.x - room_center.x, at.y - room_center.y) > .15f) return 0;
     return location;
 }
 int GET_INTERIOR_FROM_COLLISION(Vector3 at) {
@@ -236,6 +239,65 @@ int main() {
     missing = 0xA3B96F8F322C9361ull;
     for (int i = 0; i < 24; ++i) scout.update(sample_point, life::Outside);
     CHECK(advice == 1 && !scout.remaining);
+
+    // A 30 cm patch behind a diagonal threshold is inside the old 7 m ring.
+    missing = 0;
+    tiny_room = true;
+    const auto probe = [&] {
+        const auto prior = locations;
+        scout.update(sample_point, life::Outside);
+        CHECK(locations <= prior + 1);
+    };
+    const auto reset = [&] {
+        advice = 0;
+        const auto prior = locations;
+        scout.update(sample_point, life::Outside);
+        CHECK(!scout.remaining && !scout.cursor && locations == prior);
+        advice = 1;
+    };
+    reset();
+    room_center = {sample_point.x + 1.768f, sample_point.y - 1.768f, sample_point.z};
+    for (int i = 0; i < 4; ++i) probe();
+    CHECK(advice == 5); // SE
+    // Other nearby rooms at the same distance must not steal the hint.
+    tiny_room = false;
+    for (int i = 0; i < 72; ++i) {
+        probe();
+        CHECK(advice == 5);
+    }
+    CHECK(scout.remaining == 24);
+    outside = 0x101;
+    for (int i = 0; i < 24; ++i) probe();
+    CHECK(advice == 1 && !scout.remaining);
+    outside = 0x100;
+
+    // 7 m away at 67.5 degrees. None of the original headings hit it.
+    reset();
+    tiny_room = true;
+    room_center = {sample_point.x + 6.467f, sample_point.y + 2.679f, sample_point.z};
+    for (int i = 0; i < 41; ++i) {
+        probe();
+        CHECK(advice == 1);
+    }
+    probe();
+    CHECK((advice == 3 || advice == 4) && scout.remaining == 24);
+    const auto direction = advice;
+    for (int i = 0; i < 48; ++i) {
+        probe();
+        CHECK(advice == direction);
+    }
+    ready = 0x100;
+    for (int i = 0; i < 24; ++i) probe();
+    CHECK(advice == 1 && !scout.remaining);
+    ready = 0x101;
+    collision = 0;
+    for (int i = 0; i < 64; ++i) probe();
+    CHECK(advice == 1 && !scout.remaining);
+    const auto prior = locations;
+    scout.update({bad, 0, 0}, life::Outside);
+    scout.update(sample_point, life::Inside);
+    scout.update(sample_point, life::Unknown);
+    CHECK(locations == prior && advice == 1);
     CHECK(site == life::Inside); // suggestions never publish a player site
     std::puts("Vice Life interior and V1/V2 reporting tests passed.");
 }

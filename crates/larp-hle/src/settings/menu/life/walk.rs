@@ -101,7 +101,23 @@ impl Tour {
     pub(super) fn tip(&self) -> &'static str {
         match self.stage {
             Stage::Retry(why) => why,
+            Stage::Enter if self.guidance.is_none() => self.street_tip(),
             _ => self.guidance.unwrap_or_else(|| self.stage.tip()),
+        }
+    }
+
+    // A listing is a price tier. Waiting on an empty street won't bring
+    // the player to a building. Don't turn this fallback into guidance:
+    // doing that would turn off the nearby-room scout. Prefer a live
+    // bearing or an actual crossing at every stage of the search.
+    fn street_tip(&self) -> &'static str {
+        let elapsed = self.last.0.saturating_duration_since(self.began);
+        match elapsed.as_secs() {
+            0..=11 => "Walk a few steps into an open home",
+            12..=39 => "Local search   /   Walk within 23 m of a home",
+            40..=89 => "No door here? Try a different street on foot",
+            90..=239 => "Homes   /   Cancel and start inside a home you can leave",
+            _ => "Last minute   /   Try an open door or cancel in Homes",
         }
     }
 
@@ -369,8 +385,8 @@ impl Life {
                 "Tour stopped / Retry in Homes"
             }
             Retry(_) => return None,
+            Enter => tour.tip(),
             _ if tour.guidance.is_some() => tour.tip(),
-            Enter => "Walk a few steps into an open home",
             Leave => "Walk outside through an open door",
             Return => "Inside   /   Walk out the same door",
             Reenter => "Last step   /   Walk back inside",
@@ -397,6 +413,31 @@ mod tests {
 
     fn street() -> Tour {
         Tour::start(0, [0.; 3], false, Instant::now())
+    }
+
+    #[test]
+    fn empty_street_offers_a_way_out_without_disabling_room_hints() {
+        let mut life = Life { tour: Some(street()), ..Life::default() };
+        let before = life.book.clone();
+        for (seconds, text) in [(0, "open home"), (12, "23 m"), (40, "street"),
+                                (90, "start inside"), (240, "Last minute")] {
+            let t = life.tour.as_mut().unwrap();
+            for _ in 0..800 {
+                if t.last.0.duration_since(t.began).as_secs() >= seconds { break; }
+                step(t, 0., 0., false);
+            }
+            assert!(life.looking_for_door());
+            let tip = life.walk_hint().unwrap();
+            assert!(tip.contains(text) && tip.len() <= 66);
+            assert_eq!(life.status(0, None), tip);
+        }
+        step(life.tour.as_mut().unwrap(), 0., 1., true);
+        assert_eq!(life.walk_hint(), Some(STEP_IN));
+        assert!(!life.looking_for_door());
+        step(life.tour.as_mut().unwrap(), 0., 2., true);
+        assert_eq!(life.tour.as_ref().unwrap().stage, Return);
+        assert_eq!(life.book, before);
+        assert!(life.pending.is_none());
     }
 
     #[test]

@@ -280,7 +280,7 @@ impl Life {
             Some((_, 1, Some(true))) => {
                 "Inside   /   Check the exit and walk back in before you pay."
             }
-            Some((_, 1, Some(false))) => "Outside   /   Pick a price tier to start a free walk.",
+            Some((_, 1, Some(false))) => "Choose a price tier at an open door. The walk is free.",
             _ => FOOT,
         }
     }
@@ -302,7 +302,7 @@ impl Life {
                 None => (
                     "tour free",
                     "walk",
-                    "Select to try the door both ways for free.",
+                    "Start at an open home. Test the door both ways for free.",
                 ),
             };
             return Line(
@@ -342,7 +342,7 @@ impl Life {
             None => (
                 "find a door",
                 "walk",
-                "Select to close the menu. Find an open home on foot. Walk inside, outside and inside again, then reopen Homes. You have five minutes.",
+                "Choose the price here and the address on foot. Start beside an open home. Walk in, out and back in within five minutes.",
             ),
         };
         let value = if relocate {
