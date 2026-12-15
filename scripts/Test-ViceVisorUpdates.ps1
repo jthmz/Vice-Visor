@@ -45,7 +45,8 @@ try {
     # No real runner or settings. Both forms of Play must still reach the
     # normal game updater and consume any dashboard marker before starting.
     $entry = Set-TestSource $entry 'var plan=Plan();' 'var plan=new ProcessStartInfo();'
-    $entry = Set-TestSource $entry 'return Play(plan);' 'return SwapFixture.Play(plan);'
+    $entry = Set-TestSource $entry 'return Play(plan);' 'return Play(SwapFixture.Game(plan,GameLock));'
+    $entry = Set-TestSource $entry 'MessageBox.Show(' 'SwapFixture.Notice(GameLock,'
     $core = Set-TestSource $core 'new Updates(dir, home, Fetch, running,' 'new Updates(dir, home, SwapFixture.Fetch, running,'
     $version = [regex]::Match($entry,'AssemblyVersion\("([0-9.]+)"\)').Groups[1].Value
     if (!$version) { throw 'Missing AssemblyVersion' }
@@ -68,15 +69,28 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Threading;
+using System.Windows.Forms;
 internal static class SwapFixture
 {
     internal static string Root {
         get { return Path.GetDirectoryName(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)); }
     }
-    internal static int Play(ProcessStartInfo plan) {
-        if (plan.EnvironmentVariables[Updates.LauncherResume]!=null) return 5;
+    internal static ProcessStartInfo Game(ProcessStartInfo plan,string gameLock) {
+        if (plan.EnvironmentVariables[Updates.LauncherResume]!=null) throw new Exception("Leaked marker");
+        using (Mutex.OpenExisting(gameLock)) { }
         File.AppendAllText(Path.Combine(Root,"play.txt"),"P");
-        return 0;
+        bool fail=File.Exists(Path.Combine(Root,"fail-game"));
+        return new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),
+            fail ? "/d /c exit 23" : "/d /c exit 0") {
+            UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=Root,
+            RedirectStandardOutput=true, RedirectStandardError=true
+        };
+    }
+    internal static void Notice(string gameLock,string text,string title,MessageBoxButtons buttons,MessageBoxIcon icon) {
+        Mutex open;
+        bool held=Mutex.TryOpenExisting(gameLock,out open);
+        if (held) open.Dispose();
+        File.WriteAllText(Path.Combine(Root,"notice.txt"),(held ? "locked " : "free ")+text);
     }
     internal static byte[] Fetch(string uri,long cap) {
         const string prefix="https://github.com/jthmz/Vice-Visor/releases/";
@@ -167,6 +181,28 @@ namespace ViceVisorMods {
             }
         }
         Write-Output 'PASS Direct play checks the launcher once, dashboard Play skips the duplicate check'
+        # Use the real process and log handling on a harmless stub. The player
+        # must be able to retry even if the last exit dialog is still open.
+        $marker = Join-Path $dir 'fail-game'
+        $notice = Join-Path $dir 'notice.txt'
+        [IO.File]::WriteAllText($marker,'')
+        try {
+            $child = [Diagnostics.Process]::Start($info)
+            try {
+                if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 23 -or
+                    [IO.File]::ReadAllText($notice) -notlike 'free VODKA exited with code 23.*.log') {
+                    throw 'The exit warning must preserve the game code, show the log and release the Play lock.'
+                }
+            } finally { $child.Dispose() }
+        } finally { [IO.File]::Delete($marker) }
+        $child = [Diagnostics.Process]::Start($info)
+        try {
+            if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0 -or
+                [IO.File]::ReadAllText((Join-Path $dir 'play.txt')) -cne 'PPPP') {
+                throw 'Retry failed after a game exit.'
+            }
+        } finally { $child.Dispose() }
+        Write-Output 'PASS Retry after failed Play (lock released before warning, log path and exit code preserved)'
         foreach ($next in '1.1.1','1.1.2','1.1.3') {
             $art = $atlas
             if ($next -eq '1.1.2') {

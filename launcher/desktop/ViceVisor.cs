@@ -80,6 +80,14 @@ internal static class ViceVisor
         return game;
     }
 
+    // Return the failure to Main before showing any modal UI. Both the log
+    // file and the launch mutex must be free while the player reads it.
+    private sealed class LaunchNotice : Exception
+    {
+        internal readonly int Code;
+        internal LaunchNotice(string message,int code) : base(message) { Code=code; }
+    }
+
     private static int Play(ProcessStartInfo plan,bool city=false)
     {
         string logFolder=city ? Path.Combine(plan.WorkingDirectory,"logs") : Logs;
@@ -103,8 +111,8 @@ internal static class ViceVisor
             game.BeginErrorReadLine();
             game.WaitForExit();
             if (game.ExitCode!=0)
-                MessageBox.Show(title+" exited with code "+game.ExitCode+".\n\nThe game log is at\n"+path,
-                    "Vice Visor", MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                throw new LaunchNotice(title+" exited with code "+game.ExitCode+
+                    ".\n\nThe game log is at\n"+path,game.ExitCode);
             return game.ExitCode;
         }
     }
@@ -323,11 +331,12 @@ internal static class ViceVisor
             }
             bool first;
             using (var guard=new Mutex(true,GameLock,out first)) {
-                if (!first || IsPlaying()) {
-                    if (maintenance) { Report("Update deferred while VODKA is open."); return 3; }
-                    MessageBox.Show("A game is already running. Switch to the open game with Alt + Tab.",
-                        "Vice Visor",MessageBoxButtons.OK,MessageBoxIcon.Information);
-                    return 0;
+                bool running=IsPlaying();
+                if (!first || running) {
+                    string reason=running ? "A game is already running. Switch to the open game with Alt + Tab." :
+                        "Another launch or update is in progress. Wait for it to finish and try again.";
+                    if (maintenance) { Report("Update deferred. "+reason); return 3; }
+                    throw new LaunchNotice(reason,0);
                 }
                 if (city) return Play(ViceVisorMods.LarpCity.Plan(DesktopHome,GamePath(),action=="--larpcity-s"),true);
                 if (preview) return Play(Plan(true,false));
@@ -378,6 +387,11 @@ internal static class ViceVisor
                 if (IsPlaying()) return 3;
                 return Play(plan);
             }
+        }
+        catch (LaunchNotice notice) {
+            MessageBox.Show(notice.Message,"Vice Visor",MessageBoxButtons.OK,
+                notice.Code==0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            return notice.Code;
         }
         catch (Exception e) {
             if (maintenance) Console.Error.WriteLine(e.Message);

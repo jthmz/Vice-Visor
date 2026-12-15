@@ -170,6 +170,9 @@ namespace ViceVisorMods
                 if (preview) page.Opacity=0;
                 page.ShowDialog(this);
             }
+            // Another instance can change category visibility while this
+            // dialog is open. Returning from it needn't raise Activated.
+            RefreshState();
         }
 
         private Tile Category(int index,string name,string detail,Color accent,Action action)

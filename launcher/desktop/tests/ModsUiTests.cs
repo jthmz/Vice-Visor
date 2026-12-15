@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -114,7 +115,7 @@ namespace ViceVisorMods
                     finally { Application.ExitThread(); }
                 };
                 Application.Run(ui);
-                if (failure!=null) throw failure;
+                if (failure!=null) ExceptionDispatchInfo.Capture(failure).Throw();
             }
             string path=Path.Combine(sandbox,"image.png");
             using(var art=Coast.Panorama()) art.Save(path,ImageFormat.Png);
@@ -163,7 +164,7 @@ namespace ViceVisorMods
                 }
             }));
             Find(home,title).PerformClick();
-            if (failure!=null) throw failure;
+            if (failure!=null) ExceptionDispatchInfo.Capture(failure).Throw();
             Assert(seen,"No navigation from "+title);
         }
 
@@ -239,6 +240,8 @@ namespace ViceVisorMods
                 });
                 Assert(home.Visible && !Directory.Exists(f.Store.Gallery) && f.Store.Scan().Settings.Look==6,
                     "Opening gallery during play preserves the selected outfit");
+                Assert(Find(home,"Characters").Enabled && Find(home,"Hide character mod").Visible,
+                    "Closing the gallery picks up restored categories without a focus change");
                 f.Playing=false;
                 Visit<Manager>(home,"Characters",delegate(Manager page) {
                     Find(page,"Play Vice Visor").PerformClick();

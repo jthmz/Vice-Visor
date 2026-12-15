@@ -4,7 +4,7 @@
 
 **[Download the latest stable build](https://github.com/jthmz/Vice-Visor/releases/latest)** · [Windows setup](#install-with-americas-launcher-on-windows) · [Try F9 and F10 in your browser](https://vice-visor.lovable.app/#tools) · [Get the dashboard](#the-vice-visor-launcher) · [Create a resident](#vice-life-studio) · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)
 
-**Press <kbd>F9</kbd> twice at the corner that always stutters.** See which frames took too long. Open <kbd>F10</kbd> to adjust traffic or put spare RAM to work on the drive back. In the **Vice Life**, that same street could be where you buy your first place.
+**Press <kbd>F9</kbd> twice at the corner that always stutters.** See which frames took too long. Open <kbd>F10</kbd> to adjust traffic or put spare RAM to work on the drive back. In **Vice Life**, that same street could be where you buy your first place.
 
 Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source performance toolkit and trainer for **Grand Theft Auto VI offline story mode** on Windows x64. It runs inside a custom build of **VODKA**, the Windows fork of **LARP**, using your **Americas Launcher** setup and your own game files.
 
@@ -350,6 +350,8 @@ For [in-game fittings](docs/vice-life.md#see-your-outfit-in-the-world), use **Pl
 [Explore the outfit gallery](docs/mods-manager.md#three-photo-albums) · [Leonida sightings board](tools/leonida-sightings.html) · [Plan a timed drive](tools/route-planner.html)
 
 ## Common questions
+
+**The game closed. Why is Play still busy?** Let the game finish closing. The dashboard rechecks while it’s visible. If another launch or update is finishing, wait for it to complete. In launcher **1.2.2**, you can keep the exit message open to copy the log path while you retry. If the entire PC lost power, investigate that first.
 
 **I updated the launcher. Where is Life?** Check the Story mode card for **0.4.0**. Choose **Play Vice Visor → F10 → Life**. If you still see **0.3.1**, close VODKA and use **Updates → Check for updates**. For the optional full editor and separate saves, see [Vice Life Studio](#vice-life-studio).
 
