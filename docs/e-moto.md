@@ -69,6 +69,8 @@ Manual-fit bikes normally start **Off**. If the runner lacks audio isolation, th
 
 ### Check the finish and tire contact
 
+On the two fitted rigs, the front wheel can move with the road while the bars keep their height above the steering pivot. Turn slowly on a slope and watch the hands. Small pose differences can remain because the rider uses the original motorcycle animation. The soft shadow follows the battery into a lean while the tire shadows stay at the road. These are local contact shadows. The custom model does not cast a long sun shadow.
+
 **For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.
 
 Both finishes use brushed spokes, machined rotor faces, graphite tire rubber and a ribbed, low-gloss saddle. On the measured packs, Original adds two graphite stripes to the yellow flank and the Light Bee X has anodized gold forks. The Light Bee’s levers and grips sit lower to follow the rider’s hands. These changes affect appearance only. The game still controls hand placement and suspension. The lab shades tight spaces around the frame and fork once when the measured packs load. It leaves the original model files intact. On compatible targets the bike samples the scene around the two wheels before the HUD appears. The entire bike shares one estimate of the street's brightness and color, so spinning the wheels doesn't change the paint. Copy-only and typed sRGB targets use fixed lighting.

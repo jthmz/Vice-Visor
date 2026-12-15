@@ -5,7 +5,7 @@ Texture2D<float4> sceneColor : register(t1);
 cbuffer Bike : register(b0) {
     row_major float4x4 toClip;
     float4 normalX; // w = wheel bead displacement, metres
-    float4 normalY; // w = end of sidewall taper
+    float4 normalY; // w = wheel taper end, or steering crown compensation
     float4 normalZ; // contact: opacity, grade, max gap, -2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
     float4 scaleAndMax;
@@ -45,9 +45,12 @@ void fitBars(inout float3 p, inout float3 n) {
         // The Light's switches, levers and grips move as one beyond
         // 255 mm. Bend the bare bars, leaving the clamps and lamp fixed.
         float t = saturate((abs(p.x) - .078) / .177);
-        float slope = sign(p.x) * lift * (6.0 / .177) * t * (1.0 - t);
-        n.x -= slope * n.y;
-        p.y += lift * t * t * (3.0 - 2.0 * t);
+        float h = saturate((p.y - .045) / .08);
+        float upper = h * h * (3.0 - 2.0 * h);
+        float delta = lift * t * t * (3.0 - 2.0 * t);
+        n.y /= 1.0 + delta * (6.0 / .08) * h * (1.0 - h);
+        n.x -= sign(p.x) * lift * (6.0 / .177) * t * (1.0 - t) * upper * n.y;
+        p.y += delta * upper;
         return;
     }
     // The grips sit 180–220 mm above and 66–106 mm behind the steering
@@ -59,6 +62,18 @@ void fitBars(inout float3 p, inout float3 n) {
     n.y /= 1.0 + lift * back * 6.0 * h * (1.0 - h) / .14;
     n.z += n.y * lift * rise * 6.0 * z * (1.0 - z) / .08;
     p.y += lift * rise * back;
+}
+
+// The axle follows the road by stretching the steering matrix below
+// the fork crown. Cancel that stretch on the rigid controls above it.
+// A short C1 transition leaves the crown and its normals continuous.
+void stabilizeControls(inout float3 p, inout float3 n) {
+    float t = saturate(p.y / .045);
+    float blend = t * t * (3.0 - 2.0 * t);
+    float change = normalY.w - 1.0;
+    float dy = 1.0 + change * (blend + 6.0 * t * t * (1.0 - t));
+    p.y *= 1.0 + change * blend;
+    n.y /= dy;
 }
 
 // Materials in the two measured packs use flat sRGB IDs. Read them at
@@ -197,8 +212,10 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     v.paint = float4(0.0, 0.0, .18, 1.0);
     if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, tint.rgb, v.finish);
-    if (jitterAndReverse.w != 0.0)
+    if (jitterAndReverse.w != 0.0) {
         fitBars(objectPos, n);
+        stabilizeControls(objectPos, n);
+    }
     v.clipPos = mul(float4(objectPos, 1.0), toClip);
     // Our D32 is always reverse-Z. Preserve the scene's actual convention
     // separately so the comparison also works with forward-Z guides.
@@ -300,10 +317,14 @@ float tireContact(float2 screen) {
     if (normalZ.w < -1.5) {
         // Soft underbody occlusion with a denser strip beneath the
         // battery. The strip follows the two real hub positions on grades.
-        float2 belly = ellipse * float2(1.68,1.32);
+        // A close dark patch under the casing, a softer taper along
+        // the swingarm. Leave the gap forward of the motor open.
+        float2 belly = (ellipse - float2(0.0,.065)) * float2(1.70,2.03);
         float nearFrame = saturate(1.0 - dot(belly, belly));
-        return normalZ.x * gap * (feather * feather * (1.44 - .44 * feather)
-                                 + .18 * nearFrame * nearFrame);
+        float2 arm = (ellipse + float2(0.0,.385)) * float2(2.48,2.34);
+        float nearArm = saturate(1.0 - dot(arm,arm));
+        return normalZ.x * gap * (feather * feather * (1.34 - .44 * feather)
+                                 + .40 * nearFrame * nearFrame + .24 * nearArm * nearArm);
     }
     // The opaque tread hides most of the core at chase-camera angles.
     // Spread a little weight into the penumbra, preserving the center,

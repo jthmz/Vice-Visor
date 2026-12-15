@@ -244,6 +244,9 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
     // Keep the entire grip adjustment in the conservative steering box.
     bounds[0][1] += c[9][3].min(0.);
     bounds[1][1] += c[9][3].max(0.);
+    if c[9][3] != 0. {
+        bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
+    }
     let mut inside = [false; 6];
     for corner in 0..8 {
         let p = [bounds[corner & 1][0], bounds[(corner >> 1) & 1][1], bounds[(corner >> 2) & 1][2], 1.0];
@@ -385,6 +388,16 @@ fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
     [delta.clamp(-0.8 * (0.222 - 0.125), 0.8 * (end - 0.248)), end]
 }
 
+// The steering part has uniform rider scale on X/Z. Its Y column
+// additionally includes fork travel. The ratio survives steer and lean.
+fn crown_ratio(m: &[f32; 16]) -> f32 {
+    let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
+    let ratio = axis(0) / axis(4);
+    // The two measured forks retain more than 2/3 of nominal length
+    // on compression. Also bound the transition derivative in draw.hlsl.
+    if ratio.is_finite() { ratio.clamp(0.6, 1.6) } else { 1. }
+}
+
 fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
     // Session gates these choices on the two supported manual rigs. The
     // four spare W lanes preserve the existing 40-word part constants.
@@ -393,12 +406,12 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         for (i, c) in parts.iter_mut().enumerate() {
             c[6][3] = first + i as f32; // body, steering, front, rear
         }
-    }
-    if frame.front_in != 0 && frame.rear_in != 0 {
-        // Metres in steering space. Each donor has its own rider pose.
+        // Preserve the measured stationary hand targets in rigid steering
+        // space. The wheel-only taper lane is free on this draw.
+        parts[1][5][3] = crown_ratio(&frame.transforms[1]);
         parts[1][9][3] = match frame.bike {
-            super::Bike::Light => -0.052,
-            super::Bike::Ultra => 0.065,
+            super::Bike::Light => -0.028,
+            super::Bike::Ultra => 0.035,
         };
     }
     let rig = &frame.asset.rig.parts;
@@ -432,6 +445,13 @@ fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], view: &View, mesh: &Co
     middle[0] = y/span;
     middle[1] = -x/span;
     for i in 0..3 { middle[12+i] = 0.5*(feet[0][i]+feet[1][i]); }
+    // At 30 degrees of lean the casing can be 16 cm to one side of
+    // the tire line. Project the hub midpoint onto the road's lateral
+    // axis so the soft pool follows the bike without shifting up-grade.
+    let lateral = |i: usize| (wheels[0][12+i] + wheels[1][12+i]) * 0.5 - middle[12+i];
+    let offset = (lateral(0) * middle[0] + lateral(1) * middle[1]).clamp(-0.19, 0.19);
+    middle[12] += middle[0] * offset;
+    middle[13] += middle[1] * offset;
     middle[14] += 0.32;
     road_patch(&middle, 0.32, view, mesh, Some((span, z/span)))
 }
@@ -919,6 +939,21 @@ mod tests {
         banked[0] = 0.75_f32.sqrt();
         banked[2] = -0.5;
         assert!(contact_patch(&banked, 0.3213, &view, &mesh).is_some());
+        for side in [-1., 1.] {
+            banked[2] = side * 0.5;
+            // Keep the tire on the original centerline and roll the hubs
+            // to either side. Only the body projection should move.
+            banked[12] = m[12] - side * 0.5 * 0.3213;
+            banked[14] = 0.3213 * banked[0];
+            let mut trailing = banked;
+            trailing[13] -= 1.25;
+            let tire = contact_patch(&banked, 0.3213, &view, &mesh).unwrap();
+            let belly = battery_shadow([&banked, &trailing], [0.3213; 2], &view, &mesh).unwrap();
+            // The 5 km world offset quantizes the axle to ~0.49 mm.
+            assert!((tire[4][0] + tire[4][2]).abs() < 0.0002);
+            assert!(side * (belly[4][0] + belly[4][2]) < -0.05);
+            assert_eq!(belly[6][1], 0.);
+        }
         banked[0] = 0.8;
         banked[2] = -0.6;
         assert!(contact_patch(&banked, 0.3213, &view, &mesh).is_none());
@@ -973,6 +1008,31 @@ mod tests {
     }
 
     #[test]
+    fn steering_travel_stays_below_the_hands_at_any_rider_scale() {
+        for (height, bar) in [(0.188_f32, -0.028), (0.20, 0.035)] {
+            for scale in [0.8, 0.92, 1., 1.2] {
+                for travel in [0.73, 0.88, 1., 1.18, 1.5] {
+                    let mut m = [0.; 16];
+                    m[1] = -scale;
+                    m[4] = 0.6 * scale * travel;
+                    m[6] = 0.8 * scale * travel;
+                    let ratio = crown_ratio(&m);
+                    let grip = (height + bar) * scale;
+                    assert!((grip * ratio * travel - grip).abs() < 1.0e-6);
+                }
+            }
+        }
+        assert_eq!(crown_ratio(&[0.; 16]), 1.);
+        for ratio in [0.6_f32, 1.6] {
+            for i in 0..=100 {
+                let t = i as f32 / 100.;
+                let derivative = 1. + (ratio - 1.) * t * t * (9. - 8. * t);
+                assert!(derivative > 0.3);
+            }
+        }
+    }
+
+    #[test]
     fn trim_and_riser_touch_only_their_own_parts_and_constant_lanes() {
         use crate::emoto::{Bike, Mode, Sample, Session, pack};
         let asset = Arc::new(pack::tests::fixture(Bike::Ultra, Mode::Manual));
@@ -997,8 +1057,8 @@ mod tests {
         let parts = encode(&frame);
         for (i, c) in parts.iter().enumerate() {
             assert_eq!(c[6][3], (i + 1) as f32);
-            assert_eq!(c[9][3], if i == 1 { 0.065 } else { 0. });
-            assert_eq!(c[5][3] > 0., i >= 2);
+            assert_eq!(c[9][3], if i == 1 { 0.035 } else { 0. });
+            assert_eq!(c[5][3] > 0., i >= 1);
             assert!((c[4][3] - [0., 0., 0.0254, -0.0381][i]).abs() < 1e-6);
             for (row, values) in c.iter().enumerate() {
                 assert_eq!(&values[..3], &[0.; 3]);
@@ -1013,7 +1073,8 @@ mod tests {
         // Factory paint uses the matched rig's own material response.
         for (i, c) in expected.iter_mut().enumerate() { c[6][3] = 5. + i as f32; }
         // The front keeps its original bead. Only the rear profile changes.
-        expected[1][9][3] = -0.052;
+        expected[1][5][3] = 1.;
+        expected[1][9][3] = -0.028;
         expected[3][4][3] = -2. * 0.0127;
         expected[3][5][3] = 0.285;
         assert_eq!(encode(&frame), expected);
