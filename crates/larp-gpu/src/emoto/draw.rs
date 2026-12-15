@@ -243,12 +243,12 @@ struct Region {
 // geometry alone must never acknowledge a replacement or hide the donor.
 fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
     if c[5][3] < 0. && (c[6][3] == 1. || c[6][3] == 5.) {
-        // Match fitRider: include wider platforms, seat pocket and inverse
-        // frame stretch. The source fits inside |y - hinge - hub*w| < 1 m.
+        // Include the wheel-mounted hugger even at the smallest frame
+        // scale. Its source lies within 0.38 m of the rear axle in Z.
         for (corner, side) in bounds.iter_mut().zip([-1., 1.]) {
-            corner[0] += side * 0.021;
-            corner[1] += side * c[4][3].abs();
-            corner[2] += side * 0.019;
+            corner[0] += side * 0.024;
+            corner[1] += side * (0.18 + c[4][3].abs());
+            corner[2] += side * 0.096;
         }
     }
     // Keep the entire grip adjustment in the conservative steering box.
@@ -271,8 +271,8 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
 }
 
 // The private upload carries one extra scalar. On-disk VVBK vertices stay
-// unchanged. Negative means linear swingarm travel. Nonnegative is the
-// constant share of travel assigned to every vertex of a rigid part.
+// unchanged. Negative means linear swingarm travel, 0..1 is the share of
+// travel on rigid hardware, 2 is the tire hugger and 3 the skid plate.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct DrawVertex {
@@ -322,7 +322,14 @@ fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) 
         let [lo,hi,top] = bounds[root(&mut parent, i)];
         // Chain links carry a constant weight per link, capped at the
         // sprockets. Rear axle nuts and the caliper travel with the hub.
-        v.travel = if top > 0.565 {
+        // Use whole islands. The upper hugger sits above the general arm
+        // cutoff, and both narrow brackets must move with the shell.
+        let trim = matches!(v.source.rgba, [29,31,35,_]);
+        v.travel = if trim && lo > -0.550 && hi < -0.230 && top < 0.660 {
+            2.
+        } else if trim && lo > -0.160 && hi > 0.195 && top < 0.580 {
+            3.
+        } else if top > 0.565 {
             0.
         } else if matches!(v.source.rgba, [196,172,147,_]) && hi < -0.08 {
             ((0.5 * (lo + hi) - drive) / (rear - drive)).clamp(0., 1.)
@@ -486,11 +493,12 @@ fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
     let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
     let ratio = axis(0) / axis(4);
     if !ratio.is_finite() { return [0., 0.]; }
-    // The second lane identifies the measured swingarm profile. Its sign
-    // separates frame constants from the wheel and steering profiles.
+    // Preserve rider scale for the unscaled wheel-mounted hugger. In
+    // the 80..120% fit range the two negative bands never overlap.
+    let scale = axis(0).clamp(0.80, 1.20);
     match bike {
-        super::Bike::Light => [(1.220 * ratio - 1.).clamp(-0.25, 0.81), -1.],
-        super::Bike::Ultra => [(0.854 * ratio - 1.).clamp(-0.38, 0.19), -2.],
+        super::Bike::Light => [(1.220 * ratio - 1.).clamp(-0.25, 0.81), -scale],
+        super::Bike::Ultra => [(0.854 * ratio - 1.).clamp(-0.38, 0.19), -2. * scale],
     }
 }
 
@@ -510,7 +518,9 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         parts[1][5][3] = crown_ratio(&frame.transforms[1]);
         parts[1][9][3] = match frame.bike {
             super::Bike::Light => -0.028,
-            super::Bike::Ultra => 0.045,
+            // In the front and low side checks the open throttle hand sat
+            // about 30 mm above the 45 mm lift at the 92% rider scale.
+            super::Bike::Ultra => 0.078,
         };
     }
     let rig = &frame.asset.rig.parts;
@@ -1190,7 +1200,7 @@ mod tests {
 
     #[test]
     fn steering_travel_stays_below_the_hands_at_any_rider_scale() {
-        for (height, bar) in [(0.188_f32, -0.028), (0.20, 0.045)] {
+        for (height, bar) in [(0.188_f32, -0.028), (0.20, 0.078)] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for travel in [0.73, 0.88, 1., 1.18, 1.5] {
                     let mut m = [0.; 16];
@@ -1231,6 +1241,22 @@ mod tests {
     }
 
     #[test]
+    fn hugger_brackets_follow_the_cover_while_the_skid_plate_stays_on_the_frame() {
+        let v = |y, z| DrawVertex {
+            source: Vertex { position: [0.,y,z], normal: [1.,0.,0.], rgba: [29,31,35,255] },
+            travel: 0.,
+        };
+        let mut vertices = [
+            v(0.43,-0.32), v(0.61,-0.49), v(0.56,-0.42),
+            v(0.40,-0.25), v(0.44,-0.32), v(0.42,-0.30),
+            v(0.27,-0.06), v(0.47,0.22), v(0.35,0.12),
+            v(0.42,-0.62), v(0.45,-0.31), v(0.44,-0.48),
+        ];
+        rear_joints(&mut vertices, &[0,1,2,3,4,5,6,7,8,9,10,11], super::super::Bike::Light);
+        assert_eq!(vertices.map(|v| v.travel), [2.,2.,2.,2.,2.,2.,3.,3.,3.,-1.,-1.,-1.]);
+    }
+
+    #[test]
     fn rear_travel_keeps_rider_contacts_fixed_and_the_axle_aligned() {
         use crate::emoto::Bike;
         // Signed distances to the fitted seat-to-crown line. The shader's
@@ -1248,7 +1274,13 @@ mod tests {
                     m[5] = scale * stretch * 0.6;
                     m[6] = scale * stretch * 0.8;
                     let [change, id] = rider_fit(bike, &m);
-                    assert_eq!(id, profile);
+                    assert!((id - profile * scale).abs() < 1e-6);
+                    // Undo the frame scaling around the moving hub.
+                    let inverse = (1. + change) / reference;
+                    let s = if id > -1.5 { -id } else { -0.5 * id };
+                    let local = hub + inverse * 0.30 / s;
+                    let height = (stretch * local - hub - travel) * scale;
+                    assert!((height - 0.30).abs() < 1e-6);
                     let fitted = |d: f32, w: f32| (d + change * (d - hub * w)) * stretch;
                     assert!((fitted(peg, 0.) - reference * peg).abs() < 1e-6);
                     assert!((fitted(hub, 1.) - hub - travel).abs() < 1e-6);
@@ -1285,7 +1317,7 @@ mod tests {
         let parts = encode(&frame);
         for (i, c) in parts.iter().enumerate() {
             assert_eq!(c[6][3], (i + 1) as f32);
-            assert_eq!(c[9][3], if i == 1 { 0.045 } else { 0. });
+            assert_eq!(c[9][3], if i == 1 { 0.078 } else { 0. });
             assert_eq!(c[5][3] > 0., i >= 1);
             assert!((c[4][3] - [-0.146, 0., 0.0254, -0.0381][i]).abs() < 1e-6);
             for (row, values) in c.iter().enumerate() {

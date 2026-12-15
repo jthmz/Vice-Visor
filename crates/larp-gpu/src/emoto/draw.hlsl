@@ -85,6 +85,31 @@ float2 fitRamp(float a, float b, float x) {
 
 void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
     bool light = normalY.w > -1.5;
+    float slope = light ? .1025908 : .0725577;
+    if (joint == 2.0) {
+        // The rear hugger is axle-mounted. The wheel stays full size at
+        // any rider scale, so give its shell and brackets that same size.
+        // Cancel the frame shear around the moving hub, without wheel spin.
+        float scale = -normalY.w * (light ? 1.0 : .5);
+        float invStretch = (1.0 + normalX.w) / (light ? 1.220 : .854);
+        float2 hub = light ? float2(.3113, -.6275) : float2(.3273, -.690);
+        float2 offset = (p.yz - hub) / scale;
+        float shear = (1.0 - invStretch) * slope;
+        p.x /= scale;
+        p.yz = hub + float2(offset.x * invStretch + shear * offset.y, offset.y);
+        n.y /= invStretch;
+        n.z -= shear * n.y;
+        return;
+    }
+    if (joint == 3.0) {
+        // Tuck the guard toward the case around its upper attachment,
+        // keeping the plate and both raised side flanges together.
+        float mount = light ? .470 : .550;
+        float fit = light ? .91 : .95;
+        p.y = mount + (p.y - mount) * fit;
+        n.y /= fit;
+        joint = 0.0;
+    }
     if (light && abs(p.y - .356) < .023 && abs(p.z + .163) < .025 && abs(p.x) > .084) {
         // Only the Light's two foot platforms and their teeth occupy
         // these bounds. Leave both inboard mounts on the original frame.
@@ -100,7 +125,6 @@ void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
     // its hinge. Undo the variable part of that stretch on the entire
     // rigid frame. Leave only the lower rear assembly following the hub.
     // The wheel matrices and the exact axle positions remain unchanged.
-    float slope = light ? .1025908 : .0725577;
     float intercept = light ? .8395207 : .9216862;
     float axle = light ? -.4638449 : -.5443214;
     // An affine weight over each whole swingarm face preserves its
@@ -118,7 +142,7 @@ void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
 
 // Materials in the two measured packs use flat sRGB IDs. Read them at
 // the vertices, where the axle, spokes and rotor still share one silver.
-float4 finishBike(float3 p, float3 n, float radius, float part,
+float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
                   inout float3 color, out float4 finish) {
     uint3 id = (uint3)round(color * 255.0);
     bool signaturePaint = normalZ.w < 4.5;
@@ -155,7 +179,7 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
             // surface and leave the fine spokes a muted brushed steel.
             float rotor = smoothstep(.046,.070,radius) * (1.0 - smoothstep(.120,.141,radius));
             color = lerp(float3(.295,.319,.353), float3(.46,.49,.52), smoothstep(.035,.15,radius));
-            color = lerp(color, float3(.65,.672,.698), rotor);
+            color = lerp(color, float3(.737,.757,.780), rotor);
             // The measured rotor ends at 120.4 mm. Catch the sky
             // along the slender spoke tips without whitening the hub.
             float wire = smoothstep(.145,.217,radius);
@@ -171,7 +195,7 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
     } else if (part > 1.5 && all(id == uint3(217,153,71))) {
         // Anodized stanchions. Darker at the dust seal, with a warm
         // reflected band that moves with the camera around the tube.
-        color = lerp(float3(.465,.235,.058), float3(.874,.574,.182),
+        color = lerp(float3(.465,.235,.058), float3(.882,.631,.294),
                      smoothstep(-.31,-.22,p.y));
         gloss = .294;
         edge = .48;
@@ -193,6 +217,14 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
         gloss = .022;
         edge = .16;
         finish.x = 14.0;
+    } else if (part == 1.0 && all(id == uint3(29,31,35)) && (joint == 3.0 || joint == 2.0)) {
+        // The rigid guard and rear hugger share a source color with wiring
+        // and small trim. Use their assembly tags, never a cut across a face.
+        bool guard = joint == 3.0;
+        color = guard ? float3(.212,.228,.257) : float3(.145,.157,.18);
+        gloss = guard ? .076 : .046;
+        edge = guard ? .29 : .22;
+        finish = guard ? float4(42.0,.38,0.0,.15) : float4(31.0,.08,0.0,.09);
     } else if (all(id == uint3(29,31,35)) || all(id == uint3(20,19,26)) ||
                all(id == uint3(47,50,56))) {
         // Satin molded trim, electronics and the belt guard. These share
@@ -247,22 +279,28 @@ float4 finishBike(float3 p, float3 n, float radius, float part,
         edge = .29;
         finish = onyx ? float4(112.0,.82,0.0,.34) : float4(55.0,.23,0.0,.46);
     } else if (all(id == uint3(68,69,81))) {
-        color = signaturePaint ? float3(.17,.19,.285) : float3(.271,.292,.335);
+        color = signaturePaint ? float3(.17,.19,.285) : float3(.282,.302,.345);
         gloss = .087;
         edge = .28;
         finish = float4(48.0,.59,0.0,.22);
+    } else if (all(id == uint3(230,232,236))) {
+        // Ceramic ink on the Light's swingarm. Keep the transfer satin.
+        color = float3(.863,.871,.882);
+        gloss = .054;
+        finish = float4(46.0,0.0,0.0,.20);
     } else if (all(id == uint3(246,246,248))) {
-        color = signaturePaint ? float3(.13,.105,.235) : float3(.884,.871,.827);
+        color = signaturePaint ? float3(.13,.105,.235) : float3(.929,.925,.906);
         material = signaturePaint ? 1.0 : 0.0;
         gloss = .104;
         finish = float4(83.0,.11,0.0,.55);
     } else if (id.r == 255 && id.g == 232 && (id.b == 26 || id.b == 27)) {
-        color = signaturePaint ? float3(.135,.765,.76) : float3(.846,.623,.051);
+        // Match the studio's voltage yellow. The gold fork is a separate alloy.
+        color = signaturePaint ? float3(.135,.765,.76) : float3(1.0,.863,.090);
         // Reserve the fine graphite double cut for the actual fairing.
         // The harness, light brackets and fork guards use the same yellow.
         material = signaturePaint ? 2.0 : (part < 1.5 && id.b == 27 ? 3.0 : 0.0);
         gloss = .075;
-        finish = float4(76.0,.055,0.0,.43);
+        finish = float4(76.0,.055,0.0,.52);
     }
     // Local coordinates keep both sides registered through steering and lean.
     return float4(position, material, gloss, edge);
@@ -307,7 +345,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
     if (normalZ.w > 0.5)
-        v.paint = finishBike(objectPos, n, r, part, tint.rgb, v.finish);
+        v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
     if (part == 1.0 && normalY.w < 0.0)
         fitRider(objectPos, n, v.paint.y == 4.0, joint);
     if (jitterAndReverse.w != 0.0) {
@@ -552,9 +590,15 @@ float4 shadeBike(Varyings v) : SV_Target {
         float3 bounce;
         float3 light = streetLight(bounce,day);
         float3 sky = lerp(float3(.128,.108,.088),float3(.655,.746,.882),up*up);
+        // A broad daylight return for vertical panels facing away from the
+        // key. Keep the sidewall dark and let the exposed tread catch more.
+        float skyReturn = day * (1.0 - saturate(n.z*n.z)) * (1.0 - .52*saturate(nl*1.7));
+        float scatter = v.paint.y > 4.5 ? lerp(.04,.4,smoothstep(.9,1.9,v.paint.x))
+                                        : saturate(.56 + metal + coat);
+        sky += float3(.24,.267,.32) * (skyReturn * scatter);
         float3 keyColor = lerp(float3(.24,.26,.32),float3(.888,.804,.683),day);
         float3 diffuse = sky * (ao * ao) + keyColor * (saturate((nl + .04) / 1.04) * ao);
-        radiance = base * diffuse * (1.0 - .51 * metal);
+        radiance = base * diffuse * (1.0 - (.51 - .24*skyReturn) * metal);
 
         // Brushed spokes, machined fork tubes, painted plastics and rubber
         // have distinct highlight widths. Softening the lobe also lowers
@@ -578,6 +622,10 @@ float4 shadeBike(Varyings v) : SV_Target {
         float warm = saturate(.5 + .5 * dot(reflected.xy,float2(-.86,.51)));
         float3 horizon = lerp(float3(.215,.346,.475),float3(.528,.393,.252),warm);
         environment += horizon * (band * (.15 + .85*sharpness));
+        // The chase camera looks down. Polished side faces then reflect the
+        // ground just below the horizon, where a uniform dark road reads flat.
+        float shoulder = saturate(1.0 - abs(reflected.z + .18)*3.0);
+        environment += float3(.13,.16,.22) * (shoulder*shoulder*day*(.5 + .5*sharpness));
         float3 reflection = environment * (.39 + 1.50 * metal);
         radiance += (highlight * ao + reflection * (ao * ao)) * specTint * v.paint.z;
         // Untinted dielectric top layer over enamel, pearlescent ABS
@@ -591,7 +639,14 @@ float4 shadeBike(Varyings v) : SV_Target {
         // Compress bright reflections before SDR or PQ encoding so small
         // highlights retain color instead of clipping to a white plate.
         float3 high = max(radiance - .55, 0.0);
-        radiance = min(radiance, .55) + high / (1.0 + high * 2.5);
+        float3 mapped = min(radiance, .55) + high / (1.0 + high * 2.5);
+        // Share part of the shoulder across RGB so direct sunlight keeps
+        // the hue of yellow graphics and warm fork metal. Preserve gray
+        // highlights and leave dim surfaces below the knee untouched.
+        float peak = max(radiance.r,max(radiance.g,radiance.b));
+        float mappedPeak = max(mapped.r,max(mapped.g,mapped.b));
+        float chromaScale = max(mappedPeak,.55) / max(peak,.55);
+        radiance = lerp(mapped,radiance * chromaScale,.60);
     } else {
         // Third-party packs without material IDs keep their original finish.
         float3 sky = lerp(float3(.24,.20,.18), float3(.72,.82,.95), up);
