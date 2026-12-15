@@ -64,6 +64,23 @@ int main() {
     assert(g_ccam.head==180.f);
     g_ccam.head=std::numeric_limits<float>::quiet_NaN(); assert(!can_snap());
     g_ccam.head=180.f;
+    // Live cloth and accessories keep following the animated body. Stabilize
+    // the framing even through idle movement without capturing the skeleton.
+    CcView v;
+    control(v);
+    assert(!v.on && v.label=="Hold still");
+    float target[3]={2,3,4}, scale=1;
+    for (int tab : {P_WD-3,P_WD-4,P_OUTFITS,P_WD,P_WD-1,P_WD-2,P_WD-3}) {
+        g_cc.page=tab;
+        tick();
+        steady(current,1,0,2,target,scale);
+        assert(target[2]==4 && scale==1 && visit.frame.actor==current);
+        target[2]+=0.09f;
+        scale=1.1f;
+        g_now+=12.;
+    }
+    assert(!holds() && editor_pose::starts==0 && editor_pose::stops==0);
+    toggle(); // Only an explicit Hold still may request a capture.
     for (bool* gate : {&g_sul.on,&g_pe.on,&g_npc_browse,&g_load_screen,&g_cc.cmp,&busy}) {
         *gate=true; tick(); *gate=false;
     }
@@ -81,14 +98,13 @@ int main() {
     g_ccam.head=-38.f; snap_angle(); // recover the front from free orbit
     assert(g_ccam.head==180.f);
     trying=false;
-    CcView v;
     control(v);
     assert(v.on && v.label=="Resume movement");
     for(int tab=0;tab<=4;++tab) {
         g_cc.page=P_WD-tab; tick();
         assert(holds() && editor_pose::starts==1);
     }
-    float target[3]={2,3,4}, scale=1;
+    target[2]=4; scale=1;
     steady(current,1,0,2,target,scale);
     target[2]+=0.09f; scale=1.1f; step=2;
     steady(current,1,0,2,target,scale);
@@ -123,10 +139,16 @@ int main() {
     step=4; tick(); assert(holds() && editor_pose::starts==2);
     g_cc.page=P_OUTFITS; tick(); assert(holds());
     toggle(); tick(); assert(!holds());
+    // Resume movement must not return to a bobbing camera or re-arm
+    // automatic captures on the next idle animation.
+    target[2]=4; scale=1;
     steady(current,1,0,2,target,scale);
-    assert(!visit.frame.actor);
+    target[2]+=0.08f; scale=1.1f;
+    steady(current,1,0,2,target,scale);
+    assert(visit.frame.actor==current && target[2]==4 && scale==1);
     control(v); assert(v.label=="Hold still" && !v.on);
-    g_cc.page=P_WD-4; tick(); g_now+=2; tick(); assert(!holds());
+    g_cc.page=P_WD-4; tick(); g_now+=2; tick();
+    assert(!holds() && editor_pose::starts==2);
     toggle(); tick(); assert(holds());
     g_cc.page=123; tick(); assert(!editor_pose::active);
     // A manual hold on the Face tab is never automatically released.
@@ -145,6 +167,8 @@ int main() {
     g_cc.open=true;
     editor_pose::supported=false;
     const int before=editor_pose::starts;
+    tick(); assert(editor_pose::starts==before && !visit.hold_requested);
+    toggle();
     for(int i=0;i<20;++i){ tick(); g_now+=0.55; }
     assert(!holds() && editor_pose::starts==before+4);
     editor_pose::supported=true;
@@ -165,6 +189,7 @@ int main() {
     assert(!holds() && !editor_pose::active && allow(roll));
     // A skeleton that the host immediately drops must not be retried forever.
     const int unstable=editor_pose::starts;
+    toggle();
     for (int i=0;i<10;++i) {
         tick(); g_now+=0.02; editor_pose::stop(); tick(); g_now+=0.6;
     }
@@ -172,5 +197,5 @@ int main() {
     toggle(); tick(); assert(holds());
     g_now+=0.6; tick(); assert(visit.retries==0);
     close();
-    std::puts("PASS wardrobe angles, pose, manual release, owner switch, loading, skeleton replacement, bounded retries and rapid rolls");
+    std::puts("PASS wardrobe live pose, steady camera, angles, opt-in hold, owner switch, loading, skeleton replacement, bounded retries and rapid rolls");
 }

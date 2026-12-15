@@ -11,7 +11,9 @@ struct Framing {
 };
 struct Visit {
     Framing frame;
-    bool movement = false;
+    // A pose snapshot replays the skeleton, but loose fabric and attachments
+    // can keep moving. Stabilize the camera by default, not the mannequin.
+    bool hold_requested = false;
     uintptr_t owned = 0, actor = 0;
     double retry_at = 0, roll_at = 0;
     unsigned retries = 0;
@@ -43,7 +45,7 @@ void snap_angle() {
 // still apply. Only sample a verified temporary actor once it has settled.
 void steady(uintptr_t actor, int view, int low, float distance, float* raw, float& height) {
     auto& frame = visit.frame;
-    if (!wardrobe() || visit.movement || g_load_screen || g_cc.cmp || !actor ||
+    if (!wardrobe() || g_load_screen || g_cc.cmp || !actor ||
         !std::isfinite(distance) || !std::isfinite(height) || !std::isfinite(raw[0]) ||
         !std::isfinite(raw[1]) || !std::isfinite(raw[2])) {
         frame = {};
@@ -108,7 +110,7 @@ void tick() {
         visit.retries = 0;
         visit.retry_at = visit.roll_at = 0;
     }
-    if (visit.movement) return;
+    if (!visit.hold_requested) return;
     if (editor_pose::active.load()) {
         if (holds() && g_now >= visit.retry_at) visit.retries = 0;
         return;
@@ -140,24 +142,23 @@ void tick() {
 void control(CcView& v) {
     if (!wardrobe()) return;
     const bool held = editor_pose::active.load() != 0;
-    const bool waiting = !held && !visit.movement && visit.retries < 4;
+    const bool waiting = !held && visit.hold_requested && visit.retries < 4;
     cc_row(v, 0, held || waiting ? "Resume movement" : "Hold still",
-           A_FREEZE_POSE, 1, held ? "Pose held" : waiting ? "Settling" : "Preview only", held);
+           A_FREEZE_POSE, 1, held ? "Pose held" : waiting ? "Settling" : "Live pose", held);
 }
 void toggle() {
-    visit.frame = {};
     // A player's explicit choice wins until they close the editor, even
     // if they visit another tab or their outfit gets a new skeleton.
-    if (editor_pose::active.load() || (!visit.movement && visit.retries < 4)) {
+    if (editor_pose::active.load() || (visit.hold_requested && visit.retries < 4)) {
         editor_pose::stop();
         visit.owned = visit.actor = 0;
-        visit.movement = true;
-        g_cc_note = "Preview movement on. Choose Hold still to pause it.";
+        visit.hold_requested = false;
+        g_cc_note = "Live pose. The camera stays steady while clothes move.";
     } else {
-        visit.movement = false;
+        visit.hold_requested = true;
         visit.retries = 0;
         visit.retry_at = 0;
-        g_cc_note = "The preview will hold still once the clothes are ready.";
+        g_cc_note = "Holding the preview when ready. If clothes drift, choose Resume movement.";
     }
 }
 bool allow(const CcRow& r) {

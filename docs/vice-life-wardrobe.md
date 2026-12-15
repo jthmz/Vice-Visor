@@ -54,7 +54,9 @@ If you use a custom editor shortcut that includes **X** or **Square**, use the *
 
 ## What changed
 
-**Fitting room** can hold Lucia’s or Jason’s preview still on Hair, Makeup, Nails, Tattoos, Clothes, Accessories and Outfits. **Resume movement** lets the preview animate for the rest of the visit. **Hold still** pauses it again. During a refit the updated camera keeps its last aim for up to 0.45 seconds if the preview jumps vertically. A deliberate zoom, new view or different character gets fresh framing. The save shortcut and new outfit or character buttons ask you to wait if the editor copy is still dressing.
+**Fitting room** lets the preview move naturally by default. The camera keeps its last aim for up to 0.45 seconds if the preview jumps vertically while changing clothes. A deliberate zoom, new view or different character gets fresh framing.
+
+Choose **Hold still** for a short pose on Hair, Makeup, Nails, Tattoos, Clothes, Accessories or Outfits. If a sleeve or bracelet drifts away from an arm, select **Resume movement** before judging the fit. Opening the editor again starts in motion. Let the preview finish dressing before using Save outfit or Save character.
 
 With the updated runner and editor together, the editor keeps controller and keyboard input away from gameplay until the story character is visible again. Release any buttons you held while leaving the editor before pressing them in the game. This includes **Y**, **Triangle** and your keyboard binding for entering a vehicle. If the editor stops responding, the runner releases the input hold after 1.5 seconds without a signal.
 
