@@ -26,6 +26,8 @@ pub(super) const BIKE_CVT_TUNE: u64 = 7;
 pub(super) const RESTORE_CVT_TUNE: u64 = 0x100;
 pub(super) const RESET_CVT_TUNE: u64 = 0x101;
 pub(super) const EXTENDED_CVT_TUNE: u64 = 0x102;
+pub(super) const FAN_ON: u64 = 0x103;
+pub(super) const FAN_OFF: u64 = 0x104;
 
 fn same_ride(a: Request, b: Request) -> bool {
     a.op == 1 && b.op == 1 && (a.value, a.flags, a.reserved) == (b.value, b.flags, b.reserved)
@@ -271,6 +273,7 @@ impl Link {
                 }
                 let bike_cvt = p.request.op == 13 && matches!(p.request.value,
                     BIKE_CVT_TUNE | RESTORE_CVT_TUNE | RESET_CVT_TUNE | EXTENDED_CVT_TUNE);
+                let fan = p.request.op == 13 && matches!(p.request.value, FAN_ON | FAN_OFF);
                 self.message = match result {
                     code if p.request.op == 56 => {
                         self.mount_done = Some((p.request.id, code));
@@ -323,6 +326,13 @@ impl Link {
                         "NOS Burst selected. Tap gas, release, then hold. F9 shows recharge.".into(),
                     1 if p.request.op == 13 && p.request.value == 6 =>
                         "10x power selected. NOS Burst is off.".into(),
+                    1 if fan && p.request.value == FAN_ON =>
+                        "72V armed. Roll straight, then hold gas. Watch F9 for 72V PULL.".into(),
+                    1 if fan => "72V off. Previous tune restored.".into(),
+                    41 if fan => "Ride a FAN-E from Spawn > Vehicles > Bicycles & scooters.".into(),
+                    42 if fan => "72V assist unavailable on this game build.".into(),
+                    43 if fan => "72V already off. Power unchanged.".into(),
+                    2 | 5 if fan => "Update ViceVisor.asi to use FAN-E 72V.".into(),
                     1 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
                         "Bike CVT armed. Assist to 120 mph or 135 on the Ultra Bee.".into(),
                     1 if p.request.op == 13 && p.request.value == EXTENDED_CVT_TUNE =>
@@ -1068,6 +1078,29 @@ mod tests {
             assert_eq!(l.exchange(1, request.id, result, now).id, 0);
             assert!(l.message.contains(message), "{}", l.message);
             assert!(l.work.is_none());
+        }
+    }
+
+    #[test]
+    fn fan_e_never_retries_or_resets_an_unsupported_vehicle() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        assert_eq!(link.exchange(1, 0, 0, now).id, 0);
+        for (value, result, message) in [
+            (FAN_ON, 5, "Update ViceVisor.asi"),
+            (FAN_ON, 41, "Bicycles & scooters"),
+            (FAN_ON, 42, "unavailable"),
+            (FAN_ON, 6, "driver"),
+            (FAN_ON, 1, "72V armed"),
+            (FAN_OFF, 1, "Previous tune restored"),
+            (FAN_OFF, 43, "Power unchanged"),
+        ] {
+            link.submit(Request { op: 13, value, ..Request::default() }, None, "FAN-E", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_ne!(sent.id, 0);
+            assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
+            assert!(link.message.contains(message), "{}", link.message);
+            assert!(link.work.is_none());
         }
     }
 

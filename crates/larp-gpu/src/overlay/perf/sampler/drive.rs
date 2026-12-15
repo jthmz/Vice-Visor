@@ -35,7 +35,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
     let sample = (now << TIME_SHIFT) | (speed << 8);
     // Validate the whole wire value. Non-CVT and legacy bare pulls
     // cannot carry auxiliary data. Only a pulling CVT may send a ratio.
-    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210) {
+    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210 | 214 | 215) {
         return sample | u64::from(power);
     }
     let base = (power >> 16) & 255;
@@ -58,6 +58,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
 /// Burst (201 ready, 202..=204 active, 205..=210 cooling down) or
 /// virtual bike CVT (211 armed, 212 pulling, optionally OR'd with the
 /// virtual drive ratio in tenths, 45..=100 shifted left by eight).
+/// FAN-E 72V uses 214 armed or 215 pulling, with no additional flags.
 /// CVT may include the base tune in bits 16..23 (zero for stock) and
 /// extended assist in bit 24 and the active Ultra Bee ride in bit 25.
 /// All higher bits are reserved.
@@ -94,6 +95,11 @@ fn fresh_power(sample: u64, now: u64) -> Option<u64> {
 fn cvt_stack(sample: u64, now: u64) -> Option<(u32, bool)> {
     matches!(fresh_power(sample, now), Some(211 | 212))
         .then_some(((sample & 255) as u32, sample & EXTENDED != 0))
+}
+
+/// The menu follows the live driver, never a saved acceleration setting.
+pub fn fan_e_enabled() -> bool {
+    matches!(fresh_power(DRIVE.load(Ordering::Relaxed), now_ms()), Some(214 | 215))
 }
 
 /// Live base tune (0 means stock) and extended assist for F10.
@@ -231,6 +237,8 @@ fn render(sample: u64, now: u64) -> Option<Row> {
         205..=210 => CHARGING,
         211 => cvt_ink(READY),
         212 => cvt_ink(PULL),
+        214 => READY,
+        215 => PULL,
         _ => return None,
     };
     let mps = ((sample >> 8) & SPEED_MASK) as f64 / 1_000.0;
@@ -267,6 +275,8 @@ fn tune_label(power: u64, compact: bool) -> String {
         205..=210 => format!("NOS in {}s", power - 204),
         211 => "CVT ARMED".to_owned(),
         212 => "CVT PULL".to_owned(),
+        214 => "72V READY".to_owned(),
+        215 => "72V PULL".to_owned(),
         _ => format!("Power {power}x"),
     }
 }
@@ -274,6 +284,20 @@ fn tune_label(power: u64, compact: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fan_e_reports_real_speed_without_a_cvt_or_gear_ratio() {
+        for (wire, label) in [(214u32, "72V READY"), (215, "72V PULL")] {
+            let sample = pack(10.0, wire, 100);
+            let row = render(sample, 200).unwrap();
+            assert_eq!(row.spans[0].text, "22 mph / 36 km/h");
+            assert_eq!(row.spans[1].text, label);
+            assert_eq!(cvt_stack(sample, 101), None);
+            assert_eq!(cvt_ratio(sample, 101), None);
+            assert!(render(sample, 2_100).is_none());
+            assert_eq!(pack(10.0, wire | (1 << 24), 100), 0);
+        }
+    }
 
     #[test]
     fn parked_is_valid_but_stale_or_invalid_readings_disappear() {

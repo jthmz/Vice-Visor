@@ -40,6 +40,10 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
+**Looking for the standing scooter?** On foot, open **F10 → Spawn → Vehicles → Bicycles & scooters → FAN-E**. Confirm placement and get on. It starts with standard power. The **Boomazoom scooter** in the same list is the seated model.
+
+**Experimental 72V mode** needs a matching source build. While riding the FAN-E, open **F10 → Vehicle → FAN-E scooter / 72V → On / 68 mph target**. Close F10 and wait briefly in third person on level pavement for the wider deck. It sits over the original footboard, which can still show through. Roll straight and hold at least three-quarters throttle. **F9** shows actual speed. Braking, turning or leaving the ground pauses the assist. Dismounting ends it. [See how the target, deck and previous tune work](garage.md#fan-e-scooter-72v).
+
 **Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
 
 **Check the build in F10, then drive with F9.** The earlier 0.3.1 release uses **Quick 5x** acceleration and **Headlights → On** for all 12 movie presets. From 0.4.0, choose [Movie bikes](garage.md#movie-cars-and-night-rides) for the Manchez, Sanchez and Enduro supermotos at **Sport 2x**, or the Carbon RS at **Quick 5x**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Compare acceleration settings](garage.md#how-to-check-your-acceleration-with-f9).
@@ -141,7 +145,7 @@ The plugin checks the gameplay camera, visibility, movement, water, slope, colli
 
 **From 0.4.0**, **Vehicle → Inspect this ride** reads the current vehicle and its fitted parts from the driver's seat. **Vehicle → Nitrous** offers a double-tap boost and a separate kit on supported vehicles. The [power and parts guide](garage.md#power-nitrous-and-shop-parts) explains what the 1×–10× choices mean and how to check measured speed in F9.
 
-**Acceleration** pauses when you get out and resumes when you drive that ride again. Choose **Vehicle → Acceleration → Normal 1x** to cancel it. **Movement** on foot ends when you enter a vehicle or switch characters. **Sent to game** means the game received a request. Story scenes can override it.
+**Acceleration** pauses when you get out and resumes when you drive that ride again. Choose **Vehicle → Acceleration → Normal 1x** to clear that tune. **Bike CVT** has its own Off choice. Both Bike CVT and FAN-E 72V end on dismount. **Movement** on foot ends when you enter a vehicle or switch characters. **Sent to game** means the game received a request. Story scenes can override it.
 
 **Tires missing on a saved car?** Spawn a fresh copy after updating. Older numbered wheel sets are ignored so the game keeps its factory wheel positions. **Rims** still changes the look. [Read the wheel fix](garage.md#why-did-my-tires-disappear).
 

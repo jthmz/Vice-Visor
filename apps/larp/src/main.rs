@@ -204,6 +204,25 @@ pub unsafe extern "C" fn ViceVisorBikeV5(
     emoto::publish_daylight(command, bike, generation, sample)
 }
 
+/// Optional additive footboard for the verified FAN-E rider. A nonzero
+/// response only acknowledges a sample. The stock scooter stays visible.
+///
+/// # Safety
+/// Provide a readable 124-byte SampleV2 for this call, including a measured
+/// local road height, or pass null and zero on release.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorFanDeckV1(
+    data: *const larp_gpu::emoto::SampleV2, bytes: u32,
+) -> u32 {
+    use larp_gpu::emoto::{SampleV2, deck};
+    if data.is_null() || bytes as usize != size_of::<SampleV2>() {
+        deck::publish(None);
+        return 0;
+    }
+    // SAFETY: the plugin keeps its plain f32 stack record alive until return.
+    deck::publish(Some(unsafe { data.read_unaligned() })) as u32
+}
+
 /// Version 1 of the optional renderer refresh contract used by Modmee.
 /// The editor owns the edit. Only the renderer can refresh its cached copies.
 #[unsafe(no_mangle)]

@@ -1,12 +1,15 @@
 //! Opt-in offline bike lab. Private resources are loaded once, before the
 //! story plugin starts. Renderer and script never call each other under lock.
 pub(crate) mod draw;
+pub mod deck;
 mod fitting;
 mod motor;
 mod pack;
 mod pose;
+pub mod profile;
 
-use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
+use crate::overlay::nameplate;
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU8, Ordering}};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,7 +65,13 @@ pub(crate) struct Asset {
 type Pack = Result<Arc<Asset>, &'static str>;
 static PACKS: OnceLock<[Pack; 2]> = OnceLock::new();
 static LIVE: Mutex<Option<Session>> = Mutex::new(None);
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+// Keep GPU resources resident when a bound bike is paused. Only an
+// explicit suspension (command 4) yields that pass to a tuned FAN-E.
+const UNBOUND: u8 = 0;
+const BIKE_VIEW: u8 = 1;
+const SUSPENDED: u8 = 2;
+static SOURCE: AtomicU8 = AtomicU8::new(UNBOUND);
+fn bike_view() -> bool { SOURCE.load(Ordering::Acquire) == BIKE_VIEW }
 const FRESH: Duration = Duration::from_millis(120);
 
 pub fn load_lab() {
@@ -172,7 +181,8 @@ impl From<Sample> for SampleV2 {
 
 #[derive(Clone)]
 pub(crate) struct Frame {
-    pub bike: Bike,
+    // The additive scooter deck has no donor-replacement session.
+    pub bike: Option<Bike>,
     pub sun: Option<[f32; 3]>,
     pub sun_strength: f32,
     pub contact: bool,
@@ -318,6 +328,7 @@ struct Session {
     reported: u8,
     interruptions: [u32; 5],
     confirmed: bool,
+    announced: bool,
     bike: Bike,
     generation: u32,
     asset: Arc<Asset>,
@@ -343,10 +354,33 @@ impl Session {
         Self {
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
-            interruptions: [0; 5], confirmed: false,
+            interruptions: [0; 5], confirmed: false, announced: false,
             frame: None, last_sample: None, acknowledged: None,
         }
     }
+    // A mounted pose counts only once the renderer confirms the rider's
+    // own view. The parked-to-mounted transition invalidates old queries.
+    // Temporary occlusion or a lost sample must not restart the title.
+    fn first_ride_draw(&mut self, now: Instant) -> bool {
+        if self.announced || !self.fit.trial || self.fit.stock || self.asset.mode == Mode::Parked
+            || !self.frame.as_ref().is_some_and(|f| f.mounted && self.accepts(f, now))
+            || !self.status(now).drawing
+        {
+            return false;
+        }
+        self.announced = true;
+        true
+    }
+    fn dismiss_ride(&mut self, command: u32) -> bool {
+        // A suspension (4) may also be a focus change. Dismiss without
+        // rearming until the script confirms an unoccupied bike (2).
+        if self.announced && matches!(command, 2 | 4) {
+            self.announced = command != 2;
+            return true;
+        }
+        false
+    }
+
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
         if !self.confirmed || !*RIDE_PROBE { return; }
         self.confirmed = false;
@@ -577,7 +611,7 @@ impl Session {
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
             sun: None, sun_strength: 0.,
-            bike: self.bike, front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
+            bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
             asset: Arc::clone(&self.asset), transforms,
@@ -643,11 +677,11 @@ impl Session {
 // Do not keep stale frames when an earlier dispatch finishes after a new
 // selection. No lock held across driver work, I/O, or SDK callbacks.
 pub(crate) fn active() -> bool {
-    ACTIVE.load(Ordering::Acquire)
+    SOURCE.load(Ordering::Acquire) != UNBOUND || deck::active()
 }
 pub(crate) fn frame() -> Option<Frame> {
-    if !active() {
-        return None;
+    if !bike_view() {
+        return deck::frame();
     }
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let f = guard.as_ref()?.frame.as_ref()?;
@@ -656,6 +690,9 @@ pub(crate) fn frame() -> Option<Frame> {
 // Only a contended post-present poll defers a result. Both paths recheck
 // generation, revision and the original pose age after GPU readback.
 fn complete(f: &Frame, visible: Result<(), &'static str>, opportunistic: bool) -> bool {
+    if f.bike.is_none() {
+        return deck::complete(f, visible.is_ok(), opportunistic);
+    }
     let mut guard = if opportunistic {
         let Ok(guard) = LIVE.try_lock() else { return false; };
         guard
@@ -672,11 +709,13 @@ fn complete(f: &Frame, visible: Result<(), &'static str>, opportunistic: bool) -
     true
 }
 fn skipped(f: &Frame, hint: &'static str) {
+    if f.bike.is_none() { return; }
     if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         live.skipped(f, hint);
     }
 }
 fn current(f: &Frame) -> bool {
+    if f.bike.is_none() { return deck::current(f); }
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref().is_some_and(|s| s.frame.is_some() && s.accepts(f, Instant::now()))
 }
@@ -703,6 +742,9 @@ pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str>
         .ok_or("Spawn this bike first.")?;
     let prior = session.fit.motor_sound;
     session.edit(what, step, Instant::now())?;
+    if !session.fit.trial || session.fit.stock {
+        nameplate::clear();
+    }
     if !session.fit.trial || session.fit.stock ||
         (prior == MotorMix::Solo && session.fit.motor_sound != prior) {
         motor::stop();
@@ -740,8 +782,10 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         if command == 1 {
             let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
             motor::stop();
+            nameplate::clear();
             *guard = Some(Session::new(bike, generation, model));
-            ACTIVE.store(true, Ordering::Release);
+            SOURCE.store(BIKE_VIEW, Ordering::Release);
+            deck::publish(None);
         }
         return 1;
     }
@@ -751,9 +795,13 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     };
     if command == 5 {
         motor::stop();
+        nameplate::clear();
         *guard = None;
-        ACTIVE.store(false, Ordering::Release);
+        SOURCE.store(UNBOUND, Ordering::Release);
         return 1;
+    }
+    if session.dismiss_ride(command) {
+        nameplate::clear();
     }
     let now = Instant::now();
     session.last_sample = None;
@@ -776,11 +824,20 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         let mix = if next.mounted { session.fit.motor_sound } else { MotorMix::Off };
         let sound = (bike, next.speed_mps, next.burnout);
         session.frame = Some(next);
+        if !bike_view() {
+            // Reclaim the render slot before considering any visibility
+            // result. The new bike frame still needs its own GPU readback.
+            SOURCE.store(BIKE_VIEW, Ordering::Release);
+            deck::publish(None);
+        }
         // Static geometry studies never suppress the original bike, even
         // while stationary. The manual fitting pass can compare either view.
         let accepting = draw::accepting();
         if session.asset.mode != Mode::Parked && accepting && session.status(now).drawing {
             session.confirmed = true;
+            if command == 3 && session.first_ride_draw(now) {
+                nameplate::announce(bike, session.fit.front_in, session.fit.rear_in, now);
+            }
             // Serialize the command with release, replacement and live edits.
             // The audio worker never locks LIVE.
             motor::drive(sound, mix);
@@ -800,6 +857,11 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     } else {
         if matches!(command, 2 | 3) { session.report_interruption(4, "invalid pose"); }
         session.invalidate();
+        if command == 4 {
+            // The parked bike remains bound, but has no pending pose or
+            // acknowledgment. Do not transfer either to the deck.
+            SOURCE.store(SUSPENDED, Ordering::Release);
+        }
     }
     motor::stop();
     1
@@ -807,3 +869,48 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn ride_title_needs_a_confirmed_replacement_and_rearms_only_after_dismount() {
+    let now = Instant::now();
+    let pose = Sample {
+        bike: [5., 10., 1.],
+        right: [1., 0., 0.], forward: [0., 1., 0.], up: [0., 0., 1.],
+        camera: [5., 5., 2.],
+        camera_right: [1., 0., 0.], camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],
+        fov_deg: 65., steer_rad: 0., travel_m: 0., speed_mps: 0.,
+    };
+    for bike in [Bike::Light, Bike::Ultra] {
+        let asset = Arc::new(pack::tests::fixture(bike, Mode::Manual));
+        let mut s = Session::new(bike, 9, asset);
+        let parked = s.update(pose, false, now).unwrap();
+        s.frame = Some(parked.clone());
+        s.acknowledge(&parked, now);
+        assert!(!s.first_ride_draw(now));
+        s.fit.trial = true;
+        let mounted = s.update(pose, true, now).unwrap();
+        s.frame = Some(mounted.clone());
+        s.acknowledge(&parked, now);
+        assert!(!s.first_ride_draw(now));
+        let mut wrong = mounted.clone();
+        wrong.generation += 1;
+        s.acknowledge(&wrong, now);
+        assert!(!s.first_ride_draw(now));
+        s.acknowledge(&mounted, now);
+        s.fit.stock = true;
+        assert!(!s.first_ride_draw(now));
+        s.fit.stock = false;
+        assert!(s.first_ride_draw(now));
+        assert!(!s.first_ride_draw(now));
+        assert!(s.dismiss_ride(4));
+        assert!(!s.first_ride_draw(now));
+        assert!(s.dismiss_ride(2));
+        let later = now + FRESH + Duration::from_millis(1);
+        assert!(!s.first_ride_draw(later));
+        s.invalidate();
+        let next = s.update(pose, true, later).unwrap();
+        s.frame = Some(next.clone());
+        s.acknowledge(&next, later);
+        assert!(s.first_ride_draw(later));
+    }
+}

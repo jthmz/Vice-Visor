@@ -85,6 +85,21 @@ void stabilizeControls(inout float3 p, inout float3 n) {
     n.y /= dy;
 }
 
+// A smaller frame can otherwise force its front guard through the
+// full-size tire. normalY is the dual of the turned, telescoping fork:
+// its length converts metres into local Y in the camera and shadow pass.
+// Ramp the correction from the crown to the underside of the blade.
+void clearFrontTire(inout float3 p, inout float3 n) {
+    bool light = jitterAndReverse.w < 0.0;
+    float tread = light ? .3113 : .3213;
+    float drop = light ? .5602695 : .62748;
+    float underside = light ? .118 : .139;
+    float lift = max(0.0, (tread + .013) * length(normalY.xyz) - (drop - underside));
+    float t = (p.z - .025) / .205;
+    p.y += lift * saturate(t);
+    if (t > 0.0 && t < 1.0) n.z -= (lift / .205) * n.y;
+}
+
 void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
     bool light = normalY.w > -1.5;
     float slope = light ? .1025908 : .0725577;
@@ -93,7 +108,7 @@ void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
         // any rider scale, so give its shell and brackets that same size.
         // Cancel the frame shear around the moving hub, without wheel spin.
         float scale = -normalY.w * (light ? 1.0 : .5);
-        float invStretch = (1.0 + normalX.w) / (light ? 1.220 : .854);
+        float invStretch = (1.0 + normalX.w) / (light ? 1.075 : .980);
         float2 hub = light ? float2(.3113, -.6275) : float2(.3273, -.690);
         float2 offset = (p.yz - hub) / scale;
         float shear = (1.0 - invStretch) * slope;
@@ -335,18 +350,27 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     }
     float part = normalZ.w > 4.5 ? normalZ.w - 4.0 : normalZ.w;
     float r = 0.0;
-    if (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0)) {
+    if (normalZ.w < 8.5 && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
         r = length(objectPos.yz);
         fitRim(objectPos, n, r);
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
-    if (normalZ.w > 0.5)
+    if (normalZ.w > 8.5) {
+        // FAN-E: satin alloy, matte traction pad, raised heels and narrow
+        // diffusers. Only the diffusers keep their colour at night.
+        bool pad = normalZ.w == 10.0;
+        bool lamp = normalZ.w == 12.0;
+        v.paint.zw = pad ? float2(.045,.29) : float2(.21,.49);
+        v.finish = pad ? float4(22.,0.,0.,.02) :
+            (lamp ? float4(70.,0.,.74,.44) : float4(51.,.46,0.,.19));
+    } else if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
     if (part == 1.0 && normalY.w < 0.0)
         fitRider(objectPos, n, v.paint.y == 4.0, joint);
     if (jitterAndReverse.w != 0.0) {
         fitBars(objectPos, n);
         stabilizeControls(objectPos, n);
+        if (joint == 4.0) clearFrontTire(objectPos, n);
     }
     if (normalZ.w > .5) v.toEye = surfaceEye(objectPos);
     float4 fitted = float4(objectPos, 1.0);

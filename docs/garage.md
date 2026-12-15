@@ -28,12 +28,12 @@ The **Class Guide** covers all 205 vehicle choices in 0.4.0 and the extra scoote
 
 These controls arrived in 0.4.0 and need a matching runner and plugin. **F10 → Vehicle → Inspect this ride** reads the vehicle in the driver's seat. Use it before and after visiting a mod shop. Select any row and press **Enter**, **A** or **Cross** to refresh the whole snapshot. **Esc**, **B** or **Circle** returns to Vehicle. Scanning makes no changes to the vehicle or your Garage.
 
-The first number to check is **Vice Visor power**. This is the engine-power setting the plugin requests. A **1×** car can still have a turbo, racing brakes and a shop transmission. **5×** can get you to the next gear sooner, but it doesn’t make a 100 mph car reach 500 mph. Tires can spin, and the gearbox can still run out of gears. **F9** gives your actual road speed in mph and km/h. The five-segment bars in F10 compare broad vehicle classes.
+The first number to check is **Vice Visor power**. It shows the selected acceleration tune. A **1×** car can still have a turbo, racing brakes and a shop transmission. **5×** can get you to the next gear sooner, but it doesn’t make a 100 mph car reach 500 mph. Tires can spin, and the gearbox can still run out of gears. **F9** gives your actual road speed in mph and km/h. The five-segment bars in F10 compare broad vehicle classes.
 
 | F10 → Vehicle → Acceleration | What to expect |
 | --- | --- |
-| Normal 1× | Clears the Vice Visor power boost. Fitted parts stay on. |
-| Sport 2× | More power throughout the rev range. |
+| Normal 1× | Clears the acceleration tune and ends FAN-E 72V. Fitted parts stay on. Bike CVT has its own Off choice. |
+| Sport 2× | Requests twice the usual engine power. Grip and gearing still limit road speed. |
 | Quick 5× | A stronger launch. Ease onto the gas if the wheels spin. |
 | Smooth 2–1× | Starts at 2×, then tapers back to 1× between 36 and 90 km/h. |
 | NOS Burst 5× | Normally 1×. Double-tap the accelerator and hold the second press for up to three seconds at 5×. |
@@ -52,15 +52,30 @@ The first number to check is **Vice Visor power**. This is the engine-power sett
 ## How to check your acceleration with F9
 
 1. Open a build in **F10** and check its settings before spawning. From 0.4.0, the three supermotos start at **Sport 2x** in **Movie bikes**. The older 0.3.1 menu grouped all 12 presets under **Movie cars** with **Quick 5x** and **Headlights → On**.
-2. Leave **After spawning a vehicle** on **Stay on foot** if you want a look first. Take the driver's seat when you're ready. Power applies when you drive, pauses when you get out and resumes if you get back into that same vehicle.
+2. Leave **After spawning a vehicle** on **Stay on foot** if you want a look first. Take the driver's seat when you're ready. Your **Acceleration** tune pauses when you get out and resumes when you drive that same vehicle again. Bike CVT and FAN-E 72V end on dismount.
 3. Press **F9** from hidden. You might see **67 mph / 108 km/h** beside **Power 5x**. The two speeds describe the same motion in different units. The multiplier shows which power setting is active. A parked car can show **0 mph** and **Power 5x** while you're at the wheel.
-4. To compare settings on one stretch of road, switch to **F10 → Vehicle → Acceleration → Normal 1x**. This cancels the boost on that ride. You can also choose **Sport 2x**.
+4. To compare settings on one stretch of road, switch to **F10 → Vehicle → Acceleration → Normal 1x**. If Bike CVT is active, choose **Bike CVT → Off / reset to 1x** first. Repeat the drive with **Sport 2x**.
 
 ![F9 compact driving view with a simulated 5x setting](f9-driving.png)
 
 *The renderer uses sample numbers here. Actual speed depends on your vehicle and driving conditions.*
 
 The plugin remembers power settings for up to 12 boosted vehicles at a time. A different car of the same model has its own setting. Switching characters, losing the active player or restarting clears the list. Your saved Garage builds keep their choices for the next spawn.
+
+## FAN-E scooter 72V
+
+**Experimental source build.** Use a matching runner and plugin. This option is for the standing **FAN-E**. The seated **Boomazoom** has its own [Aisle 5 boost](midnight.md#aisle-5--nos). No private model pack is required for the FAN-E.
+
+1. On foot, choose **F10 → Spawn → Vehicles → Bicycles & scooters → FAN-E**. Confirm placement and get on. Already riding one? **Vehicle → Inspect this ride** should show **FAN-E**.
+2. Open **F10 → Vehicle → FAN-E scooter / 72V** just below **Bike CVT**. Choose **On / 68 mph target** and confirm. **68 mph is the assist target.** The game decides how fast you actually go.
+3. Close F10 and stay still briefly on flat pavement in third person. Keep both wheels in view while the wider deck lines up with the road.
+4. Start rolling normally, then hold **RT / R2** at least three-quarters down or hold your mapped accelerator. Watch **F9**. **72V READY** means the assist is armed. **72V PULL** means it's asking for more speed. The mph and km/h readings show actual motion.
+
+Letting off the throttle, braking, steering into a turn or losing ground contact pauses the pull. A collision or skid also interrupts it. Straighten up and roll forward again to resume.
+
+**Your previous tune waits.** If you had Sport 2x, Max 10x or NOS Burst selected, 72V pauses it. Choose **Off / resume tune** to return to it. Getting off, switching vehicles or selecting a new acceleration tune ends 72V. Garage saves keep the underlying tune only.
+
+**Where’s the wider deck?** The runner needs two consistent ground readings and a clear camera view. Try stopping on level pavement again. The visual adds a **510 × 238 mm** rubber pad, heel rails and side strips over the original footboard. It **cannot hide the original deck** or move the rider’s feet. The stock deck may show through. The assist can still work if the extra geometry cannot draw.
 
 ## When a bike sounds stuck in gear
 
@@ -83,7 +98,7 @@ The bike can keep accelerating past 56 mph under its own power. Smooth leaves th
 1. Get on as the driver. Open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended**. You can also choose one **Acceleration** tune before or after switching CVT on. Try **Sport 2x** with the shorter range, then compare the same road with the longer range.
 2. Close the menu. Roll away normally and hold **RT / R2** at least three-quarters down on a straight stretch. Keyboard players can hold their normal accelerator.
 3. Watch **F9**. **CVT ARMED** means the option is on and waiting. **CVT PULL** means the plugin is asking for more speed. The mph readout shows what the game actually delivered. Let off the gas or brake to stop the pull. Jumps, burnouts and hard slides interrupt it too.
-4. Turn sharply and the assist backs off so the bike can follow the bars. Straighten up and accelerate to bring it back. Choose **Off / keep tune** to keep your latest power choice or **Off / reset to 1x** for normal power. Getting off ends CVT. Garage saves can store the underlying tune only.
+4. Turn sharply and the assist backs off so the bike can follow the bars. Straighten up and accelerate to bring it back. Choose **Off / keep tune** to keep your latest power choice or **Off / reset to 1x** to reset the acceleration setting. Confirmed Light Bee X and Ultra Bee trials still have their own rolling boost in stock gears. Getting off ends CVT. Garage saves can store the underlying tune only.
 
 Watch **Virtual drive** on F9. At **10.0:1** the virtual motor turns ten times for each turn of the wheel, giving a strong pull. As you gain speed, the number drops gradually toward **4.5:1** without a pause for shifts. Assist fades by **120 mph** or **150 mph**. A mounted [Ultra Bee trial](e-moto.md) extends these ranges to **135 mph** or **165 mph**. Your measured speed depends on the bike and road. Choosing **5x** after **2x** replaces the 2x tune and keeps CVT active. **Smooth** and **NOS Burst** each take one tune slot.
 

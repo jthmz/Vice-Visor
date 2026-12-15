@@ -6,6 +6,88 @@
 
 namespace visor {
 
+// Optional live-only FAN-E drive. The game supplies the launch, steering,
+// brakes and ground contact. A target only bounds added forward motion.
+class FanEDrive {
+    static constexpr float mph = .44704f, target = 68.f * mph;
+    ForwardMotion motion_{};
+    bool armed_ = false;
+    float pull_ = 0.f, requested_ = 0.f, peak_ = 0.f;
+    uint64_t turn_ = 0;
+    unsigned pushes_ = 0;
+    const char* state_ = "waiting for throttle";
+
+    void coast(const char* why) {
+        requested_ = pull_ = 0.f;
+        state_ = why;
+    }
+    void interrupt(const char* why) {
+        motion_ = {};
+        coast(why);
+    }
+public:
+    static constexpr uint64_t model = 0x8EA8FC103C513F9Aull; // FAN-E / eboost
+    bool armed() const { return armed_; }
+    void arm() { armed_ = true; }
+    uint32_t sample() const { return requested_ > 0.f ? 215u : 214u; }
+    void finish() {
+        if (!armed_) return;
+        char line[164]{};
+        std::snprintf(line, sizeof(line),
+            "Vice Visor / FAN-E 72V / ended / measured peak %.1f mph / %u requests / %s",
+            peak_ / mph, pushes_, state_);
+        logLine(line);
+        *this = FanEDrive{};
+    }
+
+    // Controls has revalidated this exact vehicle, its full model key and
+    // the driver's seat on the same script tick. No stored entity pointer.
+    void step(Ped player, Vehicle car, uint64_t now) {
+        const float gas = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u);
+        const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu);
+        const float hand = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u);
+        const float exit = PAD::GET_CONTROL_NORMAL(0, 0xFEFAB9B4u);
+        const float steer = std::abs(PAD::GET_CONTROL_NORMAL(0, 0xF1E2852Cu));
+        if (!(steer < .16f)) {
+            turn_ = now;
+            return interrupt("steering");
+        }
+        if (turn_) {
+            if (now < turn_) turn_ = now;
+            if (now - turn_ < 140) return interrupt("turn recovery");
+            turn_ = 0;
+        }
+        if (!(gas >= .75f && gas <= 1.f && brake >= 0.f && brake <= .05f &&
+              hand >= 0.f && hand <= .05f && exit >= 0.f && exit <= .05f) ||
+            (PED::IS_PED_RAGDOLL(player) & 0xff)) return interrupt("released or interrupted");
+        const float speed = ForwardMotion::speed(car);
+        uint32_t elapsed{};
+        if (const char* why = motion_.sample(player, car, now, speed, elapsed, true)) return coast(why);
+        if (speed > peak_) peak_ = speed;
+        if (motion_.lateral_acceleration() >= 2.5f) {
+            turn_ = now;
+            return interrupt("cornering");
+        }
+        if (speed < 1.5f || speed >= target) return coast("outside assist range");
+        const float dt = static_cast<float>(elapsed < 50 ? elapsed : 50) * .001f;
+        // Build power over 350 ms. Ease off near the end and while making
+        // small corrections. Never repay more than the measured road loss.
+        const float demand = .25f + 3.f * (gas - .75f);
+        const float straight = steer < .06f ? 1.f : (.16f - steer) * 10.f;
+        const float fade = target - speed < 1.f ? target - speed : 1.f;
+        pull_ += 16.f * dt;
+        if (pull_ > 5.6f * demand) pull_ = 5.6f * demand;
+        const float loss = requested_ > speed ? requested_ - speed : 0.f;
+        const float drag = loss < 3.f * dt ? loss : 3.f * dt;
+        const float next = speed + (pull_ * dt + drag * demand) * straight * fade;
+        if (!(next > speed && next <= target)) return coast("at target");
+        requested_ = next;
+        VEHICLE::SET_VEHICLE_FORWARD_SPEED(car, next, FALSE);
+        state_ = "assisting";
+        if (++pushes_ == 1) logLine("Vice Visor / FAN-E 72V / first forward assist");
+    }
+};
+
 // Aisle 5 only. The throttle must be pressed on every tick, including
 // recharge. Targets limit our additional acceleration, never road speed.
 class ScooterBoost {

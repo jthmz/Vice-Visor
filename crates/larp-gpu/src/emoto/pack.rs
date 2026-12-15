@@ -1,10 +1,12 @@
 //! Parser for the bounded VVBK0001 interchange in Vice-Visor-EMoto/rig-lab.
 //! No external references, scripts, URIs, importer DLLs or runtime model conversion.
 use super::{Asset, Bike, Mode, Part, Vertex, pose};
-use std::{fs::File, io::Read, path::Path, sync::Arc};
+use std::{fs::File, io::{ErrorKind, Read}, path::Path, sync::Arc};
 
 #[path = "ambient.rs"]
 mod ambient;
+#[path = "body.rs"]
+mod body;
 
 const VERTICES: usize = 65_535;
 const INDICES: usize = 144_000;
@@ -16,14 +18,21 @@ const IDENTITY: [f32; 16] = [
     1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
 ];
 
-fn read(file: &Path, limit: usize) -> Option<Vec<u8>> {
-    let reader = File::open(file).ok()?;
-    if !reader.metadata().ok()?.is_file() {
-        return None;
-    }
+enum ReadIssue { Missing, TooLarge, Unreadable }
+
+fn read(file: &Path, limit: usize) -> Result<Vec<u8>, ReadIssue> {
+    let reader = File::open(file).map_err(|err| match err.kind() {
+        ErrorKind::NotFound => ReadIssue::Missing,
+        _ => ReadIssue::Unreadable,
+    })?;
+    let meta = reader.metadata().map_err(|_| ReadIssue::Unreadable)?;
+    if !meta.is_file() { return Err(ReadIssue::Unreadable); }
+    if meta.len() > limit as u64 { return Err(ReadIssue::TooLarge); }
+    // Retain the bounded read in case the file grows after metadata().
     let mut data = Vec::new();
-    reader.take(limit as u64 + 1).read_to_end(&mut data).ok()?;
-    (data.len() <= limit).then_some(data)
+    reader.take(limit as u64 + 1).read_to_end(&mut data).map_err(|_| ReadIssue::Unreadable)?;
+    if data.len() > limit { return Err(ReadIssue::TooLarge); }
+    Ok(data)
 }
 
 pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
@@ -31,16 +40,29 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
         Bike::Light => "light-bee-x.vvbike",
         Bike::Ultra => "ultra-bee.vvbike",
     };
-    let data = read(&dir.join(name), CAP).ok_or("Missing or oversized model")?;
-    let hash = read(&dir.join(format!("{name}.sha256")), 70).ok_or("Missing checksum")?;
+    let data = read(&dir.join(name), CAP).map_err(|issue| match issue {
+        ReadIssue::Missing => "Model not installed",
+        ReadIssue::TooLarge => "Model too large",
+        ReadIssue::Unreadable => "Cannot read model",
+    })?;
+    let hash = read(&dir.join(format!("{name}.sha256")), 70).map_err(|issue| match issue {
+        ReadIssue::Missing => "Missing checksum",
+        ReadIssue::TooLarge => "Invalid checksum file",
+        ReadIssue::Unreadable => "Cannot read checksum",
+    })?;
+    let hash = std::str::from_utf8(&hash).map_err(|_| "Invalid checksum file")?.trim();
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid checksum file");
+    }
     let sum = crate::dlss::nr::sha256(data.as_slice()).ok_or("Checksum unavailable")?;
-    if !std::str::from_utf8(&hash).is_ok_and(|text| sum.eq_ignore_ascii_case(text.trim())) {
+    if !sum.eq_ignore_ascii_case(hash) {
         return Err("Checksum mismatch");
     }
     let mut asset = parse(&data, bike).ok_or("Invalid bike or fit")?;
     // Only validated, opaque data reaches the in-memory fit and shading passes.
     // Keep the decoder and the authenticated file byte-for-byte faithful.
     super::fitting::rider_contacts(&mut asset, bike);
+    body::fit(&mut asset, bike);
     ambient::bake(&mut asset, bike);
     Ok(Arc::new(asset))
 }

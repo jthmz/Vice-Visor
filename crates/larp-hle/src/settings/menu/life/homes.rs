@@ -167,6 +167,9 @@ impl Life {
         if at < HOMES.len() {
             return at;
         }
+        if self.starter_row(at) {
+            return 0;
+        }
         if self.cancel_row(at)
             && let Some(t) = &self.tour
         {
@@ -176,6 +179,9 @@ impl Life {
     }
 
     pub(super) fn sign(&self, at: usize, loc: Location) -> (&'static str, String) {
+        if self.starter_row(at) {
+            return starter::sign(loc);
+        }
         let p = self.player();
         let i = self.listing_slot(at);
         let owned = p.homes[i].is_some();
@@ -239,6 +245,7 @@ impl Life {
             }
             None | Some(Stage::Retry(_)) => {
                 self.guide = None;
+                self.starter = None;
                 self.tour = Some(Tour::start(slot, pos, indoor, Instant::now()));
             }
             // Return to the walk without resetting its progress or timer.
@@ -249,6 +256,15 @@ impl Life {
 
     pub(super) fn status(&self, at: usize, loc: Location) -> &'static str {
         let p = self.player();
+        if self.starter_row(at) {
+            return starter::hint(loc);
+        }
+        if at == 0 && self.starter.is_some() {
+            return starter::hint(loc);
+        }
+        if at == 0 && self.offers_starter() && loc.is_some() {
+            return "Need a door? Choose Starter address below for a free guide.";
+        }
         if self.cancel_row(at) {
             return "Select to end this tour. Your saved homes stay in place.";
         }
@@ -397,6 +413,9 @@ impl Life {
         if self.tour.is_some() {
             rows.push(Line("Cancel tour","No charge".into(),"clear",
             "Forget the temporary front door. Your money and every owned address stay the same.".into(), Pick::StopTour))
+        }
+        if self.offers_starter() {
+            rows.push(starter::row(loc, self.starter.is_some()));
         }
         rows
     }

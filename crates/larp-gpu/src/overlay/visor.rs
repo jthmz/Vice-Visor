@@ -24,6 +24,14 @@ use super::{Band, Look, Panel, Picture, Row, Span, Tone, blend, palette, size, t
 use canvas::{CENTER, Canvas, LEFT, RIGHT, WRAP};
 type Color = [u8; 3];
 
+pub(super) const RIDE_SIZE: (u32, u32) = (428, 116);
+
+pub(super) fn ride_plate(look: Look, plate: super::nameplate::Plate) -> Option<Picture> {
+    let mut c = Canvas::new(look, RIDE_SIZE.0, RIDE_SIZE.1)?;
+    emoto::ride(&mut c, plate);
+    Some(c.finish())
+}
+
 pub(super) fn render(panel: &Panel, look: Look) -> Option<Picture> {
     let menu = Menu::from_panel(panel);
     if menu.is_none() && !panel.rows.first().is_some_and(|r| r.band == Band::Head) {

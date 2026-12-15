@@ -6,6 +6,7 @@ use std::path::Path;
 mod creator;
 mod gigs;
 mod homes;
+mod starter;
 mod studio;
 mod walk;
 mod wardrobe;
@@ -573,6 +574,7 @@ pub(super) struct Life {
     undo_warning: Option<&'static str>,
     tour: Option<Tour>,
     guide: Option<walk::HomeGuide>,
+    starter: Option<starter::Guide>,
     letter: Option<usize>,
     old_name: String,
     custom_name: String,
@@ -740,6 +742,7 @@ impl Life {
         if matches!(a, Action::Profile(_) | Action::Deed(..) | Action::Home(_)) {
             self.tour = None;
             self.guide = None;
+            self.starter = None;
         }
         Ok(result)
     }
@@ -751,6 +754,7 @@ enum Pick {
     Do(Action),
     View(usize),
     GuideHome,
+    Starter,
     StopTour,
 }
 struct Line(&'static str, String, &'static str, String, Pick);
@@ -835,7 +839,9 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                 v.push(Line("Start shift",format!("+\u{24}{} / {meters} m",p.reward()),"work",format!("Start {how}. Close F10, travel {meters} m from here, then reopen Life and finish {how}. Keep energy above 24 and food above 17."),Do(Shift)));
             }
             v.extend([
-                Line("Homes",p.directions(p.current,loc),"browse",p.home_hint(loc),Go(Homes)),
+                Line("Homes",p.directions(p.current,loc),"browse",if l.offers_starter() {
+                    "Pick a price tier at a door you can enter, or try Starter address for a free compass guide. You can tour before you can afford a home.".into()
+                } else { p.home_hint(loc) },Go(Homes)),
                 Line("Sleep until morning",at_home.map_or("At home only",|i|HOMES[i].0).into(),"rest","Sleep at a home to start a new Life day with full energy and breakfast. The story clock stays the same.".into(),Do(Rest)),
                 Line("Grab a bite",if at_home.is_some(){"Home cooking / free"}else if p.waiting_at_home(loc){"Checking location"}else if p.cash>=25{"Takeout / $25"}else{"Free snack"}.into(),"eat","Get out on foot. Cook for free at any owned home or grab takeout elsewhere. A snack is free if cash is tight.".into(),Do(Eat)),
                 Line("Take a breather","+35 energy".into(),"free","Step out of the car and take a short break. A free way to recover even before your first home.".into(),Do(Break)),
@@ -941,6 +947,7 @@ fn jump(s: &mut State, page: PageLife, at: usize) {
     s.menu.life.cancel();
     if page != PageLife::Homes {
         s.menu.life.tour = None;
+        s.menu.life.starter = None;
     }
     s.menu.life.page = page;
     s.menu.cursor[LIFE] = at;
@@ -1067,6 +1074,7 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             Ok(()) if l.pending.is_none() => close_with(s, CONFIRM),
             Ok(()) => {}
         },
+        Pick::Starter => starter::select(s, loc),
         Pick::GuideHome => {
             if l.guide.take().is_some() {
                 s.menu.note = Some("Home guidance stopped. Address unchanged.".into());

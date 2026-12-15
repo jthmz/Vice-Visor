@@ -1,0 +1,334 @@
+//! An additive, rider-only FAN-E footboard. The stock wheels, stem, deck,
+//! rider and collision stay in the world. No private pack or bike-lab flag.
+use super::{Asset, FRESH, Frame, Mode, Part, SampleV2, Vertex, pose};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
+
+type Point = [f32; 3];
+type Color = [u8; 4];
+const CASE: Color = [66, 64, 91, 255];
+const RUBBER: Color = [33, 34, 40, 255];
+const TREAD: Color = [59, 60, 67, 255];
+const HEEL: Color = [94, 86, 136, 255];
+const STRIP: Color = [80, 230, 228, 255];
+const TAIL: Color = [255, 47, 72, 255];
+
+fn face(p: &mut Part, points: &[Point], rgba: Color) {
+    let sub = |a: Point, b: Point| -> Point { std::array::from_fn(|i| a[i] - b[i]) };
+    let [x, y, z] = sub(points[1], points[0]);
+    let [a, b, c] = sub(points[2], points[0]);
+    let n = [y * c - z * b, z * a - x * c, x * b - y * a];
+    let length = pose::dot(n, n).sqrt();
+    let normal = n.map(|t| t / length);
+    let base = p.vertices.len() as u16;
+    p.vertices.extend(points.iter().map(|&position| Vertex { position, normal, rgba }));
+    for i in 2..points.len() as u16 {
+        p.indices.extend([base, base + i - 1, base + i]);
+    }
+}
+
+// Local X is left, Y is up, Z is forward. Dimensions in millimetres.
+// Lift all four rings on the same incline to keep the bevel faces planar.
+fn slab(p: &mut Part, [cx, top, cz]: Point, [width, depth, length]: Point,
+        [corner, bevel, slope]: Point, color: Color) {
+    let ring = |height: f32, inset: f32| {
+        let x = width * 0.5 - inset;
+        let z = length * 0.5 - inset;
+        let c = corner - 0.5 * inset;
+        [
+            [-x, -z + c], [-x, z - c], [-x + c, z], [x - c, z],
+            [x, z - c], [x, -z + c], [x - c, -z], [-x + c, -z],
+        ].map(|[dx, dz]| [cx + dx, top + height - dz * slope, cz + dz].map(|v| v * 0.001))
+    };
+    let bottom = ring(-depth, bevel);
+    let low = ring(-depth + bevel, 0.);
+    let high = ring(-bevel, 0.);
+    let lid = ring(0., bevel);
+    let mut cap = bottom;
+    cap.reverse();
+    face(p, &cap, color);
+    for (from, to) in [(bottom, low), (low, high), (high, lid)] {
+        for i in 0..8 {
+            let j = (i + 1) % 8;
+            face(p, &[from[i], from[j], to[j], to[i]], color);
+        }
+    }
+    face(p, &lid, color);
+}
+
+// Each rib sinks into the mat. Separate the two tread fields with a narrow
+// water channel and angle the grooves back towards the sides.
+fn rib(p: &mut Part, side: f32, z: f32) {
+    let ring = |height: f32, half: f32| {
+        let mut points = [[7., -half], [7., half], [107., half], [107., -half]]
+            .map(|[x, dz]| [side * x, height, z + dz - 0.20 * x].map(|v| v * 0.001));
+        if side < 0. { points.reverse(); }
+        points
+    };
+    let bottom = ring(162., 8.);
+    let top = ring(167., 5.);
+    face(p, &top, TREAD);
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        face(p, &[bottom[i], bottom[j], top[j], top[i]], TREAD);
+    }
+}
+
+fn geometry() -> [Part; 4] {
+    let mut parts = std::array::from_fn(|_| Part { vertices: Vec::new(), indices: Vec::new() });
+    let [tray, pad, heels, lamps] = &mut parts;
+    // Sport scooter proportions: 510 x 238 mm of rubber over the alloy box.
+    // Stop before the steering head. The two raised heel rails straddle
+    // the moving rear wheel instead of painting across its fender.
+    slab(tray, [0., 154., -5.], [246., 54., 530.], [26., 8., 0.], CASE);
+    slab(pad, [0., 164., -5.], [238., 13., 510.], [23., 4., 0.], RUBBER);
+    let pitch = 33_f32.to_radians().tan();
+    for side in [-1., 1.] {
+        for i in 0..10 {
+            rib(pad, side, -181. + i as f32 * 44.);
+        }
+        let x = 88. * side;
+        let y = 155. + 75. * pitch;
+        slab(heels, [x, y, -315.], [56., 34., 150.], [10., 5., pitch], HEEL);
+        slab(pad, [x, y + 7., -315.], [46., 10., 140.], [8., 3., pitch], RUBBER);
+        // Recess both diffusers into solid faces. Keep a dark shoulder
+        // above and below the strip and a stop lamp visible in chase view.
+        slab(lamps, [122. * side, 137., -5.], [8., 11., 414.], [3., 1., 0.], STRIP);
+        slab(lamps, [x, y + 60. * pitch - 11., -375.], [40., 12., 34.],
+             [4., 2., pitch], TAIL);
+    }
+    parts
+}
+
+// All four passes use the same rigid pose. No axle fitting, road patch,
+// audio, model replacement or interaction with a rider's bike session.
+fn asset() -> Arc<Asset> {
+    static MESH: OnceLock<Arc<Asset>> = OnceLock::new();
+    Arc::clone(MESH.get_or_init(|| {
+        let fixed = pose::Part {
+            pivot: [0.; 3],
+            #[cfg(test)]
+            grounded_offset: [0.; 3],
+            radius: None,
+        };
+        Arc::new(Asset {
+            parts: geometry(),
+            rig: pose::Rig {
+                schema: 1,
+                parts: pose::Parts { frame: fixed, steering: fixed, front: fixed, rear: fixed },
+                steering_axis: [0., 1., 0.],
+            },
+            fit: pose::Placement {
+                origin: [0.; 3], right: [-1., 0., 0.], forward: [0., 0., 1.],
+                up: [0., 1., 0.], scale: 1.,
+            }.column_major(),
+            mode: Mode::Parked,
+        })
+    }))
+}
+
+fn transform(sample: &SampleV2) -> Option<[f32; 16]> {
+    let s = sample.pose;
+    let camera = pose::Placement {
+        origin: s.camera, right: s.camera_right, forward: s.camera_forward,
+        up: s.camera_up, scale: 1.,
+    };
+    let mut chassis = pose::Placement {
+        origin: s.bike, right: s.right, forward: s.forward, up: s.up, scale: 1.,
+    };
+    if !camera.valid() || !chassis.valid() || s.up[2] < 0.80
+        || !(5.0..=150.).contains(&s.fov_deg) || !(0.0..=220.).contains(&s.speed_mps)
+        || !(-1.0..=0.25).contains(&sample.floor_m)
+        || s.bike.into_iter().chain(s.camera).any(|x| x.abs() > 100_000.)
+    {
+        return None;
+    }
+    // The plugin supplies a per-ride datum measured on the road. Apply
+    // that offset along local up, never pin the mesh to a world height.
+    chassis.origin = chassis.point([0., sample.floor_m, 0.]);
+    Some(chassis.column_major())
+}
+
+struct Ride {
+    last: Option<Frame>,
+    generation: u32,
+    visible: bool,
+}
+
+impl Ride {
+    const fn new() -> Self { Self { last: None, generation: 0, visible: false } }
+
+    fn fresh(&self, now: Instant) -> Option<&Frame> {
+        self.last.as_ref().filter(|f| now.saturating_duration_since(f.taken) <= FRESH)
+    }
+
+    fn accepts(&self, frame: &Frame, now: Instant) -> bool {
+        frame.bike.is_none() && now.saturating_duration_since(frame.taken) <= FRESH
+            && self.fresh(now).is_some_and(|last| last.generation == frame.generation
+                && last.sequence >= frame.sequence && Arc::ptr_eq(&last.asset, &frame.asset))
+    }
+
+    fn update(&mut self, sample: SampleV2, matrix: [f32; 16], now: Instant) {
+        let sequence = match self.fresh(now) {
+            Some(previous) => previous.sequence + 1,
+            None => {
+                self.generation = self.generation.wrapping_add(1);
+                self.visible = false;
+                1
+            }
+        };
+        let s = sample.pose;
+        self.last = Some(Frame {
+            bike: None, generation: self.generation, sequence, taken: now,
+            asset: asset(), transforms: [matrix; 4],
+            sun: None, sun_strength: 0., contact: false, mounted: true,
+            front_in: 0, rear_in: 0, style: 0, burnout: false,
+            speed_mps: s.speed_mps, travel_m: 0.,
+            camera: s.camera, camera_right: s.camera_right,
+            camera_forward: s.camera_forward, camera_up: s.camera_up, fov_deg: s.fov_deg,
+        });
+    }
+}
+
+static RIDE: Mutex<Ride> = Mutex::new(Ride::new());
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The plugin verifies the exact tuned model, visibility and driver on
+/// every tick. Reject malformed samples immediately, including on remount.
+pub fn publish(sample: Option<SampleV2>) -> bool {
+    let next = sample.and_then(|s| transform(&s).map(|m| (s, m)));
+    let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, m)) = next
+        && !super::bike_view() && !super::draw::unavailable()
+    {
+        ride.update(s, m, Instant::now());
+        ACTIVE.store(true, Ordering::Release);
+        true
+    } else {
+        ride.last = None;
+        ACTIVE.store(false, Ordering::Release);
+        false
+    }
+}
+
+pub(super) fn active() -> bool { ACTIVE.load(Ordering::Acquire) }
+
+pub(super) fn frame() -> Option<Frame> {
+    if !active() { return None; }
+    let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(frame) = ride.fresh(Instant::now()) { return Some(frame.clone()); }
+    ride.last = None;
+    ACTIVE.store(false, Ordering::Release);
+    None
+}
+
+pub(super) fn current(f: &Frame) -> bool {
+    !super::bike_view()
+        && RIDE.lock().unwrap_or_else(|e| e.into_inner()).accepts(f, Instant::now())
+}
+
+pub(super) fn complete(f: &Frame, visible: bool, opportunistic: bool) -> bool {
+    if !visible { return true; }
+    let mut ride = if opportunistic {
+        let Ok(guard) = RIDE.try_lock() else { return false; };
+        guard
+    } else {
+        RIDE.lock().unwrap_or_else(|e| e.into_inner())
+    };
+    if !ride.visible && ride.accepts(f, Instant::now()) {
+        ride.visible = true;
+        drop(ride);
+        tracing::info!("FAN-E 72V deck visible samples confirmed");
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::emoto::{Bike, Sample};
+    use std::time::Duration;
+
+    fn rider() -> SampleV2 {
+        let mut v = SampleV2::from(Sample {
+            bike: [3., 4., 1.], right: [1., 0., 0.], forward: [0., 1., 0.], up: [0., 0., 1.],
+            camera: [3., 1., 2.], camera_right: [1., 0., 0.], camera_forward: [0., 1., 0.],
+            camera_up: [0., 0., 1.], fov_deg: 63., steer_rad: 0., travel_m: 0., speed_mps: 18.,
+        });
+        v.floor_m = -0.25;
+        v
+    }
+
+    #[test]
+    fn grip_and_tail_clear_the_road_and_rear_wheel() {
+        let parts = geometry();
+        assert!(parts.iter().map(|p| p.indices.len()).sum::<usize>() < 3000);
+        for part in &parts {
+            assert!(!part.vertices.is_empty() && !part.indices.is_empty());
+            assert!(part.indices.len().is_multiple_of(3));
+            for &i in &part.indices {
+                let v = part.vertices[i as usize];
+                assert!((pose::dot(v.normal, v.normal) - 1.).abs() < 0.0001);
+                let [x, y, z] = v.position;
+                assert!(x.abs() < 0.127 && (-0.393..=0.261).contains(&z));
+                assert!(y <= 0.260 && y * 0.80 - x.abs() * 0.60 > 0.010);
+                if z < -0.271 { assert!(x.abs() > 0.059); }
+            }
+        }
+        let [_, pad, _, lamps] = &parts;
+        for (axis, size) in [(0, 0.238), (2, 0.510)] {
+            let coords = pad.vertices.iter().filter(|v| v.rgba == RUBBER && v.position[1] < 0.165)
+                .map(|v| v.position[axis]);
+            let min = coords.clone().fold(f32::INFINITY, f32::min);
+            let max = coords.fold(f32::NEG_INFINITY, f32::max);
+            assert!((max - min - size).abs() < 0.0001);
+        }
+        for color in [TAIL, STRIP] {
+            assert!(lamps.vertices.iter().any(|v| v.rgba == color));
+        }
+    }
+
+    #[test]
+    fn floor_tracks_chassis_up_and_rejects_bad_input() {
+        let mut s = rider();
+        assert_eq!(&transform(&s).unwrap()[12..15], &[3., 4., 0.75]);
+        s.pose.right = [0.8, 0., 0.6];
+        s.pose.up = [-0.6, 0., 0.8];
+        let m = transform(&s).unwrap();
+        assert!((m[12] - 3.15).abs() < 0.0001 && (m[14] - 0.8).abs() < 0.0001);
+        s.pose.up = [0., 0., 1.];
+        assert!(transform(&s).is_none());
+        for height in [f32::NAN, -1.1, 0.26] {
+            let mut s = rider();
+            s.floor_m = height;
+            assert!(transform(&s).is_none());
+        }
+        let mut s = rider();
+        s.pose.camera[1] = f32::INFINITY;
+        assert!(transform(&s).is_none());
+    }
+
+    #[test]
+    fn only_live_deck_frames_can_be_acknowledged() {
+        let mut ride = Ride::new();
+        let s = rider();
+        let now = Instant::now();
+        let m = transform(&s).unwrap();
+        ride.update(s, m, now);
+        let f = ride.fresh(now).unwrap().clone();
+        assert!(f.bike.is_none() && !f.contact && f.transforms == [m; 4]);
+        ride.update(s, m, now);
+        assert!(ride.accepts(&f, now));
+        let mut donor = f.clone();
+        donor.bike = Some(Bike::Light);
+        assert!(!ride.accepts(&donor, now));
+        let stale = now + FRESH + Duration::from_millis(1);
+        assert!(ride.fresh(stale).is_none() && !ride.accepts(&f, stale));
+        ride.last = None;
+        assert!(!ride.accepts(&f, now));
+        ride.update(s, m, now);
+        assert!(!ride.accepts(&f, now));
+        assert!(Arc::ptr_eq(&f.asset, &ride.last.unwrap().asset));
+    }
+}

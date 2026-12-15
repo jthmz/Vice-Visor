@@ -38,6 +38,7 @@ Inspect inspect = nullptr;
 // passenger's speed or an on-foot movement override.
 using Drive = void (*)(float mps, uint32_t power, uint32_t god);
 Drive drive = nullptr;
+emoto::FanDeck::Send fan_deck = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
 life::Reporter life_report;
@@ -177,6 +178,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
 void story() {
     const bool supported = getHookVersion() == 0x000900 && getGameVersion() == 1794606036;
     visor::Controls controls;
+    emoto::FanDeck deck;
     visor::Vitals vitals;
     scene::Scenes scenes;
     ULONGLONG next_sample = 0, next_scene = 0;
@@ -196,7 +198,8 @@ void story() {
         travel_session.observe(p);
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
-        controls.tick(p, bikes.ultra_trial(p));
+        controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p));
+        deck.tick(fan_deck, controls.fan_ride(), GetTickCount64());
         vitals.tick(p);
         const auto now = GetTickCount64();
         new_car_checks.tick(p, now);
@@ -216,6 +219,10 @@ void story() {
                 (r.value == visor::Controls::live_cvt || r.value == visor::Controls::extended_cvt))
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Bike CVT armed / %u mph assist",
                               r.id, controls.assist_mph());
+            else if (r.op == 13 && result == 1 &&
+                     (r.value == visor::Controls::fan_on || r.value == visor::Controls::fan_off))
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / FAN-E 72V %s",
+                              r.id, r.value == visor::Controls::fan_on ? "armed / 68 mph assist" : "off");
             else if (r.op == 13 && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
@@ -251,6 +258,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
         inspect = reinterpret_cast<Inspect>(GetProcAddress(app, "ViceVisorInspectV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
+        fan_deck = reinterpret_cast<emoto::FanDeck::Send>(GetProcAddress(app, "ViceVisorFanDeckV1"));
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
         life_report.v1 = reinterpret_cast<life::V1>(GetProcAddress(app, "ViceVisorLifeV1"));
         life_report.v2 = reinterpret_cast<life::V2>(GetProcAddress(app, "ViceVisorLifeV2"));

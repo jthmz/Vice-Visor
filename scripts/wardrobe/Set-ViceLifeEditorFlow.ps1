@@ -198,7 +198,7 @@ Update-WardrobeAnchor '        su_prev_tick(v);' '        if (!outfit_card) su_p
 Update-WardrobeAnchor '    if (su_prev_press(r))' '    if (vv_outfit::press(r) || su_prev_press(r))'
 Update-WardrobeAnchor '        su_prev_back("the editor closed");
         g_pe.leave();' @'
-        vv_outfit::visit = {};
+        vv_outfit::end_visit();
         vv_fitting::close();
         su_prev_back("the editor closed");
         g_pe.leave();

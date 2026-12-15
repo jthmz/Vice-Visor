@@ -391,6 +391,7 @@ pub(super) struct Garage {
     view: View,
     edit: Option<Edit>,
     origin: Option<(View, usize)>,
+    fit_undo: Option<(larp_gpu::emoto::profile::Parked, larp_gpu::emoto::profile::Fit)>,
 }
 impl Garage {
     fn path(ini: &Path) -> std::path::PathBuf {
@@ -569,6 +570,9 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
         if let View::Electric(bike) = g.view {
             spans.push(span(127, "e-moto", Tone::Dim));
             spans.push(span(128, (bike as u32).to_string(), Tone::Dim));
+            if let Some(label) = electric::fit_action_label(g, bike) {
+                spans.push(span(129, label, Tone::Dim));
+            }
         }
         ride = g.preview(at);
         let dream = matches!(g.view, View::Dream);

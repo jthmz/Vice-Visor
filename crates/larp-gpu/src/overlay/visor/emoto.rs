@@ -41,19 +41,20 @@ fn rail(menu: &Menu<'_>) -> Option<(i32, i32)> {
     Some((y as i32, thumb as i32))
 }
 
-fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row]) {
+fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row], rims: (u8, u8)) {
     let ink = [17,15,38];
     let chrome = [224,244,252];
     let hub = if large { 281 } else { 293 };
     let y = if large { 49 } else { 53 };
     c.glow(264, 12, 142, 66, 70, 26, accent, 0.30);
-    for (x, label) in [(hub, "Rear rim"), (382, "Front rim")] {
+    for (x, label, preset) in [(hub, "Rear rim", rims.1), (382, "Front rim", rims.0)] {
         let row = rows.iter().find(|row| first(row) == label);
-        let radius = match row.map(|r| field(r,34)) {
-            Some("16 in") => 18,
-            Some("17 in") => 19,
-            Some("19 in") => 21,
-            Some("21 in") => 23,
+        let size = row.and_then(|r| field(r,34).strip_suffix(" in")?.parse::<u8>().ok()).unwrap_or(preset);
+        let radius = match size {
+            16 => 18,
+            17 => 19,
+            19 => 21,
+            21 => 23,
             _ if large => 23,
             _ => 20,
         };
@@ -87,6 +88,91 @@ fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row]) {
     c.rect(259,82,148,1,blend(ink,accent,0.47));
 }
 
+/// Show the same bike silhouette and rim proportions used by the garage.
+/// The two bikes have their own enamel and sunset colours.
+pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
+    let large = plate.bike == crate::emoto::Bike::Ultra;
+    let (accent, sunset) = if large {
+        ([255, 184, 85], [255, 80, 121])
+    } else {
+        ([91, 240, 221], [154, 114, 255])
+    };
+    let sky = [36, 28, 67];
+    let ink = [12, 13, 31];
+    let white = [247, 249, 255];
+    c.fill(0, 0, 428, 116, 0, sky, ink);
+    c.poly([(246,0), (428,0), (428,116), (209,116)], blend(sky, sunset, 0.10));
+    for (x, opacity) in [(238, 0.38), (232, 0.24), (226, 0.12)] {
+        c.stroke((x, 0), (x - 37, 115), 2, blend(sky, sunset, opacity));
+    }
+    // Striped half sun above a receding grid.
+    c.glow(303, 12, 62, 52, 25, 25, sunset, 0.25);
+    c.fill(302, 9, 64, 64, 32, blend(white, sunset, 0.30), sunset);
+    for i in 0..6 {
+        c.rect(300, 34 + 7 * i, 70, i / 2 + 1, sky);
+    }
+    for x in (259..417).step_by(13) {
+        c.stroke((x, 83), (x + (x - 335) / 2, 115), 1, blend(sky, accent, 0.18));
+    }
+    for y in [87, 93, 101, 112] {
+        c.rect(242, y, 186, 1, blend(sky, accent, 0.16));
+    }
+    badge(c, accent, large, &[], (plate.front, plate.rear));
+    c.rect(0, 0, 5, 116, accent);
+    c.poly([(28,11), (38,11), (31,19), (38,19), (23,33), (27,23), (21,23)], accent);
+    c.text("SURRON", 46, 9, 155, 24, 17, 800, accent, LEFT);
+    let title = plate.bike.label();
+    let mut size = 38;
+    while size > 24 && c.measure(title, size, 900) > 197 {
+        size -= 1;
+    }
+    c.text(title, 19, 30, 199, 47, size, 900, white, LEFT);
+    c.text("ELECTRIC DIVISION", 21, 78, 180, 24, 14, 700, [192, 193, 226], LEFT);
+    if plate.front != 0 && plate.rear != 0 {
+        let wheels = format!("{}\" F    /    {}\" R", plate.front, plate.rear);
+        c.tile(272, 86, 132, 23, 5, ink);
+        c.text(&wheels, 272, 86, 132, 23, 14, 700, accent, super::CENTER);
+    }
+    art::beam(c, 0, 113, 428, accent, sunset);
+}
+
+// Keep the original 13 controls and their scroll stops. This six-key
+// legend appears only beside a visible, parked, adjustable bike.
+fn fit_controls(c: &mut Canvas, s: Style, prompts: super::Prompts, action: &str, accent: Color) {
+    let p = s.p;
+    let keyboard = prompts == super::Prompts::Keyboard;
+    for (x, y, width, key, pad, label, ink) in [
+        (16, 570, 56, "Up/Dn", "", "Move", p.fg),
+        (16, 607, 56, "L/R", "", "Adjust", p.fg),
+        (145, 570, 46, "Enter", "A", "Select", p.fg),
+        (145, 607, 46, "Esc", "B", "Back", p.fg),
+        (262, 570, 35, "F", "Y", "Save my fit", accent),
+        (262, 607, 35, "V", "RT", action, accent),
+    ] {
+        let w = if keyboard { width } else { 35 };
+        if !keyboard && pad.is_empty() {
+            c.tile(x + 2, y + 9, 30, 12, 2, p.border_strong);
+            c.tile(x + 11, y, 12, 30, 2, p.border_strong);
+            if key == "Up/Dn" {
+                c.poly([(x+17,y+2), (x+13,y+8), (x+21,y+8)], p.fg);
+                c.poly([(x+17,y+28), (x+13,y+22), (x+21,y+22)], p.fg);
+            } else {
+                c.poly([(x+4,y+15), (x+10,y+11), (x+10,y+19)], p.fg);
+                c.poly([(x+30,y+15), (x+24,y+11), (x+24,y+19)], p.fg);
+            }
+        } else if let Some(color) = prompts.face(pad) {
+            prompts.badge(c, pad, color, x + 2, y);
+        } else {
+            let key = if keyboard { key } else { prompts.name(pad) };
+            art::cap(c, s, x, y, w, 27, p.surface_hover);
+            c.text(key, x, y, w, 27, 14, 700, p.fg, super::CENTER);
+        }
+        let room = if x == 262 { 110 } else { 60 };
+        let size = (12..=16).rev().find(|&n| c.measure(label,n,700) <= room).unwrap_or(12);
+        c.text(label, x + w + 6, y, room, 29, size, 700, ink, LEFT);
+    }
+}
+
 pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     let s = Style::new(menu);
     let p = s.p;
@@ -97,7 +183,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     c.text("E-MOTO   /   FITTING BAY",22,11,176,22,14,700,accent,LEFT);
     c.text(field(menu.intro,66),199,11,49,22,14,700,p.fg,RIGHT);
     c.text(first(menu.intro),20,32,230,46,32,900,p.fg,LEFT);
-    badge(c,accent,large,menu.rows);
+    badge(c,accent,large,menu.rows,(0,0));
     art::beam(c,0,88,428,accent,s.dusk);
     if let Some((top,height)) = rail(menu) {
         c.tile(419,102,3,316,1,p.border);
@@ -147,7 +233,12 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     creator::paragraph(c,&status,506,44,color);
     c.rect(16,561,396,1,p.border);
     let confirming = menu.rows.iter().any(|row| field(row,60)=="confirm");
-    fitting::controls(c,s,menu.prompts,Dock::Bike,confirming);
+    let action = field(menu.intro,129);
+    if !confirming && matches!(action, "Apply my fit" | "Undo fit") {
+        fit_controls(c,s,menu.prompts,action,accent);
+    } else {
+        fitting::controls(c,s,menu.prompts,Dock::Bike,confirming);
+    }
     c.ring(1,1,426,644,0,accent,s.dusk);
 }
 
@@ -191,6 +282,18 @@ mod tests {
             after.pixels[icon.clone()] != solo.pixels[icon]
         });
         assert!(changed, "The motor icon must distinguish Whine only from Strong");
+        panel.rows[1].spans.push(span(129,"Apply my fit"));
+        let fit = render(&panel,Look::menu(1)).unwrap();
+        assert_eq!(fit.pixels[..561*428], solo.pixels[..561*428]);
+        assert!(fit.pixels[570*428..] != solo.pixels[570*428..]);
+        panel.rows[1].spans.last_mut().unwrap().text = "Undo fit".into();
+        let undo = render(&panel,Look::menu(1)).unwrap();
+        assert!(fit.pixels[607*428..] != undo.pixels[607*428..]);
+        panel.rows[3].spans[2].text = "confirm".into();
+        let confirm = render(&panel,Look::menu(1)).unwrap();
+        panel.rows[1].spans.pop();
+        let clean = render(&panel,Look::menu(1)).unwrap();
+        assert!(confirm.pixels == clean.pixels, "No shortcuts during confirmation");
     }
 
     #[test]

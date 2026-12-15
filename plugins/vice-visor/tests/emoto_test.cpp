@@ -271,6 +271,62 @@ int GET_VEHICLE_NUMBER_OF_PASSENGERS(Vehicle v) { CHECK(v == ride); return lab.p
 
 #include "../emoto_session.hpp"
 
+void fan_deck_calibration() {
+    world = {};
+    lab = {};
+    emoto::FanDeck deck;
+    const auto receive = [](const emoto::SampleV2* pose, uint32_t bytes) -> uint32_t {
+        if (!pose) {
+            CHECK(!bytes);
+            ++lab.calls[0];
+            return 1;
+        }
+        CHECK(bytes == 124 && std::abs(pose->floor_m + .48f) < .001f);
+        CHECK(pose->pose.bike[2] == 5.f && pose->pose.fov_deg == 65.f);
+        CHECK(pose->pose.right[0] == 1.f && pose->pose.camera_forward[1] == 1.f);
+        ++lab.calls[1];
+        return 1;
+    };
+    deck.tick(nullptr, ride, 1);
+    deck.tick(receive, ride, 10); // moving too quickly for initial calibration
+    world.speed = 0.f;
+    world.air = 0x101;
+    deck.tick(receive, ride, 100);
+    CHECK(!world.ground_queries && !lab.calls[1]);
+    world.air = 0;
+    world.ground = 4.35f;
+    deck.tick(receive, ride, 200);
+    world.ground = 4.52f;
+    deck.tick(receive, ride, 330); // disagreement
+    deck.tick(receive, ride, 350); // rate limited
+    CHECK(world.ground_queries == 2 && !lab.calls[1]);
+    deck.tick(receive, ride, 460);
+    CHECK(lab.calls[1] == 1);
+    world.speed = 27.f;
+    deck.tick(receive, ride, 500);
+    CHECK(lab.calls[1] == 2 && world.ground_queries == 3);
+    lab.visible = false;
+    deck.tick(receive, ride, 550);
+    deck.tick(receive, ride, 600);
+    CHECK(lab.calls[0] == 1 && lab.calls[1] == 2);
+    lab.visible = true;
+    lab.script_only = true;
+    deck.tick(receive, ride, 650);
+    lab.focused = false;
+    deck.tick(receive, ride, 700);
+    CHECK(lab.calls[0] == 2 && lab.calls[1] == 3);
+    lab.focused = true;
+    deck.tick(receive, ride, 750);
+    deck.tick(receive, {}, 800);
+    deck.tick(receive, ride, 850); // a new ride must measure again
+    CHECK(lab.calls[0] == 3 && lab.calls[1] == 4 && !lab.hides && !lab.fades);
+    deck.tick(receive, {}, 900);
+    world.missing = 0x9CE61954D5D63565ull;
+    world.speed = 0.f;
+    deck.tick(receive, ride, 1000);
+    CHECK(world.ground_queries == 3 && lab.calls[1] == 4);
+}
+
 uint32_t publish(uint32_t command, uint32_t bike, uint32_t generation,
                  const emoto::Sample* s, uint32_t size) {
     CHECK(command < 6 && bike == lab.expected_bike && generation == 7);
@@ -655,21 +711,26 @@ void parked_to_riding() {
         step(session);
         CHECK(!lab.visible && lab.hides == 1);
         CHECK(!session.ultra_trial(player).valid());
+        CHECK(!session.light_trial(player).valid());
         lab.foot = false;
         lab.driver = player;
         lab.mounted = ride;
         step(session);
         CHECK(lab.visible && lab.restores == 1 && lab.alpha == 1 && lab.rider_visible);
         CHECK(session.ultra_trial(player) == (bike == 2 ? ride : Vehicle{}));
+        CHECK(session.light_trial(player) == (bike == 1 ? ride : Vehicle{}));
         CHECK(!session.ultra_trial(stranger).valid());
+        CHECK(!session.light_trial(stranger).valid());
         lab.focused = false;
         CHECK(!session.ultra_trial(player).valid());
+        CHECK(!session.light_trial(player).valid());
         lab.focused = true;
         lab.foot = true;
         lab.driver = lab.mounted = {};
         step(session);
         CHECK(!lab.visible && lab.hides == 2 && lab.resets == 1 && lab.alpha == lab.normal_alpha);
         CHECK(!session.ultra_trial(player).valid());
+        CHECK(!session.light_trial(player).valid());
         lab.foot = false;
         lab.driver = player;
         lab.mounted = ride;
@@ -677,6 +738,7 @@ void parked_to_riding() {
         CHECK(lab.visible && lab.fades == 2 && lab.alpha == 1);
         CHECK(session.apply(stock, player) == 1 && !session.active());
         CHECK(!session.ultra_trial(player).valid());
+        CHECK(!session.light_trial(player).valid());
         CHECK(lab.visible && lab.rider_visible && lab.resets == 2 && lab.alpha == lab.normal_alpha);
     }
 }
@@ -1373,6 +1435,7 @@ float corner(uint64_t model, float angle, float travel) {
 }
 
 int main() {
+    fan_deck_calibration();
     daylight_samples();
     identity();
     orientation();

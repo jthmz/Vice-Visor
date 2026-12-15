@@ -369,6 +369,10 @@ impl Life {
     // The menu is usually closed while the player walks. Never poll the
     // plugin, allocate, or even read the clock without an explicit request.
     pub(in crate::settings::menu) fn track_walk(&mut self) {
+        if self.starter.is_some() {
+            self.track_starter(Instant::now(), visor::life_observation);
+            return;
+        }
         if let Some(guide) = &mut self.guide {
             let now = Instant::now();
             if now >= guide.until {
@@ -401,6 +405,9 @@ impl Life {
 
     pub(in crate::settings::menu) fn walk_hint(&self) -> Option<&'static str> {
         use Stage::*;
+        if let Some(guide) = &self.starter {
+            return Some(guide.hint);
+        }
         if let Some(guide) = &self.guide {
             return Some(guide.hint);
         }

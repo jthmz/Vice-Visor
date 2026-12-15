@@ -201,6 +201,48 @@ void ready_and_keep() {
     CHECK(worn.outfit == 70 && !host.returns && host.saves == 1 && host.rolls == 1);
 }
 
+void keep_is_not_another_roll() {
+    for (int reason = 0; reason < 10; ++reason) {
+        auto v = reason % 2 ? start(PERSCHAR_JASON, 2) : start();
+        CHECK(vv_outfit::show(v));
+        g_now += 1;
+        CHECK(vv_outfit::show(v));
+        g_now += 1;
+        CHECK(vv_outfit::show(v) && v.enter == "Keep");
+        CHECK(vv_outfit::press(v.rows[2]) && vv_outfit::save_ready());
+        // The host builds a fresh "Surprise me" action for each input,
+        // even when the visible row still says Keep. Never fall through.
+        v = {};
+        v.sel = g_cc.sel;
+        CHECK(v.sel == 2 && vv_outfit::press(v.rows[2]));
+        g_now += 30;
+        CHECK(vv_outfit::show(v) && v.rows[2].text == "Outfit kept" && v.enter == "Kept");
+        CHECK(vv_outfit::press(v.rows[2]) && vv_outfit::save_ready());
+        CHECK(g_cc_note.find("roll again") != std::string::npos);
+        CHECK(host.saves == 1 && host.rolls == 1 && host.reads == 3 && !host.returns);
+        CHECK(!vv_outfit::active() && g_wd_changed_in_subj && worn.outfit == 70);
+
+        switch (reason) {
+            case 0: v.sel = g_cc.sel = 1; break;
+            case 1: vv_outfit::end_visit(); break; // close and reopen on the same row
+            case 2: ++g_wd_gen; g_cc_note = "Undone"; break;
+            case 3: ++g_load_over_gen; break;
+            case 4: g_who_played = PERSCHAR_JASON; break;
+            case 5: g_wear_cross = true; break;
+            case 6: ++g_wd_sel[3]; break;
+            case 7: g_cc.page = P_WD - 2; break;
+            case 8: v.rows.pop_back(); break;
+            case 9: CHECK(!vv_outfit::press(v.rows[0])); break; // another category
+        }
+        CHECK(!vv_outfit::show(v));
+        CHECK(g_cc_note == (reason == 2 ? "Undone" : ""));
+        v = {};
+        v.sel = g_cc.sel = 2;
+        CHECK(!vv_outfit::press(v.rows[2])); // ordinary action is available again
+        CHECK(host.saves == 1 && !host.returns);
+    }
+}
+
 void cancellation_and_timeout() {
     for (int reason = 0; reason < 6; ++reason) {
         auto v = start();
@@ -355,6 +397,7 @@ void ownership_and_style() {
 
 int main() {
     ready_and_keep();
+    keep_is_not_another_roll();
     cancellation_and_timeout();
     ownership_and_style();
     missing_pieces_and_changed_fits();

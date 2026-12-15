@@ -183,7 +183,8 @@ pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
     let eye_m = ground.as_ref().map(|g| {
         [0,1,2].map(|j| (input.view.to_world[3][j]-f64::from(g.middle[12+j])) as f32)
     });
-    tracing::info!(bike=?pose.bike, mode, ?meter, ?eye_m, sun=?pose.sun, direct=pose.sun_strength,
+    let Some(bike) = pose.bike else { return; };
+    tracing::info!(?bike, mode, ?meter, ?eye_m, sun=?pose.sun, direct=pose.sun_strength,
         grade=?ground.as_ref().map(|g| g.grade), ?incidence,
         effective=cast.map_or(0., |c| c.lighting[1][3]), map=?cast.map(|c| c.lighting[2]),
         rect=?cast.map(|c| c.receiver[4]), render=?input.render, output=?frame.surface.size,

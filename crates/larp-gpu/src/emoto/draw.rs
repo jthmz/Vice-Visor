@@ -426,8 +426,13 @@ impl Mesh {
         }, D3D12_RESOURCE_STATE_COPY_DEST, Pool::Geometry)?;
         let mut upload = asset.parts.each_ref().map(|part| part.vertices.iter().map(|&source|
             DrawVertex { source, travel: 0. }).collect::<Vec<_>>());
-        if frame.front_in != 0 && frame.rear_in != 0 {
-            rear_joints(&mut upload[0], &asset.parts[0].indices, frame.bike);
+        if let Some(bike) = frame.bike && frame.front_in != 0 && frame.rear_in != 0 {
+            rear_joints(&mut upload[0], &asset.parts[0].indices, bike);
+            // Reuse TRAVEL on the steering assembly. A value of four
+            // marks the blade, including its stripes, on both draw paths.
+            for v in &mut upload[1] {
+                if super::fitting::front_blade(bike, &v.source) { v.travel = 4.; }
+            }
         }
         let (staging, mapped) = host.upload_buffer(Pool::Upload, total).ok_or_else(windows::core::Error::empty)?;
         // SAFETY: the exact byte spans of the validated slices above occupy
@@ -525,9 +530,8 @@ fn crown_ratio(m: &[f32; 16]) -> f32 {
 }
 
 // fitting::place keeps the hub and crown aligned through rear suspension
-// travel. Remove that changing scale from the controls and powertrain.
-// The two reference stretches retain the observed stationary saddle-to-peg
-// distances at -102 mm (Light) and +80 mm (Ultra, before the 92% fit).
+// travel. Retain the chassis proportions through that travel. The rider
+// contact planes are already fitted in fitting::shoe_datum.
 fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
     let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
     let ratio = axis(0) / axis(4);
@@ -535,13 +539,21 @@ fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
     // Preserve rider scale for the unscaled wheel-mounted hugger. In
     // the 80..120% fit range the two negative bands never overlap.
     let scale = axis(0).clamp(0.80, 1.20);
+    let change = super::fitting::chassis_ratio(bike) * ratio - 1.;
     match bike {
-        super::Bike::Light => [(1.220 * ratio - 1.).clamp(-0.25, 0.81), -scale],
-        super::Bike::Ultra => [(0.854 * ratio - 1.).clamp(-0.38, 0.19), -2. * scale],
+        super::Bike::Light => [change.clamp(-0.34, 0.60), -scale],
+        super::Bike::Ultra => [change.clamp(-0.29, 0.36), -2. * scale],
     }
 }
 
 fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
+    let Some(bike) = frame.bike else {
+        // Case, grip, inclined heel rests and lamps. No wheel or rider fit.
+        for (i, c) in parts.iter_mut().enumerate() {
+            c[6][3] = 9. + i as f32;
+        }
+        return;
+    };
     // Session gates these choices on the two supported manual rigs. The
     // four spare W lanes preserve the existing 40-word part constants.
     if frame.front_in != 0 && frame.rear_in != 0 {
@@ -549,13 +561,13 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         for (i, c) in parts.iter_mut().enumerate() {
             c[6][3] = first + i as f32; // body, steering, front, rear
         }
-        let [compensation, profile] = rider_fit(frame.bike, &frame.transforms[0]);
+        let [compensation, profile] = rider_fit(bike, &frame.transforms[0]);
         parts[0][4][3] = compensation;
         parts[0][5][3] = profile;
         // Preserve the measured stationary hand targets in rigid steering
         // space. The wheel-only taper lane is free on this draw.
         parts[1][5][3] = crown_ratio(&frame.transforms[1]);
-        parts[1][9][3] = match frame.bike {
+        parts[1][9][3] = match bike {
             super::Bike::Light => -0.028,
             // In the front and low side checks the open throttle hand sat
             // about 30 mm above the 45 mm lift at the 92% rider scale.
@@ -1400,8 +1412,8 @@ mod tests {
         // Signed distances to the fitted seat-to-crown line. The shader's
         // swingarm weight is zero at both footrests and one at the axle.
         for (bike, reference, hub, peg, min_travel, profile) in [
-            (Bike::Light, 1.220_f32, -0.4638449, -0.467, -0.28, -1.),
-            (Bike::Ultra, 0.854, -0.5443214, -0.482, -0.20, -2.),
+            (Bike::Light, 1.075_f32, -0.4638449, -0.467, -0.28, -1.),
+            (Bike::Ultra, 0.980, -0.5443214, -0.482, -0.20, -2.),
         ] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for i in 0..=100 {
@@ -1457,13 +1469,13 @@ mod tests {
             assert_eq!(c[6][3], (i + 1) as f32);
             assert_eq!(c[9][3], if i == 1 { 0.078 } else { 0. });
             assert_eq!(c[5][3] > 0., i >= 1);
-            assert!((c[4][3] - [-0.146, 0., 0.0254, -0.0381][i]).abs() < 1e-6);
+            assert!((c[4][3] - [-0.020, 0., 0.0254, -0.0381][i]).abs() < 1e-6);
             for (row, values) in c.iter().enumerate() {
                 assert_eq!(&values[..3], &[0.; 3]);
                 if !matches!(row, 4 | 5 | 6 | 9) { assert_eq!(values[3], 0.); }
             }
         }
-        frame.bike = Bike::Light;
+        frame.bike = Some(Bike::Light);
         frame.style = 0;
         frame.front_in = 19;
         frame.rear_in = 17;
@@ -1471,13 +1483,18 @@ mod tests {
         // Factory paint uses the matched rig's own material response.
         for (i, c) in expected.iter_mut().enumerate() { c[6][3] = 5. + i as f32; }
         // The front keeps its original bead. Only the rear profile changes.
-        expected[0][4][3] = 1.220 - 1.;
+        expected[0][4][3] = 1.075 - 1.;
         expected[0][5][3] = -1.;
         expected[1][5][3] = 1.;
         expected[1][9][3] = -0.028;
         expected[3][4][3] = -2. * 0.0127;
         expected[3][5][3] = 0.285;
         assert_eq!(encode(&frame), expected);
+        // The additive footboard never inherits a rim or grip adjustment.
+        frame.bike = None;
+        let mut deck = [[[0.; 4]; 10]; 4];
+        for (i, c) in deck.iter_mut().enumerate() { c[6][3] = 9. + i as f32; }
+        assert_eq!(encode(&frame), deck);
     }
 
     #[test]

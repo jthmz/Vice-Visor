@@ -13,6 +13,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas, s: Style) {
             .map(|a| a.text.as_str())
     };
     let (title, stage) = match field(128) {
+        Some("starter") => ("Starter address", 0),
         Some("outside") => ("Start outside", 1),
         Some("marked") => ("Door marked", 2),
         Some("inside") => ("Start inside", 1),

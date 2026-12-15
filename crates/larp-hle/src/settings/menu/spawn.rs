@@ -242,6 +242,10 @@ const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
 const BIKE_CVT: u32 = 700;
+const FAN_E: u32 = 701;
+const FAN_HELP: &str = "Ride the standing FAN-E from Spawn > Vehicles > Bicycles & scooters. Switch on 72V for a 68 mph assist target. F9 shows actual speed.";
+const FAN_ON: &str = "Pause on flat ground for the wide deck. Roll straight at 75% throttle or more. Turning, braking or jumping pauses the pull.";
+const FAN_OFF: &str = "Turn off 72V and resume your previous power tune. Dismounting or choosing another acceleration tune also ends 72V.";
 const CVT_HELP: &str = "Stack CVT with any one power tune. Ultra Bee adds 15 mph to both assist ranges. F9 shows the combination. Getting off ends CVT.";
 const CVT_ON: &str = "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph on the Light Bee and 135 mph on the Ultra Bee.";
 const CVT_LONG: &str = "Keeps your tune and gearbox. Assist fades by 150 mph on the Light Bee and 165 mph on the Ultra Bee. Actual speed depends on your ride.";
@@ -541,6 +545,12 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                         help: CVT_HELP,
                         action: Action::Option(BIKE_CVT, &["On / 120 or 135", "Extended / 150 or 165", "Off / reset to 1x", "Off / keep tune"]),
                     });
+                    list.push(Item {
+                        name: "FAN-E scooter / 72V",
+                        value: if overlay::perf::fan_e_enabled() { "On / 68 mph target" } else { "This ride only" }.into(),
+                        help: FAN_HELP,
+                        action: Action::Option(FAN_E, &["On / 68 mph target", "Off / resume tune"]),
+                    });
                 }
             }
             list.push(choice(
@@ -734,6 +744,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     continue;
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
+                    1 if m.code == "eboost" => "Standing electric scooter. Spawn it here, get on and choose Vehicle > FAN-E scooter / 72V for an optional 68 mph target.",
                     1=>"Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite.",
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
                     _=>"{select} reviews placement. Press again to spawn. {pin} toggles a favorite."
@@ -832,6 +843,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 return;
             }
             let sent = match op {
+                FAN_E => visor::submit(13, if i == 0 { visor::FAN_ON } else { visor::FAN_OFF }, 0, values[i]),
                 BIKE_CVT => {
                     let tune = match i {
                         0 => visor::BIKE_CVT_TUNE,
@@ -960,6 +972,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         Action::Option(op, _) => {
             b.choice = Some(match op {
+                FAN_E => usize::from(overlay::perf::fan_e_enabled()),
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
                 SCENE.. => 0,
                 PLACE.. => b.placement[(op - PLACE) as usize],
@@ -1062,6 +1075,8 @@ pub(super) fn show(s: &State) {
         live_power_help(13, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {
         live_power_help(22, i, overlay::perf::bike_cvt_enabled())
+    } else if let (Some(Item { action: Action::Option(FAN_E, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        if i == 0 { FAN_ON } else { FAN_OFF }.into()
     } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
         match i {
             0 => CVT_ON,

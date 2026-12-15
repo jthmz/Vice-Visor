@@ -20,15 +20,10 @@ struct Session {
     }
     bool active() const { return generation_ != 0; }
 
-    // A parked preview, the stock comparison and a suspended renderer do
-    // not authorize the Ultra curve. Only a confirmed mounted frame fades
-    // the chassis. Controls revalidates the exact handle, seat and model
-    // on the current tick before applying any power.
-    Vehicle ultra_trial(Ped player) const {
-        if (!active() || bike_ != 2 || player != owner_ || !faded_ ||
-            ending_ || suspended_ || restore_attempts_ || !focused()) return {};
-        return car_;
-    }
+    // Only a confirmed mounted frame fades the chassis. Controls checks
+    // the exact handle, seat and donor again before applying either curve.
+    Vehicle light_trial(Ped player) const { return mounted_trial(player, 1); }
+    Vehicle ultra_trial(Ped player) const { return mounted_trial(player, 2); }
 
     int apply(const Request& r, Ped p) {
         if (!r.id || r.reserved) return 5;
@@ -210,6 +205,12 @@ struct Session {
     }
 
 private:
+    Vehicle mounted_trial(Ped player, uint32_t id) const {
+        if (!active() || bike_ != id || player != owner_ || !faded_ ||
+            ending_ || suspended_ || restore_attempts_ || !focused()) return {};
+        return car_;
+    }
+
     // The caller confirmed this spawn generation, never a nearby model.
     // The standard spawn is 5 m ahead. Stay within one parking space and
     // reject a bike on another level, in motion, airborne or occupied.
@@ -711,6 +712,95 @@ private:
         moving_contact_ = moving;
         lighting_ = lighting;
         return true;
+    }
+};
+// Optional additive FAN-E deck. No replacement session, private pack,
+// hide/fade, game reference or modification of the original scooter.
+class FanDeck {
+    Vehicle ride_{};
+    bool capable_ = false, sent_ = false, measured_ = false, prior_ = false;
+    float floor_ = 0.f;
+    uint64_t next_ = 0;
+
+    bool calibrate(Vehicle car, const detail::Pose& p, float speed, uint64_t now) {
+        using namespace detail;
+        // Measure the local floor twice before drawing. Keep it for this
+        // exact chassis, including while moving. Never guess its origin.
+        if (speed > 4.f || p.up.z < .99f || std::abs(p.forward.z) > .07f ||
+            (ENTITY::IS_ENTITY_IN_AIR(car) & 0xff) || (ENTITY::IS_ENTITY_IN_WATER(car) & 0xff) ||
+            !(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car) & 0xff) ||
+            INTERIOR::GET_INTERIOR_FROM_ENTITY(car) != 0) {
+            prior_ = false;
+            return false;
+        }
+        if (now < next_) return false;
+        next_ = now + 125;
+        alignas(16) float h[4]{}, normal[4]{};
+        const auto hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+            p.pos, reinterpret_cast<Any>(h), reinterpret_cast<Any>(normal));
+        const Vector3 n{normal[0], normal[1], normal[2]};
+        const float projection = dot(n, p.up);
+        const bool previous = prior_;
+        prior_ = false;
+        if (!(hit & 0xff) || !finite(n) || std::abs(dot(n, n) - 1.f) > .01f ||
+            n.z < .99f || projection < .98f) return false;
+        const float floor = (h[0] - p.pos.z) * n.z / projection;
+        if (!(floor >= -1.f && floor <= .25f)) return false;
+        const bool stable = previous && std::abs(floor - floor_) <= .015f;
+        floor_ = stable ? .5f * (floor_ + floor) : floor;
+        prior_ = true;
+        if (!stable) return false;
+        char msg[100]{};
+        std::snprintf(msg, sizeof(msg), "Vice Visor / FAN-E deck / measured local floor %.3f m", floor_);
+        logLine(msg);
+        measured_ = true;
+        return true;
+    }
+
+    bool sample(Vehicle car, uint64_t now, SampleV2& out) {
+        using namespace detail;
+        DWORD process = 0;
+        const auto window = GetForegroundWindow();
+        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId() ||
+            !(MISC::GET_FRAME_TIME() > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
+            !(CAM::IS_SCREEN_FADED_IN() & 0xff) || (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff) ||
+            (ENTITY::IS_ENTITY_DEAD(car) & 0xff) || (ENTITY::IS_ENTITY_OCCLUDED(car) & 0xff) ||
+            (!(ENTITY::IS_ENTITY_VISIBLE(car) & 0xff) &&
+             !(ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(car) & 0xff))) return false;
+        Pose p, view;
+        auto& s = out.pose;
+        if (!chassis(car, p) || !camera(p.pos, view, s.fov_deg)) return false;
+        s.speed_mps = ENTITY::GET_ENTITY_SPEED(car);
+        if (!(s.speed_mps >= 0.f && s.speed_mps <= 220.f)) return false;
+        if (!measured_ && !calibrate(car, p, s.speed_mps, now)) return false;
+        store(s.bike, p.pos); store(s.right, p.right); store(s.forward, p.forward); store(s.up, p.up);
+        store(s.camera, view.pos); store(s.camera_right, view.right);
+        store(s.camera_forward, view.forward); store(s.camera_up, view.up);
+        out.floor_m = floor_;
+        return true;
+    }
+
+public:
+    using Send = uint32_t (*)(const SampleV2*, uint32_t);
+    void tick(Send send, Vehicle car, uint64_t now) {
+        if (!send) return;
+        if (ride_ != car) {
+            if (sent_) send(nullptr, 0);
+            *this = FanDeck{};
+            ride_ = car;
+            capable_ = car.valid() && detail::supported() &&
+                nativeExists(0x7B9BA9DBEBFE7717ull) && nativeExists(0x805BFB3500369134ull) &&
+                nativeExists(0x1880CDE50DEC38DBull) && nativeExists(0xA89B909E4BE89767ull) &&
+                nativeExists(0x9CE61954D5D63565ull);
+        }
+        if (!capable_) return;
+        SampleV2 pose{};
+        if (sample(car, now, pose)) {
+            sent_ = send(&pose, sizeof(pose)) == 1;
+        } else if (sent_) {
+            send(nullptr, 0);
+            sent_ = false;
+        }
     }
 };
 } // namespace emoto

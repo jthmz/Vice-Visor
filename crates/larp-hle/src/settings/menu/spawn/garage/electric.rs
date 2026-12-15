@@ -2,6 +2,7 @@
 //! spawns never request a replacement, including ordinary Sanchez/Manchez.
 use super::*;
 use larp_gpu::emoto::{self, Adjustment, Bike, Mode, MotorMix, Status};
+mod preset;
 
 const BIKES: [Bike; 2] = [Bike::Light, Bike::Ultra];
 const ROWS: usize = 13;
@@ -24,6 +25,8 @@ pub(super) fn choice(at: usize) -> Option<Bike> {
 }
 
 pub(super) fn donor(bike: Bike) -> Option<Build> {
+    // Don't sell the donor's performance card as an installed replacement.
+    if emoto::enabled() && emoto::mode(bike).is_err() { return None; }
     Build::checked(bike.model(), 0)
 }
 
@@ -42,13 +45,66 @@ fn mode_text(mode: Result<Mode, &'static str>) -> &'static str {
 
 pub(super) fn list(rows: &mut Vec<RowSpec>) {
     for bike in BIKES {
-        rows.push((format!("Surron / {}", bike.label()), mode_text(emoto::mode(bike)).into(), "lab"));
+        let mode = emoto::mode(bike);
+        rows.push((format!("Surron / {}", bike.label()), mode_text(mode).into(),
+            if mode.is_ok() { "lab" } else { "help" }));
     }
 }
 
 pub(super) fn description(at: usize) -> String {
     let Some(bike) = choice(at) else { return String::new() };
+    if let Err(why) = emoto::mode(bike) {
+        return format!("{why}. {{select}} shows the files for this copy. {}", setup_help(why));
+    }
     format!("Fit the {} to your rider. Choose rims, paint and motor sound. The {} supplies handling and suspension.", bike.label(), name(bike))
+}
+
+fn setup_help(why: &str) -> &'static str {
+    match why {
+        "Model not installed" =>
+            "Put both private files in the e-moto folder beside this copy of vodka.exe. Restart the game.",
+        "Model too large" =>
+            "Use a smaller VVBK bike pack and its matching checksum. A ZIP or GLB cannot be used directly.",
+        "Missing checksum" | "Invalid checksum file" =>
+            "Restore the matching .sha256 file from the same private pack. Keep its full filename.",
+        "Checksum mismatch" =>
+            "The two files don't match. Replace both from the same trusted pack before restarting.",
+        "Checksum unavailable" =>
+            "This copy couldn't calculate SHA-256. Restart the game. If it persists, check the runner.",
+        "Cannot read model" | "Cannot read checksum" =>
+            "Check that both files can be opened and neither is a folder. Close the game before replacing them.",
+        _ => "Use a compatible private pack for this exact bike. Restart the game after replacing both files.",
+    }
+}
+
+// Keep all eight rows of the narrow dock. Never advertise fitting controls
+// or an available spawn when the runner rejected this pack at startup.
+fn setup_rows(bike: Bike, why: &'static str, other: Option<Bike>) -> [RowSpec; WINDOW] {
+    let file = match bike { Bike::Light => "light-bee-x.vvbike", Bike::Ultra => "ultra-bee.vvbike" };
+    [
+        ("Private model".into(), why.into(), "help"),
+        ("Folder".into(), "e-moto".into(), "help"),
+        ("Beside".into(), "vodka.exe".into(), "help"),
+        ("Model file".into(), file.into(), "help"),
+        ("Checksum".into(), format!("{file}.sha256"), "help"),
+        ("After setup".into(), "Restart game".into(), "help"),
+        ("Movie bikes".into(), "Back to list".into(), "help"),
+        if let Some(active) = other {
+            ("Restore original".into(), active.label().into(), "restore")
+        } else {
+            ("Stock bike".into(), name(bike).into(), "help")
+        },
+    ]
+}
+
+fn setup_action(s: &mut State, a: u32, bike: Bike) {
+    if a & BACK == 0 && a & CONFIRM != 0 && s.menu.cursor[GARAGE] == WINDOW - 1 && other_active(bike).is_some() {
+        s.menu.note = visor::submit(54, 0, 0, "Restore original bike").err().map(String::from);
+    } else if a & (BACK | CONFIRM) != 0 {
+        enter(s, View::MovieBikes, MOVIE_BIKES.len() + bike as usize - 1);
+    } else if a & (LEFT | RIGHT) == 0 {
+        navigate(s, a, WINDOW);
+    }
 }
 
 fn fit_control(row: usize) -> Option<Adjustment> {
@@ -93,7 +149,45 @@ fn other_active(bike: Bike) -> Option<Bike> {
     BIKES.into_iter().find(|&other| other != bike && emoto::status(other).is_some())
 }
 
+pub(super) fn fit_action_label(g: &Garage, bike: Bike) -> Option<&'static str> {
+    if g.edit.is_some() { return None; }
+    let current = emoto::profile::capture(bike).ok()?;
+    Some(if g.fit_undo.is_some_and(|(after, _)| after == current) {
+        "Undo fit"
+    } else {
+        "Apply my fit"
+    })
+}
+
+fn fit_action(s: &mut State, bike: Bike, key: u32) -> Result<&'static str, &'static str> {
+    let before = emoto::profile::capture(bike)?;
+    let g = &mut s.menu.spawn.garage;
+    if key == PIN {
+        preset::save_fit(&s.path, before.fit)?;
+        g.fit_undo = None;
+        return Ok("Fit saved for this bike. Sound stays separate.");
+    }
+    // Undo is available only on this spawn while the recalled fit is
+    // untouched. Revalidate again after any disk access before applying.
+    if let Some((after, prior)) = g.fit_undo && after == before {
+        emoto::profile::apply(before, prior)?;
+        g.fit_undo = None;
+        return Ok("Previous fit restored. Your saved fit is unchanged.");
+    }
+    let target = preset::load_fit(&s.path, bike)?;
+    let after = emoto::profile::apply(before, target)?;
+    g.fit_undo = Some((after, before.fit));
+    Ok("Fit applied. Check your seat and wheels before riding.")
+}
+
 pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
+    match emoto::mode(bike) {
+        Ok(mode) => fitting_action(s, a, bike, mode),
+        Err(_) => setup_action(s, a, bike),
+    }
+}
+
+fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode) {
     let row = s.menu.cursor[GARAGE];
     let yes = a & CONFIRM != 0;
     if matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(_))) { return; }
@@ -124,6 +218,11 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     if a & BACK != 0 {
         return enter(s, View::MovieBikes, MOVIE_BIKES.len() + bike as usize - 1);
     }
+    if matches!(a, PIN | STUDIO_KEY) {
+        let note = fit_action(s, bike, a).unwrap_or_else(|why| why);
+        s.menu.note = Some(note.into());
+        return;
+    }
     if a & (LEFT | RIGHT) != 0 {
         if let Some(control) = fit_control(row) {
             let step = if a & LEFT != 0 { -1 } else { 1 };
@@ -138,7 +237,7 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     if !yes { return; }
     let live = emoto::status(bike);
     let result = match row {
-        0 if offer_ride(emoto::mode(bike), live) => {
+        0 if offer_ride(Ok(mode), live) => {
             if let Some(generation) = emoto::mount_generation(bike) {
                 s.menu.spawn.garage.edit = Some(Edit::MountBike(generation));
                 return;
@@ -150,17 +249,15 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
             return close_with(s, CONFIRM);
         }
         0 if other_active(bike).is_some() => Err("Choose Restore original first to switch bikes."),
-        0 => emoto::mode(bike).and_then(|_| {
-            visor::submit(53, bike.model(), bike as u32, bike.label())
-        }),
+        0 => visor::submit(53, bike.model(), bike as u32, bike.label()),
         1..=3 | 6..=8 => Err("Use Left and Right while the bike is parked."),
         4 => emoto::edit(bike, Adjustment::Compare, 0),
-        TRIAL if emoto::mode(bike) == Ok(Mode::Parked) => Err("This study is parked only."),
-        TRIAL if live.is_some_and(|v| v.trial) && emoto::mode(bike) == Ok(Mode::Manual) => {
+        TRIAL if mode == Mode::Parked => Err("This study is parked only."),
+        TRIAL if live.is_some_and(|v| v.trial) && mode == Mode::Manual => {
             emoto::edit(bike, Adjustment::Trial, 0)
         }
         TRIAL if live.is_some_and(ready) => {
-            if emoto::mode(bike) == Ok(Mode::Aligned) { return close_with(s, CONFIRM); }
+            if mode == Mode::Aligned { return close_with(s, CONFIRM); }
             s.menu.spawn.garage.edit = Some(Edit::RideTrial);
             return;
         }
@@ -201,7 +298,6 @@ fn instructions(
         return "Check the fit. {select} starts a solo ride. A passenger restores the stock bike. {back} keeps fitting. Once aboard, try Vehicle > Bike CVT.";
     }
     match row {
-        0 if mode.is_err() => "The private model was unavailable at launch. Check the bike file and its checksum in the lab's e-moto folder.",
         0 => "Stand outside on level ground. Spawn once, wait for the model and choose Ride this bike to mount.",
         1..=3 | 6..=11 if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
         1 => "Match the distance between the two hubs. Left and Right resize the model by 1%. Set the rims separately below.",
@@ -216,7 +312,7 @@ fn instructions(
         8 => "Check both tires from the side. Left lowers them if they float. Right lifts them if they sink. Range ±8 cm.",
         9 => motor_help(mix, solo_available),
         10 => "{select} switches between the original paint and Vice Visor’s 80s Signature colors.",
-        11 => "Return to the starting fit, rims, paint and sound for this bike. Your saved garage stays unchanged.",
+        11 => "Reset fit, rims, paint and sound. Saved fits stay safe. Park for {pin} Save my fit or {studio} Apply / undo.",
         _ => "Restore the original model and clear the temporary fit. The motorcycle stays in the world.",
     }
 }
@@ -267,6 +363,13 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
 
 pub(super) fn show(s: &State, bike: Bike) {
     let mode = emoto::mode(bike);
+    if let Err(why) = mode {
+        let other = other_active(bike);
+        let restore = other.is_some() && s.menu.cursor[GARAGE] == WINDOW - 1;
+        let items = setup_rows(bike, why, other);
+        return extra_panel(s, bike.label(), WINDOW, items.into_iter(), setup_help(why),
+            if restore { "Select to restore the other bike." } else { "Select or go back to return to Movie bikes." });
+    }
     let live = emoto::status(bike);
     let solo_available = mode == Ok(Mode::Manual) && emoto::solo_available();
     let confirm = matches!(s.menu.spawn.garage.edit, Some(Edit::RideTrial));
@@ -324,6 +427,54 @@ pub(super) fn show(s: &State, bike: Bike) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn failed_packs_offer_exact_setup_files_instead_of_fit_or_spawn() {
+        for (bike, file) in [(Bike::Light, "light-bee-x.vvbike"), (Bike::Ultra, "ultra-bee.vvbike")] {
+            for (why, hint) in [
+                ("Model not installed", "e-moto folder beside this copy of vodka.exe"),
+                ("Model too large", "smaller VVBK"),
+                ("Missing checksum", ".sha256"),
+                ("Invalid checksum file", ".sha256"),
+                ("Checksum unavailable", "SHA-256"),
+                ("Checksum mismatch", "don't match"),
+                ("Cannot read model", "can be opened"),
+                ("Cannot read checksum", "can be opened"),
+            ] {
+                let rows = setup_rows(bike, why, None);
+                assert_eq!(rows[0].1, mode_text(Err(why)));
+                assert!(rows.iter().all(|(_, value, kind)| value.chars().count() <= 25 && *kind == "help"));
+                assert_eq!(rows[3].1, file);
+                assert_eq!(rows[4].1, format!("{file}.sha256"));
+                assert!(setup_help(why).contains(hint));
+            }
+        }
+        let rows = setup_rows(Bike::Light, "Model not installed", Some(Bike::Ultra));
+        assert_eq!(rows[WINDOW - 1].2, "restore");
+    }
+
+    #[test]
+    fn unavailable_model_keeps_confirm_and_fit_keys_out_of_the_spawn_flow() {
+        let mut state = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        for bike in BIKES {
+            for key in [CONFIRM, BACK] {
+                enter(&mut state, View::Electric(bike), 0);
+                for input in [PIN, STUDIO_KEY, LEFT, RIGHT, UP, DOWN] {
+                    setup_action(&mut state, input, bike);
+                    assert!(state.menu.note.is_none() && state.menu.spawn.garage.edit.is_none());
+                    assert!(matches!(state.menu.spawn.garage.view, View::Electric(_)));
+                }
+                assert_eq!(state.menu.cursor[GARAGE], 0);
+                setup_action(&mut state, key, bike);
+                assert!(matches!(state.menu.spawn.garage.view, View::MovieBikes));
+                assert_eq!(state.menu.cursor[GARAGE], MOVIE_BIKES.len() + bike as usize - 1);
+                assert!(state.menu.note.is_none() && state.menu.spawn.garage.edit.is_none());
+            }
+        }
+    }
+
     fn parked() -> Status {
         Status {
             forward_cm: 0, height_cm: -32, percent: 100, wheelbase_mm: 1255,
@@ -349,7 +500,7 @@ mod tests {
         let items = rows(Ok(Mode::Manual), Some(parked()), false);
         for key in [UP, DOWN] {
             for step in 1..=ROWS {
-                super::act(&mut state, key, bike);
+                fitting_action(&mut state, key, bike, Mode::Manual);
                 let at = state.menu.cursor[GARAGE];
                 assert_eq!(at, if key == UP { ROWS - step } else { step % ROWS });
                 let top = state.menu.top[GARAGE];
@@ -360,14 +511,27 @@ mod tests {
             }
         }
         assert_eq!(items[RESTORE].0, "Restore original");
-        for _ in 0..TRIAL { super::act(&mut state, DOWN, bike); }
+        assert_eq!((ROWS, TRIAL, RESTORE), (13, 5, 12));
+        for key in [PIN, STUDIO_KEY] {
+            fitting_action(&mut state, key, bike, Mode::Manual);
+            assert_eq!(state.menu.cursor[GARAGE], 0);
+            assert!(state.menu.note.as_deref().is_some_and(|n| n.contains("Spawn")));
+            assert!(state.menu.spawn.garage.fit_undo.is_none());
+        }
+        for _ in 0..TRIAL { fitting_action(&mut state, DOWN, bike, Mode::Manual); }
         state.menu.spawn.garage.edit = Some(Edit::RideTrial);
-        super::act(&mut state, DOWN, bike);
-        super::act(&mut state, BACK, bike);
+        state.menu.note = None;
+        for key in [PIN, STUDIO_KEY] {
+            fitting_action(&mut state, key, bike, Mode::Manual);
+            assert!(state.menu.note.is_none());
+            assert!(matches!(state.menu.spawn.garage.edit, Some(Edit::RideTrial)));
+        }
+        fitting_action(&mut state, DOWN, bike, Mode::Manual);
+        fitting_action(&mut state, BACK, bike, Mode::Manual);
         assert!(state.menu.spawn.garage.edit.is_none());
         assert_eq!(state.menu.cursor[GARAGE], TRIAL);
         assert!(matches!(state.menu.spawn.garage.view, View::Electric(_)));
-        super::act(&mut state, BACK, bike);
+        fitting_action(&mut state, BACK, bike, Mode::Manual);
         assert!(matches!(state.menu.spawn.garage.view, View::MovieBikes));
         assert_eq!(state.menu.cursor[GARAGE], MOVIE_BIKES.len() + 1);
     }
@@ -478,9 +642,9 @@ mod tests {
             s.menu.open = true;
             enter(&mut s, View::Electric(bike), 0);
             s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
-            super::act(&mut s, DOWN, bike);
+            fitting_action(&mut s, DOWN, bike, Mode::Manual);
             assert_eq!(s.menu.cursor[GARAGE], 0);
-            super::act(&mut s, CONFIRM | BACK, bike);
+            fitting_action(&mut s, CONFIRM | BACK, bike, Mode::Manual);
             assert!(s.menu.open && s.menu.spawn.garage.edit.is_none());
             s.menu.spawn.garage.edit = Some(Edit::Boarding(8));
             assert!(!finish_mount(&mut s, 7, Ok(())));

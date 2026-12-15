@@ -37,7 +37,7 @@ Choose **Your story → Play Vice Life**. You start with **$450** in a separate 
 
 On **3D appearance**, use Left and Right to browse the [ten sections](#find-a-section-in-3d-appearance). Select **Hair**, **Clothes** or **Accessories** to try a change. A **SKETCH** is an illustration. Check the fit on the character. Save the model in **Saved characters → Save current character**, then close the editor with **Esc**, **B** or **Circle**. Reopen Vice Visor to return to your draft.
 
-Choose your name, trait and career, then select **Begin life**. To try the default resident straight away, press **Up** once from **3D appearance** and select **Begin life**. You can return through **Life → Edit resident**. The resident and the 3D appearance have separate saves.
+The first time you return from the editor in a new story, the menu highlights **Name**. Press **Up** to revisit the same appearance tool, or **Left / Right** to try names. Choose your trait and career, then select **Begin life**. To try the default resident straight away, press **Up** once from **3D appearance** and select **Begin life**. You can return through **Life → Edit resident**. The resident and the 3D appearance have separate saves.
 
 ### Save for a $1,200 home
 
@@ -50,7 +50,9 @@ Choose your name, trait and career, then select **Begin life**. To try the defau
 
 ### Turn a doorway into your home
 
-**Sunset Courts is the $1,200 price tier.** You choose the building. There is no preset destination to drive to. Find an entrance you can walk through in free play. A locked or boarded door stays closed.
+**Sunset Courts is the $1,200 price tier.** You choose the building. Find an entrance you can walk through in free play. A locked or boarded door stays closed.
+
+**Need a place to start?** Before your first purchase, go to **Life → Homes** and press **Up** from Sunset Courts to find **Starter address**. Select it for a free 15-minute compass guide to an apartment entrance. Park outside, get out, and return to **Starter address** on foot at street level. When it says **Tour free**, select it and continue with step 2. Access depends on your story. Press **Back** in Homes to stop directions and try another building.
 
 1. Stand outside on foot. From the first row in **Side gigs**, press **Up** once to reach **Homes**, or open **Life → Homes**. Select **Sunset Courts** once to start the free five-minute tour.
 2. Walk inside until **Inside** appears, walk back out through the same door until **Last step**, then walk back in. Take a few steps past the threshold each time. Starting indoors also works if you can walk out and return. [Read the door prompts](#find-your-place) if the guide gets stuck.

@@ -497,6 +497,87 @@ fn walk_through(life: &mut Life, x: f32) {
 }
 
 #[test]
+fn starter_address_preserves_all_listing_indexes_and_never_buys_or_verifies_a_room() {
+    let root = std::env::temp_dir().join(format!("vv-starter-{}", std::process::id()));
+    let path = root.join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.page = LIFE;
+    s.menu.open = true;
+    s.menu.life = Life::default();
+    jump(&mut s, PageLife::Homes, 0);
+    let road = Some(([-666.72, 1232.15, 3.91], 2, None));
+    let outside = Some(([-466.72, 1232.15, 3.91], 1, Some(false)));
+    let inside = Some(([-469.32, 1232.1, 3.92], 1, Some(true)));
+    assert_eq!(options(&s.menu.life, road).len(), HOMES.len());
+    s.menu.life.life_story = true;
+    s.menu.life.locked = true;
+    assert_eq!(options(&s.menu.life, road).len(), HOMES.len());
+    s.menu.life.locked = false;
+    s.menu.life.book.people[0].cash = 0;
+    let before = s.menu.life.book.clone();
+    let rows = options(&s.menu.life, road);
+    for (i, (label, _)) in HOMES.iter().enumerate() {
+        assert_eq!(rows[i].0, *label);
+        assert!(rows[i].4 == Pick::View(i));
+    }
+    assert!(rows[3].4 == Pick::Starter);
+    assert!(rows[3].1.len() <= 25 && wrap(&rows[3].3, 74).len() <= 3);
+    act_at(&mut s, UP, road);
+    assert_eq!(s.menu.cursor[LIFE], 3);
+    act_at(&mut s, CONFIRM, road);
+    assert!(!s.menu.open && s.menu.life.starter.is_some());
+    assert!(s.menu.life.walk_hint().unwrap().contains("east"));
+    assert!(!s.menu.life.looking_for_door() && s.menu.life.tour.is_none());
+    s.menu.open = true;
+    act_at(&mut s, BACK, road);
+    assert!(s.menu.life.page == PageLife::Today && s.menu.life.walk_hint().is_none());
+    jump(&mut s, PageLife::Homes, 3);
+    act_at(&mut s, CONFIRM, road);
+    s.menu.open = true;
+    act_at(&mut s, CONFIRM, None);
+    assert!(s.menu.open && s.menu.life.starter.is_none() && s.menu.life.tour.is_none());
+    for (start, stage) in [(outside, walk::Stage::Enter), (inside, walk::Stage::Leave)] {
+        jump(&mut s, PageLife::Homes, 3);
+        act_at(&mut s, CONFIRM, road);
+        s.menu.open = true;
+        act_at(&mut s, CONFIRM, start);
+        assert_eq!(s.menu.cursor[LIFE], 0);
+        assert!(!s.menu.open && s.menu.life.starter.is_none());
+        let tour = s.menu.life.tour.as_ref().unwrap();
+        assert_eq!((tour.slot, tour.stage), (0, stage));
+        assert!(s.menu.life.checked_door(0, inside.unwrap().0).is_err());
+        // Synthetic intermediate reports exercise the ordinary crossing
+        // test in both directions. No coordinate alone is a verified visit.
+        let mut now = Instant::now();
+        let mut cross = |enter: bool| {
+            let midway = ([-468.0, 1232.12, 3.91], 1, Some(enter));
+            for sample in [midway, (if enter { inside } else { outside }).unwrap()] {
+                now += Duration::from_millis(300);
+                s.menu.life.tour.as_mut().unwrap().observe(now, Some((now, sample)));
+            }
+        };
+        if stage == walk::Stage::Enter { cross(true); }
+        cross(false);
+        cross(true);
+        assert_eq!(s.menu.life.tour.as_ref().unwrap().stage, walk::Stage::Walked);
+        assert!(s.menu.life.review(0, inside).is_err());
+        assert!(s.menu.life.pending.is_none());
+        let rows = options(&s.menu.life, start);
+        assert_eq!(rows.len(), 4);
+        assert!(rows[3].4 == Pick::StopTour);
+        s.menu.open = true;
+        act_at(&mut s, UP, start);
+        act_at(&mut s, CONFIRM, start);
+        assert!(s.menu.life.tour.is_none() && s.menu.life.pending.is_none());
+        assert_eq!(s.menu.life.book, before);
+        assert!(!Life::path(&path).exists());
+    }
+    s.menu.life.book.people[0].homes[0] = Some(inside.unwrap().0);
+    let owned = options(&s.menu.life, outside);
+    assert!(owned.len() == 4 && owned[3].4 == Pick::View(0));
+}
+
+#[test]
 fn first_day_budget_allows_a_free_tour_but_no_deed() {
     let mut l = Life { life_story: true, page: PageLife::Homes, ..Life::default() };
     l.book.people[0].cash = gigs::STARTING_CASH;
@@ -1258,6 +1339,58 @@ fn underground_gigs_charge_once_recheck_the_driver_and_offer_exclusive_payouts()
 }
 
 #[test]
+fn dedicated_f5_returns_to_name_only_on_the_first_draft_and_keeps_the_tool() {
+    let path = std::env::temp_dir()
+        .join(format!("vv-first-appearance-{}", std::process::id()))
+        .join("settings.ini");
+    let tap = |s: &mut State, b: u32, raw: &[u8]| {
+        poll_devices(s, b, 0, false, true, raw, [0; BACK_PADS]);
+        poll_devices(s, 0, 0, false, false, &[], [0; BACK_PADS]);
+    };
+    for saved in [false, true] {
+        let mut s = state_for(&path);
+        s.menu.life = Life::load_in(&path, visor::EditorMode::Studio, true);
+        let book = s.menu.life.book.clone();
+        s.menu.life.prev = saved.then(|| book.encode());
+        tap(&mut s, TOGGLE, &[0x79]);
+        if saved { creator::begin(&mut s); }
+        assert_eq!(s.menu.cursor[LIFE], 0);
+        // Face, a suggested name, a new trait and the next career.
+        for key in [RIGHT, DOWN, RIGHT, DOWN, RIGHT, DOWN, RIGHT] {
+            act_on(&mut s, key);
+        }
+        let draft = s.menu.life.draft.clone().unwrap();
+        let job = s.menu.life.job;
+        assert_eq!(s.menu.life.editor_tip, 1);
+        tap(&mut s, 0, &[0x74]);
+        assert!(!s.menu.open && !s.menu.life.auto_open(false));
+        tap(&mut s, TOGGLE, &[0x79]);
+        assert!(s.menu.open && s.menu.page == LIFE);
+        assert_eq!(s.menu.cursor[LIFE], usize::from(!saved));
+        assert_eq!(s.menu.life.draft.as_ref(), Some(&draft));
+        assert_eq!(s.menu.life.job, job);
+        assert!(s.menu.life.letter.is_none() && s.menu.life.pending.is_none());
+        let tip = |at| creator::first_day_tip(&s.menu.life, at, s.menu.prompts);
+        if saved {
+            assert!(tip(0).is_none() && tip(1).is_none());
+        } else {
+            let next = tip(1).unwrap();
+            for step in ["Next", "Name", "Trait", "Career", "Begin life"] {
+                assert!(next.contains(step));
+            }
+            for at in 0..6 { assert!(tip(at).unwrap().len() <= 66); }
+            act_on(&mut s, UP);
+            assert_eq!((s.menu.cursor[LIFE], s.menu.life.editor_tip), (0, 1));
+            for _ in 0..5 { act_on(&mut s, DOWN); }
+            assert_eq!(s.menu.cursor[LIFE], 5);
+            assert_eq!(s.menu.life.draft.as_ref(), Some(&draft));
+        }
+        assert_eq!(s.menu.life.book, book);
+        assert!(!Life::path(&path).exists());
+    }
+}
+
+#[test]
 fn studio_starts_in_the_world_and_returns_to_the_same_draft_after_f5() {
     let root = std::env::temp_dir().join(format!("vv-founder-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
@@ -1427,6 +1560,38 @@ fn studio_wardrobe_shortcut_opens_once_and_preserves_the_resident() {
         assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
         poll_devices(&mut s, 0, 0, false, false, &[], [0; BACK_PADS]);
     }
+    // Reuse the single native listener. Opening Clothes yields to the
+    // editor once. Returning on either pad never reopens the editor.
+    for (saved, ps, device, resume) in [
+        (false, false, prompts::Device::Xbox, "hold Menu"),
+        (false, true, prompts::Device::PlayStation, "hold Options"),
+        (true, true, prompts::Device::PlayStation, "hold Options"),
+    ] {
+        s.menu.life = Life {
+            studio_mode: true,
+            life_story: true,
+            prev: saved.then(|| book.encode()),
+            ..Default::default()
+        };
+        s.menu.page = LIFE;
+        s.menu.open = true;
+        creator::begin(&mut s);
+        let tip = creator::first_day_tip(&s.menu.life, 0, device);
+        assert_eq!(tip.is_some_and(|t| t.contains(resume)), !saved);
+        let draft = s.menu.life.draft.clone();
+        poll_devices(&mut s, 0, CONFIRM, ps, true, &[], [0; BACK_PADS]);
+        poll_devices(&mut s, 0, 0, ps, false, &[], [0; BACK_PADS]);
+        assert!(!s.menu.open);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_OBJECT_0);
+        poll_devices(&mut s, 0, TOGGLE, ps, true, &[], [0; BACK_PADS]);
+        poll_devices(&mut s, 0, 0, ps, false, &[], [0; BACK_PADS]);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+        assert!(s.menu.open && s.menu.life.letter.is_none());
+        assert_eq!(s.menu.cursor[LIFE], usize::from(!saved));
+        assert_eq!(s.menu.life.draft, draft);
+        assert_eq!(s.menu.life.book, book);
+        assert!(!Life::path(&path).exists());
+    }
     // Regular Play must not create a draft or route the first menu opening
     // through Studio onboarding, even on a fresh Life profile.
     for saved in [false, true] {
@@ -1477,6 +1642,8 @@ fn studio_wardrobe_shortcut_opens_once_and_preserves_the_resident() {
         poll_devices(&mut s, 0, 0, true, false, &[], [0; BACK_PADS]);
         assert!(s.menu.open && s.menu.page == LIFE);
         assert_eq!(s.menu.life.draft.as_ref(), Some(&draft));
+        assert_eq!(s.menu.cursor[LIFE], 0);
+        assert!(creator::first_day_tip(&s.menu.life, 0, s.menu.prompts).is_none());
         act_on(&mut s, BACK);
         assert_eq!(s.menu.cursor[LIFE], 2);
         assert_eq!(s.menu.life.book, book);

@@ -2,6 +2,65 @@
 //! collision, rider animations and suspension. Fit the rendered bike to it.
 use super::{Asset, Bike, Mode, Part, Session, Status, Vertex, pose::{ImportOrigin, Placement, Roll, dot}};
 
+// Initial ride calibration stretched the entire Light frame by 22% and
+// flattened the Ultra by 14.6% to reach the pegs. Fit the chassis around
+// the fixed saddle/crown line instead. Only the hangers span the difference.
+pub(super) fn chassis_ratio(bike: Bike) -> f32 {
+    match bike { Bike::Light => 1.075, Bike::Ultra => 0.980 }
+}
+
+// Return the calibrated platform to its measured rider height after the
+// chassis change. This is the inverse of the shader's *rigid* frame map,
+// composed with the old one. Keep the entire contact plane, not just a
+// point on the pedal. The peg carrier's inboard root follows the new case.
+fn shoe_datum(bike: Bike, position: &mut [f32; 3], normal: Option<&mut [f32; 3]>) {
+    let (original, intercept, slope) = match bike {
+        Bike::Light => (1.220, 0.8395207, 0.1025908),
+        Bike::Ultra => (0.854, 0.9216862, 0.0725577),
+    };
+    let ratio = original / chassis_ratio(bike);
+    let hinge = intercept + slope*position[2];
+    position[1] = hinge + ratio*(position[1] - hinge);
+    let Some(normal) = normal else { return };
+    let [nx,ny,nz] = *normal;
+    let ny = ny/ratio;
+    let nz = nz - slope*(1. - ratio)*ny;
+    let length = nx.hypot(ny).hypot(nz);
+    *normal = [nx,ny,nz].map(|n| n/length);
+}
+
+// Only the two checked manual steering assemblies. Include both gold
+// stripes on the Ultra blade. Exclude the Light's lamp side plates above
+// the attachment and the fork seals below it. Positions are crown-local.
+pub(super) fn front_blade(bike: Bike, v: &Vertex) -> bool {
+    let [x,y,z] = v.position;
+    if z <= 0.025 || !(-0.225..-0.050).contains(&y) { return false; }
+    match bike {
+        Bike::Light => matches!(v.rgba, [38,39,49,_]) && x.abs() < 0.063
+            && !(x.abs() < 0.020 && z < 0.160 && y > -0.064),
+        Bike::Ultra => matches!(v.rgba, [246,246,248,_] | [255,232,27,_]) && x.abs() < 0.089,
+    }
+}
+
+// Extend the leading edge beyond the hub instead of enlarging the crown,
+// forks and controls along with it. The high Sanchez guard gets a dropped
+// nose. Lift the other blade a little at its long downward rake. The
+// decals and bevels share the same affine map and inverse-transpose normal.
+fn shape_blade(bike: Bike, v: &mut Vertex) {
+    let reach = v.position[2] - 0.160;
+    if reach <= 0. || !front_blade(bike, v) { return; }
+    let (extra, lift) = match bike {
+        Bike::Light => (0.230, -0.045),
+        Bike::Ultra => (0.135, 0.082),
+    };
+    v.position[1] += lift * reach;
+    v.position[2] += extra * reach;
+    let [nx,ny,nz] = v.normal;
+    let nz = (nz - lift*ny) / (1. + extra);
+    let length = nx.hypot(ny).hypot(nz);
+    v.normal = [nx,ny,nz].map(|n| n/length);
+}
+
 // Mirror the same bend on either side of the bike. The inner end is
 // fixed, the transition is affine, and the outer assembly moves rigidly.
 // A linear offset keeps the long, thin faces on cables and teeth planar.
@@ -66,7 +125,7 @@ fn carrier(frame: &mut Part, start: [f32; 3], end: [f32; 3], thin: f32, wide: f3
 // Move both *whole* platforms in frame space, independently
 // of the rider. The fixed pivots stay on the case. Close the gap with a
 // diagonal hanger and a rail under the teeth, before AO and shadow drawing.
-fn fit_platforms(asset: &mut Asset, [inner, y0, z0]: [f32; 3], [dx, dy, dz]: [f32; 3]) -> bool {
+fn fit_platforms(asset: &mut Asset, bike: Bike, [inner, y0, z0]: [f32; 3], [dx, dy, dz]: [f32; 3]) -> bool {
     if asset.parts.iter().map(|p| p.vertices.len()).sum::<usize>() + 4*48 > 65_535
         || asset.parts.iter().map(|p| p.indices.len()).sum::<usize>() + 4*84 > 144_000
     {
@@ -101,13 +160,19 @@ fn fit_platforms(asset: &mut Asset, [inner, y0, z0]: [f32; 3], [dx, dy, dz]: [f3
         v.position[0] += v.position[0].signum()*dx;
         v.position[1] += dy;
         v.position[2] += dz;
+        shoe_datum(bike, &mut v.position, Some(&mut v.normal));
     }
     let [x, y, z] = [inner + dx, y0 + dy - 0.006, z0 + dz];
     for side in [-1., 1.] {
         let root = [side*(inner - 0.004), y0 + 0.003, z0];
-        let knee = [side*(x + 0.004), y, z];
-        carrier(frame, root, knee, 0.010, 0.014);
+        let first = frame.vertices.len();
         carrier(frame, [side*(x - 0.006), y, z], [side*(x + 0.080), y, z], 0.007, 0.020);
+        for v in &mut frame.vertices[first..] {
+            shoe_datum(bike, &mut v.position, Some(&mut v.normal));
+        }
+        let mut knee = [side*(x + 0.004), y, z];
+        shoe_datum(bike, &mut knee, None);
+        carrier(frame, root, knee, 0.010, 0.014);
     }
     true
 }
@@ -160,6 +225,7 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
         Bike::Ultra => (0.146, 0.262, [0., 0.006, 0.012]),
     };
     for v in &mut asset.parts[1].vertices {
+        shape_blade(bike, v);
         let [x, y, z] = v.position;
         if x.abs() < 0.45 && (0.074..0.30).contains(&y) && z.abs() < 0.13 {
             bend(v, inner, outer, reach);
@@ -169,12 +235,12 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
         Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.043,-0.024,0.0895], [0.020,-0.016,0.038]),
         Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.051,-0.110,0.0720], [0.023,-0.010,0.032]),
     };
-    let rigid_pegs = fit_platforms(asset, base, shift);
+    let rigid_pegs = fit_platforms(asset, bike, base, shift);
     let [mount, heel_y, heel_z] = base;
     for v in &mut asset.parts[0].vertices {
         let [x, y, z] = v.position;
         if matches!(v.rgba, [39,37,43,_]) {
-            // Narrow the cushion by 4–7 mm per side for the inner thighs.
+            // Narrow the cushion by 4â€“7 mm per side for the inner thighs.
             // Keep its centreline and seated reference point.
             v.position[0] *= waist;
             let [nx, ny, nz] = v.normal;
@@ -301,6 +367,21 @@ mod tests {
         assert!((0..3).all(|i| (p[i]-q[i]).abs() < 1e-6), "{p:?} vs {q:?}");
     }
 
+    // Compare rendered contact positions against the previous ride
+    // calibration rather than comparing the intermediate mesh coordinates.
+    fn contact(bike: Bike, v: Vertex, target: [f32; 3]) {
+        let (previous, base, slope) = match bike {
+            Bike::Light => (1.220, 0.8395207, 0.1025908),
+            Bike::Ultra => (0.854, 0.9216862, 0.0725577),
+        };
+        let height = |[x, y, z]: [f32; 3], ratio: f32| {
+            let mid = base + slope*z;
+            [x, mid + (y-mid)*ratio, z]
+        };
+        near(height(v.position, super::chassis_ratio(bike)), height(target, previous));
+        assert!((super::dot(v.normal, v.normal) - 1.).abs() < 1e-5);
+    }
+
     fn ultra_platforms() -> super::Asset {
         let mut asset = pack::tests::fixture(Bike::Ultra, Mode::Manual);
         let mounts = &mut asset.rig.parts;
@@ -324,6 +405,67 @@ mod tests {
     }
 
     #[test]
+    fn rider_fit_uses_the_foot_hangers_instead_of_scaling_the_whole_chassis() {
+        for (bike, y, z, sign) in [
+            (Bike::Light, 0.324, -0.073, -1.),
+            (Bike::Ultra, 0.308, -0.118, 1.),
+        ] {
+            assert!((1. - super::chassis_ratio(bike)).abs() < 0.08);
+            let mut v = point([0.18,y,z], [175,180,186,255]);
+            let before = v.position;
+            super::shoe_datum(bike, &mut v.position, Some(&mut v.normal));
+            assert!(sign*(v.position[1]-y) > 0.060);
+            contact(bike, v, before);
+            // The transformed normal stays perpendicular to the heel plane.
+            let mut sole = [before[0],y+0.008,z-0.006];
+            super::shoe_datum(bike, &mut sole, None);
+            let tangent = std::array::from_fn(|i| sole[i]-v.position[i]);
+            assert!(super::dot(v.normal, tangent).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn front_guards_and_stripes_follow_the_fork_and_clear_the_unscaled_tire() {
+        // Representative lower edges in steering space. Testing here avoids
+        // any camera assumption: the fork, guard and wheel turn together.
+        for (bike, rgb, tip, hub, radius, drop) in [
+            (Bike::Light, [38,39,49,255], [0.018,-0.093,0.412], 0.3151, 0.3113, 0.5602695),
+            (Bike::Ultra, [246,246,248,255], [0.028,-0.145,0.444], 0.3166, 0.3213, 0.62748),
+        ] {
+            let mut v = point(tip, rgb);
+            super::shape_blade(bike, &mut v);
+            assert!(super::front_blade(bike, &v));
+            assert!(v.position[2] - tip[2] > 0.035);
+            assert!((super::dot(v.normal, v.normal)-1.).abs() < 1e-6);
+            if bike == Bike::Ultra {
+                let mut stripe = point(tip, [255,232,27,255]);
+                super::shape_blade(bike, &mut stripe);
+                near(stripe.position, v.position);
+                near(stripe.normal, v.normal);
+            }
+            let mut root = point([0.033,-0.082,0.140], rgb);
+            let before = root.position;
+            super::shape_blade(bike, &mut root);
+            near(root.position, before);
+            let underside = if bike == Bike::Light { 0.118 } else { 0.139 };
+            for scale in [0.8_f32,0.92,1.,1.2] {
+                for travel in [-0.20,0.,0.08,0.15] {
+                    let vertical = scale * (1. - travel / drop);
+                    let lift = ((radius + 0.013) / vertical - (drop - underside)).max(0.);
+                    for p in [v.position, [0.047,-0.107,0.305]] {
+                        let y = p[1] + lift*((p[2]-0.025)/0.205).clamp(0.,1.);
+                        let gap = ((y+drop)*vertical).hypot((p[2]-hub)*scale)-radius;
+                        assert!(gap > 0.010, "{bike:?} scale {scale} travel {travel}: {gap}");
+                    }
+                }
+            }
+        }
+        for p in [[0.018,-0.063,0.151], [0.061,-0.241,0.165], [0.32,0.174,-0.04]] {
+            assert!(!super::front_blade(Bike::Light, &point(p, [38,39,49,255])));
+        }
+    }
+
+    #[test]
     fn ultra_platforms_move_rigidly_and_clear_the_banked_road() {
         let mut asset = ultra_platforms();
         let before = asset.parts[0].vertices.len();
@@ -333,10 +475,10 @@ mod tests {
         assert_eq!(frame.vertices.len(), before + 4*48);
         assert_eq!(frame.indices.len(), old_indices + 4*84);
         for (side, idx) in [(-1.,3), (1.,8)] {
-            near(frame.vertices[idx].position, [side*0.148, 0.2975, -0.140]);
-            near(frame.vertices[idx+1].position, [side*0.230, 0.3125, -0.140]);
-            near(frame.vertices[idx+2].position, [side*0.148, 0.3125, -0.096]);
-            near(frame.vertices[idx+3].position, [side*0.217, 0.3185, -0.1035]);
+            contact(Bike::Ultra, frame.vertices[idx], [side*0.148, 0.2975, -0.140]);
+            contact(Bike::Ultra, frame.vertices[idx+1], [side*0.230, 0.3125, -0.140]);
+            contact(Bike::Ultra, frame.vertices[idx+2], [side*0.148, 0.3125, -0.096]);
+            contact(Bike::Ultra, frame.vertices[idx+3], [side*0.217, 0.3185, -0.1035]);
             near(frame.vertices[idx+4].position, [side*0.0975, 0.408, -0.191]);
         }
         for t in frame.indices[old_indices..].chunks_exact(3) {
@@ -355,7 +497,7 @@ mod tests {
         for v in &frame.vertices[3..] {
             let [x,y,z] = v.position;
             let hinge = 0.9216862 + 0.0725577*z;
-            let fitted = hinge + 0.854*(y-hinge);
+            let fitted = hinge + super::chassis_ratio(Bike::Ultra)*(y-hinge);
             let gap = -0.46 + 0.28 + 0.92*(fitted - 0.62*x.abs() - 0.12*z.abs());
             assert!(gap / 1.184 > 0.020, "low platform at {:?}", v.position);
         }
@@ -384,15 +526,15 @@ mod tests {
         let verts = &asset.parts[0].vertices[3..];
         assert_eq!(verts.len(), 8 + 4*48);
         for (side, idx) in [(-1.,0), (1.,4)] {
-            near(verts[idx].position, [side*0.125, 0.3135, -0.095]);
-            near(verts[idx+1].position, [side*0.207, 0.3135, -0.095]);
-            near(verts[idx+2].position, [side*0.207, 0.3285, -0.051]);
-            near(verts[idx+3].position, [side*0.193, 0.3345, -0.073]);
+            contact(Bike::Light, verts[idx], [side*0.125, 0.3135, -0.095]);
+            contact(Bike::Light, verts[idx+1], [side*0.207, 0.3135, -0.095]);
+            contact(Bike::Light, verts[idx+2], [side*0.207, 0.3285, -0.051]);
+            contact(Bike::Light, verts[idx+3], [side*0.193, 0.3345, -0.073]);
         }
         for v in verts {
             let [x,y,z] = v.position;
             let hinge = 0.8395207 + 0.1025908*z;
-            let fitted = hinge + 1.220*(y-hinge);
+            let fitted = hinge + super::chassis_ratio(Bike::Light)*(y-hinge);
             let gap = -0.32 + 0.28 + fitted - 0.62*x.abs() - 0.12*z.abs();
             assert!(gap / 1.184 > 0.015, "low platform at {:?}", v.position);
         }
@@ -419,7 +561,7 @@ mod tests {
             let t = i as f32 / 32.;
             let [_,y,z] = std::array::from_fn(|i| root.position[i]*(1.-t) + tip.position[i]*t);
             let hinge = 0.8395207 + 0.1025908*z;
-            let fitted = hinge + 1.220*(y-hinge);
+            let fitted = hinge + super::chassis_ratio(Bike::Light)*(y-hinge);
             assert!(0.8*(fitted - RADIUS - 0.15).hypot(z + 0.6275) > RADIUS);
         }
     }
@@ -429,7 +571,7 @@ mod tests {
         let mut missing = ultra_platforms();
         missing.parts[0].vertices[6].rgba = [12,34,56,255];
         let fit = |asset: &mut super::Asset| super::fit_platforms(
-            asset, [0.097, 0.418, -0.19], [0.051, -0.110, 0.072]);
+            asset, Bike::Ultra, [0.097, 0.418, -0.19], [0.051, -0.110, 0.072]);
         assert!(!fit(&mut missing));
         let mut shared = ultra_platforms();
         shared.parts[0].indices.extend([3,4,7]);

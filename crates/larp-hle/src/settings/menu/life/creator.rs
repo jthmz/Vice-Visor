@@ -11,11 +11,39 @@ pub(super) fn begin(s: &mut State) {
     l.job = l.player().work;
     l.editor_tip = 0;
 }
+
+fn first_draft(l: &Life) -> bool {
+    l.life_story && l.prev.is_none() && !l.locked && l.draft.is_some()
+}
+
 pub(super) fn handoff(s: &mut State) {
     s.menu.life.manual_editor = false;
     s.menu.life.resume_draft = true;
-    s.menu.cursor[LIFE] = 0;
+    // Both F5 and the per-section links yield control to the native editor.
+    // Resume on Name without editing it. Up revisits the same section.
+    s.menu.cursor[LIFE] = usize::from(first_draft(&s.menu.life));
     close_with(s, CONFIRM | NEXT_PAGE | RIGHT);
+}
+
+// Reuse the creator's existing status tile. Never obscure an error or
+// send another editor request when the player returns to the draft.
+pub(super) fn first_day_tip(l: &Life, at: usize, device: prompts::Device) -> Option<&'static str> {
+    if !first_draft(l) || l.letter.is_some() || l.portrait_before.is_some() {
+        return None;
+    }
+    Some(match at {
+        0 => match device {
+            prompts::Device::Keyboard => "After styling, exit the editor and press F10 for Name.",
+            prompts::Device::Xbox => "After styling, exit the editor and hold Menu for Name.",
+            prompts::Device::PlayStation => "After styling, exit the editor and hold Options for Name.",
+        },
+        1 => "Next   /   Name, Trait, Career, then Begin life.",
+        2 => "Next   /   Pick a career. Finish with Begin life.",
+        3 => "Next   /   Down twice to Begin life. Portrait is optional.",
+        4 => "Next   /   Down to Begin life. You can skip the portrait.",
+        5 => "Confirm to start. Your Life save and wallet stay separate.",
+        _ => return None,
+    })
 }
 
 // Left from the default jumps straight to saving. An older editor may
@@ -366,6 +394,9 @@ pub(super) fn show(s: &State, d: &Character) {
         1 if l.letter.is_some() => {
             "Type a name or move with Left/Right and change letters with Up/Down. Up to 12 characters. {select} keeps it. {back} restores the previous name."
         }
+        1 if first_draft(l) => {
+            "Left/Right suggests a name. Press {select} to spell your own. Down keeps this name and moves to Trait. Up returns to 3D appearance."
+        }
         1 => {
             "Left/Right suggests a name. Press {select} to spell your own. Your saved 3D character has a separate name."
         }
@@ -395,6 +426,8 @@ pub(super) fn show(s: &State, d: &Character) {
         SAFE
     } else if s.menu.note.is_some() {
         ""
+    } else if let Some(tip) = first_day_tip(l, at, s.menu.prompts) {
+        tip
     } else if l.life_story {
         "Vice Life   /   Separate story save and wallet"
     } else if at == 0 && l.story_editor {

@@ -64,6 +64,10 @@ class BikeCvt {
     }
 
 public:
+    // Controls grants a profile only to the current, confirmed rider.
+    // A regular Sanchez or Manchez must stay on the stock curve.
+    enum class Trial { Stock, Light, Ultra };
+
     static bool motorcycle(uint64_t key) {
         // Motorcycles in settings/menu/spawn/catalog.rs, in shelf order.
         constexpr uint64_t models[] = {
@@ -135,7 +139,9 @@ public:
 
     // No gearbox or handling writes. The donor supplies its own launch,
     // steering and braking. Only add speed during sustained forward travel.
-    void step(Ped rider, Vehicle bike, uint64_t now, bool ultra) {
+    void step(Ped rider, Vehicle bike, uint64_t now, Trial trial) {
+        const bool electric = trial != Trial::Stock;
+        const bool ultra = trial == Trial::Ultra;
         const float gas = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u); // INPUT_VEH_ACCELERATE
         const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
         const float hand = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u); // INPUT_VEH_HANDBRAKE
@@ -144,7 +150,13 @@ public:
         // delta is tiny. Give the rider full control before half lock.
         const float axis = PAD::GET_CONTROL_NORMAL(0, 0xF1E2852Cu); // INPUT_VEH_MOVE_LR
         const float steer = std::abs(axis);
-        straight_ = steer <= 1.f ? 1.f - smooth((steer - .08f) / .32f) : 0.f;
+        // A small correction at motorway speed can be a full corner.
+        // Give the bars priority by 30% stick in town and 16% at speed.
+        const float trial_speed = electric ? ForwardMotion::speed(bike) : 0.f;
+        const float fast = smooth((trial_speed - 18.f) / 27.f);
+        const float cut = electric ? .30f - .14f * fast : .40f;
+        const float slack = electric ? .06f : .08f;
+        straight_ = steer <= 1.f ? 1.f - smooth((steer - slack) / (cut - slack)) : 0.f;
         if (!(straight_ > 0.f)) {
             // Count samples, never store the raw stick or a controller ID.
             if (steer <= 1.f) ++(axis < 0.f ? left_cuts_ : right_cuts_);
@@ -153,7 +165,7 @@ public:
             return coast("steering");
         }
         // A lock-to-lock reversal passes through neutral. Keep both assists
-        // quiet for 100 ms, then feed power back in over another 100 ms.
+        // quiet for 100 ms, then ease back in more slowly at high speed.
         if (last_lock_) {
             const auto gap = now >= last_lock_ ? now - last_lock_ : 0;
             if (now < last_lock_) last_lock_ = now;
@@ -161,7 +173,8 @@ public:
                 straight_ = 0.f;
                 return coast("changing direction");
             }
-            if (gap < 200) straight_ *= smooth(float(gap - 100) * .01f);
+            const float recovery = float(gap - 100) * .01f / (1.f + fast);
+            if (recovery < 1.f) straight_ *= smooth(recovery);
             else last_lock_ = 0;
         }
         if (!(gas >= .75f && gas <= 1.f && brake >= 0.f && brake <= .05f &&
@@ -170,14 +183,20 @@ public:
             motion_ = {};
             return coast("released or interrupted");
         }
-        const float speed = ForwardMotion::speed(bike);
+        const float speed = electric ? trial_speed : ForwardMotion::speed(bike);
         uint32_t elapsed{};
         if (const char* reason = motion_.sample(rider, bike, now, speed, elapsed, true))
             return coast(reason);
         if (speed > peak_) peak_ = speed;
-        const float bend = 1.f - smooth((motion_.lateral_acceleration() - 1.5f) / 4.f);
+        const float bend = 1.f - smooth((motion_.lateral_acceleration() - 1.5f) / (4.f - 1.5f * fast));
         if (bend < straight_) straight_ = bend;
-        if (!(straight_ > 0.f)) return coast("cornering");
+        if (!(straight_ > 0.f)) {
+            if (electric) {
+                last_lock_ = now;
+                motion_ = {};
+            }
+            return coast("cornering");
+        }
         if (speed <= 2.f) return coast("outside assist range");
 
         // Ramp over several simulation steps. Taper at high wheel speed
@@ -185,12 +204,14 @@ public:
         // missed ticks or apply a requested speed as if we measured it.
         const float dt = (elapsed < 50 ? elapsed : 50) * .001f;
         const float launch = smooth((speed - 2.f) / 6.f);
-        const float demand = .35f + .65f * smooth((gas - .75f) * 4.f);
-        // The Ultra trial has a small rolling torque advantage even in the
-        // donor's stock gears. With CVT off, never request forward speed.
+        const float trigger = smooth((gas - .75f) * 4.f);
+        const float demand = electric ? .05f + .95f * trigger : .35f + .65f * trigger;
+        // With CVT off, keep the donor's gears and never request forward
+        // speed. The Light's short low-end kick tails off on open roads.
         if (!armed()) {
-            const float target = ultra ? .30f * launch * demand : 0.f;
-            roll_bonus_ += 1.2f * dt;
+            const float bonus = ultra ? .30f : electric ? .14f - .07f * fast : 0.f;
+            const float target = bonus * launch * demand;
+            roll_bonus_ += bonus * 4.f * dt;
             if (roll_bonus_ > target) roll_bonus_ = target;
             return;
         }
@@ -198,17 +219,27 @@ public:
         if (speed >= end) return coast("outside assist range");
         const float torque = variator_.drive(speed, dt);
         const float fade = smooth((end - speed) / 2.f);
-        // Same quarter-second ramp, stronger pull under matched throttle.
-        // Both bikes keep the original 9 m/s² combined per-tick budget.
-        const float strength = ultra ? 7.8f : 6.f;
+        // Light springs off slower corners. Ultra holds a wider midrange.
+        // Feed in extra pull progressively as the virtual ratio runs out,
+        // without touching the donor limiter, gearbox or speed ceilings.
+        // Slew over a quarter second even at the long end of the ratio.
+        float strength = 6.f;
+        if (electric) {
+            const float long_drive = smooth((speed - 28.f) / 20.f);
+            const float low_end = 1.f - smooth((speed - 10.f) / 14.f);
+            strength = ultra ? 7.8f + 1.85f * long_drive
+                             : 6.f + .60f * low_end + 1.60f * long_drive;
+        }
         const float pull = launch * strength * torque * demand;
-        acceleration_ += strength * 4.f * dt;
+        acceleration_ += strength * (electric ? torque : 1.f) * 4.f * dt;
         if (acceleration_ > pull) acceleration_ = pull;
         // A small drag allowance only for loss measured since the last
         // request. A stall, skid, impact or missing sample clears it.
         const float loss = requested_ > speed ? requested_ - speed : 0.f;
         const float drag = loss < 3.f * dt ? loss : 3.f * dt;
-        const float gain = acceleration_ * dt + drag;
+        // Back off the loss allowance with the trigger as well. At full
+        // demand retain the same combined 9 m/s² per-step budget.
+        const float gain = acceleration_ * dt + drag * (electric ? demand : 1.f);
         const float next = speed + (gain < 9.f * dt ? gain : 9.f * dt) * fade * straight_;
         requested_ = next < end ? next : end;
         if (!(requested_ > speed)) return coast("outside assist range");

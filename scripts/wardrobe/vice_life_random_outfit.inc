@@ -22,6 +22,27 @@ struct Fitting {
 bool active() { return g_sup.on && g_sup.piece == preview; }
 bool row(const CcRow& r) { return r.act == A_SURPRISE_WD && r.arg == clothes; }
 bool on_rack() { return g_cc.open && g_cc.page == P_WD - clothes && !g_pe.on && !g_npc_browse; }
+// Keep ends the temporary try-on. The host then rebuilds the same row as
+// an immediate randomizer, including for the next press before it repaints.
+// Keep that row harmless until the player navigates away. This is UI state
+// only, independent of the preview copy, Undo and the player's save.
+struct Kept {
+    int index = -1, kind = 0;
+    uint32_t who = 0, generation = 0, load = 0;
+    bool cross = false;
+} kept;
+constexpr auto kept_note = "Outfit kept. Move away and back to roll again.";
+bool still_here(int index) {
+    return kept.index == index && on_rack() && !g_sup.on && !g_load_screen &&
+        !g_cc.cmp && g_cc.search.empty() && kept.kind == g_wd_sel[clothes] &&
+        kept.who == g_cc_who && kept.who == g_who_played && kept.cross == g_wear_cross &&
+        kept.generation == g_wd_gen && kept.load == g_load_over_gen;
+}
+void end_visit() {
+    visit = {};
+    if (kept.index >= 0 && g_cc_note == kept_note) g_cc_note.clear();
+    kept = {};
+}
 bool same() {
     return on_rack() && g_sup.owner == g_cc_who && g_sup.owner == g_who_played &&
         g_sup.cross == g_wear_cross && g_sup.arg == g_wd_sel[clothes] &&
@@ -117,7 +138,7 @@ bool expired() {
     return true;
 }
 void begin() {
-    visit = {};
+    end_visit();
     if (!on_rack() || g_load_screen || !g_ccam_doll_auto ||
         (g_cc_who != PERSCHAR_LUCIA && g_cc_who != PERSCHAR_JASON) || g_cc_who != g_who_played) {
         g_cc_note = "Open Clothes on Lucia or Jason and choose Surprise me.";
@@ -128,6 +149,13 @@ void begin() {
     logf("vice clothes: requested outfit preview for %08X", unsigned(visit.who));
 }
 bool press(const CcRow& r) {
+    if (kept.index >= 0) {
+        if (row(r) && still_here(g_cc.sel)) {
+            g_cc_note = kept_note;
+            return true;
+        }
+        end_visit();
+    }
     if (visit.who) {
         if (row(r)) return true; // opening A/Enter cannot accept or roll a second time
         visit = {};
@@ -146,11 +174,22 @@ bool press(const CcRow& r) {
     g_sup.piece = g_sup.sel = -1;
     cc_touch();
     g_wd_changed_in_subj = true;
-    g_cc_note = "Outfit kept. Undo restores the last look.";
+    kept = {g_cc.sel, g_wd_sel[clothes], g_cc_who, g_wd_gen, g_load_over_gen, g_wear_cross};
+    g_cc_note = kept_note;
     logf("vice clothes: accepted outfit preview");
     return true;
 }
 bool show(CcView& v) {
+    if (kept.index >= 0) {
+        if (still_here(v.sel) && v.sel < int(v.rows.size()) && row(v.rows[v.sel])) {
+            auto& card = v.rows[v.sel];
+            card.text = "Outfit kept";
+            card.value = "Wearing";
+            v.enter = "Kept";
+            return true;
+        }
+        end_visit();
+    }
     if (!visit.who && !active()) return false;
     const bool queued = visit.who != 0;
     if (!on_rack() || g_load_screen || !g_cc.search.empty() || g_cc.cmp ||

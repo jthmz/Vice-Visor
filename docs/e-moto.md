@@ -13,6 +13,10 @@ We verified Lucia riding both bikes solo after changing clothes. The first Light
 
 Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
 
+**Which bike did I mount?** In the latest lab source, look near the upper right for a **SURRON** card with the model and, when available, your front and rear rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's own vehicle card can still say Sanchez or Manchez.
+
+The card has a 4½-second timer. If a menu or another display leaves too little room, it can wait up to 8 seconds to start. Once it starts, covering it won't pause the timer. Dismounting clears it. A brief camera interruption won't replay it.
+
 **Want just the electric whine?** On either manual-fit Surron, scroll to **Motor sound** and press **Left** once from **Off**. **Whine only** silences the entire game soundtrack while riding, including traffic and dialogue. Press **Left** again for **Strong** to hear the world alongside the electric motor. [Compare all four sound settings](#motor-sound).
 
 ## Fit a bike
@@ -34,16 +38,20 @@ A parked-only pack keeps the original visible and cannot start a ride. An aligne
 
 Once mounted, open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended**. You can combine either range with one acceleration tune. Hold **RT / R2** at least three-quarters down as you ride straight. **F9** shows measured speed, the power tune and when the assist engages. **[Bike CVT](garage.md#bike-cvt)** backs off in sharp turns and ends on dismount.
 
-| Ride | On | Extended | Feel on a straight |
+| Ride | On | Extended | How the new lab profiles feel |
 | --- | ---: | ---: | --- |
-| Light Bee X | 120 mph | 150 mph | Standard pull |
-| Ultra Bee | 135 mph | 165 mph | Up to 30% more CVT pull, subject to the same frame and grip limits |
+| Light Bee X | 120 mph | 150 mph | A quick pickup at low speed, then a gentler middle range |
+| Ultra Bee | 135 mph | 165 mph | Stronger pull through the middle and more help at high speed |
 
-The numbers indicate where assist fades out. They are not measured top speeds. The Ultra Bee also gets a small boost under steady throttle with CVT off, up to 0.30× extra within the 10× ceiling. It applies only to the rider on the active Ultra Bee trial. A stock Manchez keeps its standard behavior. For a fair comparison use the same tune, surface and direction.
+**The mph values mark where assistance ends.** Both profiles build extra pull over roughly a quarter second at full throttle and help the bike keep accelerating as the virtual drive ratio drops. The game's gearbox and limiter stay in place. Actual speed depends on the rider, tune and road. Compare the F9 readings along the same stretch in the same direction. A faster Ultra Bee on every run is still unverified.
+
+With **CVT off**, a confirmed ride can still add up to **0.14×** to the Light Bee's power tune or **0.30×** to the Ultra Bee's, up to **10×** total. This extra power needs steady forward motion, at least 75% throttle and both wheels on the ground. It never sets your speed. An ordinary Sanchez or Manchez keeps its usual tune.
+
+**Turning takes priority.** Both trials ease off the extra power as you steer. Below 40 mph, moving the stick about 30% to either side cuts the assist. Around 100 mph it takes only 16%. A quick left-to-right correction gets a brief pause through center before assistance returns. Your selected tune stays in place.
 
 ## Wheels, paint and motor sound
 
-Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. These settings last for this bike session.
+Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. Adjustments last for that spawn unless you save a personal fit.
 
 | Control | What to try |
 | --- | --- |
@@ -51,6 +59,18 @@ Scroll past **Ride trial** to see the extra rows. You can change **Motor sound**
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
 | Motor sound | Select or press Right to cycle **Off → Soft → Strong → Whine only → Off**. Press Left to go back. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
+
+### Save your fit
+
+Stand beside the parked custom bike with the model in view. Open its fitting panel and end any ride trial first.
+
+| Action | Keyboard | Xbox | PlayStation on PC |
+| --- | --- | --- | --- |
+| Save my fit | F | Y | Triangle |
+| Apply my fit | V | RT | R2 |
+| Undo fit immediately after applying | V | RT | R2 |
+
+Save replaces the previous fit for this model. Respawn the same model, open the panel and choose **Apply my fit**. The saved fit includes the wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate. Resetting the live fit leaves the saved one available.
 
 ### Motor sound
 
@@ -70,6 +90,10 @@ Manual-fit bikes normally start **Off**. If the runner lacks audio isolation, th
 **Sound references.** Strong and Whine only use an original synthesizer inspired by [Stark Future's onboard VARG ride](https://www.youtube.com/watch?v=6nBO6CeRR3k). We used [Stark's sprocket options](https://starkfuture.com/parts-and-accessories/product/rear-sprocket) and [an independent primary reduction estimate](https://www.electricmotiontech.com/home/stark-varg) to model a 14/47 drive. The pitch and mix are artistic choices. No recording from the video ships with Vice Visor.
 
 ### Check the finish and tire contact
+
+**Look below the rider's knees.** On the two measured manual models, the latest lab source adds a sculpted graphite panel on each side of the battery. Look for three vent details, a bright shoulder stripe and an **X** on the Light Bee X or **two slanted bars** on the Ultra Bee. The runner builds these shapes in memory when the bike loads. It leaves the model files and collision unchanged. If the fit, frame geometry or available model space doesn't match, the runner skips the panels.
+
+**Still to check in game.** The earlier solo rides predate these panels and power profiles. Watch for knees clipping through the panels at full lean, a gap beneath either tire under acceleration and flickering trim in motion.
 
 Start with the camera low on the rider's side. Roll away, brake and turn slowly on a slope. These three details are easiest to see in motion.
 
@@ -94,7 +118,7 @@ After a fall, the next plugin checks whether the game has made the original bike
 ## If the original is still showing
 
 - **Check the back seat first.** Ride trials are for one rider. If a companion climbs on, the game shows the original seat and motorcycle for both people. Stop, dismount and ride solo. The bike lab never removes a passenger.
-- **Check the trial row on foot.** If it reads **Check fit**, select it and confirm. **End trial** means the trial is already on. The name shown on the game's vehicle card still comes from the Sanchez or Manchez.
+- **Check the trial row on foot.** If it reads **Check fit**, select it and confirm. **End trial** means the trial is already on. The game's own vehicle name alone can't tell you whether the custom bike is drawing.
 - **File or checksum error** means the runner declined the local pack. Both the file and its checksum are read once at launch. Recreate them together from a trusted source. A checksum detects a changed file but cannot establish authorship.
 - **Waiting for depth and camera** means the lab has no current draw confirmation. It needs compatible scene depth and camera data from DLSS, FSR or XeSS. Native TAA2 currently lacks that path. The lab never changes graphics settings or enables frame generation.
 - **Low video memory** or a busy graphics queue keeps the original visible while the lab waits for room to draw. If the renderer stops or reports an unsupported format, restore the bike and check the game log.

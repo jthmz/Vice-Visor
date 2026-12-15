@@ -54,6 +54,10 @@ fn all_positions_and_option_ranges_fit() {
                     13 => 7,
                     16 => 4,
                     22 => 5,
+                    FAN_E => {
+                        assert_eq!(values, ["On / 68 mph target", "Off / resume tune"]);
+                        2
+                    }
                     BIKE_CVT => {
                         // The two ways to leave CVT have different effects on a stacked tune.
                         assert_eq!(values, ["On / 120 or 135", "Extended / 150 or 165",
@@ -81,6 +85,22 @@ fn all_positions_and_option_ranges_fit() {
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
         }
+    }
+}
+
+#[test]
+fn fan_e_drive_is_optional_and_limited_to_the_standing_scooter() {
+    let bike = MODELS.iter().find(|m| m.code == "eboost").unwrap();
+    assert_eq!((bike.name, bike.group), ("FAN-E", "Bicycles & scooters"));
+    assert_eq!(bike.key, 0x8EA8_FC10_3C51_3F9A);
+    let source = include_str!("../../../../../../plugins/vice-visor/scooter.hpp");
+    assert!(source.contains(&format!("0x{:016X}ull", bike.key)));
+    let live = items(&Browser::default(), RIDE);
+    let cvt = live.iter().position(|r| r.name == "Bike CVT").unwrap();
+    assert_eq!(live[cvt + 1].name, "FAN-E scooter / 72V");
+    assert_eq!(garage::FIELDS[5].2.len(), 7);
+    for help in [FAN_HELP, FAN_ON, FAN_OFF] {
+        assert!(wrap(help, 74).len() <= 3);
     }
 }
 
@@ -408,6 +428,19 @@ fn offline_menu_to_plugin_and_back() {
     let reset = poll();
     assert_eq!(reset.value, 0x101);
     ack(reset, 13);
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let on = poll();
+    assert_eq!((on.value, on.flags, on.reserved), (0x103, 0, 0));
+    ack(on, 13);
+    assert!(visor::status().contains("72V armed"));
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    let off = poll();
+    assert_eq!(off.value, 0x104);
+    ack(off, 13);
+    assert!(visor::status().contains("Previous tune restored"));
+    press(UP);
     press(UP);
     keys(&vec![UP; acceleration]);
     keys(&[CONFIRM, RIGHT, CONFIRM]);
