@@ -37,7 +37,7 @@ struct Scene {
     bool fixed = false, washed = false;
     float body = 0, engine = 0, tank = 0, speed = 0;
     float throttle = 0, brake = 0, handbrake = 0, exit_control = 0, steer = 0;
-    bool extended = false;
+    bool extended = false, ultra = false;
     bool dismount = false, ragdoll = false;
     Vector3 position{}, forward{0, 1, 0};
     uint32_t game_ms = 0;
@@ -139,7 +139,9 @@ void SET_VEHICLE_FORWARD_SPEED(Vehicle v, float speed, bool flag) {
     } else {
         CHECK(scene.model == 0x10D323D555AC74DBull || scene.model == 0x502184DCCEADEC47ull ||
               scene.model == 0x736D06980A834213ull);
-        CHECK(scene.speed > 2.f && speed > scene.speed && speed <= (scene.extended ? 150.f : 120.f) * .44704f);
+        const float end = (scene.extended ? 150.f : 120.f) + (scene.ultra ? 15.f : 0.f);
+        CHECK(!scene.ultra || scene.model == 0x502184DCCEADEC47ull);
+        CHECK(scene.speed > 2.f && speed > scene.speed && speed <= end * .44704f);
         CHECK(std::abs(scene.steer) < .40f);
         CHECK(speed <= scene.speed + .45001f);
         CHECK(scene.handbrake <= .05f && scene.exit_control <= .05f && !scene.ragdoll && !scene.dismount);
@@ -204,7 +206,8 @@ void logLine(const char* text) { scene.logs.emplace_back(text); }
 bool nativeExists(uint64_t hash) {
     if (hash == scene.missing_native) return false;
     switch (hash) {
-    case 0xACD84A9C13C36472ull: case 0x4C80A64DFE011982ull: case 0xA7E3A4AAB81B1688ull: return true;
+    case 0xAD41E5E73182066Bull: case 0xACD84A9C13C36472ull:
+    case 0x4C80A64DFE011982ull: case 0xA7E3A4AAB81B1688ull: return true;
     case 0x5ACC207E04945AEFull: case 0x60ED09180606D50Bull: case 0x582C0998B0981713ull:
     case 0x6C660BB25792A0F9ull: case 0xA44F6468DBED263Full: case 0x18AFB44582A4E077ull:
     case 0xB68DFF497791C813ull: case 0x53BB98DC221A3EDAull: case 0x38B06F0020E78AE1ull:
@@ -1305,6 +1308,128 @@ void cvt_extended() {
     CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
 }
 
+void ultra_trial_power() {
+    constexpr uint32_t ultra = 1u << 25;
+    auto advance = [](Controls& c, Vehicle trial, unsigned ms = 50) {
+        scene.now += ms;
+        scene.game_ms += ms;
+        scene.position.y += scene.speed * (.001f * ms);
+        c.tick(joe, trial);
+    };
+    // The same Manchez is ordinary unless its full handle belongs to a
+    // confirmed ride. Stock gears get torque only with a live road sample.
+    Controls c;
+    scene = {};
+    scene.ride = coupe;
+    scene.model = visor::StreetTires::manchez;
+    scene.throttle = 1.f;
+    scene.speed = 20.f;
+    advance(c, {});
+    advance(c, van); // different generation of the same low handle
+    scene.missing_native = 0xAD41E5E73182066Bull;
+    advance(c, coupe);
+    scene.missing_native = 0;
+    CHECK(scene.rates.empty() && !c.active());
+    scene.ultra = true;
+    for (int i = 0; i < 7; ++i) advance(c, coupe);
+    scene.last_rate(coupe, 1.30f);
+    CHECK(c.power_sample() == 1 && c.selected_tune(joe, coupe) == 1 && !c.armed_count());
+    for (int event = 0; event < 6; ++event) {
+        if (event == 0) scene.air = true;
+        if (event == 1) scene.wheels = false;
+        if (event == 2) scene.steer = -1.f;
+        if (event == 3) scene.brake = 1.f;
+        if (event == 4) scene.throttle = .5f;
+        if (event == 5) scene.collision = true;
+        advance(c, coupe);
+        scene.last_rate(coupe, 1.f);
+        scene.air = scene.collision = false;
+        scene.wheels = true;
+        scene.brake = scene.steer = 0.f;
+        scene.throttle = 1.f;
+        for (int i = 0; i < 10; ++i) advance(c, coupe);
+        scene.last_rate(coupe, 1.30f);
+    }
+    CHECK(scene.nudges.empty());
+    CHECK(c.apply(13, 1, joe) == 1);
+    scene.last_rate(coupe, 2.30f);
+    advance(c, {});
+    scene.last_rate(coupe, 2.f);
+    CHECK(scene.nudges.empty() && c.power_sample() == 2);
+    CHECK(c.apply(13, 0, joe) == 1 && !c.active());
+
+    // Every throttle tune keeps the trial range and the nominal tune.
+    // Stock Manchez never inherits it when the renderer releases the bike.
+    for (const bool extended : {false, true}) {
+        for (unsigned tune = 0; tune < Controls::sizes[5]; ++tune) {
+            Controls ride;
+            cvt_setup(ride, visor::StreetTires::manchez, (extended ? 155.f : 125.f) * .44704f);
+            scene.throttle = 1.f;
+            scene.extended = extended;
+            if (extended) CHECK(ride.apply(13, Controls::extended_cvt, joe) == 1);
+            CHECK(ride.apply(13, tune, joe) == 1);
+            advance(ride, {});
+            advance(ride, {});
+            CHECK(scene.nudges.empty() && !(ride.power_sample() & ultra));
+            CHECK(ride.assist_mph() == (extended ? 150u : 120u));
+            scene.ultra = true;
+            advance(ride, coupe);
+            CHECK((ride.power_sample() & (ultra | 255u)) == (ultra | 211u));
+            CHECK(ride.assist_mph() == (extended ? 165u : 135u));
+            advance(ride, coupe);
+            CHECK((ride.power_sample() & (ultra | 255u)) == (ultra | 212u));
+            CHECK(ride.selected_tune(joe, coupe) == tune + 1 && scene.nudges.size() == 1);
+            scene.steer = 1.f;
+            advance(ride, coupe);
+            scene.steer = -1.f;
+            advance(ride, coupe);
+            scene.steer = 0.f;
+            advance(ride, coupe);
+            CHECK(scene.nudges.size() == 1);
+            scene.ultra = false;
+            advance(ride, {});
+            advance(ride, {});
+            CHECK(!(ride.power_sample() & ultra) && scene.nudges.size() == 1);
+            scene.dismount = true;
+            advance(ride, coupe);
+            CHECK(!ride.active() && ride.power_sample() == 1);
+        }
+    }
+
+    // Matched rolling starts on the same synthetic road at three tick
+    // rates. Compare actual velocity after drag, never a menu value.
+    for (const auto ms : {10u, 25u, 50u}) {
+        for (const bool extended : {false, true}) {
+            auto simulate = [&](bool is_ultra, float& early) {
+                Controls ride;
+                const auto model = is_ultra ? visor::StreetTires::manchez : visor::StreetTires::sanchez;
+                cvt_setup(ride, model, 20.f);
+                scene.throttle = 1.f;
+                scene.extended = extended;
+                scene.ultra = is_ultra;
+                if (extended) CHECK(ride.apply(13, Controls::extended_cvt, joe) == 1);
+                const float dt = ms * .001f;
+                for (unsigned t = ms; t <= 30000; t += ms) {
+                    const auto count = scene.nudges.size();
+                    advance(ride, is_ultra ? coupe : Vehicle{}, ms);
+                    const float v = count == scene.nudges.size() ? scene.speed : scene.nudges.back();
+                    CHECK(v <= scene.speed + 9.001f * dt);
+                    scene.speed = v - (.35f + .0008f * v * v) * dt;
+                    if (t == 3000) early = scene.speed;
+                }
+                return scene.speed;
+            };
+            float light_early = 0.f, ultra_early = 0.f;
+            const float light = simulate(false, light_early);
+            const float fast = simulate(true, ultra_early);
+            CHECK(ultra_early > light_early + 2.f);
+            CHECK(fast > light + 4.f);
+            std::printf("Matched CVT synthetic bench (%u ms, %s): Light %.1f, Ultra %.1f mph\n",
+                        ms, extended ? "extended" : "normal", light / .44704f, fast / .44704f);
+        }
+    }
+}
+
 void cvt_burst() {
     Controls c;
     cvt_setup(c);
@@ -1803,6 +1928,7 @@ int main() {
     cvt_lifetime();
     cvt_cornering();
     cvt_extended();
+    ultra_trial_power();
     cvt_burst();
     cvt_variator();
     cvt_trace();
@@ -1815,5 +1941,5 @@ int main() {
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 30 groups passed, including Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
+    std::puts("Vice Visor offline controls: 31 groups passed, including Ultra Bee trial power, Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

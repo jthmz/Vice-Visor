@@ -74,6 +74,13 @@ pub extern "C" fn ViceVisorRoomHintV1(value: u32) -> u32 {
     larp_hle::settings::visor::room_hint(value)
 }
 
+/// No location data. The story plugin keeps its own pins and checks the
+/// game map visit before it can act on a deliberately changed marker.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorTravelV1(mode: u32, stops: u32, outcome: i32) -> u64 {
+    larp_hle::settings::visor::travel_event(mode, stops, outcome)
+}
+
 /// Copy one ephemeral, fixed-size pose. No entity handle, path or mesh data
 /// crosses the plugin boundary.
 ///

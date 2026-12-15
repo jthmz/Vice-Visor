@@ -277,6 +277,16 @@ impl Link {
                     50 if p.request.op == 55 => "Spot marked for this session. Choose Go to my pin to revisit.".into(),
                     51 if p.request.op == 55 => "Arrival unconfirmed. Check your position before trying again.".into(),
                     52 if p.request.op == 55 => "Already here. Your return point is unchanged.".into(),
+                    53 if p.request.op == 55 => "Next marker armed for 2 min. Close F10, set a new marker and exit the map.".into(),
+                    54 if p.request.op == 55 => "Every marker armed. Use Stop auto jump before marking a route.".into(),
+                    55 if p.request.op == 55 => "Auto jump off. Map markers work normally.".into(),
+                    56 if p.request.op == 55 => "Stop added. Set a new marker or choose Next stop.".into(),
+                    57 if p.request.op == 55 => "Stops cleared. Your pin and Return are unchanged.".into(),
+                    58 if p.request.op == 55 => "Queue full. Visit the next stop or clear your stops.".into(),
+                    59 if p.request.op == 55 => "Queue a map stop first. Set a marker on a nearby street.".into(),
+                    60 if p.request.op == 55 => "That marker is already last in your queue.".into(),
+                    61 if p.request.op == 55 => "Map tracking unavailable. Use Map waypoint to jump manually.".into(),
+                    62 if p.request.op == 55 => "Stop auto jump before adding your own stops.".into(),
                     1 if p.request.op == 53 => format!("{} parked. Check the fit before riding.", p.label),
                     1 if p.request.op == 54 => "Original bike restored. Session fit cleared.".into(),
                     38 if p.request.op == 53 => "Model or rendering support unavailable.".into(),
@@ -303,9 +313,9 @@ impl Link {
                     1 if p.request.op == 13 && p.request.value == 6 =>
                         "10x power selected. NOS Burst is off.".into(),
                     1 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
-                        "Bike CVT armed. Assist to 120 mph. F9 shows power and pull.".into(),
+                        "Bike CVT armed. Assist to 120 mph or 135 on the Ultra Bee.".into(),
                     1 if p.request.op == 13 && p.request.value == EXTENDED_CVT_TUNE =>
-                        "Extended CVT armed. Assist to 150 mph. F9 shows power and pull.".into(),
+                        "Extended CVT armed. Assist to 150 mph or 165 on the Ultra Bee.".into(),
                     1 if p.request.op == 13 && p.request.value == RESET_CVT_TUNE =>
                         "Bike CVT off. Engine power reset to 1x.".into(),
                     1 if p.request.op == 13 && p.request.value == RESTORE_CVT_TUNE =>
@@ -396,6 +406,37 @@ impl Link {
 }
 
 static LINK: LazyLock<Mutex<Link>> = LazyLock::new(|| Mutex::new(Link::default()));
+static TRAVEL: AtomicU32 = AtomicU32::new(0);
+
+pub(super) fn travel_status() -> (u32, u32) {
+    let bits = TRAVEL.load(Ordering::Relaxed);
+    (bits >> 8, bits & 255)
+}
+
+/// Called on state changes and while explicitly armed. No game memory or
+/// addresses cross this channel. The story thread owns all landing checks.
+pub fn travel_event(mode: u32, stops: u32, outcome: i32) -> u64 {
+    if mode > 2 || stops > 8 { return 0; }
+    let bits = (mode << 8) | stops;
+    if TRAVEL.swap(bits, Ordering::Relaxed) != bits || outcome != 0 {
+        if outcome != 0 {
+            let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+            if link.work.is_none() {
+                link.message = match outcome {
+                    1 => "New marker reached. Return takes you back.",
+                    48 => "No clear landing near that marker. Try a closer street.",
+                    51 => "Check your location. Arrival could not be verified.",
+                    52 => "Already at the new marker. Return is unchanged.",
+                    63 => "Auto jump off. Arm it again when ready.",
+                    _ => "Skipped this marker. Stand still outdoors on foot.",
+                }.into();
+            }
+        }
+        STATUS_CHANGED.store(true, Ordering::Relaxed);
+    }
+    if mode == 0 || !crate::modules::gameinput::travel_focused() { return 0; }
+    crate::mouselook::travel_map_visit()
+}
 static STATUS_CHANGED: AtomicBool = AtomicBool::new(false);
 
 impl Link {

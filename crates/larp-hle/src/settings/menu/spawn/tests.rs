@@ -451,6 +451,8 @@ fn offline_menu_to_plugin_and_back() {
     preview("world-teleport");
     for (i, (result, message)) in [
         (45, "map waypoint"), (46, "Return unlocks"), (50, "Spot marked"), (48, "landing"),
+        (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
+        (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
     ].into_iter().enumerate() {
         if i != 0 { press(DOWN); }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
@@ -460,6 +462,21 @@ fn offline_menu_to_plugin_and_back() {
         assert_eq!((r.op, r.value, r.flags, r.reserved), (55, i as u64, 0, 0));
         assert_eq!(visor::poll(1, r.id, result).id, 0);
         assert!(visor::status().contains(message));
+        // Rejection must leave the cursor on this action with no retry queued.
+        let refusals: &[(i32, &str)] = match i {
+            4 | 5 => &[(61, "Map tracking unavailable")],
+            7 => &[(58, "Queue full"), (60, "already last"), (62, "Stop auto jump")],
+            8 => &[(59, "Queue a map stop"), (48, "landing")],
+            _ => &[],
+        };
+        for &(code, reason) in refusals {
+            keys(&[CONFIRM, CONFIRM]);
+            let retry = poll();
+            assert_eq!((retry.op, retry.value), (55, i as u64));
+            assert_eq!(visor::poll(1, retry.id, code).id, 0);
+            assert!(visor::status().contains(reason));
+            assert_eq!(poll().id, 0);
+        }
     }
     press(BACK);
     assert!(state().as_ref().unwrap().menu.spawn.world_root.is_none());

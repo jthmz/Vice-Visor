@@ -44,6 +44,7 @@ class BikeCvt {
     uint64_t model_ = 0;
     bool extended_ = false;
     float straight_ = 1.f;
+    float roll_bonus_ = 0.f;
     float acceleration_ = 0.f, requested_ = 0.f, peak_ = 0.f;
     unsigned pushes_ = 0;
     unsigned left_cuts_ = 0, right_cuts_ = 0;
@@ -59,7 +60,7 @@ class BikeCvt {
     void coast(const char* why) {
         variator_.disengage();
         state_ = why;
-        requested_ = acceleration_ = 0.f;
+        requested_ = acceleration_ = roll_bonus_ = 0.f;
     }
 
 public:
@@ -99,12 +100,20 @@ public:
     bool armed() const { return model_ != 0; }
     uint64_t model() const { return model_; }
     bool extended() const { return extended_; }
+    unsigned assist_mph(bool ultra) const { return (extended_ ? 150u : 120u) + (ultra ? 15u : 0u); }
+    void change_profile() {
+        motion_ = {};
+        coast("profile changed");
+    }
     // Ease only the extra torque. A turn never takes away stock throttle.
-    float corner_rate(float rate) const { return 1.f + (rate - 1.f) * straight_; }
+    float corner_rate(float rate) const {
+        const float tuned = rate + roll_bonus_;
+        return 1.f + ((tuned < 10.f ? tuned : 10.f) - 1.f) * straight_;
+    }
     // Retain the low-byte state. Only a pull carries the live reduction
     // (tenths) so the HUD and audio share the same slew-limited variator.
-    uint32_t sample() const {
-        const uint32_t mode = extended_ ? 1u << 24 : 0u;
+    uint32_t sample(bool ultra) const {
+        const uint32_t mode = (extended_ ? 1u << 24 : 0u) | (ultra ? 1u << 25 : 0u);
         if (!(requested_ > 0.f)) return 211u | mode;
         const auto tenths = static_cast<uint32_t>(variator_.ratio() * 10.f + .5f);
         return 212u | (tenths << 8) | mode;
@@ -112,7 +121,10 @@ public:
     void enable(uint64_t model, bool extended) { model_ = model; extended_ = extended; }
 
     void finish() {
-        if (!armed()) return;
+        if (!armed()) {
+            *this = BikeCvt{};
+            return;
+        }
         char line[180]{};
         std::snprintf(line, sizeof(line),
             "Vice Visor / Bike CVT / ended / %016llX / measured peak %.1f mph / %u requests / %s / steering cuts L%u R%u",
@@ -123,7 +135,7 @@ public:
 
     // No gearbox or handling writes. The donor supplies its own launch,
     // steering and braking. Only add speed during sustained forward travel.
-    void step(Ped rider, Vehicle bike, uint64_t now) {
+    void step(Ped rider, Vehicle bike, uint64_t now, bool ultra) {
         const float gas = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u); // INPUT_VEH_ACCELERATE
         const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
         const float hand = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u); // INPUT_VEH_HANDBRAKE
@@ -166,25 +178,38 @@ public:
         const float bend = 1.f - smooth((motion_.lateral_acceleration() - 1.5f) / 4.f);
         if (bend < straight_) straight_ = bend;
         if (!(straight_ > 0.f)) return coast("cornering");
-        const float end = (extended_ ? 150.f : 120.f) * mph; // end of help, never a speed cap
-        if (speed <= 2.f || speed >= end) return coast("outside assist range");
+        if (speed <= 2.f) return coast("outside assist range");
 
         // Ramp over several simulation steps. Taper at high wheel speed
         // instead of resetting the pull after a gear change. Never collect
         // missed ticks or apply a requested speed as if we measured it.
         const float dt = (elapsed < 50 ? elapsed : 50) * .001f;
         const float launch = smooth((speed - 2.f) / 6.f);
-        const float torque = variator_.drive(speed, dt);
         const float demand = .35f + .65f * smooth((gas - .75f) * 4.f);
+        // The Ultra trial has a small rolling torque advantage even in the
+        // donor's stock gears. With CVT off, never request forward speed.
+        if (!armed()) {
+            const float target = ultra ? .30f * launch * demand : 0.f;
+            roll_bonus_ += 1.2f * dt;
+            if (roll_bonus_ > target) roll_bonus_ = target;
+            return;
+        }
+        const float end = assist_mph(ultra) * mph; // end of help, never a speed cap
+        if (speed >= end) return coast("outside assist range");
+        const float torque = variator_.drive(speed, dt);
         const float fade = smooth((end - speed) / 2.f);
-        const float pull = launch * 6.f * torque * demand;
-        acceleration_ += 24.f * dt;
+        // Same quarter-second ramp, stronger pull under matched throttle.
+        // Both bikes keep the original 9 m/s² combined per-tick budget.
+        const float strength = ultra ? 7.8f : 6.f;
+        const float pull = launch * strength * torque * demand;
+        acceleration_ += strength * 4.f * dt;
         if (acceleration_ > pull) acceleration_ = pull;
         // A small drag allowance only for loss measured since the last
         // request. A stall, skid, impact or missing sample clears it.
         const float loss = requested_ > speed ? requested_ - speed : 0.f;
         const float drag = loss < 3.f * dt ? loss : 3.f * dt;
-        const float next = speed + (acceleration_ * dt + drag) * fade * straight_;
+        const float gain = acceleration_ * dt + drag;
+        const float next = speed + (gain < 9.f * dt ? gain : 9.f * dt) * fade * straight_;
         requested_ = next < end ? next : end;
         if (!(requested_ > speed)) return coast("outside assist range");
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, requested_, FALSE);

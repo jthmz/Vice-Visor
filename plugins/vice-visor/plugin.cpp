@@ -196,7 +196,7 @@ void story() {
         travel_session.observe(p);
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
-        controls.tick(p);
+        controls.tick(p, bikes.ultra_trial(p));
         vitals.tick(p);
         const auto now = GetTickCount64();
         new_car_checks.tick(p, now);
@@ -206,7 +206,7 @@ void story() {
         }
         if (r.id) {
             // Reject a jump during a bike trial without disturbing its renderer.
-            const bool ready = r.op == 55 ? !bikes.active() : bikes.before_request(r.op);
+            const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop) : bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();
             result = ready ? dispatch(r, p, controls, vitals, scenes) : 39;
@@ -215,7 +215,7 @@ void story() {
             if (r.op == 13 && result == 1 &&
                 (r.value == visor::Controls::live_cvt || r.value == visor::Controls::extended_cvt))
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Bike CVT armed / %u mph assist",
-                              r.id, r.value == visor::Controls::extended_cvt ? 150u : 120u);
+                              r.id, controls.assist_mph());
             else if (r.op == 13 && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
@@ -225,6 +225,8 @@ void story() {
             else
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
             logLine(status);
+        } else {
+            travel_session.tick(p, bikes.active());
         }
         // Dispatch can yield while streaming. Recheck the player and deadline
         // before reporting the wave, even on consecutive menu requests.
@@ -245,6 +247,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         const auto app = GetModuleHandleW(nullptr);
         poll = reinterpret_cast<Poll>(GetProcAddress(app, "ViceVisorPollV1"));
+        travel::monitor = reinterpret_cast<travel::Monitor>(GetProcAddress(app, "ViceVisorTravelV1"));
         snapshot = reinterpret_cast<Snapshot>(GetProcAddress(app, "ViceVisorRideV1"));
         inspect = reinterpret_cast<Inspect>(GetProcAddress(app, "ViceVisorInspectV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));

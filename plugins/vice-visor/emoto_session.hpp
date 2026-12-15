@@ -19,6 +19,16 @@ struct Session {
     }
     bool active() const { return generation_ != 0; }
 
+    // A parked preview, the stock comparison and a suspended renderer do
+    // not authorize the Ultra curve. Only a confirmed mounted frame fades
+    // the chassis. Controls revalidates the exact handle, seat and model
+    // on the current tick before applying any power.
+    Vehicle ultra_trial(Ped player) const {
+        if (!active() || bike_ != 2 || player != owner_ || !faded_ ||
+            ending_ || suspended_ || restore_attempts_ || !focused()) return {};
+        return car_;
+    }
+
     int apply(const Request& r, Ped p) {
         if (!r.id || r.reserved) return 5;
         if (r.op == 54) {

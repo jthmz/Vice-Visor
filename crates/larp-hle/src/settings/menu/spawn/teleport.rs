@@ -4,17 +4,36 @@ use super::{Action, Item};
 
 pub(super) const OP: u32 = 55;
 
+fn auto_label(auto: u32) -> &'static str {
+    match auto {
+        1 => "Next marker",
+        2 => "Every marker",
+        _ => "Off",
+    }
+}
+
 pub(super) fn entry() -> Item {
+    let (auto, count) = super::visor::travel_status();
     Item {
         name: "Teleport",
-        value: "Map / return / pin".into(),
-        help: "Jump to a map waypoint, retrace your last jump or mark a favorite spot. Stand still outside on foot in free roam. Stay out of missions.",
+        value: match (auto, count) {
+            (0, 0) => "Map / pin / stops".into(),
+            (0, _) => format!("Route / {count} of 8"),
+            _ => format!("{} / {count} of 8", auto_label(auto)),
+        },
+        help: "Jump to a waypoint, arm auto jump or plan up to 8 stops. Stand still outdoors on foot in free roam. Stay out of missions and end bike trials first.",
         action: Action::Teleport,
     }
 }
 
-// Row indices are the plugin's Waypoint, Return, Mark and Visit operations.
 pub(super) fn items() -> Vec<Item> {
+    let (auto, count) = super::visor::travel_status();
+    rows(auto, count)
+}
+
+// Row indices are the plugin's command numbers, even when a mode is off
+// or the queue is empty. Never hide a row based on the live status.
+fn rows(auto: u32, count: u32) -> Vec<Item> {
     vec![
         Item {
             name: "Map waypoint",
@@ -40,22 +59,81 @@ pub(super) fn items() -> Vec<Item> {
             help: "Visit the spot you marked here. This leaves the game's map waypoint alone. Stand still in outdoor free roam before confirming.",
             action: Action::Option(OP, &["Go to saved pin?"]),
         },
+        Item {
+            name: "Jump on next marker",
+            value: if auto == 1 { "Armed / 2 min limit" } else { "Once / 2 min limit" }.into(),
+            help: "Confirm, put a new map marker on your objective and close the map. One jump within 2 minutes. The current marker is ignored. On foot in outdoor free roam only.",
+            action: Action::Option(OP, &["Arm next marker?"]),
+        },
+        Item {
+            name: "Every new marker",
+            value: if auto == 2 { "On / every marker" } else { "Off" }.into(),
+            help: "Jump each time you set a new marker and close the map. Outdoor free roam on foot only. Stop before missions or bike trials. Loading or switching characters turns it off.",
+            action: Action::Option(OP, &["Arm every marker?"]),
+        },
+        Item {
+            name: "Stop auto jump",
+            value: auto_label(auto).into(),
+            help: "Turn off automatic jumps. Your map marker, saved pin and queued stops stay in place.",
+            action: Action::Option(OP, &["Turn auto jump off?"]),
+        },
+        Item {
+            name: "Queue map stop",
+            value: if count == 8 { "Full / 8 of 8".into() } else { format!("{count} of 8 saved") },
+            help: "Turn off auto jump first. Mark an objective on the map, close it and select this to add a stop without moving. Repeat in travel order for up to 8 stops this session.",
+            action: Action::Option(OP, &["Add current marker?"]),
+        },
+        Item {
+            name: "Next stop",
+            value: match count {
+                0 => "Queue empty".into(),
+                1 => "Last stop".into(),
+                _ => format!("{count} stops left"),
+            },
+            help: "Visit the first stop you queued. Arriving or already being there removes that stop. If no landing is clear, the stop stays first in line.",
+            action: Action::Option(OP, &["Go to next stop?"]),
+        },
+        Item {
+            name: "Clear stops",
+            value: match count {
+                0 => "Queue empty".into(),
+                1 => "1 stop".into(),
+                _ => format!("{count} stops"),
+            },
+            help: "Remove every queued stop for this session. Keep your saved pin and Return point.",
+            action: Action::Option(OP, &["Clear all stops?"]),
+        },
     ]
 }
 
 #[test]
 fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
-    let rows = items();
+    let expected = [
+        "Map waypoint", "Return", "Mark this spot", "Go to my pin",
+        "Jump on next marker", "Every new marker", "Stop auto jump",
+        "Queue map stop", "Next stop", "Clear stops",
+    ];
     // Keep the numeric command contract in sync with teleport.hpp. In
     // particular, the row that promises to save a pin must never move anyone.
     assert_eq!(OP, 55);
-    assert_eq!(rows.len(), 4);
-    for (row, expected) in rows.iter().zip(["Map waypoint", "Return", "Mark this spot", "Go to my pin"]) {
-        assert_eq!(row.name, expected);
-        assert!(row.name.len() <= 31 && row.value.len() <= 25);
-        assert!(super::wrap(row.help, 74).len() <= 3);
-        let Action::Option(OP, options) = row.action else { panic!("Missing teleport review") };
-        assert_eq!(options.len(), 1);
-        assert!(options[0].len() <= 21);
+    for auto in 0..=2 {
+        for count in 0..=8 {
+            let page = rows(auto, count);
+            assert_eq!(page.len(), expected.len());
+            for (row, name) in page.iter().zip(expected) {
+                assert_eq!(row.name, name);
+                assert!(row.name.len() <= 31 && row.value.len() <= 25);
+                assert!(super::wrap(row.help, 74).len() <= 3);
+                let Action::Option(OP, options) = row.action else { panic!("Missing teleport review") };
+                assert_eq!(options.len(), 1);
+                assert!(options[0].len() <= 21);
+            }
+            assert_eq!(page[4].value.starts_with("Armed"), auto == 1);
+            assert_eq!(page[5].value.starts_with("On"), auto == 2);
+            assert_eq!(page[6].value, ["Off", "Next marker", "Every marker"][auto as usize]);
+            assert_eq!(page[7].value.starts_with("Full"), count == 8);
+            assert_eq!(page[8].value == "Queue empty", count == 0);
+            assert_eq!(page[9].value == "Queue empty", count == 0);
+        }
     }
 }

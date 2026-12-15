@@ -457,21 +457,29 @@ void parked_to_riding() {
         CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
         step(session);
         CHECK(!lab.visible && lab.hides == 1);
+        CHECK(!session.ultra_trial(player).valid());
         lab.foot = false;
         lab.driver = player;
         lab.mounted = ride;
         step(session);
         CHECK(lab.visible && lab.restores == 1 && lab.alpha == 1 && lab.rider_visible);
+        CHECK(session.ultra_trial(player) == (bike == 2 ? ride : Vehicle{}));
+        CHECK(!session.ultra_trial(stranger).valid());
+        lab.focused = false;
+        CHECK(!session.ultra_trial(player).valid());
+        lab.focused = true;
         lab.foot = true;
         lab.driver = lab.mounted = {};
         step(session);
         CHECK(!lab.visible && lab.hides == 2 && lab.resets == 1 && lab.alpha == lab.normal_alpha);
+        CHECK(!session.ultra_trial(player).valid());
         lab.foot = false;
         lab.driver = player;
         lab.mounted = ride;
         step(session);
         CHECK(lab.visible && lab.fades == 2 && lab.alpha == 1);
         CHECK(session.apply(stock, player) == 1 && !session.active());
+        CHECK(!session.ultra_trial(player).valid());
         CHECK(lab.visible && lab.rider_visible && lab.resets == 2 && lab.alpha == lab.normal_alpha);
     }
 }

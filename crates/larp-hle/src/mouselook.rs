@@ -1044,6 +1044,23 @@ static MAP_CAM_AFTER: AtomicUsize = AtomicUsize::new(0);
 static LIVE_MAP_HANDLER: AtomicUsize = AtomicUsize::new(0);
 static LIVE_MAP_CAM: AtomicUsize = AtomicUsize::new(0);
 static LAST_MAP_UPDATE_US: AtomicU64 = AtomicU64::new(0);
+// Keep only the last map heartbeat across unbind. The game script thread
+// can be paused for an entire map visit. It must never inspect UI pointers.
+static LAST_MAP_VISIT_US: AtomicU64 = AtomicU64::new(0);
+
+fn note_map_update() {
+    let now = now_us().max(1);
+    LAST_MAP_UPDATE_US.store(now, Ordering::Release);
+    LAST_MAP_VISIT_US.store(now, Ordering::Release);
+}
+
+pub(crate) fn travel_map_visit() -> u64 {
+    if !MAP_HOOKED.load(Ordering::Acquire) { return 0; }
+    let visit = LAST_MAP_VISIT_US.load(Ordering::Acquire);
+    let recent = visit != 0 && now_us().saturating_sub(visit) <= 500_000;
+    // Zero means unavailable. Odd means the map is still updating or settling.
+    ((visit + 1) << 1) | u64::from(recent)
+}
 static MAP_HOOKED: AtomicBool = AtomicBool::new(false);
 static MAP_ZOOM_HOOKED: AtomicBool = AtomicBool::new(false);
 static MAP_HELPERS_OK: AtomicBool = AtomicBool::new(false);
@@ -1193,7 +1210,7 @@ unsafe extern "C" fn map_update_entered(regs: *mut Regs) {
         }
         if map_handler_bound(base, handler) {
             LIVE_MAP_HANDLER.store(handler as usize, Ordering::Release);
-            LAST_MAP_UPDATE_US.store(now_us().max(1), Ordering::Release);
+            note_map_update();
         } else if LIVE_MAP_HANDLER.load(Ordering::Relaxed) == handler as usize {
             forget_map();
         }
@@ -1210,7 +1227,7 @@ unsafe extern "C" fn map_bind_entered(regs: *mut Regs) {
             return;
         }
         LIVE_MAP_HANDLER.store(handler as usize, Ordering::Release);
-        LAST_MAP_UPDATE_US.store(now_us().max(1), Ordering::Release);
+        note_map_update();
         if let Some(cam) = widget_from_holder(((handler + 0x30) as *const u64).read_unaligned())
             && cam & 0x0f == 0
         {

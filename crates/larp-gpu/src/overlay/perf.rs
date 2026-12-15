@@ -21,7 +21,9 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-pub use sampler::drive::{bike_cvt_enabled, bike_cvt_ratio, bike_cvt_stack, publish_drive};
+pub use sampler::drive::{
+    bike_cvt_assist_mph, bike_cvt_enabled, bike_cvt_ratio, bike_cvt_stack, publish_drive,
+};
 
 // Asset reads run on storage workers. Count a miss at lookup, not when
 // decoding finishes. Consecutive present boundaries define one graph bar.

@@ -5,13 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 // Keep all fields in one word. The game callback never takes the sampler
 // lock, even when the player is cycling F9. No other state is synchronized.
-// High to low: 29 bits of uptime in ms, 1 of extended assist, 6 of CVT
-// state, 20 of mm/s and 8 of base tune. The clock wraps every 6.2 days.
+// High to low: 28 bits of uptime in ms, Ultra and Extended flags, 6 of CVT
+// state, 20 of mm/s and 8 of base tune. The clock wraps every 3.1 days.
 static DRIVE: AtomicU64 = AtomicU64::new(0);
 const SPEED_MASK: u64 = (1 << 20) - 1;
 const CVT_SHIFT: u32 = 28;
 const EXTENDED: u64 = 1 << (CVT_SHIFT + 6);
-const TIME_SHIFT: u32 = CVT_SHIFT + 7;
+const ULTRA: u64 = 1 << (CVT_SHIFT + 7);
+const TIME_SHIFT: u32 = CVT_SHIFT + 8;
 // 0 = no CVT, 1 = armed, 2 = legacy pull without ratio, 3..=58 = 45..=100 tenths.
 const RATIO_BIAS: u64 = 45 - 3;
 const TIME_MASK: u64 = u64::MAX >> TIME_SHIFT;
@@ -38,7 +39,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
         return sample | u64::from(power);
     }
     let base = (power >> 16) & 255;
-    if power >> 25 != 0 || !matches!(base, 0 | 2 | 5 | 7 | 10 | 100..=210) {
+    if power >> 26 != 0 || !matches!(base, 0 | 2 | 5 | 7 | 10 | 100..=210) {
         return 0;
     }
     let state = match (power & 255, (power >> 8) & 255) {
@@ -48,7 +49,8 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
         _ => return 0,
     };
     let assist = if power & (1 << 24) != 0 { EXTENDED } else { 0 };
-    sample | assist | (state << CVT_SHIFT) | u64::from(base)
+    let ultra = if power & (1 << 25) != 0 { ULTRA } else { 0 };
+    sample | ultra | assist | (state << CVT_SHIFT) | u64::from(base)
 }
 
 /// Publish the current driver's speed in meters per second and active power
@@ -57,7 +59,8 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
 /// virtual bike CVT (211 armed, 212 pulling, optionally OR'd with the
 /// virtual drive ratio in tenths, 45..=100 shifted left by eight).
 /// CVT may include the base tune in bits 16..23 (zero for stock) and
-/// extended 150 mph assist in bit 24. All higher bits are reserved.
+/// extended assist in bit 24 and the active Ultra Bee ride in bit 25.
+/// All higher bits are reserved.
 /// Pass power 0 on foot or when the link closes.
 /// A stationary vehicle is still a valid reading.
 pub fn publish_drive(speed_mps: f32, power: u32) {
@@ -70,7 +73,8 @@ pub fn publish_drive(speed_mps: f32, power: u32) {
     });
     if *PROBE && sample != 0 {
         tracing::info!(speed_mps, mode=power & 255, tenths=(power >> 8) & 255,
-            base=(power >> 16) & 255, extended=(power & (1 << 24)) != 0, "Ride test speed");
+            base=(power >> 16) & 255, extended=(power & (1 << 24)) != 0,
+            ultra=(power & (1 << 25)) != 0, "Ride test speed");
     }
 }
 
@@ -92,11 +96,23 @@ fn cvt_stack(sample: u64, now: u64) -> Option<(u32, bool)> {
         .then_some(((sample & 255) as u32, sample & EXTENDED != 0))
 }
 
-/// Live base tune (0 means stock) and extended 150 mph assist for F10.
+/// Live base tune (0 means stock) and extended assist for F10.
 /// Both fields expire together on dismount or loss of the plugin feed.
 pub fn bike_cvt_stack() -> Option<(u32, bool)> {
     let sample = DRIVE.load(Ordering::Relaxed);
     cvt_stack(sample, now_ms())
+}
+
+fn assist_mph(sample: u64, extended: bool) -> u32 {
+    let base = if extended { 150 } else { 120 };
+    if sample & ULTRA != 0 { base + 15 } else { base }
+}
+
+/// The last live driver's CVT assist range. A parked model, a saved tune
+/// or a different Manchez cannot select the Ultra Bee range.
+pub fn bike_cvt_assist_mph() -> Option<u32> {
+    let sample = DRIVE.load(Ordering::Relaxed);
+    cvt_stack(sample, now_ms()).map(|(_, extended)| assist_mph(sample, extended))
 }
 
 /// The F10 indicator follows the driver's telemetry even when F9 is hidden.
@@ -141,11 +157,12 @@ fn append(rows: &mut Vec<Row>, sample: u64, now: u64) {
     if let Some((base, extended)) = cvt_stack(sample, now) {
         // Keep the two rows together through throttle changes. Blend the
         // accent as the drive shifts. Show the same ratio the audio reads.
-        let label = match (base, extended) {
+        let mph = assist_mph(sample, extended);
+        let label = match (base, mph != 120) {
             (0, false) => "Virtual drive".to_owned(),
-            (0, true) => "150 mph assist".to_owned(),
+            (0, true) => format!("{mph} mph assist"),
             (_, false) => tune_label(u64::from(base), false),
-            (_, true) => format!("{} / 150 mph", tune_label(u64::from(base), false)),
+            (_, true) => format!("{} / {mph} mph", tune_label(u64::from(base), false)),
         };
         let drive = if let Some(ratio) = cvt_ratio(sample, now) {
             let color = blend(PULL, [255, 133, 193], (ratio - 4.5) / 5.5);
@@ -335,7 +352,7 @@ mod tests {
                 assert_eq!(row.spans[1].text, "CVT PULL");
             }
         }
-        for bit in [15].into_iter().chain(25..32) {
+        for bit in [15].into_iter().chain(26..32) {
             assert_eq!(pack(10.0, (1 << bit) | (74 << 8) | 212, now), 0);
         }
         for power in [0, 1, 10, 201, 211, 212] {
@@ -347,8 +364,11 @@ mod tests {
     fn cvt_base_and_assist_are_checked_before_packing_and_expire_with_the_ratio() {
         let now = TIME_MASK - 10;
         for base in 0..=255 {
-            for extended in [false, true] {
-                let extra = (base << 16) | (u32::from(extended) << 24);
+            for (extended, ultra, mph) in [
+                (false, false, 120), (true, false, 150),
+                (false, true, 135), (true, true, 165),
+            ] {
+                let extra = (base << 16) | (u32::from(extended) << 24) | (u32::from(ultra) << 25);
                 for mode in [211, 212 | (45 << 8), 212 | (100 << 8)] {
                     let sample = pack(1_000., mode | extra, now);
                     if !matches!(base, 0 | 2 | 5 | 7 | 10 | 100..=210) {
@@ -356,6 +376,7 @@ mod tests {
                         continue;
                     }
                     assert_eq!(cvt_stack(sample, now + 1_999), Some((base, extended)));
+                    assert_eq!(assist_mph(sample, extended), mph);
                     assert_eq!(fresh_power(sample, now), Some(u64::from(mode & 255)));
                     assert_eq!(cvt_ratio(sample, now), (mode != 211).then_some((mode >> 8) as f32 / 10.));
                     assert_eq!(cvt_stack(sample, now + 2_000), None);
@@ -364,6 +385,9 @@ mod tests {
                     let mut rows = Vec::new();
                     append(&mut rows, sample, now + 20);
                     assert_eq!(rows.len(), 2);
+                    if ultra {
+                        assert!(rows[1].spans[0].text.contains(&format!("{mph} mph")));
+                    }
                     for row in rows {
                         assert!(row.spans[0].text.len() < usize::from(row.spans[1].column));
                     }

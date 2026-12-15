@@ -99,7 +99,7 @@ fn run(epoch: Instant) {
 
 // A frame of missing render confirmation or a slow roll can briefly silence
 // the motor. Keep the shared endpoint open, never the last audible note.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct StreamIdle(Option<Instant>);
 
 impl StreamIdle {
@@ -215,12 +215,34 @@ struct Voice {
     shaft: f32, electric: f32, belt: f32,
     cvt: bool, cvt_ratio: Option<f32>, wheel_hz: f32,
     strong: bool, mix: f32, pull: f32,
-    mesh: f32, held: f32,
+    fixed_hz: f32, armature: f32, chain: f32, mesh: f32, held: f32,
     hz: f32, cruise: f32, load: f32, deep: f32, gain: f32,
     noise: u32, fast: f32, slow: f32,
 }
 
 impl Voice {
+    // An original fixed-drive layer for Strong. The VARG MX's 14/47
+    // sprockets and 14,200 rpm give us reference points. The primary
+    // reduction, tire rollouts and audible motor orders are estimates.
+    const PRIMARY: f32 = 3.29;
+    const FRONT: f32 = 14.;
+    const REAR: f32 = 47.;
+
+    fn fixed_drive_hz(bike: Bike, speed: f32, burnout: bool) -> f32 {
+        let rollout = match bike {
+            Bike::Light => 1.92,
+            Bike::Ultra => 2.14,
+        };
+        // Match the plugin's visual rear-wheel speed during a burnout.
+        let rear_mps = if burnout { speed.max(14.) } else { speed };
+        let hz = rear_mps / rollout * Self::REAR / Self::FRONT * Self::PRIMARY;
+        // Compress only the top end. Even the fastest tune can continue
+        // to climb in pitch without crossing the reference motor speed.
+        let headroom = 14_200. / 60. - 190.;
+        let extra = (hz - 190.).max(0.);
+        hz.min(190.) + headroom * extra / (headroom + extra)
+    }
+
     fn tick(&mut self, input: Option<Input>) -> [f32; 2] {
         if let Some((bike, speed, burnout)) = input {
             // Estimated rotor turns per metre. Use a soft knee above normal
@@ -230,6 +252,7 @@ impl Voice {
                 Bike::Ultra => (3.96, 1.),
             };
             let turns = (speed * ratio).max(if burnout { 72. } else { 0. });
+            let fixed = Self::fixed_drive_hz(bike, speed, burnout);
             let excess = (turns - 95.).max(0.);
             let wheel = turns.min(95.) + 60. * excess / (60. + excess);
             // Follow the plugin's actual virtual reduction during pull.
@@ -254,6 +277,7 @@ impl Voice {
                 self.mix = mix;
                 self.hz = if burnout { 0. } else { target };
                 self.wheel_hz = if burnout { 0. } else { wheel };
+                self.fixed_hz = if burnout { 0. } else { fixed };
                 self.cruise = self.wheel_hz;
                 self.deep = depth;
             }
@@ -264,6 +288,7 @@ impl Voice {
             self.pull += 0.00045 * (pulling - self.pull);
             self.hz += 0.00055 * (target - self.hz);
             self.wheel_hz += 0.00055 * (wheel - self.wheel_hz);
+            self.fixed_hz += 0.00055 * (fixed - self.fixed_hz);
             // About 89 ms of lag at 48 kHz. Retain short changes in load,
             // but settle promptly after braking into a steady cruise.
             self.cruise += 0.000235 * (self.wheel_hz - self.cruise);
@@ -287,9 +312,12 @@ impl Voice {
         let rotor = self.shaft.sin();
         let drive = self.load.max(0.);
         let coast = (-self.load).max(0.);
-        // Keep this oscillator running through a mix change. The final drive
-        // keeps climbing with the rear wheel even at steady CVT rotor rpm.
-        self.mesh = (self.mesh + (17. - 2. * self.deep) * belt_step) % TAU;
+        // Keep phase through Soft/Strong fades. One tooth passes per
+        // sprocket pitch, independent of the CVT's virtual reduction.
+        let fixed_step = TAU * self.fixed_hz / RATE as f32;
+        self.armature = (self.armature + fixed_step) % TAU;
+        self.chain = (self.chain + fixed_step * (Self::FRONT / Self::PRIMARY)) % TAU;
+        self.mesh = 12. * self.armature;
         let thrust = drive.max(self.pull);
         self.held = thrust.max(self.held * 0.999866); // ~155 ms torque memory
         // A little filtered tooth chatter breaks up the pure sine tones.
@@ -313,17 +341,27 @@ impl Voice {
         let mut dry = (0.43 + 0.41 * self.load.abs()) * winding + treble * (whine + belt);
         let side = 0.018 * treble * ((self.belt - self.shaft).sin() + grit);
         if self.mix > 0.0001 {
-            // A bright loaded reduction gear and its upper partial give the
-            // race motor its edge. On lift, crossfade to the lower sideband
-            // before speed falls, then sustain it only during deceleration.
+            // Give the fixed drive the foreground as the CVT settles.
+            // Load changes timbre, never pitch. A little tooth chatter
+            // under the winding breaks up the glassy harmonic stack.
+            let spin = self.armature.sin();
+            let chain = (self.chain + 0.15 * spin + 0.18 * grit).sin();
+            let winding = 4. * self.armature + 0.14 * spin + 0.09 * chain;
+            let top = self.fixed_hz / (14_200. / 60.);
+            let shelf = 1. - 0.38 * top * top;
+            let field = (0.018 + 0.045 * self.deep) * spin
+                + (0.072 + 0.084 * thrust) * winding.sin()
+                + (0.033 + 0.058 * thrust) * shelf * (2. * winding).sin();
+            let links = (0.030 + 0.030 * thrust) * chain
+                + (0.035 + 0.055 * thrust) * (1. + 0.65 * chain) * grit;
+            // On lift, crossfade to the lower sideband before speed falls,
+            // then sustain it only during deceleration.
             let drag = coast.max((2. * (self.held - thrust)).min(1.));
-            let mesh = self.mesh + (0.08 + 0.12 * thrust) * rotor + 0.07 * grit;
-            let gear = (0.025 + 0.11 * thrust) * (1. - 0.65 * drag)
-                * (mesh.sin() + 0.24 * treble * (2. * mesh + 0.13 * rotor).sin());
-            let overrun = 0.105 * drag * (mesh - 3. * self.shaft + 0.28 * rotor).sin();
-            let presence = self.mix * (0.24 + 0.36 * drive + 0.40 * self.pull) * (1. - 0.45 * coast);
-            dry += self.mix * (gear + overrun)
-                + presence * (0.07 * (3. * e + 0.17 * rotor).sin() + 0.045 * (4. * e - 0.28 * rotor).sin());
+            let mesh = self.mesh + (0.08 + 0.12 * thrust) * spin + 0.07 * grit;
+            let gear = (0.025 + 0.136 * thrust) * (1. - 0.65 * drag) * shelf
+                * (mesh.sin() + 0.22 * shelf * (2. * mesh + 0.13 * spin).sin());
+            let overrun = 0.13 * drag * (mesh - 3. * self.shaft + 0.28 * spin).sin();
+            dry += self.mix * (field + links + gear + overrun - 0.58 * dry);
         }
         let amp = 0.095 * self.gain * (self.hz / 16.).min(1.) * (1. + 1.5 * self.mix);
         let (l, r) = (amp * (dry + side), amp * (dry - side));
@@ -378,6 +416,37 @@ mod tests {
                     assert!(unpack(value, ms + FRESH.as_millis() as u64).is_none());
                 }
             }
+        }
+    }
+
+    #[test]
+    fn strong_winding_and_chain_climb_while_the_cvt_holds_its_band() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut voice = Voice { strong: true, cvt: true, ..Default::default() };
+            let mut listen = |speed: f32, ratio: f32| {
+                voice.cvt_ratio = Some(ratio);
+                let input = Some((bike, speed, false));
+                for _ in 0..24000 { voice.tick(input); }
+                let mut field = 0.;
+                let mut links = 0.;
+                for _ in 0..8192 {
+                    let [l, r] = voice.tick(input);
+                    field += (l + r) * (4. * voice.armature).sin();
+                    links += (l + r) * voice.chain.sin();
+                }
+                // Both layers must actually reach the output.
+                assert!(field / 8192. > 0.012 && links / 8192. > 0.003);
+                assert!((voice.hz - 108.).abs() < 0.1);
+                voice.fixed_hz
+            };
+            let low = listen(24., 9.);
+            let high = listen(36., 6.);
+            assert!(high > 1.4 * low);
+            let fast = Voice::fixed_drive_hz(bike, 60., false);
+            let fastest = Voice::fixed_drive_hz(bike, 220., false);
+            assert!(high < fast && fast < fastest && fastest < 14_200. / 60.);
+            assert_eq!(Voice::fixed_drive_hz(bike, 0., true),
+                       Voice::fixed_drive_hz(bike, 14., false));
         }
     }
 

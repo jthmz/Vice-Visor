@@ -242,9 +242,9 @@ const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
 const BIKE_CVT: u32 = 700;
-const CVT_HELP: &str = "Bike only. Add CVT to one power tune in either order. Pick a 120 or 150 mph assist range. Get off to end CVT. F9 shows the live combination.";
-const CVT_ON: &str = "Keeps your power tune. Roll forward and hold at least 75% throttle. Braking pauses the pull. Assistance fades by 120 mph.";
-const CVT_LONG: &str = "Extends CVT assist to 150 mph. Keeps your tune and the original gearbox. The speed shown is an assist limit, not a guaranteed top speed.";
+const CVT_HELP: &str = "Stack CVT with any one power tune. Ultra Bee adds 15 mph to both assist ranges. F9 shows the combination. Getting off ends CVT.";
+const CVT_ON: &str = "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph on the Light Bee and 135 mph on the Ultra Bee.";
+const CVT_LONG: &str = "Keeps your tune and gearbox. Assist fades by 150 mph on the Light Bee and 165 mph on the Ultra Bee. Actual speed depends on your ride.";
 const CVT_OFF: &str = "Reset the current vehicle to normal 1x power. This also clears NOS Burst or any other power tune. Fitted shop parts stay in place.";
 const CVT_RESTORE: &str = "Turn off CVT and keep the current acceleration tune. Paint, wheels and fitted parts stay in place.";
 const LEAD_MISSING: &str = "Check native mods, mandy-love.asi and protagonist-swap.ini.";
@@ -536,13 +536,10 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     ));
                     list.push(Item {
                         name: "Bike CVT",
-                        value: match cvt {
-                            Some((_, true)) => "On / 150 mph",
-                            Some(_) => "On / 120 mph",
-                            None => "This ride only",
-                        }.into(),
+                        value: overlay::perf::bike_cvt_assist_mph().map(|mph| format!("On / {mph} mph"))
+                            .unwrap_or_else(|| "This ride only".into()),
                         help: CVT_HELP,
-                        action: Action::Option(BIKE_CVT, &["On / 120 mph", "Extended / 150 mph", "Off / reset to 1x", "Off / keep tune"]),
+                        action: Action::Option(BIKE_CVT, &["On / 120 or 135", "Extended / 150 or 165", "Off / reset to 1x", "Off / keep tune"]),
                     });
                 }
             }

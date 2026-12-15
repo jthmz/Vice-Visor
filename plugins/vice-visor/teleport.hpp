@@ -2,12 +2,18 @@
 
 // Offline story thread only. The runner selects a command, never a coordinate.
 namespace travel {
-enum Command : uint64_t { Waypoint, Return, Mark, Visit };
+enum Command : uint64_t { Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
     NoReturn = 46, NoPin = 47, NoLanding = 48, Changed = 49, Saved = 50,
-    Unconfirmed = 51, AlreadyHere = 52
+    Unconfirmed = 51, AlreadyHere = 52, OnceReady, EveryReady, Stopped, Queued, Cleared,
+    Full, Empty, Duplicate, NoMapEvents, StopFirst, Expired
 };
+
+// The runner reports map activity only. No waypoint, save, ped handle or
+// camera pointer ever crosses this interface. 0 unavailable, odd unsettled.
+using Monitor = uint64_t (*)(uint32_t mode, uint32_t stops, int outcome);
+inline Monitor monitor = nullptr;
 
 inline bool valid(Vector3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
@@ -31,7 +37,8 @@ inline bool supported(uint64_t command) {
         0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
     };
     for (auto key : required) if (!nativeExists(key)) return false;
-    return command != Waypoint ||
+    return (command != Waypoint && command != Once && command != Every &&
+            command != Queue && command != Next) ||
         (nativeExists(0x3954A11BDFD4E440ull) && nativeExists(0x3C0878C4D64CF2F8ull) &&
          nativeExists(0x75BE663549E37178ull)); // pedestrian path for an unvisited waypoint
 }
@@ -159,21 +166,92 @@ struct Session {
     Vector3 pin{}, previous{};
     float pin_floor = 0, previous_floor = 0;
     bool marked = false, returned = false;
+    Vector3 stops[8]{};
+    uint32_t count = 0, mode = 0;
+    uint64_t deadline = 0, visit = 0;
+    Vector3 baseline{};
+    bool had_marker = false;
+
+    uint64_t notify(int outcome = 0) const {
+        return monitor ? monitor(mode, count, outcome) : 0;
+    }
+    void cancel(int outcome = 0) {
+        mode = 0;
+        deadline = visit = 0;
+        notify(outcome);
+    }
 
     void observe(Ped p) {
-        if (owner.valid() && (p != owner || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff)))
+        if (owner.valid() && (p != owner || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff))) {
             *this = {};
+            notify();
+        }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > Visit || r.flags || r.reserved) return Invalid;
+        if (r.value > Clear || r.flags || r.reserved) return Invalid;
+        if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
+        if (r.value == Clear) { count = 0; notify(); return Cleared; }
+        if (r.value == Queue) {
+            if (mode) return StopFirst;
+            if (count >= 8) return Full;
+            Vector3 at{};
+            if (!waypoint(at)) return NoWaypoint;
+            if (count && distance(stops[count - 1], at) < 2.f) return Duplicate;
+            stops[count++] = at;
+            owner = p;
+            notify();
+            return Queued;
+        }
+        if (r.value == Next && !count) return Empty;
+        const int result = perform(r, p);
+        if (r.value == Next && (result == Arrived || result == AlreadyHere)) {
+            for (uint32_t i = 1; i < count; ++i) stops[i - 1] = stops[i];
+            --count;
+            notify();
+        }
+        return result;
+    }
+    // Consume each map visit once, even if the hero cannot move. Never
+    // carry an unfulfilled jump into a later cutscene, mission or ride.
+    void tick(Ped p, bool trial) {
+        if (!mode) return;
+        observe(p);
+        if (!mode) return;
+        if (trial || (mode == 1 && GetTickCount64() >= deadline)) { cancel(Expired); return; }
+        const auto stamp = notify();
+        if (!stamp) { cancel(Expired); return; }
+        if ((stamp & 1) || stamp == visit) return;
+        visit = stamp;
+        Vector3 point{};
+        if (!waypoint(point)) { had_marker = false; return; }
+        if (had_marker && distance(baseline, point) < 2.f) return;
+        baseline = point;
+        had_marker = true;
+        const auto outcome = perform({0,55,Waypoint,0,0}, p, stamp);
+        if (mode == 1 || outcome == Unconfirmed) cancel(outcome);
+        else notify(outcome);
+        char line[96]{};
+        std::snprintf(line, sizeof(line), "Vice Visor / Teleport / new marker / result %d / mode %u", outcome, mode);
+        logLine(line);
+    }
+    int perform(const Request& r, Ped p, uint64_t automatic_visit = 0) {
         Vector3 start{};
         if (const char* issue = departure_issue(p, start, true)) return rejected(NotReady, issue);
         float floor_z;
         if (const char* issue = ground_issue(start, floor_z)) return rejected(NotReady, issue);
         const float lift = start.z - floor_z;
         if (lift < -.05f || lift > 1.5f) return rejected(NotReady, "player height above floor");
+        if (r.value == Once || r.value == Every) {
+            mode = r.value == Once ? 1u : 2u;
+            visit = notify();
+            if (!visit || (visit & 1)) { cancel(); return NoMapEvents; }
+            had_marker = waypoint(baseline);
+            deadline = GetTickCount64() + 120000;
+            owner = p;
+            return mode == 1 ? OnceReady : EveryReady;
+        }
         if (r.value == Mark) {
             if (INTERIOR::GET_INTERIOR_AT_COORDS(start) != 0 ||
                 INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0)
@@ -187,6 +265,9 @@ struct Session {
         Vector3 target{};
         if (r.value == Waypoint) {
             if (!waypoint(target)) return NoWaypoint;
+            if (automatic_visit && distance(target, baseline) > .1f) return Changed;
+        } else if (r.value == Next) {
+            target = stops[0];
         } else if (r.value == Return) {
             if (!returned) return NoReturn;
             target = previous;
@@ -203,6 +284,7 @@ struct Session {
         bool seen = false;
         const char* issue = nullptr;
         for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
+            if (automatic_visit && notify() != automatic_visit) return rejected(Changed, "map or focus changed");
             Vector3 now{}, check{}, spot{};
             if (const char* why = departure_issue(p, now)) return rejected(Changed, why);
             if (distance(start, now) > .35f || std::abs(start.z - now.z) > .35f)
@@ -211,7 +293,7 @@ struct Session {
                 return rejected(Changed, "waypoint changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
             Surface surface{};
-            issue = landing_issue(p, target, r.value == Waypoint, lift,
+            issue = landing_issue(p, target, r.value == Waypoint || r.value == Next, lift,
                                   r.value == Return ? previous_floor : pin_floor,
                                   start, floor_z, i, spot, surface);
             if (!issue) {
@@ -230,7 +312,7 @@ struct Session {
                     previous_floor = floor_z;
                     owner = p;
                     returned = true;
-                    if (r.value == Waypoint)
+                    if (r.value == Waypoint || r.value == Next)
                         logLine(surface == Surface::Shoulder ? "Vice Visor / Teleport / arrived via roadside"
                                                             : "Vice Visor / Teleport / arrived via path");
                     return Arrived;

@@ -33,6 +33,9 @@ struct World {
     bool road = false, edge = false;
     float speed = 0;
     unsigned logs = 0, script_checks = 0;
+    uint64_t visit = 2;
+    uint32_t auto_mode = 0, stops = 0;
+    int outcome = 0;
     char last[128]{};
     void (*after_wait)() = nullptr;
 } w;
@@ -124,7 +127,7 @@ int main() {
     using namespace travel;
     Session trip;
     auto run = [&](uint64_t command) { return trip.apply({1, 55, command, 0, 0}, w.player); };
-    CHECK(run(9) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    CHECK(run(10) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
     CHECK(run(Return) == NoReturn && run(Visit) == NoPin);
     w.missing = 0x53E25C7ADC65CCAEull;
     CHECK(run(Waypoint) == Unsupported);
@@ -237,5 +240,80 @@ int main() {
     w.no_path = false;
     CHECK(run(Waypoint) == Arrived && w.position.x == 80);
     CHECK(std::strstr(w.last, "arrived via path"));
+    w = {};
+    trip = {};
+    CHECK(run(Once) == NoMapEvents && !trip.mode);
+    monitor = +[](uint32_t mode, uint32_t count, int outcome) {
+        w.auto_mode = mode;
+        w.stops = count;
+        if (outcome) w.outcome = outcome;
+        return w.visit;
+    };
+    auto tick = [&]{ trip.tick(w.player, false); };
+    CHECK(run(Once) == OnceReady && w.auto_mode == 1 && !w.writes);
+    w.visit = 4;
+    tick(); // opened and closed but no different marker
+    CHECK(!w.writes && trip.mode);
+    w.waypoint.x = 95;
+    tick(); // no map activity since last visit
+    w.visit = 7;
+    tick(); // map still active
+    CHECK(!w.writes && trip.mode);
+    w.visit = 6;
+    tick();
+    CHECK(w.writes == 1 && w.position.x == 95 && !trip.mode && !w.auto_mode && w.outcome == Arrived);
+    w.visit = 8; w.waypoint.x = 105;
+    tick();
+    CHECK(w.writes == 1 && run(Return) == Arrived && w.position.x == 20);
+    CHECK(run(Every) == EveryReady && w.auto_mode == 2);
+    CHECK(run(Queue) == StopFirst);
+    w.visit = 10; w.waypoint.x = 110; w.occupied = true;
+    tick();
+    CHECK(w.writes == 2 && w.outcome == NoLanding);
+    w.occupied = false;
+    tick(); // never retry a failed visit
+    CHECK(w.writes == 2);
+    w.visit = 12; w.waypoint.x = 114;
+    tick();
+    CHECK(w.writes == 3 && w.position.x == 114 && trip.mode == 2);
+    w.visit = 14; w.waypoint.x = 118;
+    tick();
+    CHECK(w.writes == 4 && w.position.x == 118 && trip.mode == 2);
+    CHECK(run(Stop) == Stopped && !trip.mode);
+    CHECK(run(Once) == OnceReady);
+    w.clock += 120000;
+    tick();
+    CHECK(!trip.mode && w.outcome == Expired);
+    CHECK(run(Every) == EveryReady);
+    trip.tick(w.player, true);
+    CHECK(!trip.mode);
+    CHECK(run(Once) == OnceReady);
+    w.visit = 16; w.waypoint.x = 122;
+    w.after_wait = +[]{ w.visit = 0; };
+    tick();
+    CHECK(w.writes == 4 && !trip.mode && w.outcome == Changed);
+    w.after_wait = nullptr;
+    w.visit = 20;
+    CHECK(run(Queue) == Queued && w.stops == 1 && run(Queue) == Duplicate);
+    w.waypoint.x = 140;
+    CHECK(run(Queue) == Queued && w.stops == 2);
+    w.marker = false; w.occupied = true;
+    CHECK(run(Next) == NoLanding && trip.count == 2 && w.writes == 4);
+    w.occupied = false;
+    CHECK(run(Next) == Arrived && w.position.x == 122 && w.stops == 1);
+    CHECK(run(Next) == Arrived && w.position.x == 140 && !w.stops);
+    CHECK(run(Next) == Empty && run(Queue) == NoWaypoint);
+    w.marker = true;
+    CHECK(run(Queue) == Queued && run(Next) == AlreadyHere && !w.stops);
+    for (unsigned i = 1; i <= 8; ++i) {
+        w.waypoint.x += 4;
+        CHECK(run(Queue) == Queued && w.stops == i);
+    }
+    CHECK(run(Queue) == Full && run(Clear) == Cleared && !w.stops && trip.returned);
+    CHECK(run(Queue) == Queued && run(Every) == EveryReady);
+    ++w.player.id;
+    tick();
+    CHECK(!trip.mode && !w.auto_mode && !trip.count && !w.stops && !trip.returned);
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
+    std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");
 }

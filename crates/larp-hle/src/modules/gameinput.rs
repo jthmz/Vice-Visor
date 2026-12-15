@@ -2516,6 +2516,8 @@ pub(crate) fn module() -> HleModule {
     }
 }
 
+pub(crate) fn travel_focused() -> bool { host::focused() }
+
 /// Host input: XInput pads, the keyboard while our process has focus.
 mod host {
     use std::time::{Duration, Instant};
