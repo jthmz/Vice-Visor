@@ -140,6 +140,7 @@ pub(crate) fn start_test_meters() {
         let mut line = String::with_capacity(2048);
         let mut tones = String::with_capacity(768);
         let mut experiment = super::trial::Experiment::default();
+        let mut observer = super::trial::requested().then(super::correlation::Observer::default);
         while ENABLED.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(100));
             line.clear();
@@ -161,6 +162,7 @@ pub(crate) fn start_test_meters() {
             if !tones.is_empty() {
                 tracing::info!(tones=%tones, "E-Moto lab tone");
             }
+            if let Some(probe) = &mut observer { probe.report(); }
         }
     }).is_err() { ENABLED.store(false, Relaxed); }
 }

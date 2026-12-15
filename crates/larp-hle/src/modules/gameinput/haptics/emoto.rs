@@ -5,6 +5,8 @@
 use super::{FRAME, GROUP_BUFFERS, GROUP_CHANNELS, GROUP_OUTPUT};
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
+mod correlation;
+#[cfg(windows)]
 mod meters;
 #[cfg(windows)]
 mod trial;
@@ -67,12 +69,22 @@ pub(super) unsafe fn output(base: usize, group: usize) {
             let buffers = (group + GROUP_BUFFERS) as *const *const [f32; FRAME];
             // Use the same live channel buffers as the haptic level meter.
             // Observe before any optional A/B attenuation.
+            let mut probe = if trial && solo {
+                correlation::Block::begin(i, channels, sends, output)
+            } else { None };
             let mut peak = 0.0f32;
-            for c in 0..channels.min(8) {
+            // The new observer sees every channel of a 16-channel output.
+            // Keep the original 8-channel meter and trial inputs unchanged.
+            let limit = if probe.is_some() { channels } else { channels.min(8) };
+            for c in 0..limit {
                 let channel = *buffers.add(c);
                 if channel.is_null() || !channel.is_aligned() { continue; }
-                peak = peak.max(meters::channel(i, channels, sends, output, c, &*channel));
+                if c < 8 {
+                    peak = peak.max(meters::channel(i, channels, sends, output, c, &*channel));
+                }
+                if let Some(block) = &mut probe { block.add(c, &*channel); }
             }
+            if let Some(block) = probe { block.publish(); }
             meters::record(i, peak, channels, sends, output);
             if trial {
                 trial::compare(i, channels, sends, output, peak, solo, buffers);

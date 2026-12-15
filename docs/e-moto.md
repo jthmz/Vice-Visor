@@ -17,14 +17,16 @@ Each selection requests a single stock motorcycle. It keeps its physics, collisi
 
 ## Fit a bike
 
-**Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot and keep the bike in sight. Choose **Ride trial** and confirm the fit before mounting. With Xbox controls, press **A** twice on that row, then **Y** to get on. Closing the menu to view a parked bike leaves the stock model active when you mount.
+**Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot within 6 m of the bike on level ground and keep it in sight. On a manual build with the matching lab plugin, use **Ride this bike → Confirm & mount**. Press **A**, **Cross** or **Enter** once to review and again to mount that exact bike. No Y or Triangle press is needed.
 
 1. Start the separate lab in offline free play. Stand on foot in an open, level area and switch to third person.
 2. Open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Pick **Surron / Light Bee X** or **Surron / Ultra Bee**, then **Spawn parked**. Wait for the model to draw. You can close the panel for a closer look before the ride.
 3. Walk to the side. Reopen the same page. The narrow panel leaves the center clear. **Compare** alternates between the original motorcycle and the imported model.
 4. On a manual fit, use left and right on the D-pad or keyboard. Set **Wheelbase** first, then **Forward** and **Height**. Wheelbase adjusts the frame scale in 1% steps. The two position controls move the frame by 1 cm per step. On the two measured rigs the wheels keep their full outside diameter. Use **Ground** to tune tire contact. Check both sides.
-5. Show the custom model. With the bike parked and in view, select **Ride trial → Confirm fit**. The **Ride this bike** shortcut opens the same confirmation on manual builds. Mount normally. Check rider visibility, hand placement, tire rotation, cornering and stopping slowly. The alignment is temporary. A new spawn requires a new check.
+5. Show the custom model. **Ride this bike** confirms the fit and requests the driver seat on the selected spawn. **Ride trial → Confirm fit** approves just the fit so you can mount manually. On older builds that only show **Confirm fit**, mount manually. Check rider visibility, hand placement, tire rotation, cornering and stopping slowly. The alignment is temporary. A new spawn requires a new check.
 6. **End trial** returns to manual fitting. **Restore original** ends the session and leaves the regular bike in the world. Either bike page can release the active bike before switching. **Reset fit** returns the manual adjustments to their starting values.
+
+**Seat unavailable** means someone is aboard or the driver seat is reserved. The menu stays open. Wait for the bike to be empty and choose **Ride this bike** again. A confirmed fit can stay active even if the seat request fails. If the seat is unconfirmed, check your rider before retrying. Vice Visor never substitutes a nearby bike or ejects a passenger.
 
 A parked-only pack keeps the original visible and cannot start a ride. An aligned pack uses a reviewed transform and can start a ride without manual fitting. A measured fit still needs an in-game check.
 
@@ -144,6 +146,8 @@ For a live check, repeat the route above for each model. Check an ordinary bike 
 On an isolated lab copy with the ride replay enabled, the optional `VICE_VISOR_BIKE_METERS=1` switch collects channel levels and tone summaries, without storing PCM. Keep logs local. The group numbers change between rides, and a passing vehicle can reuse an old number.
 
 With lab, replay, meters and electric Solo enabled, setting `VICE_VISOR_BIKE_MOTOR_TRIAL=1` also bypasses the usual whole-game fade and permits one comparison per process. After mounting, wait at idle, then compare three similar stationary revs. If two distinct mixer groups start together and remain stable, the test lowers the four-channel candidate by 9 dB for three seconds. It leaves the main output alone. Uncertain readings cancel the comparison. Restart the private lab without the diagnostic switches to return to the usual sound options.
+
+The same private test reports how closely each output channel follows the candidate across adjacent audio callbacks. It logs aggregate correlations and gain estimates, without saving audio. A high correlation can also come from a shared effect. Check the horn, dialogue and traffic separately before drawing conclusions. The observer never changes playback.
 
 Check the final output and listen for the horn, other traffic and dialogue. A change in the candidate's input level alone cannot establish what players hear.
 
