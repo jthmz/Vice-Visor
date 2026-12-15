@@ -39,11 +39,17 @@ int g_wd_gen = 0, g_wd_copy_gen = 0;
 double g_now = 1;
 #include "editor_load_under_test.inc"
 
-constexpr int P_WD = -6, WD_NPAGES = 2;
+constexpr int P_BODY = -1, P_FACE = -3, P_SAVED = -5, P_WD = -7, P_OUTFITS = -21, WD_NPAGES = 5;
 struct WDPage { const char* tab; };
-constexpr WDPage WD_PAGES[]{{"Other"}, {"Clothes"}};
+// Deliberately shuffled to catch accidentally hardcoded wardrobe tab indices.
+constexpr WDPage WD_PAGES[]{{"Tattoos"}, {"Clothes"}, {"Makeup and nails"},
+                            {"Jewellery and accessories"}, {"Hair and beard"}};
+int g_wd_sel[WD_NPAGES] = {38, 9, 36, 18, 32};
+int g_focus_slot = 7;
 namespace cpad { constexpr int A = 4; }
 struct { int was = 4, mute = 0; double used = 0, a_at = 1; } g_cpad;
+struct CcPadHit { bool a = true, a_down = true, b = true; };
+struct CcKey { bool was = false; };
 bool g_su_reselect = false;
 #include "vice_life_clothes.inc"
 
@@ -129,45 +135,84 @@ int main()
     g_cc.open = true;
     assert(frame(32).load == 1);
 
-    // The controller confirm is consumed once and never equips a new item.
-    bool random = true;
-    assert(!vv_clothes::take(random) && !random);
-    auto name = L"Local\\ViceVisor.Clothes.v1." + std::to_wstring(GetCurrentProcessId());
-    HANDLE sender = OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str());
-    assert(sender && SetEvent(sender));
-    CloseHandle(sender);
-    assert(vv_clothes::take(random) && !random && !vv_clothes::take(random));
-    auto roll = L"Local\\ViceVisor.RandomOutfit.v1." + std::to_wstring(GetCurrentProcessId());
-    HANDLE random_sender = OpenEventW(EVENT_MODIFY_STATE, FALSE, roll.c_str());
-    assert(random_sender && SetEvent(random_sender));
-    assert(vv_clothes::take(random) && random && !vv_clothes::take(random));
-    sender = OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str());
-    assert(sender && SetEvent(sender) && SetEvent(random_sender));
-    assert(vv_clothes::take(random) && !random && !vv_clothes::take(random));
+    // Match the runner's public event names independently of the route table.
+    using vv_clothes::Page;
+    const auto pid = std::to_wstring(GetCurrentProcessId());
+    auto open = [&](const wchar_t* section) {
+        const auto name = L"Local\\ViceVisor." + std::wstring(section) + L".v1." + pid;
+        return OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str());
+    };
+    auto send = [&](const wchar_t* section) {
+        HANDLE sender = open(section);
+        assert(sender && SetEvent(sender));
+        CloseHandle(sender);
+    };
+    assert(vv_clothes::take() == Page::none);
+    const struct { const wchar_t* section; Page page; int tab, category; } visits[] = {
+        {L"Face", Page::face, P_FACE, -1}, {L"Body", Page::body, P_BODY, -1},
+        {L"Clothes", Page::clothes, P_WD - 1, 9}, {L"Hair", Page::hair, P_WD - 4, 31},
+        {L"Nails", Page::nails, P_WD - 2, 37}, {L"Makeup", Page::makeup, P_WD - 2, 36},
+        {L"Accessories", Page::accessories, P_WD - 3, 18}, {L"Saved", Page::saved, P_SAVED, -1},
+        {L"Outfits", Page::outfits, P_OUTFITS, -1}, {L"RandomOutfit", Page::random, P_WD - 1, 9}
+    };
+    for (const auto& visit : visits) {
+        send(visit.section);
+        const auto page = vv_clothes::take();
+        assert(page == visit.page && vv_clothes::take() == Page::none);
+        g_cc.search = "old";
+        g_cc.sel = g_cc.top = 12;
+        g_cpad.mute = 0;
+        g_cpad.a_at = 1;
+        vv_clothes::select_page(page);
+        assert(g_cc.page == visit.tab && g_cc.search.empty() && g_cc.sel == 0 && g_cc.top == 0);
+        assert(g_cpad.mute == cpad::A && g_cpad.a_at < 0);
+        assert(g_su_reselect == (visit.category >= 0));
+        if (visit.category >= 0) assert(g_wd_sel[P_WD - visit.tab] == visit.category);
+        if (page == Page::saved) assert(g_focus_slot == 0);
+        const bool outfit = page == Page::clothes || page == Page::accessories ||
+                            page == Page::random || page == Page::outfits;
+        assert(vv_clothes::save_page(visit.tab) == (outfit ? Page::outfits : Page::saved));
+    }
+    send(L"RandomOutfit");
+    send(L"Clothes");
+    send(L"Face");
+    assert(vv_clothes::take() == Page::clothes && vv_clothes::take() == Page::none);
     // A release spanning two polls keeps one request, including its type.
-    assert(SetEvent(random_sender));
-    assert(!vv_clothes::take_for_editor(random, true, true, 100) && !random);
-    assert(!vv_clothes::take_for_editor(random, true, true, 120));
-    assert(vv_clothes::take_for_editor(random, true, false, 140) && random);
-    assert(!vv_clothes::take_for_editor(random, true, false, 141) && !random);
-    assert(SetEvent(sender));
-    assert(!vv_clothes::take_for_editor(random, true, true, 200));
-    assert(!vv_clothes::take_for_editor(random, true, false, 450)); // expired
-    assert(SetEvent(random_sender));
-    assert(!vv_clothes::take_for_editor(random, true, true, 500));
-    assert(!vv_clothes::take_for_editor(random, false, false, 520)); // no focus
-    assert(!vv_clothes::take_for_editor(random, true, false, 530));
-    assert(SetEvent(sender));
-    assert(vv_clothes::take_for_editor(random, true, false, 540) && !random);
-    CloseHandle(random_sender);
-    CloseHandle(sender);
-    g_cc.search = "old";
-    vv_clothes::select_page();
-    assert(g_cc.page == P_WD - 1 && g_cc.search.empty() && g_su_reselect);
-    assert(g_cpad.mute == cpad::A && g_cpad.a_at < 0);
+    using vv_clothes::take_for_editor;
+    send(L"RandomOutfit");
+    assert(take_for_editor(true, true, 100) == Page::none);
+    assert(take_for_editor(true, true, 120) == Page::none);
+    assert(take_for_editor(true, false, 140) == Page::random);
+    assert(take_for_editor(true, false, 141) == Page::none);
+    send(L"Clothes");
+    assert(take_for_editor(true, true, 200) == Page::none);
+    assert(take_for_editor(true, false, 450) == Page::none); // expired
+    send(L"Hair");
+    assert(take_for_editor(true, true, 500) == Page::none);
+    send(L"Nails");
+    assert(take_for_editor(false, false, 520) == Page::none); // no focus
+    assert(take_for_editor(true, false, 530) == Page::none);
+    send(L"Saved");
+    assert(take_for_editor(true, false, 540) == Page::saved);
+    send(L"Body");
+    assert(take_for_editor(true, true, 550) == Page::none);
+    send(L"Makeup");
+    assert(take_for_editor(true, false, 560) == Page::makeup);
+    // A poll arriving late must not confirm the focused Save row. Back
+    // still works immediately and fresh presses work after the handoff.
+    CcPadHit hit;
+    CcKey enter;
+    g_cpad.mute = 0;
+    vv_clothes::opening_until = 600 + vv_clothes::handoff_ms;
+    vv_clothes::settle_confirm(hit, enter, 640);
+    assert(!hit.a && !hit.a_down && hit.b && enter.was && g_cpad.mute == cpad::A);
+    hit = {};
+    enter = {};
+    g_cpad.mute = 0;
+    vv_clothes::settle_confirm(hit, enter, 850);
+    assert(hit.a && hit.a_down && !enter.was && !g_cpad.mute);
     // Exercise the real auto-reset handshake with the same access as the
     // runner. A slow return stays gated. A stale hidden flag cannot lock play.
-    auto pid = std::to_wstring(GetCurrentProcessId());
     HANDLE pulse = OpenEventW(SYNCHRONIZE, FALSE, (L"Local\\ViceVisor.Fitting.v1." + pid).c_str());
     HANDLE done = OpenEventW(SYNCHRONIZE, FALSE, (L"Local\\ViceVisor.FittingEnd.v1." + pid).c_str());
     assert(pulse && done);
@@ -195,7 +240,6 @@ int main()
     assert(WaitForSingleObject(pulse, 0) == WAIT_TIMEOUT);
     CloseHandle(pulse);
     CloseHandle(done);
-    assert(!OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
-    assert(!OpenEventW(EVENT_MODIFY_STATE, FALSE, roll.c_str()));
-    puts("Studio editor: load, switch, settle, timeout and Clothes shortcut checks passed.");
+    for (const auto& visit : visits) assert(!open(visit.section));
+    puts("Studio editor: load, switch, settle, timeout, creator pages and save targets passed.");
 }

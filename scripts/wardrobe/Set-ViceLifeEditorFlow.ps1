@@ -102,6 +102,11 @@ Update-WardrobeAnchor '        const float raw_tall = std::clamp((hd[2] - pel[2]
         float raw_tall = std::clamp((hd[2] - pel[2]) / 0.64f, 1.f, 1.6f);
         vv_fitting::steady(pp, g_ccam.view, g_ccam.low, g_ccam.dist, raw, raw_tall);
 '@
+# Use the same frame as rings and bracelets for Nails. A face close-up
+# hides both hands. Manual framing and the auto-frame preference still win.
+Update-WardrobeAnchor 'case 41: case 22: case 23: case 24: case 25:' 'case 41: case 22: case 23: case 24: case 25: case 37:'
+Update-WardrobeAnchor 'case 35: case 36: case 37: case 39: case 40:' 'case 35: case 36: case 39: case 40:'
+Update-WardrobeAnchor 'eyebrows, makeup, nails, piercings, grills: the face' 'eyebrows, makeup, piercings, grills: the face'
 Update-WardrobeAnchor 'void su_surprise_wd(int page)' @'
 #include "vice_life_fitting.inc"
 void su_surprise_wd(int page)
@@ -112,9 +117,34 @@ Update-WardrobeAnchor '    if (!su_surprise_page(page))
         return;
     vv_fitting::rolled(page);
 '@
-Update-WardrobeAnchor '        su_outfit_rows(v,body,who);' @'
-        vv_fitting::control(v);
+# Direct visits and the save shortcut land on the first actionable row.
+# Keep Defaults available, away from the initial controller selection.
+$outfitActions = @'
+        cc_defaults_row(v);
+        cc_row(v, 4, "An outfit is what the Clothes and the Jewellery and accessories pages show: save it once, put it on again any time, on anyone with the same body (a woman's or a man's).");
+        cc_row(v, 0, "Save what " + who + " wears now as a new outfit", A_OUTFIT_NEW);
+        cc_row(v, 0, "Surprise me", A_SURPRISE_WD, 3, "a random outfit");
         su_outfit_rows(v,body,who);
+'@
+Update-WardrobeAnchor $outfitActions @'
+        cc_row(v, 0, "Save outfit", A_OUTFIT_NEW, 0, "Clothes + accessories");
+        cc_row(v, 0, "Surprise me", A_SURPRISE_WD, 3, "Random outfit");
+        vv_fitting::control(v);
+        cc_defaults_row(v);
+        su_outfit_rows(v,body,who);
+'@
+Update-WardrobeAnchor '"Save current character", A_SLOT_NEW, 0, "Give it a name"' '"Save current character", A_SLOT_NEW, 0, "New slot"'
+Update-WardrobeAnchor '    v.can_undo = !g_pe.on && !g_cc_undo.empty();' @'
+    if (n && (v.rows[v.sel].act == A_SLOT_NEW || v.rows[v.sel].act == A_OUTFIT_NEW))
+        v.enter = "Save";
+    v.can_undo = !g_pe.on && !g_cc_undo.empty();
+'@
+Update-WardrobeAnchor '    if (g_cc.page == P_SAVED) cc_start_name(n);' @'
+    if (g_cc.page == P_SAVED) {
+        cc_start_name(n);
+        if (g_slot_edit.n == n)
+            g_cc_note = "Character " + std::to_string(n) + " saved. Type a name or use Back to skip naming.";
+    }
 '@
 Update-WardrobeAnchor '    tk_lap("editor: the stand-in");' @'
     vv_fitting::tick();
@@ -175,7 +205,19 @@ Update-WardrobeAnchor '        su_prev_back("the editor closed");
 '@
 Update-WardrobeAnchor 'void cc_toggle()' @'
 #include "vice_life_clothes.inc"
-void cc_toggle(bool clothes = false, bool random_outfit = false)
+// A shortcut only focuses the stock save action. A temporary try-on must
+// be accepted or discarded before the player can store the look.
+bool vv_save_ready()
+{
+    if (g_sup.on)
+        g_cc_note = "Choose Wear first, or move off this preview to discard it.";
+    else if (vv_outfit::visit.who || g_sul.on || g_su_surp.on || g_lc.on)
+        g_cc_note = "Wait for the look to finish loading before saving.";
+    else
+        return true;
+    return false;
+}
+void cc_toggle(vv_clothes::Page destination = vv_clothes::Page::none)
 '@
 Update-WardrobeAnchor '    g_cc.open = !g_cc.open;' @'
     g_cc.open = !g_cc.open;
@@ -189,33 +231,89 @@ Update-WardrobeAnchor '    if (!g_cc.open && bs_editor_wait())
         return;' @'
     // A body swap can defer the normal open. Preserve only that visit's
     // destination until Modmee calls cc_toggle() again after the handoff.
-    static bool after_swap = false;
+    static auto after_swap = vv_clothes::Page::none;
     if (!g_cc.open && bs_editor_wait()) {
-        after_swap |= clothes;
+        if (destination != vv_clothes::Page::none)
+            after_swap = destination == vv_clothes::Page::random ? vv_clothes::Page::clothes : destination;
         return;
     }
-    clothes |= std::exchange(after_swap, false);
+    if (destination == vv_clothes::Page::none) destination = after_swap;
+    after_swap = vv_clothes::Page::none;
 '@
 Update-WardrobeAnchor '        cc_ui_start();' @'
-        if (clothes)
-            vv_clothes::select_page();
-        if (random_outfit)
+        vv_clothes::select_page(destination);
+        if (destination != vv_clothes::Page::none)
+            vv_clothes::opening_until = GetTickCount64() + vv_clothes::handoff_ms;
+        if (destination == vv_clothes::Page::random)
             vv_outfit::begin();
         cc_ui_start();
 '@
+Update-WardrobeAnchor '    const CcPadHit ph = cc_pad_tick(front);' '    CcPadHit ph = cc_pad_tick(front);'
 Update-WardrobeAnchor '    if ((f5 && front) || pad_toggle)
         cc_toggle();' @'
     // A previous close may need one more tick to release the controller.
-    bool random_outfit = false;
-    const bool clothes = vv_clothes::take_for_editor(random_outfit, front && !g_cc.open,
-                                                     g_cc_release.pending, GetTickCount64());
-    if ((f5 && front) || pad_toggle || clothes) {
-        if (clothes)
-            kent.was = true; // Enter selected Clothes in F10. Don't equip a piece with it.
-        const bool roll = clothes && random_outfit && !g_bs_on && !bs_native_switching() &&
-            !g_su_surp.on && !g_lc.on && !g_pe.on && !g_sup.on && !g_subj.on;
-        cc_toggle(clothes, roll);
+    auto destination = vv_clothes::take_for_editor(front && !g_cc.open,
+                                                   g_cc_release.pending, GetTickCount64());
+    if ((f5 && front) || pad_toggle || destination != vv_clothes::Page::none) {
+        if (destination == vv_clothes::Page::random &&
+            (g_bs_on || bs_native_switching() || g_su_surp.on || g_lc.on || g_pe.on || g_sup.on || g_subj.on))
+            destination = vv_clothes::Page::clothes;
+        cc_toggle(destination);
     }
+    if (g_cc.open) vv_clothes::settle_confirm(ph, kent, GetTickCount64());
+'@
+# Preserve the editor's custom open combination. Only a fresh, unmodified
+# X (Square) press navigates. Ctrl+S uses the host's normal key latch.
+Update-WardrobeAnchor '    bool can_save = false, can_reset = false;' @'
+    bool vv_pad_save = false, vv_preview = false;
+    bool can_save = false, can_reset = false;
+'@
+Update-WardrobeAnchor '    for (int c : v.kind_count)' @'
+    v.vv_pad_save = !(g_cpad.combo & cpad::X);
+    v.vv_preview = g_sup.on;
+    sig += v.vv_pad_save ? "x" : "-";
+    sig += v.vv_preview ? "p" : "-";
+    for (int c : v.kind_count)
+'@
+Update-WardrobeAnchor '    bool lr_fresh = false;' @'
+    bool save = false;
+    bool lr_fresh = false;
+'@
+Update-WardrobeAnchor '    h.r3 = hit(cpad::R3, false);' @'
+    h.r3 = hit(cpad::R3, false);
+    h.save = b == cpad::X && !(c & cpad::X) && hit(cpad::X, false);
+'@
+Update-WardrobeAnchor 'h.rb || h.r3 || h.turn' 'h.rb || h.r3 || h.save || h.turn'
+Update-WardrobeAnchor 'khome, ktab;' 'khome, ktab, ksave;'
+Update-WardrobeAnchor '&khome, &ktab})' '&khome, &ktab, &ksave})'
+Update-WardrobeAnchor '    static CcKey renameKey, copyKey, pasteKey;' @'
+    const bool saveShortcut = cc_key('S', ksave, false) && GetAsyncKeyState(VK_CONTROL) < 0;
+    static CcKey renameKey, copyKey, pasteKey;
+'@
+Update-WardrobeAnchor 'del || pu || pd || home || tab)' 'del || pu || pd || home || tab || saveShortcut)'
+Update-WardrobeAnchor '    if (front && !g_ccm.st && !g_cc.cmp) {
+        const int n = static_cast<int>(now.rows.size());' @'
+    if (front && !g_ccm.st && !g_cc.cmp && !g_pe.on && !g_npc_browse && !bk &&
+        !g_slot_edit.n && !nameAction && (ph.save || saveShortcut) &&
+        (g_cc_who == PERSCHAR_LUCIA || g_cc_who == PERSCHAR_JASON)) {
+        if (vv_save_ready()) {
+            vv_clothes::select_page(vv_clothes::save_page(g_cc.page));
+            g_cc_note.clear();
+        }
+        cc_publish();
+        return;
+    }
+    if (front && !g_ccm.st && !g_cc.cmp) {
+        const int n = static_cast<int>(now.rows.size());
+'@
+Update-WardrobeAnchor '    if (!vv_fitting::allow(r)) return;' @'
+    if (!vv_fitting::allow(r)) return;
+    if (!g_pe.on && (r.act == A_SLOT_NEW || r.act == A_OUTFIT_NEW) && !vv_save_ready()) return;
+'@
+Update-WardrobeAnchor '            } else if (!g_pe.on && !e.a && !g_npc_browse)
+                cc_slot_new();' @'
+            } else if (!g_pe.on && !e.a && !g_npc_browse && vv_save_ready())
+                cc_slot_new();
 '@
 Update-WardrobeAnchor '    cc_pad_stop();' @'
     vv_clothes::stop();

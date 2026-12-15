@@ -10,13 +10,47 @@ When the **Play Vice Visor** card shows the wardrobe shortcut, choose **F10 → 
 
 The regular wardrobe is an opt-in local setup. The launcher checks the editor files at startup, excludes extra native plugins and keeps the signed game update check on the regular runner. A regular game update covers the runner and Vice Visor plugin. The optional third-party editor files remain local.
 
-The panel highlights your current tab in mint. At the bottom, look for the page buttons that lead to **Outfits**. The three segments on the preview card represent creating the preview, fitting clothes and finishing the look. The card reflects actual progress, so a second clothing request can bring it back to fitting.
+### If Lucia appears without a face
+
+After switching to Lucia, stand on foot in free play and let the character finish loading. A wardrobe-enabled session can restore missing body pieces. The bike-only test profile has no editor and cannot perform that repair.
+
+On December 14 we saw the same four empty slots on a switch and a fresh load. The face, head, upper and lower body were missing even though the outfit had 44 or 50 pieces. Both times the previous editor waited about 2.07 seconds to request the repair. Its live check passed. That check alone says nothing about what your next save will load.
+
+The next source build checks Lucia in free roam as soon as her story model and street outfit are ready. Two readings at least 100 ms apart must match on the same character. A missing face alone, an incomplete read, a different look or a new outfit request cannot trigger the faster path. Ambiguous cases keep the regular delayed check. This change uses the existing live outfit repair and leaves the stored appearance alone. It does not force the last editor outfit over the game's street clothes.
+
+For a repeatable test, reload a copied save, then switch away and back. In `plugins/modmee.log` compare `startup capture`, `vice arrival` and `verified on played body`. Check the face on screen too. A stored count of zero can mean the read was unavailable. Keep the original save intact until a fresh load works.
+
+Once her face is visible, hold **Menu** or **Options** for a second, release it, then use **RB** or **R1** to reach **Life → Change clothes**. Browse with the D-pad. Select a piece to wear it, or choose **Surprise me** inside Clothes for an outfit. Wait for the preview to settle, then close with **B** or **Circle**. Check the look in the street before saving. If her body is still missing, keep your previous save and avoid overwriting it. A successful repair in one session does not guarantee that an older save will load correctly without the editor.
+
+The panel highlights your current tab in mint. The three segments on the preview card represent creating the preview, fitting clothes and finishing the look. The card reflects actual progress, so a second clothing request can bring it back to fitting.
 
 **Why the editor could take 20 seconds.** When Jason had his original appearance, the loading screen could wait for an alternate look that was never going to arrive. That wait could follow you back to Lucia. The preview now checks who is loading and whether Jason actually has a look pending. It still waits for genuine clothing requests and hidden models. You can close with **B** or **Esc** if a preview stalls.
 
+## Go straight to a 3D feature and save a look (unreleased)
+
+These controls need the **matching local runner and wardrobe core**. They are prepared in source and still need a build and in-game verification. They apply to the editor on Windows, including a connected PlayStation controller.
+
+1. In the Life character creator, highlight **3D appearance**. Press **Left/Right** to choose **Clothes**, **Face**, **Body**, **Hair**, **Makeup**, **Nails**, **Accessories**, **Surprise me**, **Outfits** or **Save look**. From **Clothes**, one press left goes straight to **Save look**.
+2. Press **Enter**, **A** or **Cross** to open that page. Browsing leaves your appearance alone. The editor stays on your current character. If the section is unavailable, confirm again to close F10. If Clothes stays closed, press **F5** or hold **RB / R1** and tap **D-pad Right** from gameplay.
+3. Use **Up/Down** to browse and **Left/Right** to adjust a slider or switch clothing categories. **Page Up/Down**, **LB/RB** or **L1/R1** switch pages. Click the right stick to cycle camera views. When a card says **Trying on**, confirm to wear it or move away to discard it.
+4. Use the table below to keep a copy. The shortcut only moves the highlight. **Enter**, **A** or **Cross** on the save row creates a new entry.
+
+| What you want to keep | Where to start | Keyboard | Xbox | PlayStation | Confirm on |
+| --- | --- | --- | --- | --- | --- |
+| Clothes and accessories for a compatible body | Clothes, Accessories or Outfits | Ctrl+S | X | Square | Save outfit |
+| The full appearance, including face, hair and body | Other character pages, including Saved | Ctrl+S | X | Square | Save current character |
+
+If you use a custom editor shortcut that includes **X** or **Square**, use the **Outfits** or **Saved** page directly. The editor leaves your custom button combination available. Finish or discard a temporary preview before saving.
+
+**Full looks get a number first.** When the name field appears, the character is already saved. Type a name and press **Enter**, or press **Esc**, **B** or **Circle** to keep the number. The editor has up to 40 character slots per story character. **Outfits** uses a separate collection and labels entries from their clothing.
+
+**Return to your resident.** Close the editor with **Esc**, **B** or **Circle**. The first press can clear a search or leave the name field. Open the menu again with **F10**, hold **Menu** on Xbox or hold **Options** on PlayStation. Your Life draft has its own **Begin life** or **Save changes** button. Saving a look and saving your resident are separate actions. Backing out of the draft does not undo changes already worn in the editor.
+
+**Makeup and Nails** share one tab. Each shortcut opens its own category. With automatic framing on, Nails uses the same view as rings and bracelets. A pose can still hide the hands. Rotate the preview to check both sides. Available styles depend on the body and catalog. Makeup and nail designs made for Lucia may be missing or invisible on Jason.
+
 ## What changed
 
-**Fitting room in the next local build**. Clothes, Jewellery and Outfits hold Lucia’s or Jason’s preview still once the clothes have loaded. **Resume movement** lets the preview animate for the rest of the visit. **Hold still** pauses it again. A second **Surprise me** press while the last outfit is loading asks you to wait. It won’t queue another change.
+**Fitting room in the next local build**. Hair, Makeup, Nails, Tattoos, Clothes, Accessories and Outfits can hold Lucia’s or Jason’s preview still once the clothes have loaded. **Resume movement** lets the preview animate for the rest of the visit. **Hold still** pauses it again. A second **Surprise me** press while the last outfit is loading asks you to wait. It won’t queue another change.
 
 With the updated runner and editor together, the editor keeps controller and keyboard input away from gameplay until the story character is visible again. Release any buttons you held while leaving the editor before pressing them in the game. This includes **Y**, **Triangle** and your keyboard binding for entering a vehicle. If the editor stops responding, the runner releases the input hold after 1.5 seconds without a signal.
 
@@ -91,7 +125,8 @@ Use [an isolated Studio](vice-life-research.md#install-a-local-studio) already s
 2. Check the front and back of the model. Repeat for several looks. Check `plugins\modmee.log` for `vice wardrobe: conflict`, `vice wardrobe: prior miss`, `vice wardrobe: readback changed`, `vice wardrobe: missing kind` and the final `creator: surprise done` counts. No conflict or retry lines are expected on a clean roll.
 3. Check that one Undo returns to the earlier look. Try a shirt by hand and confirm no substitute appears.
 4. With the matching runner, stand beside a parked bike. Open **Life → Change clothes** and try several rapid rolls. Check the pose toggle, then close with vehicle entry held. The character should stay on foot until you release and press it again. Check that F10 opens after the handoff. Repeat on the keyboard.
-5. To roll back, close the preview and restore the original DLL from the backup.
+5. In a Life draft, open **Nails** and **Makeup** in turn, then **Outfits** and **Save look**. Keep the opening button held through the transition. Check the selected page, framing and first action. No entry should be created until a fresh confirmation. Check both save shortcuts, skip naming once and confirm the numbered entry remains. Reopen F10 to finish the same draft.
+6. To roll back, close the preview and restore the original DLL from the backup.
 
 ## Credit and source
 

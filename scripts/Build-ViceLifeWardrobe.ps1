@@ -74,6 +74,7 @@ Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $source 'scripts')
 foreach ($name in @('vice_life_wardrobe.inc', 'wardrobe_test.cpp', 'editor_load_test.cpp',
         'vice_life_random_outfit.inc', 'random_outfit_test.cpp',
         'vice_life_fitting.inc', 'fitting_test.cpp',
+        'vice_life_arrival.inc', 'arrival_test.cpp', 'Set-ViceLifeArrival.ps1',
         'vice_life_load_card.inc', 'vice_life_clothes.inc', 'Set-ViceLifeEditorFlow.ps1', 'Set-ViceLifeEditorStyle.ps1',
         'Set-ViceLifeThumbnails.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "wardrobe\$name") -Destination $tools
@@ -171,6 +172,7 @@ $code = "namespace vv_wardrobe { void order_retry(std::vector<Item>&, const std:
 . (Join-Path $tools 'Set-ViceLifeEditorStyle.ps1')
 Set-ViceLifeEditorStyle -SourceRoot $src
 . (Join-Path $tools 'Set-ViceLifeEditorFlow.ps1')
+. (Join-Path $tools 'Set-ViceLifeArrival.ps1')
 . (Join-Path $tools 'Set-ViceLifeThumbnails.ps1')
 Set-ViceLifeThumbnails -SourceDirectory $src
 Write-Host "Prepared Modmee 0.31.21, VISE 0.5.2 headers, original notices and tests in $source"
@@ -232,6 +234,8 @@ Assert-WardrobeIdle
 Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\random_outfit_test.cpp /Fe:random_outfit_test.exe && .\random_outfit_test.exe"
 Assert-WardrobeIdle
 Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\fitting_test.cpp /Fe:fitting_test.exe && .\fitting_test.exe"
+Assert-WardrobeIdle
+Invoke-WardrobeCompiler "$cl /EHsc ..\source\scripts\wardrobe\arrival_test.cpp /Fe:arrival_test.exe && .\arrival_test.exe"
 Assert-WardrobeIdle
 # Same sources, defines, exception model and runtime as Modmee's CMake core target.
 Invoke-WardrobeCompiler "$cl /O2 /EHa /bigobj /DNDEBUG /DLOOK_ONLY /D_CRT_SECURE_NO_WARNINGS /I..\source\VISE\sdk\include /LD ..\source\modmee\source\src\plugin.cpp ..\source\modmee\source\src\thumbcap.cpp /Fe:modmee_core.dll /link /MACHINE:X64"

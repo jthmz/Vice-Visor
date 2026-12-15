@@ -61,7 +61,11 @@ function Set-ViceLifeEditorStyle {
     // Modified 2026-12-14 by Vice Visor contributors (GPL-3.0-or-later).
     const int vv_tabs = static_cast<int>(v.tabs.size());
     const bool vv_has_tab = v.tab >= 0 && v.tab < vv_tabs;
-    const auto vv_page = vv_has_tab ? su_tab_name(v.tabs[v.tab], true) : std::string("CHARACTER");
+    auto vv_page = vv_has_tab ? su_tab_name(v.tabs[v.tab], true) : std::string("CHARACTER");
+    if (vv_page == "MAKEUP" && v.kind >= 0 && v.kind < static_cast<int>(v.kinds.size()) && v.kinds[v.kind] == "Nails")
+        vv_page = "NAILS";
+    const bool vv_player = !v.npc_session && (v.who == 1 || v.who == 2);
+    const bool vv_naming = v.sel >= 0 && v.sel < static_cast<int>(v.rows.size()) && v.rows[v.sel].naming;
 '@
     Set-EditorFragment '        d.text(SF_EYEBROW, "MODMEE  \xC2\xB7  CHARACTER", tx, cy0 + 12 * s, tw, 18 * s, SU_PINK);' @'
         const std::string eyebrow = "VICE LIFE  /  MODMEE    \xC2\xB7    " + su_upper(title);
@@ -69,33 +73,39 @@ function Set-ViceLifeEditorStyle {
 '@
     Set-EditorFragment 'd.text(SF_TITLE, su_upper(title.empty() ? "Character" : title),' 'd.text(SF_TITLE, vv_page,'
     Set-EditorFragment '        d.text(SF_SUB, sub, tx, cy0 + 68 * s, tw, 22 * s, SU_DIM);' @'
-        if (vv_page == "CLOTHES" && !v.npc_session)
-            sub = su_pad(v) ? "D-pad up/down to browse    A to select" : "Browse with Up/Down    Enter to select";
-        else if (vv_page == "OUTFITS")
-            sub = "Save a set or wear a saved outfit";
+        if (vv_player && vv_naming)
+            sub = "Name this look or keep its number";
+        else if (vv_player && vv_page == "OUTFITS")
+            sub = "Keep clothes and accessories together";
+        else if (vv_player && vv_page == "SAVED")
+            sub = "Save a full look or wear one again";
+        else if (vv_player && (vv_page == "FACE" || vv_page == "BODY"))
+            sub = su_pad(v) ? "D-pad to adjust    R3 to change view" : "Left/right to adjust    Drag to turn";
+        else if (vv_player && v.kinds.size() > 1)
+            sub = "Up/down to browse    Left/right for category";
         d.text(SF_SUB, sub, tx, cy0 + 68 * s, tw, 22 * s, su_a(SU_WHITE, 0.8f));
 '@
 
-    # Page buttons step through full tabs (including Body subpages), not
-    # just the visible rail. Compute distances from the active tab list.
+    # The shortcut navigates to the matching save row. Show what the next
+    # press will do, including while a try-on or the name field has focus.
     Set-EditorFragment '    // the panel''s foot: a line, the note (what just happened), a turning ring while something is busy' @'
-    if (vv_has_tab && (vv_page == "CLOTHES" || vv_page == "ACCESSORIES" ||
-                       vv_page == "OUTFITS" || vv_page == "CHARACTER" || vv_page == "LOOK")) {
-        const bool save = vv_page == "CLOTHES" || vv_page == "ACCESSORIES";
-        const char* target = save ? "OUTFITS" : "CLOTHES";
-        for (int i = 0; i < vv_tabs; ++i) {
-            if (su_is_sub(v.tabs[i]) || su_tab_name(v.tabs[i], true) != target)
-                continue;
-            const int next = (i - v.tab + vv_tabs) % vv_tabs;
-            const int prev = vv_tabs - next;
-            const int count = std::min(next, prev);
-            std::string hint = su_pad(v) ? (next <= prev ? "RB" : "LB") : (next <= prev ? "PgDn" : "PgUp");
-            if (count > 1)
-                hint += " x" + std::to_string(count);
-            hint += save ? "   /   Save in Outfits" : "   /   Change clothes";
-            d.text(SF_SUB, hint, LX0 + 138 * s, static_cast<float>(L.cnt_y), LW - 142 * s, 30 * s, SU_TEAL, 2);
-            break;
+    if (vv_has_tab && vv_player && v.can_save && !v.cmp && !v.load) {
+        const bool pad = su_pad(v);
+        const bool outfit = vv_page == "CLOTHES" || vv_page == "ACCESSORIES" || vv_page == "OUTFITS";
+        std::string hint;
+        if (vv_naming)
+            hint = pad ? "B / Circle    Skip naming" : "Esc    Skip naming";
+        else if (v.vv_preview)
+            hint = pad ? "A / Cross    Keep preview" : "Enter    Keep preview";
+        else if (v.enter == "Save") {
+            hint = pad ? "A / Cross" : "Enter";
+            hint += outfit ? "    Save outfit" : "    Save character";
+        } else if (!pad || v.vv_pad_save) {
+            hint = pad ? "X / Square" : "Ctrl+S";
+            hint += outfit ? "    Go to Save outfit" : "    Go to Save look";
         }
+        if (!hint.empty())
+            d.text(SF_SUB, hint, LX0 + 138 * s, static_cast<float>(L.cnt_y), LW - 142 * s, 30 * s, SU_TEAL, 2);
     }
 '@
 
