@@ -39,6 +39,17 @@ static_assert(std::is_standard_layout_v<SampleV3> && sizeof(SampleV3) == 132);
 static_assert(offsetof(SampleV3, v2) == 0 && offsetof(SampleV3, grounded) == 124 &&
               offsetof(SampleV3, slope) == 128);
 
+// V4 uses the V3 layout. Only send lighting data to a V5 runner. Negative
+// time explicitly disables the directional projection, retaining contact.
+struct SampleV5 {
+    SampleV3 road{};
+    float clock_seconds = -1.f;
+    float direct_light = 0.f;
+};
+static_assert(std::is_standard_layout_v<SampleV5> && sizeof(SampleV5) == 140);
+static_assert(offsetof(SampleV5, road) == 0 && offsetof(SampleV5, clock_seconds) == 132 &&
+              offsetof(SampleV5, direct_light) == 136);
+
 namespace detail {
 inline bool finite(Vector3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);

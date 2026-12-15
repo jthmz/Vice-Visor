@@ -4,6 +4,10 @@
 
 use super::{FRAME, GROUP_BUFFERS, GROUP_CHANNELS, GROUP_OUTPUT};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+mod meters;
+#[cfg(windows)]
+pub(super) use meters::start_test_meters;
 
 const MAX_CHANNELS: usize = (GROUP_OUTPUT - GROUP_BUFFERS) / size_of::<usize>();
 const LIMIT: usize = 1024;
@@ -38,12 +42,14 @@ pub(super) unsafe fn output(base: usize, group: usize) {
     use std::ptr::read_volatile;
 
     let quiet = emoto::solo_active();
-    if !quiet && emoto::solo_available() && !CHANGING.load(Ordering::Relaxed) { return; }
+    let measure = meters::enabled();
+    if !measure && !quiet && emoto::solo_available() && !CHANGING.load(Ordering::Relaxed) { return; }
     if base == 0 || group == 0 { return; }
-    // SAFETY: same verified group layout as the pad mix. Never act on
-    // intermediate groups, the controller, or a group outside the table.
+    // SAFETY: same verified group layout as the pad mix. Only the explicit
+    // lab meter observes intermediate levels. Never silence those groups.
     unsafe {
-        if read_volatile((group + GROUP_OUTPUT) as *const usize) == 0 { return; }
+        let output = read_volatile((group + GROUP_OUTPUT) as *const usize) != 0;
+        if !output && !measure { return; }
         let manager = read_volatile((base + super::MANAGER) as *const usize);
         if manager == 0 { return; }
         let count = read_volatile((manager + super::GROUP_COUNT) as *const u32) as usize;
@@ -52,6 +58,20 @@ pub(super) unsafe fn output(base: usize, group: usize) {
         if i == read_volatile((base + super::PAD_HAPTICS_ID) as *const u16) as usize { return; }
         let channels = read_volatile((group + GROUP_CHANNELS) as *const u32) as usize;
         if !(1..=MAX_CHANNELS).contains(&channels) { return; }
+        if measure {
+            let sends = read_volatile((group + super::GROUP_SENDS) as *const u32);
+            let buffers = (group + GROUP_BUFFERS) as *const *const [f32; FRAME];
+            // Use the same live channel buffers as the haptic level meter.
+            // Only accumulate level, no clips, device capture or mixer edits.
+            let mut peak = 0.0f32;
+            for c in 0..channels.min(8) {
+                let channel = *buffers.add(c);
+                if channel.is_null() || !channel.is_aligned() { continue; }
+                peak = peak.max(meters::energy(&*channel));
+            }
+            meters::record(i, peak, channels, sends, output);
+        }
+        if !output { return; }
         if !emoto::solo_available() { emoto::register_solo_output(); }
         let was = QUIET[i].load(Ordering::Relaxed);
         if !quiet && !was { return; }

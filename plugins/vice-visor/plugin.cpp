@@ -258,7 +258,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         bikes.bind(reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV1")),
                    reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV2")),
                    reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV3")),
-                   reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV4")));
+                   reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV4")),
+                   reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV5")));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

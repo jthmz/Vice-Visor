@@ -38,8 +38,9 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
         return Err("Checksum mismatch");
     }
     let mut asset = parse(&data, bike).ok_or("Invalid bike or fit")?;
-    // Only validated, opaque data reaches the in-memory shading pass.
+    // Only validated, opaque data reaches the in-memory fit and shading passes.
     // Keep the decoder and the authenticated file byte-for-byte faithful.
+    super::fitting::rider_contacts(&mut asset, bike);
     ambient::bake(&mut asset, bike);
     Ok(Arc::new(asset))
 }

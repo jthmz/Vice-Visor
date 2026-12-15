@@ -2,15 +2,21 @@
 // the render-pixel jitter. Geometry is positioned in unjittered display space.
 Texture2D<float> sceneZ : register(t0);
 Texture2D<float4> sceneColor : register(t1);
+Texture2D<float2> bikeMask : register(t2); // coverage, blocker height
+SamplerState maskFilter : register(s0);
 cbuffer Bike : register(b0) {
     row_major float4x4 toClip;
     float4 normalX; // w = wheel bead displacement or rider compensation
     float4 normalY; // w = wheel taper end, crown ratio or negative frame profile
-    float4 normalZ; // contact: opacity, grade, max gap, -2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
+    float4 normalZ; // road: opacity, grade, gap, -3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
     float4 scaleAndMax;
     float4 jitterAndReverse; // w = signed grip height adjustment
     float4 meter; // common display-space center and stride, zero for copy-only targets
+    float4 sun; // toward the sun in world space, effective direct strength
+    float4 shadowRect; // road-space center and reciprocal dimensions
+    float4 frontFoot; // tire contact and horizontal axle direction
+    float4 rearFoot;
 };
 
 struct Varyings {
@@ -54,14 +60,14 @@ void fitBars(inout float3 p, inout float3 n) {
         p.y += delta * upper;
         return;
     }
-    // The grips sit 180–220 mm above and 66–106 mm behind the steering
-    // pivot. Blend above the crown and fade out toward the headlamp.
-    float h = saturate((p.y - .02) / .14);
-    float z = saturate(p.z / .08);
-    float rise = smoothstep(.02, .16, p.y);
-    float back = 1.0 - smoothstep(0.0, .08, p.z);
-    n.y /= 1.0 + lift * back * 6.0 * h * (1.0 - h) / .14;
-    n.z += n.y * lift * rise * 6.0 * z * (1.0 - z) / .08;
+    // Keep the Ultra's grips, guards and upper cable run on the same
+    // plateau. Fade out toward the headlamp, clear of the cable bend.
+    float h = saturate((p.y - .02) / .12);
+    float z = saturate((p.z - .026) / .09);
+    float rise = smoothstep(.02, .14, p.y);
+    float back = 1.0 - smoothstep(.026, .116, p.z);
+    n.y /= 1.0 + lift * back * 6.0 * h * (1.0 - h) / .12;
+    n.z += n.y * lift * rise * 6.0 * z * (1.0 - z) / .09;
     p.y += lift * rise * back;
 }
 
@@ -75,12 +81,6 @@ void stabilizeControls(inout float3 p, inout float3 n) {
     float dy = 1.0 + change * (blend + 6.0 * t * t * (1.0 - t));
     p.y *= 1.0 + change * blend;
     n.y /= dy;
-}
-
-// Smooth transition and its derivative in metres, for transforming normals.
-float2 fitRamp(float a, float b, float x) {
-    float t = saturate((x - a) / (b - a));
-    return float2(t*t*(3.0-2.0*t), 6.0*t*(1.0-t)/(b-a));
 }
 
 void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
@@ -109,13 +109,6 @@ void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
         p.y = mount + (p.y - mount) * fit;
         n.y /= fit;
         joint = 0.0;
-    }
-    if (light && abs(p.y - .356) < .023 && abs(p.z + .163) < .025 && abs(p.x) > .084) {
-        // Only the Light's two foot platforms and their teeth occupy
-        // these bounds. Leave both inboard mounts on the original frame.
-        float2 outer = fitRamp(.084, .164, abs(p.x));
-        p.x += sign(p.x) * .020 * outer.x;
-        n.x /= 1.0 + .020 * outer.y;
     }
     // Translate the entire saddle together, keeping the long side faces
     // planar and the nose tucked into the overlapping bodywork.
@@ -363,6 +356,13 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     return v;
 }
 
+// The same fitted geometry, seen along the light rays. MAX blending merges
+// both sides of the chassis, spokes and overlapping forks without stacking.
+float2 castBike(Varyings v) : SV_Target {
+    clip(v.tint.a - .5);
+    return float2(1.0, saturate(v.clipPos.z - .125) * 1.2);
+}
+
 float3 speedStripes(float3 color, float2 paint, float footprint) {
     // Three oblique cuts in the fairing, with a finer sunset pinstripe.
     // Fade the pattern away before it becomes subpixel noise in motion.
@@ -478,13 +478,49 @@ float underbodyContact(float2 p, float edge) {
     return (.44 * spread * spread + dense + .19 * edge * edge) * smoothstep(0.0,.30,edge);
 }
 
+float tireDensity(float2 ellipse) {
+    float feather = saturate(1.0 - dot(ellipse,ellipse));
+    float2 inner = float2(ellipse.x * 2.0, max(abs(ellipse.y) - .090, 0.0) * 3.05);
+    float core = saturate(1.0 - dot(inner, inner));
+    float soft = feather * feather * (2.0 - feather);
+    return .65 * soft + .44 * core * core;
+}
+
+float tireAt(float2 p, float4 foot) {
+    float2 d = p - foot.xy;
+    float2 local = float2(dot(d,foot.zw), dot(d,float2(-foot.w,foot.z)));
+    return tireDensity(local / float2(.145,.275));
+}
+
+// Estimate the local caster height, then soften the silhouette. The side
+// stand and tire stay crisp while the bars cast a wider penumbra. Sample
+// explicitly at LOD zero because nearby non-road fragments exit early.
+float directionalCoverage(float2 p) {
+    float2 uv = (p - shadowRect.xy) * shadowRect.zw + .5;
+    float2 edge = min(uv,1.0-uv);
+    if (any(edge <= 0.0)) return 0.0;
+    float texel = 1.0 / 256.0;
+    float2 a = float2(.64, .64) * texel;
+    float2 b = float2(-a.x,a.y);
+    float2 core = (bikeMask.SampleLevel(maskFilter, uv+a, 0) + bikeMask.SampleLevel(maskFilter, uv-a, 0)
+                 + bikeMask.SampleLevel(maskFilter, uv+b, 0) + bikeMask.SampleLevel(maskFilter, uv-b, 0)) * .25;
+    float height = saturate(core.y / max(.025,core.x));
+    // Use a small outer footprint even just outside the hard silhouette.
+    float2 r = max(.75 * texel, shadowRect.zw * (.010 + .026 * height));
+    float2 x = float2(r.x,.27*r.y), y = float2(-.27*r.x,r.y);
+    float halo = (bikeMask.SampleLevel(maskFilter,uv+x,0).x + bikeMask.SampleLevel(maskFilter,uv-x,0).x
+                + bikeMask.SampleLevel(maskFilter,uv+y,0).x + bikeMask.SampleLevel(maskFilter,uv-y,0).x) * .25;
+    return lerp(core.x,halo,.45) * smoothstep(0.0,.04,min(edge.x,edge.y));
+}
+
 float tireContact(float2 screen) {
     float2 guide = screen * scaleAndMax.xy + jitterAndReverse.xy;
     int2 t = (int2)floor(guide);
     float3 p, dx, dy;
     if (!roadPoint(t, p)) return 0.0;
     float2 ellipse = p.xy * normalY.zw;
-    if (dot(ellipse,ellipse) > 1.10) return 0.0;
+    bool directional = normalZ.w < -2.5;
+    if (!directional && dot(ellipse,ellipse) > 1.10) return 0.0;
     // Test actual guide texels, not screen derivatives. Upscaling can
     // otherwise give adjacent pixels identical depths and a zero normal.
     if (!roadAxis(t, int2(1,0), p, dx)) return 0.0;
@@ -499,19 +535,24 @@ float tireContact(float2 screen) {
     p += dx * within.x + dy * within.y;
     ellipse = p.xy * normalY.zw;
     float feather = saturate(1.0 - dot(ellipse, ellipse));
-    if (feather <= 0.0 || abs(p.z) >= normalZ.z) return 0.0;
+    if ((!directional && feather <= 0.0) || abs(p.z) >= normalZ.z) return 0.0;
     float gap = 1.0 - smoothstep(.014, normalZ.z, abs(p.z));
-    float density = normalZ.x * gap * roadExposure(screen);
+    float exposure = roadExposure(screen);
+    float density = normalZ.x * gap * exposure;
+    [branch] if (directional) {
+        float body = density * underbodyContact(p.xy,feather);
+        float tire = max(tireAt(p.xy,frontFoot),tireAt(p.xy,rearFoot));
+        float ambient = max(body,tire * gap * exposure * (eyeAndWhite.w > 0.0 ? .115 : .390));
+        // Suppress direct shadow on pavement already darkened by the
+        // world or a nearby vehicle. Keep the original ambient contact.
+        float opacity = sun.w * smoothstep(.65,1.00,exposure) * (eyeAndWhite.w > 0.0 ? .096 : .315);
+        if (opacity <= .001) return ambient;
+        return max(ambient,opacity * gap * directionalCoverage(p.xy));
+    }
     if (normalZ.w < -1.5) {
         return density * underbodyContact(p.xy, feather);
     }
-    float2 inner = float2(ellipse.x * 2.0, max(abs(ellipse.y) - .090, 0.0) * 3.05);
-    float core = saturate(1.0 - dot(inner, inner));
-    // The opaque tread hides most of the core at chase-camera angles.
-    // Spread a little weight into the penumbra, preserving the center,
-    // a smooth zero at the edge, and the same depth and surface tests.
-    float soft = feather * feather * (2.0 - feather);
-    return density * (.65 * soft + .44 * core * core);
+    return density * tireDensity(ellipse);
 }
 
 // Meter a broad patch of the original, pre-UI scene around the two hubs.
@@ -570,7 +611,7 @@ float4 shadeBike(Varyings v) : SV_Target {
         eye = v.toEye * rsqrt(max(dot(v.toEye,v.toEye),1e-8));
     if (dot(n, eye) < 0.0)
         n = -n;
-    float3 key = normalize(float3(-0.5, 0.3, 0.8));
+    float3 key = normalize(normalZ.w > .5 ? sun.xyz : float3(-0.5, 0.3, 0.8));
     float up = saturate(n.z * .5 + .5);
     float nl = dot(key, n);
     float nh = saturate(dot(n, normalize(key + eye + 1e-5)));

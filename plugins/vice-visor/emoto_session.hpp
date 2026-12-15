@@ -11,9 +11,10 @@ using Publish = uint32_t (*)(uint32_t command, uint32_t bike_id, uint32_t genera
 
 struct Session {
     Publish publish = nullptr;
-    void bind(Publish v1, Publish v2, Publish v3 = nullptr, Publish v4 = nullptr) {
-        publish = v4 ? v4 : (v3 ? v3 : (v2 ? v2 : v1));
-        moving_contact_ = v4 != nullptr;
+    void bind(Publish v1, Publish v2, Publish v3 = nullptr, Publish v4 = nullptr, Publish v5 = nullptr) {
+        publish = v5 ? v5 : (v4 ? v4 : (v3 ? v3 : (v2 ? v2 : v1)));
+        lighting_ = v5 != nullptr;
+        moving_contact_ = lighting_ || v4 != nullptr;
         contact_ = moving_contact_ || v3 != nullptr;
         extended_ = contact_ || v2 != nullptr;
     }
@@ -132,7 +133,8 @@ struct Session {
             suspend();
             return;
         }
-        SampleV3 road{};
+        SampleV5 lit{};
+        auto& road = lit.road;
         auto& sample = road.v2;
         if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, !hidden_ && !faded_)) {
             if (++missed_ == 30) {
@@ -150,8 +152,10 @@ struct Session {
         }
         suspended_ = false;
         if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr);
+        if (lighting_) daylight(lit, now_ms);
         const auto response = publish(mounted ? 3u : 2u, bike_, generation_, &sample.pose,
-                                      contact_ ? sizeof(road) : extended_ ? sizeof(sample) : sizeof(sample.pose));
+                                      lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
+                                      extended_ ? sizeof(sample) : sizeof(sample.pose));
         if (response == 1) {
             // Includes manual preview before the player has approved riding.
             if (!restore() && !pause_renderer()) stop();
@@ -204,6 +208,34 @@ struct Session {
     }
 
 private:
+    bool lighting_ = false;
+    uint64_t light_read_ms_ = 0;
+    float clock_seconds_ = -1.f, direct_light_ = 0.f;
+
+    void daylight(SampleV5& out, uint64_t now) {
+        // Sample the game clock on the script fiber. Do not assume the wall
+        // clock follows the story clock, which can be paused or jumped.
+        if (!light_read_ms_ || now < light_read_ms_ || now - light_read_ms_ >= 200) {
+            light_read_ms_ = now;
+            clock_seconds_ = -1.f;
+            direct_light_ = 0.f;
+            if (nativeExists(0x3D4E6E6637D30DF7ull) && nativeExists(0x47DC2440B1E9DDCEull) &&
+                nativeExists(0x9D4A0F7F49EFE541ull) && nativeExists(0xA89B909E4BE89767ull) &&
+                !INTERIOR::GET_INTERIOR_FROM_ENTITY(car_)) {
+                const int h = CLOCK::GET_CLOCK_HOURS();
+                const int m = CLOCK::GET_CLOCK_MINUTES();
+                const int s = CLOCK::GET_CLOCK_SECONDS();
+                const float rain = nativeExists(0x3ECFDDB46CE4A0B3ull) ? MISC::GET_RAIN_LEVEL() : 0.f;
+                if (h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60 &&
+                    std::isfinite(rain) && rain >= 0.f) {
+                    clock_seconds_ = static_cast<float>(h * 3600 + m * 60 + s);
+                    direct_light_ = rain < .6f ? 1.f - rain / .6f : 0.f;
+                }
+            }
+        }
+        out.clock_seconds = clock_seconds_;
+        out.direct_light = direct_light_;
+    }
     bool extended_ = false, contact_ = false, moving_contact_ = false;
     uint64_t next_floor_ms_ = 0;
     unsigned parked_reports_ = 0;
@@ -627,11 +659,13 @@ private:
         const bool extended = extended_;
         const bool contact = contact_;
         const bool moving = moving_contact_;
+        const bool lighting = lighting_;
         *this = Session{};
         publish = callback;
         extended_ = extended;
         contact_ = contact;
         moving_contact_ = moving;
+        lighting_ = lighting;
         return true;
     }
 };

@@ -1,6 +1,70 @@
 //! Manual ride geometry for the two measured rigs. The donor still owns
 //! collision, rider animations and suspension. Fit the rendered bike to it.
-use super::{Bike, Session, pose::{ImportOrigin, Placement, Roll, dot}};
+use super::{Asset, Bike, Mode, Session, Status, Vertex, pose::{ImportOrigin, Placement, Roll, dot}};
+
+// Mirror the same bend on either side of the bike. The inner end is
+// fixed, the transition is affine, and the outer assembly moves rigidly.
+// A linear offset keeps the long, thin faces on cables and teeth planar.
+fn bend(v: &mut Vertex, inner: f32, outer: f32, [dx, dy, dz]: [f32; 3]) {
+    let x = v.position[0];
+    let span = outer - inner;
+    let t = (x.abs() - inner) / span;
+    if t <= 0. { return; }
+    let weight = t.min(1.);
+    v.position[0] += x.signum() * dx * weight;
+    v.position[1] += dy * weight;
+    v.position[2] += dz * weight;
+    if t < 1. {
+        // Inverse transpose of the lateral stretch and the Y/Z shear.
+        let [nx, ny, nz] = v.normal;
+        let nx = (nx * span - x.signum() * (ny * dy + nz * dz)) / (span + dx);
+        let length = nx.hypot(ny).hypot(nz);
+        v.normal = [nx, ny, nz].map(|a| a / length);
+    }
+}
+
+/// Apply the fixed part of the fit once, before occlusion and GPU upload.
+/// The donor owns the rider's skeleton. Aim for the normal riding pose,
+/// never chase the moving hand or planted foot of an idle animation.
+pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
+    if asset.mode != Mode::Manual || Status::new(bike, asset).front_in == 0 { return; }
+    // Right and left grips are 126 mm long. Move their centres forward
+    // from the wrist toward the palm. The grip, cap and controls stay
+    // together through steering. The shader still handles fork travel.
+    let (inner, outer, reach) = match bike {
+        Bike::Light => (0.122, 0.255, [0., -0.014, 0.042]),
+        Bike::Ultra => (0.146, 0.262, [0., 0.006, 0.012]),
+    };
+    for v in &mut asset.parts[1].vertices {
+        let [x, y, z] = v.position;
+        if x.abs() < 0.45 && (0.074..0.30).contains(&y) && z.abs() < 0.13 {
+            bend(v, inner, outer, reach);
+        }
+    }
+    let (waist, [mount, heel_y, heel_z], extension) = match bike {
+        Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.020, -0.016, 0.038]),
+        Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.023, -0.010, 0.032]),
+    };
+    for v in &mut asset.parts[0].vertices {
+        let [x, y, z] = v.position;
+        if matches!(v.rgba, [39,37,43,_]) {
+            // Narrow the cushion by 4–7 mm per side for the inner thighs.
+            // Keep its height, centreline, reference point and pitch.
+            v.position[0] *= waist;
+            let [nx, ny, nz] = v.normal;
+            let nx = nx / waist;
+            let length = nx.hypot(ny).hypot(nz);
+            v.normal = [nx, ny, nz].map(|a| a / length);
+        } else if matches!(v.rgba, [175,180,186,_] | [102,103,116,_])
+            && (y - heel_y).abs() < 0.012 && (z - heel_z).abs() < 0.023
+            && x.abs() > mount + 0.001 && x.abs() < mount + 0.084
+        {
+            // Bring the outer edge under the sole. Both alloys must follow
+            // the same plane so the steel teeth stay on the platform.
+            bend(v, mount, mount + 0.082, extension);
+        }
+    }
+}
 
 pub(super) fn cycle(current: u8, choices: &[u8], step: i32) -> u8 {
     let index = choices.iter().position(|&v| v == current).unwrap_or(0);
@@ -97,10 +161,84 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
 
 #[cfg(test)]
 mod tests {
-    use crate::emoto::{Bike, Mode, Sample, SampleV2, Session, pack};
+    use crate::emoto::{Bike, Mode, Sample, SampleV2, Session, Vertex, pack};
     use std::{sync::Arc, time::{Duration, Instant}};
 
     const RADIUS: f32 = 0.3113;
+
+    fn point(position: [f32; 3], rgba: [u8; 4]) -> Vertex {
+        Vertex { position, normal: [0., 0.6, 0.8], rgba }
+    }
+
+    fn near(p: [f32; 3], q: [f32; 3]) {
+        assert!((0..3).all(|i| (p[i]-q[i]).abs() < 1e-6), "{p:?} vs {q:?}");
+    }
+
+    #[test]
+    fn two_rider_fits_move_controls_as_a_unit_and_keep_the_seat_datum() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut asset = pack::tests::fixture(bike, Mode::Manual);
+            let mounts = &mut asset.rig.parts;
+            let (grip, cap, saddle, peg, heel, reach, width, edge) = match bike {
+                Bike::Light => {
+                    mounts.front.pivot = [0., 0.3113, 0.6275];
+                    mounts.rear.pivot = [0., 0.3113, -0.6275];
+                    mounts.steering.pivot = [0., 0.8715695, 0.3124035];
+                    ([0.322,0.188,-0.084], 0.39, [0.076,0.830031,-0.0925],
+                     [0.164,0.3525,-0.1625], 0.082, [0.322,0.174,-0.042],
+                     0.071896, [0.184,0.3365,-0.1245])
+                }
+                Bike::Ultra => {
+                    mounts.front.pivot = [0., 0.3213, 0.69];
+                    mounts.rear.pivot = [0., 0.3273, -0.69];
+                    mounts.steering.pivot = [0., 0.94878, 0.3734105];
+                    ([0.357,0.2,-0.086], 0.425, [0.086,0.910077,-0.16],
+                     [0.179,0.4225,-0.19], 0.097, [0.357,0.206,-0.074],
+                     0.07912, [0.202,0.4125,-0.158])
+                }
+            };
+            let pivot = [heel, peg[1], peg[2]];
+            let seat = [0., saddle[1], saddle[2]];
+            let clamp = [0.04,0.12,-0.04];
+            let steel = [102,103,116,255];
+            let vinyl = [39,37,43,255];
+            let tip = [cap,grip[1],grip[2]];
+            asset.parts[0].vertices = vec![point(seat,vinyl), point(saddle,vinyl),
+                point(pivot,steel), point(peg,[175,180,186,255]), point(peg,steel), point(peg,[29,31,35,255])];
+            asset.parts[1].vertices = vec![point(grip,steel), point(tip,steel), point(clamp,steel),
+                point([-grip[0],grip[1],grip[2]],steel)];
+            let wheel = asset.parts[2].vertices[0].position;
+            super::rider_contacts(&mut asset, bike);
+            let frame = &asset.parts[0].vertices;
+            let bars = &asset.parts[1].vertices;
+            near(bars[0].position, reach);
+            near(bars[1].position, [cap,reach[1],reach[2]]);
+            near(bars[2].position, clamp);
+            near(bars[3].position, [-reach[0],reach[1],reach[2]]);
+            near(frame[0].position, seat);
+            near(frame[1].position, [width,seat[1],seat[2]]);
+            near(frame[2].position, pivot);
+            near(frame[3].position, edge);
+            near(frame[4].position, edge);
+            near(frame[5].position, peg);
+            near(asset.parts[2].vertices[0].position, wheel);
+        }
+    }
+
+    #[test]
+    fn inboard_bend_preserves_normals_and_skips_other_rigs() {
+        let mut v = point([0.164,0.176,-0.056], [17,17,17,255]);
+        super::bend(&mut v, 0.122, 0.255, [0.,-0.014,0.042]);
+        assert!((super::dot(v.normal, v.normal) - 1.).abs() < 1e-6);
+        assert!(super::dot(v.normal, [0.133,-0.014,0.042]).abs() < 1e-6);
+        for mode in [Mode::Manual, Mode::Parked, Mode::Aligned] {
+            let mut other = pack::tests::fixture(Bike::Light, mode);
+            let grip = [0.322,0.188,-0.084];
+            other.parts[1].vertices[0] = point(grip,[17,17,17,255]);
+            super::rider_contacts(&mut other, Bike::Light);
+            near(other.parts[1].vertices[0].position, grip);
+        }
+    }
 
     fn light() -> Session {
         let mut asset = pack::tests::fixture(Bike::Light, Mode::Manual);

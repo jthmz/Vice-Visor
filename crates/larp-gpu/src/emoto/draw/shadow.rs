@@ -1,0 +1,212 @@
+//! Compact road-space shadow map. Re-project all four fitted meshes into
+//! the same light basis so wheel roll cannot move the shadow independently.
+use super::{Constants, Lighting, Road, View, belly_patch, road};
+
+pub(super) struct Cast {
+    pub parts: [Constants; 4],
+    pub receiver: Constants,
+    pub lighting: Lighting,
+}
+
+// The old studio key is useful for highlights when the sky is unavailable.
+// Only a live daytime sample can enable a projected shadow.
+pub(super) fn key(sun: Option<[f32; 3]>, strength: f32) -> [f32; 4] {
+    let fallback = [-0.5, 0.3, 0.8, 0.0];
+    let Some([x,y,z]) = sun else { return fallback; };
+    let length = x.hypot(y).hypot(z);
+    if !(0.8..=1.2).contains(&length) || !strength.is_finite() || z <= 0. {
+        return fallback;
+    }
+    let elevation = z / length;
+    [x/length, y/length, elevation, strength.clamp(0.,1.) * fade(elevation, 0.09, 0.35)]
+}
+
+fn fade(v: f32, low: f32, high: f32) -> f32 {
+    let t = ((v - low) / (high - low)).clamp(0.,1.);
+    t*t*(3. - 2.*t)
+}
+
+// Use the unspun axle basis of the measured road. World positions are
+// differenced before multiplying, preserving detail far from the origin.
+fn axes(g: &Road, x: f32, y: f32) -> [f32; 2] {
+    let (u, v) = (g.middle[0], g.middle[1]);
+    [u*x + v*y, u*y - v*x]
+}
+
+// Clip the twelve edges of a long cast to the usable depth interval. A
+// close side camera can be inside its bounds while still seeing the tires.
+// Preserve the stricter old cutoff for individual contact-only draws.
+pub(super) fn clip(corners: &[[f64;3];8], directional: bool) -> Option<[f32;4]> {
+    let mut rect = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    let mut add = |[x,y,w]: [f64;3]| {
+        for (j,v) in [x/w,y/w].into_iter().enumerate() {
+            rect[j] = rect[j].min(v as f32);
+            rect[j+2] = rect[j+2].max(v as f32);
+        }
+    };
+    let mut cropped = false;
+    for &p in corners {
+        if !p.into_iter().all(f64::is_finite) { return None; }
+        if (0.65..=20.).contains(&p[2]) { add(p); }
+        else if directional { cropped = true; }
+        else { return None; }
+    }
+    if cropped {
+        for (i, a) in corners.iter().enumerate() {
+            for bit in [1,2,4] {
+                if i & bit != 0 { continue; }
+                let b = corners[i | bit];
+                for w in [0.65,20.] {
+                    if a[2].min(b[2]) < w && w < a[2].max(b[2]) {
+                        let t = (w - a[2]) / (b[2] - a[2]);
+                        add([a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), w]);
+                    }
+                }
+            }
+        }
+    }
+    for v in &mut rect { *v = v.clamp(-1.,1.); }
+    (rect[0] < rect[2] && rect[1] < rect[3]).then_some(rect)
+}
+
+pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: [f32;2],
+    view: &View, mut lighting: Lighting) -> Option<Cast> {
+    let [x, y, z, power] = lighting[1];
+    if power <= 0. || lighting[0][2] <= 0. { return None; }
+    let wheels = [&transforms[2], &transforms[3]];
+    let g = road(wheels, radii, &transforms[0])?;
+    let [dx, dy] = axes(&g, x, y);
+    let incidence = z - g.grade*dy;
+    // A sun grazing the road would need a very large unreliable patch.
+    // Fade it before losing the measured plane, retaining tire contact.
+    let strength = power * fade(incidence, 0.18, 0.40);
+    if !(strength > 0.001) { return None; }
+    lighting[1][3] = strength;
+    let ray = [-dx/incidence, -dy/incidence];
+    // Include the whole footprint and another 1.5 m of projected height.
+    // Bound the far end on low sun, feathering before the map edge.
+    let [cx,cy] = ray.map(|v| (0.75*v).clamp(-1.6,1.6));
+    let width = 0.90 + cx.abs();
+    let length = 0.5*g.span + 0.57 + cy.abs();
+    let bounds = [cx,cy,width,length];
+    let mut receiver = belly_patch(&g, view, &parts[0], Some(bounds))?;
+    receiver[6][3] = -3.;
+    lighting[2] = [cx,cy,0.5/width,0.5/length];
+    for (i, wheel) in wheels.into_iter().enumerate() {
+        let foot = g.feet[i];
+        let [x,y] = axes(&g, foot[0]-g.middle[12], foot[1]-g.middle[13]);
+        let [a,b] = axes(&g, wheel[0], wheel[1]);
+        let flat = a.hypot(b);
+        if !(0.99..=1.01).contains(&(flat*flat + wheel[2]*wheel[2])) { return None; }
+        lighting[3+i] = [x,y,a/flat,b/flat];
+    }
+    let mut caster = *parts;
+    for (words, m) in caster.iter_mut().zip(transforms) {
+        // Keep every deformation lane (including rim, rider, fork and
+        // rear suspension). Only the camera and depth convention change.
+        for (i, row) in words[..4].iter_mut().enumerate() {
+            let w = if i == 3 { 1. } else { 0. };
+            let [u,v,h] = std::array::from_fn(|j| m[4*i+j] - w*g.middle[12+j]);
+            let [a,b] = axes(&g,u,v);
+            let height = h - g.grade*b;
+            // D3D raster Y points down while homogeneous clip Y points up.
+            *row = [(a + height*ray[0] - w*cx)/width,
+                   -(b + height*ray[1] - w*cy)/length,
+                    height*0.5 + w*0.125, w];
+            if !row.iter().all(|v| v.is_finite()) { return None; }
+        }
+        words[9][2] = 1.;
+    }
+    Some(Cast { parts: caster, receiver, lighting })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_solar_cast_for_night_bad_samples_or_dark_weather() {
+        for sun in [None, Some([0.,0.,-1.]), Some([1.,0.,0.06]), Some([f32::NAN,1.,0.])] {
+            assert_eq!(key(sun, 1.)[3], 0.);
+        }
+        let up = Some([0.,0.,1.]);
+        assert_eq!(key(up, 0.)[3], 0.);
+        assert_eq!(key(up, f32::NAN)[3], 0.);
+        assert_eq!(key(up, 0.45)[3], 0.45);
+        assert_eq!(key(up, 2.)[3], 1.);
+        let low = key(Some([0.98,0.,0.20]), 1.);
+        assert!(low[3] > 0. && low[3] < 0.5);
+    }
+
+    #[test]
+    fn camera_inside_the_cast_does_not_erase_the_visible_contact() {
+        let corners = std::array::from_fn(|i| [
+            if i & 1 == 0 { -0.26 } else { 0.26 },
+            if i & 2 == 0 { -0.13 } else { 0.13 },
+            if i & 4 == 0 { -0.5 } else { 2. },
+        ]);
+        assert!(clip(&corners,false).is_none());
+        let rect = clip(&corners,true).unwrap();
+        for (a,b) in rect.into_iter().zip([-0.4,-0.2,0.4,0.2]) { assert!((a-b).abs() < 1e-6); }
+        assert!(clip(&[[0.,0.,-1.];8],true).is_none());
+        assert!(clip(&[[0.,0.,25.];8],true).is_none());
+        assert!(clip(&[[f64::NAN,0.,1.];8],true).is_none());
+    }
+
+    #[test]
+    fn both_rigs_cast_away_from_the_sun_and_anchor_to_both_tires_on_grade() {
+        let view = View {
+            to_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [5000.,-6000.,3.,1.]],
+            from_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [-5000.,6000.,-3.,1.]],
+            to_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,-1.], [0.,0.,0.1,0.]],
+            from_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,10.], [0.,0.,-1.,0.]],
+            near: 0.1, far: 10000., fov: 1., aspect: 1.,
+        };
+        for (radius,half) in [(0.3113,0.6275),(0.3273,0.690)] {
+            let frame = [1.,0.,0.,0., 0.,0.,1.,0., 0.,1.,0.,0., 5000.,-6000.,0.,1.];
+            let mut transforms = [frame;4];
+            for (i, along) in [(2,half),(3,-half)] {
+                transforms[i][13] += along;
+                transforms[i][14] = radius + 0.10*along;
+            }
+            let mut parts = [[[0.;4];10];4];
+            for (i,c) in parts.iter_mut().enumerate() {
+                c[6][3] = i as f32 + 1.;
+                c[8] = [0.5,0.5,959.,539.];
+                c[9] = [0.25,-0.125,1.,0.055];
+            }
+            let mut lights = [[0.;4];5];
+            lights[1] = key(Some([0.6,0.,0.8]),1.);
+            assert!(project(&parts,&transforms,[radius;2],&view,lights).is_none());
+            lights[0] = [960.,540.,140.,70.];
+            let cast = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
+            assert_eq!(cast.receiver[6][3], -3.);
+            assert!((cast.receiver[6][1]-0.1).abs() < 0.0001);
+            let footprint = |part: usize, height: f32| {
+                let [cx,cy,sx,sy] = cast.lighting[2];
+                let c = &cast.parts[part];
+                [cx+(c[3][0]+height*c[1][0])/(2.*sx), cy-(c[3][1]+height*c[1][1])/(2.*sy)]
+            };
+            for i in [2,3] {
+                let [x,y] = footprint(i,-radius);
+                let [fx,fy,_,_] = cast.lighting[i+1];
+                assert!((x-fx).abs() < 0.0001 && (y-fy).abs() < 0.0001);
+            }
+            // A point 80 cm up must move 60 cm west with this sun.
+            assert!((footprint(0,0.8)[0]+0.6).abs() < 1e-5);
+            for i in 0..4 { assert_eq!(cast.parts[i][4..], parts[i][4..]); }
+            // A changed fork matrix moves only its own shadow.
+            transforms[1][12] += 0.125;
+            let turned = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
+            assert_ne!(cast.parts[1],turned.parts[1]);
+            for i in [0,2,3] { assert_eq!(cast.parts[i],turned.parts[i]); }
+            let mut forward = view.clone();
+            forward.from_clip[2][3] = -10.;
+            forward.from_clip[3][3] = 10.;
+            parts[0][9][2] = 0.;
+            let forward_cast = project(&parts,&transforms,[radius;2],&forward,lights).unwrap();
+            assert_eq!(forward_cast.receiver[..4],cast.receiver[..4]);
+            assert_eq!(forward_cast.parts[0],cast.parts[0]);
+        }
+    }
+}

@@ -179,6 +179,31 @@ pub unsafe extern "C" fn ViceVisorBikeV4(
     unsafe { ViceVisorBikeV3(command, id, generation, data, bytes) }
 }
 
+/// V5 adds optional local time and direct light strength to a V4 road pose.
+///
+/// # Safety
+/// Operations 2 and 3 require a readable 140-byte V5 sample through return.
+/// Control operations take null and zero as in V1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorBikeV5(
+    command: u32, id: u32, generation: u32,
+    data: *const larp_gpu::emoto::SampleV5, bytes: u32,
+) -> u32 {
+    use larp_gpu::emoto::{self, Bike, SampleV5};
+    if !matches!(command, 2 | 3) {
+        if !data.is_null() || bytes != 0 { return 0; }
+        // SAFETY: no payload on the shared control path.
+        return unsafe { ViceVisorBikeV1(command, id, generation, std::ptr::null(), 0) };
+    }
+    let Some(bike) = Bike::from_id(id) else { return 0 };
+    if !emoto::enabled() || generation == 0 || data.is_null() || bytes as usize != size_of::<SampleV5>() {
+        return 0;
+    }
+    // SAFETY: scalar fields only, copied before the caller releases its sample.
+    let sample = unsafe { data.read_unaligned() };
+    emoto::publish_daylight(command, bike, generation, sample)
+}
+
 /// Version 1 of the optional renderer refresh contract used by Modmee.
 /// The editor owns the edit. Only the renderer can refresh its cached copies.
 #[unsafe(no_mangle)]

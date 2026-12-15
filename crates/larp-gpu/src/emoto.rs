@@ -131,6 +131,28 @@ pub struct SampleV3 {
 }
 const _: () = assert!(size_of::<SampleV3>() == 132);
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SampleV5 {
+    pub road: SampleV3,
+    pub clock_seconds: f32,
+    pub direct_light: f32,
+}
+const _: () = assert!(size_of::<SampleV5>() == 140);
+
+// ViceHook supplies local story time but no renderer sun vector. Use a
+// low-latitude equinox arc (+X east, +Y north, +Z up). Missing time, indoor
+// poses and heavy rain leave only the existing local contact shading.
+fn daylight(seconds: f32, direct: f32) -> Option<([f32; 3], f32)> {
+    if !(0.0..86400.).contains(&seconds) || !(0.0..=1.0).contains(&direct) || direct == 0. {
+        return None;
+    }
+    let hour_angle = (seconds - 43200.) * (std::f32::consts::TAU / 86400.);
+    let (sin, cos) = hour_angle.sin_cos();
+    let dir = [-sin, -0.43837115 * cos, 0.89879405 * cos]; // 26 degrees
+    (dir[2] > 0.09).then_some((dir, direct))
+}
+
 #[derive(Clone, Copy)]
 struct RoadPlane {
     measured: Instant,
@@ -148,6 +170,8 @@ impl From<Sample> for SampleV2 {
 #[derive(Clone)]
 pub(crate) struct Frame {
     pub bike: Bike,
+    pub sun: Option<[f32; 3]>,
+    pub sun_strength: f32,
     pub contact: bool,
     pub front_in: u8,
     pub rear_in: u8,
@@ -499,7 +523,7 @@ impl Session {
                 tracing::info!(bike=?self.bike, mounted, contact, plane=self.road.is_some(),
                     solo=solo_active(), solo_blocks=SOLO_BLOCKS.load(Ordering::Relaxed),
                     sound=self.fit.motor_sound != MotorMix::Off, speed_mps=s.speed_mps, pitch=s.forward[2],
-                    mix=?self.fit.motor_sound,
+                    mix=?self.fit.motor_sound, right_z=s.right[2],
                     up=s.up[2], steer=s.steer_rad, heading=s.forward[1].atan2(s.forward[0]).to_degrees(),
                     road_m=self.road.map(|p|p.height), slope=self.road.map(|p|p.slope),
                     "Ride test geometry");
@@ -532,6 +556,7 @@ impl Session {
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
+            sun: None, sun_strength: 0.,
             bike: self.bike, front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
@@ -656,15 +681,23 @@ pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str>
 /// 2,3 publish unoccupied or rider samples. 4 suspends, 5 releases the binding.
 /// Only return 2 on a fresh, previously drawn replacement for this exact bike.
 pub fn publish(command: u32, bike: Bike, generation: u32, sample: Option<SampleV2>) -> u32 {
-    publish_inner(command, bike, generation, sample, None)
+    publish_inner(command, bike, generation, sample, None, None)
 }
 
 pub fn publish_road(command: u32, bike: Bike, generation: u32, sample: SampleV3) -> u32 {
     if !matches!(command, 2 | 3) { return 0; }
-    publish_inner(command, bike, generation, Some(sample.v2), Some((sample.grounded, sample.slope)))
+    publish_inner(command, bike, generation, Some(sample.v2), Some((sample.grounded, sample.slope)), None)
 }
 
-fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<SampleV2>, road: Option<(f32, f32)>) -> u32 {
+pub fn publish_daylight(command: u32, bike: Bike, generation: u32, sample: SampleV5) -> u32 {
+    if !matches!(command, 2 | 3) { return 0; }
+    let road = sample.road;
+    let light = daylight(sample.clock_seconds, sample.direct_light);
+    publish_inner(command, bike, generation, Some(road.v2), Some((road.grounded, road.slope)), light)
+}
+
+fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<SampleV2>,
+                 road: Option<(f32, f32)>, light: Option<([f32; 3], f32)>) -> u32 {
     if generation == 0 || !enabled() {
         return 0;
     }
@@ -692,8 +725,21 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     let now = Instant::now();
     session.last_sample = None;
     if matches!(command, 2 | 3)
-        && let Some(next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
+        && let Some(mut next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
     {
+        if let Some((direction, strength)) = light {
+            next.sun = Some(direction);
+            next.sun_strength = strength;
+        }
+        if *RIDE_PROBE && next.contact && (session.reported & 64 == 0 ||
+            session.frame.as_ref().is_some_and(|prev| match (prev.sun, next.sun) {
+                (Some(a), Some(b)) => (a[0] - b[0]).abs() > 0.12 || (a[2] - b[2]).abs() > 0.12,
+                (None, None) => false,
+                _ => true,
+            })) {
+            session.reported |= 64;
+            tracing::info!(bike=?bike, sun=?next.sun, direct=next.sun_strength, "E-Moto daylight");
+        }
         let mix = if next.mounted { session.fit.motor_sound } else { MotorMix::Off };
         let sound = (bike, next.speed_mps, next.burnout);
         session.frame = Some(next);

@@ -523,6 +523,25 @@ fn ride_pair_exercises_park_mount_lean_turn_reverse_and_restore() {
 }
 
 #[test]
+fn daylight_tracks_story_time_and_disables_on_bad_or_missing_input() {
+    for second in [-1., 0., 21600., 64800., 86399., 86400., f32::NAN, f32::INFINITY] {
+        assert!(daylight(second, 1.).is_none());
+    }
+    for bad in [0., -1., 1.1, f32::NAN] {
+        assert!(daylight(43200., bad).is_none());
+    }
+    let (east, strength) = daylight(32400., 0.4).unwrap();
+    let (west, _) = daylight(54000., 1.).unwrap();
+    assert_eq!(strength, 0.4);
+    assert!(east[0] > 0. && west[0] < 0. && (east[2] - west[2]).abs() < 0.0001);
+    let (noon, _) = daylight(43200., 1.).unwrap();
+    assert!(noon[0].abs() < 0.0001 && noon[1] < 0. && noon[2] > east[2]);
+    for v in [east, west, noon] {
+        assert!((v.iter().map(|x| x*x).sum::<f32>() - 1.).abs() < 0.0001);
+    }
+}
+
+#[test]
 fn post_present_poll_defers_while_the_script_owns_the_session() {
     let mut s = session(Bike::Light, Mode::Aligned);
     let f = s.update(parked(), true, Instant::now()).unwrap();

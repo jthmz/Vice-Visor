@@ -11,25 +11,32 @@ use windows::core::{Result, s};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::{Direct3D::ID3DBlob, Direct3D12::*, Dxgi::Common::*};
 
+mod shadow;
+
 const SHADER: &str = include_str!("draw.hlsl");
 const FLIGHTS: usize = 4;
 const WORDS: u32 = 40;
-// One extra vector, shared across all four mesh draws and all three contact
-// patches. Meter the unmodified scene without CPU readback or a new copy.
-const METER_WORDS: u32 = 4;
+// Rig-wide meter, sunlight, projection bounds and two tire footprints.
+// Including the descriptor table this uses 61 of 64 root DWORDs.
+const LIGHT_WORDS: u32 = 20;
+const CAST_SIZE: u32 = 256;
+const CAST_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8_UNORM;
 type Constants = [[f32; 4]; 10];
+type Lighting = [[f32; 4]; 5];
 const _: () = assert!(size_of::<Vertex>() == 28 && size_of::<Constants>() == WORDS as usize * 4);
+const _: () = assert!(size_of::<Lighting>() == LIGHT_WORDS as usize * 4 && WORDS + LIGHT_WORDS < 64);
 
 struct Pass {
     root: ID3D12RootSignature,
     pipeline: ID3D12PipelineState,
+    caster: ID3D12PipelineState,
 }
 
 impl Pass {
     fn new(device: &ID3D12Device, format: DXGI_FORMAT) -> Result<Self> {
         let range = D3D12_DESCRIPTOR_RANGE {
             RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-            NumDescriptors: 2,
+            NumDescriptors: 3,
             ..Default::default()
         };
         let params = [
@@ -46,17 +53,27 @@ impl Pass {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
                 Anonymous: D3D12_ROOT_PARAMETER_0 {
                     Constants: D3D12_ROOT_CONSTANTS {
-                        ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: WORDS + METER_WORDS,
+                        ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: WORDS + LIGHT_WORDS,
                     },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             },
         ];
+        let sampler = D3D12_STATIC_SAMPLER_DESC {
+            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            AddressU: D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+            AddressV: D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+            AddressW: D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+            BorderColor: D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK,
+            ComparisonFunc: D3D12_COMPARISON_FUNC_NEVER,
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            ..Default::default()
+        };
         let signature = D3D12_ROOT_SIGNATURE_DESC {
             NumParameters: params.len() as u32,
             pParameters: params.as_ptr(),
+            NumStaticSamplers: 1, pStaticSamplers: &sampler,
             Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
-            ..Default::default()
         };
         // SAFETY: the two parameters, their range and the blob live through use.
         let root: ID3D12RootSignature = unsafe {
@@ -68,6 +85,7 @@ impl Pass {
         };
         let vs = crate::host::compile(SHADER, s!("projectBike"), s!("vs_5_1"))?;
         let ps = crate::host::compile(SHADER, s!("shadeBike"), s!("ps_5_1"))?;
+        let cast = crate::host::compile(SHADER, s!("castBike"), s!("ps_5_1"))?;
         let bytecode = |bytes: &[u8]| D3D12_SHADER_BYTECODE {
             pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len(),
         };
@@ -83,8 +101,7 @@ impl Pass {
             element(s!("TRAVEL"), DXGI_FORMAT_R32_FLOAT, 28),
         ];
         let mut blend = D3D12_BLEND_DESC::default();
-        // The mesh writes alpha 1 as before. Only the three contact
-        // patches use premultiplied transparency on the private copy.
+        // Only the road pass uses premultiplied transparency on the copy.
         blend.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
             BlendEnable: true.into(),
             SrcBlend: D3D12_BLEND_ONE, DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
@@ -98,8 +115,8 @@ impl Pass {
         let mut targets = [DXGI_FORMAT_UNKNOWN; 8];
         targets[0] = format;
         // SAFETY: borrowed root pointer and array storage through creation only.
-        let pipeline = unsafe {
-            device.CreateGraphicsPipelineState(&D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+        let (pipeline, caster) = unsafe {
+            let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
                 VS: bytecode(&vs),
                 PS: bytecode(&ps),
@@ -127,9 +144,20 @@ impl Pass {
                 DSVFormat: DXGI_FORMAT_D32_FLOAT,
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 ..Default::default()
-            })?
+            };
+            let pipeline = device.CreateGraphicsPipelineState(&desc)?;
+            // Same vertex fitting, but write coverage and tallest blocker
+            // once per texel regardless of the number of overlapping parts.
+            desc.PS = bytecode(&cast);
+            desc.RTVFormats[0] = CAST_FORMAT;
+            desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
+            desc.DepthStencilState.DepthEnable = false.into();
+            desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+            desc.BlendState.RenderTarget[0].BlendOp = D3D12_BLEND_OP_MAX;
+            desc.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_ONE;
+            (pipeline, device.CreateGraphicsPipelineState(&desc)?)
         };
-        Ok(Self { root, pipeline })
+        Ok(Self { root, pipeline, caster })
     }
 }
 
@@ -205,6 +233,7 @@ struct Surface {
     format: DXGI_FORMAT,
     color: Arc<HostTexture>,
     z: ID3D12Resource,
+    cast: ID3D12Resource,
     pass: Pass,
 }
 
@@ -228,7 +257,14 @@ impl Surface {
         }, initial, Pool::FrameGen);
         let color = texture(format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON)?;
         let z = texture(DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_STATE_DEPTH_WRITE)?;
-        Ok(Self { size, format, pass, z, color: Arc::new(HostTexture::own(color, 0)) })
+        let cast = resource(host, D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: u64::from(CAST_SIZE), Height: CAST_SIZE, DepthOrArraySize: 1, MipLevels: 1,
+            Format: CAST_FORMAT, Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            ..Default::default()
+        }, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, Pool::FrameGen)?;
+        Ok(Self { size, format, pass, z, cast, color: Arc::new(HostTexture::own(color, 0)) })
     }
 }
 
@@ -535,14 +571,23 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
 // actual, nearly horizontal surface here in this frame's scene depth.
 // Returns no draw for a fallen bike, low camera or off-screen contact.
 fn contact_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants) -> Option<Constants> {
-    road_patch(wheel, radius, view, mesh, None)
+    road_patch(wheel, radius, view, mesh, None, None)
+}
+
+struct Road {
+    middle: [f32;16],
+    feet: [[f32;3];2],
+    span: f32,
+    grade: f32,
+    case: [f32;3],
+    arm: [f32;3],
+    lift: f32,
 }
 
 // Project the lower case and swingarm with the fitted chassis transform.
 // The two rolling circles determine the ground plane, not the direction
 // of the casing: the front hub can move sideways at full steering lock.
-fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16],
-    view: &View, mesh: &Constants) -> Option<Constants> {
+fn road(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16]) -> Option<Road> {
     let mut feet = [[0.;3];2];
     for ((foot, m), r) in feet.iter_mut().zip(wheels).zip(radii) {
         let flat = m[0].hypot(m[1]);
@@ -588,8 +633,19 @@ fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16],
     // Fade a raised undertray away rather than leaving a detached patch.
     let lift = ((case[2] - 0.30) / 0.28).clamp(0., 1.);
     if lift >= 1. { return None; }
+    Some(Road { middle, feet, span, grade, case, arm, lift })
+}
+
+fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16],
+    view: &View, mesh: &Constants) -> Option<Constants> {
+    let ground = road(wheels, radii, frame)?;
+    belly_patch(&ground, view, mesh, None)
+}
+
+fn belly_patch(ground: &Road, view: &View, mesh: &Constants, bounds: Option<[f32;4]>) -> Option<Constants> {
+    let Road { mut middle, span, grade, case, arm, lift, .. } = *ground;
     middle[14] += 0.32;
-    let mut c = road_patch(&middle, 0.32, view, mesh, Some((span, grade)))?;
+    let mut c = road_patch(&middle, 0.32, view, mesh, Some((span, grade)), bounds)?;
     c[6][0] *= 1. - lift * lift * (3. - 2. * lift);
     // The contact draw needs neither the mesh eye vector nor the grip
     // adjustment. Preserve paper white, jitter and the depth convention.
@@ -599,7 +655,7 @@ fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16],
 }
 
 fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
-    body: Option<(f32, f32)>) -> Option<Constants> {
+    body: Option<(f32, f32)>, bounds: Option<[f32;4]>) -> Option<Constants> {
     let [x, y, z] = [wheel[0], wheel[1], wheel[2]].map(f64::from);
     let flat = (x*x + y*y).sqrt();
     if !(0.30..=0.34).contains(&radius) || !(0.99..=1.01).contains(&(flat*flat + z*z))
@@ -628,25 +684,25 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
     let extent = if let Some((span, grade)) = body {
         [0.355, 0.73*f64::from(span), gap + f64::from(grade.abs()*span)]
     } else { [0.145, 0.275, gap] };
-    // Start with the real projected bounds. Seeding with the viewport
-    // edges incorrectly pulls an offscreen patch back onto the screen.
-    let mut rect = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
-    for corner in 0..8 {
-        let offset = std::array::from_fn(|j| {
+    let mut corners = [[0.;3];8];
+    for (corner, projected) in corners.iter_mut().enumerate() {
+        let mut offset = std::array::from_fn(|j| {
             let s = if corner & (1 << j) == 0 { -1. } else { 1. };
             extent[j] * s - camera[3][j]
         });
-        let component = |i: usize| dot(offset, std::array::from_fn(|j| camera[i][j]));
-        let w = -component(2);
-        if !(0.65..=20.).contains(&w) { return None; }
-        for i in 0..2 {
-            let ndc = (component(i) * view.to_clip[i][i] / w) as f32;
-            rect[i] = f32::min(rect[i], ndc);
-            rect[i+2] = f32::max(rect[i+2], ndc);
+        if let Some([x, y, width, length]) = bounds {
+            // Sunlight extends the raster bounds off one end of the
+            // bike. Follow the grade at each corner, even on a hill.
+            let across = f64::from(x + if corner & 1 == 0 { -width } else { width });
+            let along = f64::from(y + if corner & 2 == 0 { -length } else { length });
+            let slope = f64::from(body?.1);
+            let height = slope*along + if corner & 4 == 0 { -gap } else { gap };
+            offset = [across - camera[3][0], along - camera[3][1], height - camera[3][2]];
         }
+        let component = |i: usize| dot(offset, std::array::from_fn(|j| camera[i][j]));
+        *projected = [component(0)*view.to_clip[0][0], component(1)*view.to_clip[1][1], -component(2)];
     }
-    for v in &mut rect { *v = v.clamp(-1., 1.); }
-    if rect[0] >= rect[2] || rect[1] >= rect[3] { return None; }
+    let rect = shadow::clip(&corners, bounds.is_some())?;
 
     // Reuse the position rows for the inverse map on these draws. Fold the
     // eye-relative subtraction into the f64 matrix before upload. Both
@@ -708,7 +764,7 @@ impl Flight {
             list.Close()?;
             let srv = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                 Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors: 2,
+                NumDescriptors: 3,
                 Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
                 NodeMask: 0,
             })?;
@@ -742,7 +798,6 @@ impl Flight {
         let surface = &frame.surface;
         let color = &surface.color.texture;
         let depth = &frame.inputs.depth;
-        let target = host.rtv(0, Some(color), None);
         let z = host.dsv(&surface.z, None);
         let list = &self.list;
         let [w,h] = surface.size;
@@ -756,6 +811,16 @@ impl Flight {
         };
         let (read, restore) = crate::barriers::bracket(scene, crate::barriers::ACCESS_COPY_SOURCE);
         let meter = light_meter(parts, surface.size, unsafe { scene.texture.GetDesc() });
+        let pose = &frame.inputs.frame;
+        let rig = &pose.asset.rig.parts;
+        let radii = [rig.front.radius.unwrap_or_default(), rig.rear.radius.unwrap_or_default()];
+        let grounded = pose.contact && pose.front_in != 0 && pose.rear_in != 0;
+        let mut lighting: Lighting = [[0.;4];5];
+        lighting[0] = meter.unwrap_or_default();
+        lighting[1] = shadow::key(pose.sun, pose.sun_strength);
+        let cast = if grounded {
+            shadow::project(parts, &pose.transforms, radii, &frame.inputs.view, lighting)
+        } else { None };
         let (sample, unbind) = if meter.is_some() {
             crate::barriers::bracket(scene, crate::barriers::ACCESS_SHADER_RESOURCE)
         } else { (Vec::new(), Vec::new()) };
@@ -768,10 +833,13 @@ impl Flight {
             host.device.CreateShaderResourceView(depth, Some(&view), cpu);
             // The shader sees a null SRV and a zero footprint if the title
             // provided a copy-only target. Never reinterpret a typed sRGB view.
-            let next = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr +
-                host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize };
+            let stride = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+            let next = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + stride };
             let scene_view = D3D12_SHADER_RESOURCE_VIEW_DESC { Format: surface.format, ..view };
             host.device.CreateShaderResourceView(meter.map(|_| &scene.texture), Some(&scene_view), next);
+            let cast_view = D3D12_SHADER_RESOURCE_VIEW_DESC { Format: CAST_FORMAT, ..view };
+            host.device.CreateShaderResourceView(cast.as_ref().map(|_| &surface.cast), Some(&cast_view),
+                D3D12_CPU_DESCRIPTOR_HANDLE { ptr: next.ptr + stride });
             if let Some(staging) = &frame.staging {
                 list.CopyBufferRegion(&frame.mesh.buffer, 0, staging, 0, frame.mesh.buffer.GetDesc().Width);
                 list.ResourceBarrier(&[transition(&frame.mesh.buffer, D3D12_RESOURCE_STATE_COPY_DEST,
@@ -786,37 +854,62 @@ impl Flight {
                 transition(color, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET),
                 transition(depth, INPUT_REST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
             ]);
-            list.ClearDepthStencilView(z, D3D12_CLEAR_FLAG_DEPTH, 0.0, 0, None);
-            list.OMSetRenderTargets(1, Some(&target), false, Some(&z));
             list.SetDescriptorHeaps(&[Some(self.srv.clone())]);
             list.SetGraphicsRootSignature(&surface.pass.root);
-            list.SetGraphicsRootDescriptorTable(0, self.srv.GetGPUDescriptorHandleForHeapStart());
-            let footprint = meter.unwrap_or_default();
-            list.SetGraphicsRoot32BitConstants(1, METER_WORDS, footprint.as_ptr().cast(), WORDS);
-            list.RSSetViewports(&[D3D12_VIEWPORT {
-                Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0, ..Default::default()
-            }]);
-            list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 }]);
             list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
+            let lights = cast.as_ref().map_or(&lighting, |c| &c.lighting);
+            list.SetGraphicsRoot32BitConstants(1, LIGHT_WORDS, lights.as_ptr().cast(), WORDS);
+            let viewport = |width: u32, height: u32| {
+                list.RSSetViewports(&[D3D12_VIEWPORT {
+                    Width: width as f32, Height: height as f32, MinDepth: 0.0, MaxDepth: 1.0, ..Default::default()
+                }]);
+                list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }]);
+            };
+            let geometry = |matrices: &[Constants;4]| {
+                for (part, words) in frame.mesh.ranges.iter().zip(matrices) {
+                    list.SetGraphicsRoot32BitConstants(1, WORDS, words.as_ptr().cast(), 0);
+                    list.IASetVertexBuffers(0, Some(std::slice::from_ref(&part.vertex)));
+                    list.IASetIndexBuffer(Some(&part.index));
+                    list.DrawIndexedInstanced(part.index.SizeInBytes / 2, 1, 0, 0, 0);
+                }
+            };
+            // Never bind the map for sampling while rendering into it.
+            // This private pass is entirely outside the visibility query.
+            if let Some(c) = &cast {
+                let mask = host.rtv(1, Some(&surface.cast), None);
+                list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+                list.SetPipelineState(&surface.pass.caster);
+                list.ClearRenderTargetView(mask, &[0.;4], None);
+                list.OMSetRenderTargets(1, Some(&mask), false, None);
+                viewport(CAST_SIZE, CAST_SIZE);
+                geometry(&c.parts);
+                list.OMSetRenderTargets(0, None, false, None);
+                list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
+                list.SetPipelineState(&surface.pass.pipeline);
+            }
+            let target = host.rtv(0, Some(color), None);
+            list.ClearDepthStencilView(z, D3D12_CLEAR_FLAG_DEPTH, 0.0, 0, None);
+            list.OMSetRenderTargets(1, Some(&target), false, Some(&z));
+            list.SetGraphicsRootDescriptorTable(0, self.srv.GetGPUDescriptorHandleForHeapStart());
+            viewport(w,h);
             // Query the actual mesh, not its bounding box. Only samples
             // surviving the shader's world-depth discard and our D32 count.
             list.BeginQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
-            for (part, words) in frame.mesh.ranges.iter().zip(parts) {
-                list.SetGraphicsRoot32BitConstants(1, WORDS, words.as_ptr().cast(), 0);
-                list.IASetVertexBuffers(0, Some(std::slice::from_ref(&part.vertex)));
-                list.IASetIndexBuffer(Some(&part.index));
-                list.DrawIndexedInstanced(part.index.SizeInBytes / 2, 1, 0, 0, 0);
-            }
+            geometry(parts);
             list.EndQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
             list.ResolveQueryData(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0, 1, &self.samples, 0);
             // Outside the query: a contact patch cannot authorize hiding
             // the donor. Each triangle instance uses only the first three
             // vertices of the already-bound rear wheel, a validated minimum.
-            let pose = &frame.inputs.frame;
-            if pose.contact && pose.front_in != 0 && pose.rear_in != 0 {
-                let rig = &pose.asset.rig.parts;
+            if let Some(c) = &cast {
+                // Resolve the cast and all three contact terms in one blend.
+                list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
+                list.DrawInstanced(3, 2, 0, 0);
+            } else if grounded {
                 if let Some(c) = battery_shadow([&pose.transforms[2], &pose.transforms[3]],
-                    [rig.front.radius.unwrap_or_default(), rig.rear.radius.unwrap_or_default()],
+                    radii,
                     &pose.transforms[0], &frame.inputs.view, &parts[0])
                 {
                     list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
@@ -1220,7 +1313,8 @@ mod tests {
 
     #[test]
     fn steering_travel_stays_below_the_hands_at_any_rider_scale() {
-        for (height, bar) in [(0.188_f32, -0.028), (0.20, 0.078)] {
+        // Control centres after the static reach adjustment in fitting.rs.
+        for (height, bar) in [(0.174_f32, -0.028), (0.206, 0.078)] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for travel in [0.73, 0.88, 1., 1.18, 1.5] {
                     let mut m = [0.; 16];
@@ -1397,7 +1491,8 @@ mod tests {
 
     #[test]
     fn rigid_bike_shaders_compile_with_the_host_compiler() {
-        for (entry, profile) in [(s!("projectBike"), s!("vs_5_1")), (s!("shadeBike"), s!("ps_5_1"))] {
+        for (entry, profile) in [(s!("projectBike"), s!("vs_5_1")), (s!("shadeBike"), s!("ps_5_1")),
+                                 (s!("castBike"), s!("ps_5_1"))] {
             let blob = crate::host::compile(SHADER, entry, profile).unwrap();
             assert!(blob.starts_with(b"DXBC"));
         }

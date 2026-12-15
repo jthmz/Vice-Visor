@@ -74,7 +74,7 @@ Start with the camera low on the rider's side. Roll away, brake and turn slowly 
 | Watch | What should move |
 | --- | --- |
 | Hands, hips and boots | The forks travel below the grips. The rear wheel moves with the swingarm while the footrests keep their distance from the seat. The Light Bee X has wider footrests. The Ultra Bee has higher grips and the saddle pocket sits a little farther forward. The game still uses the original rider animation, so individual poses may clip. |
-| Shadow on the road | Two small patches stay under the tread. A softer shape follows the motor and swingarm as the bike leans. The renderer checks the depth of the road and fades the effect in shade. Very steep leans and broken terrain can interrupt it. The replacement draws contact shadows only. |
+| Shadow on the road | Both tires and the motor keep their soft contact shadows. With a V5 runner and plugin in daylight, the frame, steering fork and spinning wheels also cast a silhouette across the road. Look at the spaces between the wheels and under the seat. As the clock advances, the long shadow should move while the short tire shadows stay put. |
 | Reflections | Orbit the camera. The highlights on the forks and paint should move, while the saddle and tread stay matte. The sky and ground colors are estimates. A passing car won't appear in the paint. |
 
 **For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.
@@ -99,7 +99,11 @@ After a fall, the next plugin checks whether the game has made the original bike
 - **Out of view** means the model failed a screen or depth check. Step back and use an unobstructed third-person side view. Pauses, focus changes, camera cuts, a different driver or a missing bike can also interrupt the replacement.
 - **Model returns during motion** can mean a manual fit is still awaiting confirmation. Park, dismount, select the custom view, check the fit and confirm.
 
-The renderer draws four separate parts onto a private copy of the scene before the HUD. A completed GPU visibility query must report surviving bike pixels before the plugin can hide the original. Tire shadows draw after that check. Transitions may briefly show both models or a gap. Steering follows changes in heading. Wheel spin uses travel and radius, so skids, jumps and suspension travel can look different from the original bike. Lighting is approximate. Passing bright objects may affect the estimate. The bike still lacks a full cast shadow, scene reflections and motion vectors. Check for ghosting with frame generation.
+The renderer draws four separate parts onto a private copy of the scene before the HUD. A completed GPU visibility query must report surviving bike pixels before the plugin can hide the original. Tire shadows draw after that check. Transitions may briefly show both models or a gap. Steering follows changes in heading. Wheel spin uses travel and radius, so skids, jumps and suspension travel can look different from the original bike.
+
+The V5 renderer projects the fitted mesh along an estimated sun direction onto the local road slope. One shared mask keeps the frame, fork and wheels from darkening the same spot several times. The estimate uses story time, weather and interior checks. Older plugins and unavailable readings fall back to contact shadows. Compare a clear morning with late afternoon and night on the same patch of road.
+
+This projection has limits. The game can place its sun differently. The bike does not enter the game's shadow maps or reflections. Walls, steps, tunnels and sharp changes of grade can break the projection. Passing headlights may affect the light estimate. Check for ghosting with frame generation because the model has no motion vectors.
 
 ## Offline verification for developers
 

@@ -29,6 +29,8 @@ constexpr uint64_t light = 0x10D323D555AC74DBull, ultra = 0x502184DCCEADEC47ull;
 constexpr float half_pi = 1.570796327f;
 constexpr float nan_value = std::numeric_limits<float>::quiet_NaN();
 struct World {
+    int hour = 9, minute = 35, second = 23, clock_reads = 0;
+    float rain = 0.f;
     uint64_t model = light, missing = 0;
     int exists = 0x101, vehicle = 0x101, dead = 0x100;
     int gameplay = 0x101, faded_in = 0x101, first_aim = 0x100, occluded = 0x100;
@@ -84,7 +86,13 @@ Vector3 GET_FINAL_RENDERED_CAM_COORD() { return world.camera; }
 Vector3 GET_FINAL_RENDERED_CAM_ROT(int order) { CHECK(order == 2); return world.rot; }
 float GET_FINAL_RENDERED_CAM_FOV() { return world.fov; }
 }
+namespace CLOCK {
+int GET_CLOCK_HOURS() { ++world.clock_reads; return world.hour; }
+int GET_CLOCK_MINUTES() { return world.minute; }
+int GET_CLOCK_SECONDS() { return world.second; }
+}
 namespace MISC {
+float GET_RAIN_LEVEL() { return world.rain; }
 float GET_FRAME_TIME() { return world.frame; }
 int GET_GAME_TIMER() { return static_cast<int>(world.ms); }
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
@@ -145,6 +153,7 @@ struct Lab {
     float travelled = 0.f;
     emoto::SampleV2 sample{};
     emoto::SampleV3 road{};
+    emoto::SampleV5 lit{};
     unsigned extended_samples = 0;
 } lab;
 int wait_count = 0, visible_after = -1, driver_after = -1;
@@ -280,6 +289,52 @@ uint32_t publish_v3(uint32_t command, uint32_t bike, uint32_t generation,
         return publish_v2(command, bike, generation, s, sizeof(emoto::SampleV2));
     }
     return publish(command, bike, generation, s, size);
+}
+
+uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
+                    const emoto::Sample* s, uint32_t size) {
+    if (command == 2 || command == 3) {
+        CHECK(s && size == 140);
+        lab.lit = *reinterpret_cast<const emoto::SampleV5*>(s);
+        return publish_v3(command, bike, generation, s, sizeof(emoto::SampleV3));
+    }
+    return publish(command, bike, generation, s, size);
+}
+
+void daylight_samples() {
+    world = {};
+    world.paired = world.center_probe = true;
+    world.speed = 0.f;
+    lab = {};
+    emoto::Session session;
+    session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.lit.clock_seconds == 34523.f && lab.lit.direct_light == 1.f);
+    world.hour = 17;
+    step(session);
+    CHECK(world.clock_reads == 1 && lab.lit.clock_seconds == 34523.f);
+    world.ms += 200;
+    world.rain = .3f;
+    step(session);
+    CHECK(lab.lit.clock_seconds == 63323.f && lab.lit.direct_light == .5f);
+    world.ms += 200;
+    world.minute = 60;
+    step(session);
+    CHECK(lab.lit.clock_seconds == -1 && !lab.lit.direct_light);
+    world.ms += 200;
+    world.minute = 0;
+    world.interior = 4;
+    step(session);
+    CHECK(lab.lit.clock_seconds == -1 && !lab.lit.direct_light);
+    CHECK(session.apply(stock, player) == 1);
+    world.interior = 0;
+    world.missing = 0x3D4E6E6637D30DF7ull;
+    CHECK(session.apply(spawn, player) == 1);
+    lab.lit.direct_light = 1;
+    step(session);
+    CHECK(!lab.lit.direct_light && lab.lit.clock_seconds == -1);
+    CHECK(session.apply(stock, player) == 1);
 }
 
 void binding() {
@@ -1190,6 +1245,7 @@ float corner(uint64_t model, float angle, float travel) {
 }
 
 int main() {
+    daylight_samples();
     identity();
     orientation();
     visibility();
@@ -1213,5 +1269,5 @@ int main() {
     CHECK(close_to(corner(light, -.04f, .2f), -right));
     CHECK(close_to(corner(light, -.04f, -.2f), right));
     CHECK(corner(light, .04f, 0.f) == 0.f);
-    std::puts("E-moto V1/V2/V3/V4, slope, lean, floor, burnout, binding, visibility and restore checks passed.");
+    std::puts("E-moto V1 through V5, daylight, slope, lean, floor, burnout, binding, visibility and restore checks passed.");
 }
