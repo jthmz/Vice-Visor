@@ -467,7 +467,7 @@ private:
             hidden_ = !visible(car_);
         }
         if (!hidden_ && !faded_) {
-            if (restore_attempts_) logLine("Vice Visor / E-Moto / original confirmed after retry");
+            if (restore_attempts_ > 1) logLine("Vice Visor / E-Moto / original confirmed after retry");
             restore_attempts_ = 0;
             return true;
         }
@@ -476,7 +476,9 @@ private:
         if (retry) {
             ++restore_attempts_;
             if (restore_attempts_ == max_restore_attempts) ending_ = true;
-            if (restore_attempts_ == 1 || restore_attempts_ == max_restore_attempts) {
+            // The game often acknowledges a reset one script tick later.
+            // Only report an unresolved second write or the final attempt.
+            if (restore_attempts_ == 2 || restore_attempts_ == max_restore_attempts) {
                 char line[148]{};
                 std::snprintf(line, sizeof(line),
                     "Vice Visor / E-Moto / restore %s: %s, alpha %d, original %d, attempt %u",

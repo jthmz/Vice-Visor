@@ -260,10 +260,17 @@ impl Status {
 
 const WAIT_FOR_GUIDES: &str = "Waiting for depth and camera. Use DLSS, FSR or XeSS.";
 
+static RIDE_PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1")
+        && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
+});
+
 struct Session {
     floor_m: Option<f32>,
     road: Option<RoadPlane>,
     reported: u8,
+    interruptions: [u32; 5],
+    confirmed: bool,
     bike: Bike,
     generation: u32,
     asset: Arc<Asset>,
@@ -289,10 +296,22 @@ impl Session {
         Self {
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
+            interruptions: [0; 5], confirmed: false,
             frame: None, last_sample: None, acknowledged: None,
         }
     }
+    fn report_interruption(&mut self, reason: usize, hint: &'static str) {
+        if !self.confirmed || !*RIDE_PROBE { return; }
+        self.confirmed = false;
+        let count = self.interruptions[reason].saturating_add(1);
+        self.interruptions[reason] = count;
+        // Preserve evidence of recurring faults, without logging each frame.
+        if count.is_power_of_two() {
+            tracing::info!(bike=?self.bike, count, hint, "E-Moto drawing interrupted");
+        }
+    }
     fn invalidate(&mut self) {
+        self.confirmed = false;
         self.road = None;
         self.frame = None;
         self.acknowledged = None;
@@ -448,11 +467,7 @@ impl Session {
             p.pitch = s.forward[2];
         }
         let contact = contact && (!resting || self.road.is_some());
-        static PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-            std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1")
-                && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
-        });
-        if *PROBE {
+        if *RIDE_PROBE {
             static CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
             if let Ok(mut last) = CHECK.try_lock()
                 && last.is_none_or(|t| now.saturating_duration_since(t) >= std::time::Duration::from_millis(200))
@@ -643,12 +658,25 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         session.frame = Some(next);
         // Static geometry studies never suppress the original bike, even
         // while stationary. The manual fitting pass can compare either view.
-        if session.asset.mode != Mode::Parked && draw::accepting() && session.status(now).drawing {
+        let accepting = draw::accepting();
+        if session.asset.mode != Mode::Parked && accepting && session.status(now).drawing {
+            session.confirmed = true;
             drop(guard);
             motor::drive(sound, mix);
             return 2;
         }
+        if !accepting {
+            session.report_interruption(0, "renderer unavailable");
+        } else if session.fit.occluded {
+            session.report_interruption(1, "zero visible samples");
+        } else if session.acknowledged.is_some() {
+            session.report_interruption(2, "confirmation expired");
+        } else {
+            let hint = session.fit.waiting;
+            session.report_interruption(3, hint);
+        }
     } else {
+        if matches!(command, 2 | 3) { session.report_interruption(4, "invalid pose"); }
         session.invalidate();
     }
     drop(guard);

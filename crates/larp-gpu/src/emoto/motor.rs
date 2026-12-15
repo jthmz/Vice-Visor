@@ -97,6 +97,21 @@ fn run(epoch: Instant) {
     }
 }
 
+// A frame of missing render confirmation or a slow roll can briefly silence
+// the motor. Keep the shared endpoint open, never the last audible note.
+#[derive(Default)]
+struct StreamIdle(Option<Instant>);
+
+impl StreamIdle {
+    fn expired(&mut self, now: Instant, silent: bool) -> bool {
+        if !silent {
+            self.0 = None;
+            return false;
+        }
+        now.saturating_duration_since(*self.0.get_or_insert(now)) >= Duration::from_millis(320)
+    }
+}
+
 // Summarize only the synthesized samples successfully submitted to WASAPI.
 // These numbers do not describe the endpoint volume or other game sounds.
 #[derive(Debug, Default)]
@@ -142,10 +157,13 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
         let render: IAudioRenderClient = client.GetService()?;
         let mut playing = false;
         let mut meter = StreamMeter::default();
+        let mut idle = StreamIdle::default();
         loop {
             let queued = client.GetCurrentPadding()?;
             let input = current(epoch);
-            if input.is_none() && voice.gain == 0. {
+            let silent = input.is_none() && voice.gain == 0.;
+            if silent && !playing { return Ok(()); }
+            if idle.expired(Instant::now(), silent) {
                 if playing {
                     // Let the tail drain before releasing this stream.
                     thread::sleep(Duration::from_secs_f32(queued.min(QUEUE) as f32 / RATE as f32));
@@ -164,9 +182,13 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                 voice.cvt = voice.cvt_ratio.is_some() || crate::overlay::perf::bike_cvt_enabled();
                 if let Some((_, strong, _)) = input { voice.strong = strong; }
                 let strong = voice.strong;
-                for (i, out) in frames[..count as usize].iter_mut().enumerate() {
-                    let note = input.filter(|&(_, _, left)| queued + i as u32 + RELEASE < left);
-                    *out = voice.tick(note.map(|(note, _, _)| note));
+                if silent {
+                    frames[..count as usize].fill([0.; 2]);
+                } else {
+                    for (i, out) in frames[..count as usize].iter_mut().enumerate() {
+                        let note = input.filter(|&(_, _, left)| queued + i as u32 + RELEASE < left);
+                        *out = voice.tick(note.map(|(note, _, _)| note));
+                    }
                 }
                 // GetBuffer grants exactly count writable stereo frames.
                 // Copy as bytes with no assumption about endpoint alignment.
@@ -181,7 +203,7 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                     playing = true;
                     tracing::info!(strong, "E-Moto motor stream started");
                 }
-                meter.record(&frames[..count as usize], strong);
+                if !silent { meter.record(&frames[..count as usize], strong); }
             }
             thread::sleep(Duration::from_millis(4));
         }
@@ -319,6 +341,25 @@ impl Voice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_render_gaps_keep_only_the_endpoint_alive() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut idle = StreamIdle::default();
+        let mut voice = Voice { strong: true, ..Voice::default() };
+        for _ in 0..1200 { voice.tick(Some((Bike::Ultra, 22., false))); }
+        for _ in 0..=RELEASE { voice.tick(None); }
+        assert_eq!(voice.tick(None), [0.; 2]);
+        assert_eq!(voice.gain, 0.);
+        assert!(!idle.expired(at(0), true));
+        assert!(!idle.expired(at(300), true));
+        assert!(!idle.expired(at(308), false));
+        assert!(!idle.expired(at(310), true));
+        assert!(!idle.expired(at(629), true));
+        assert!(idle.expired(at(630), true));
+        assert!(!idle.expired(at(631), false));
+    }
 
     #[test]
     fn motor_notes_keep_their_mix_and_expire_together() {

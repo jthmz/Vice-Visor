@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <limits>
 
@@ -23,13 +24,20 @@ struct World {
     uint64_t clock = 0, missing = 0;
     unsigned requests = 0, writes = 0;
     bool marker = true, foot = true, camera = true, fade = true, visible = true;
+    bool script_visible = false, departure_wet = false, departure_no_floor = false;
     bool loading = false, other_jump = false, dying = false, entering = false, ragdoll = false;
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
     float speed = 0;
+    unsigned logs = 0, script_checks = 0;
+    char last[128]{};
     void (*after_wait)() = nullptr;
 } w;
+void logLine(const char* text) {
+    ++w.logs;
+    std::snprintf(w.last, sizeof(w.last), "%s", text);
+}
 Ped local_player() { return w.player; }
 bool nativeExists(uint64_t id) { return id != w.missing; }
 uint64_t GetTickCount64() { return w.clock; }
@@ -56,7 +64,12 @@ int IS_PED_RAGDOLL(Ped) { return w.ragdoll; }
 namespace ENTITY {
 int IS_ENTITY_IN_AIR(Ped) { return w.air; }
 int IS_ENTITY_IN_WATER(Ped) { return w.wet; }
-int IS_ENTITY_VISIBLE(Ped) { return w.visible; }
+int IS_ENTITY_VISIBLE(Ped) { return w.visible ? 0x101 : 0x100; }
+int IS_ENTITY_VISIBLE_TO_SCRIPT(Ped p) {
+    CHECK(!(p != w.player) && w.missing != 0x1880CDE50DEC38DBull);
+    ++w.script_checks;
+    return w.script_visible ? 0x180 : 0x100;
+}
 float GET_ENTITY_SPEED(Ped) { return w.speed; }
 Vector3 GET_ENTITY_COORDS(Ped, int) { return w.position; }
 int HAS_COLLISION_LOADED_AROUND_POSITION(Vector3) { return !w.unloaded; }
@@ -85,14 +98,14 @@ int GET_SAFE_COORD_FOR_PED(Vector3 target, int, Any output, int) {
 namespace WATER {
 int GET_WATER_HEIGHT_NO_WAVES(Vector3 at, Any z) {
     *reinterpret_cast<float*>(z) = 3.f;
-    return w.flooded && at.x > 50;
+    return at.x > 50 ? w.flooded : w.departure_wet;
 }
 }
 namespace MISC {
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any z, Any n) {
     *reinterpret_cast<float*>(z) = 2.f;
     reinterpret_cast<float*>(n)[2] = w.slope && at.x > 50 ? .65f : 1.f;
-    return !(w.no_floor && at.x > 50);
+    return !(at.x > 50 ? w.no_floor : w.departure_no_floor);
 }
 int IS_POSITION_OCCUPIED(Vector3, float, int, int, int, int, int, Ped, int) {
     return w.occupied;
@@ -124,15 +137,39 @@ int main() {
     }
     w.speed = 1;
     CHECK(run(Mark) == NotReady && !trip.marked);
+    CHECK(std::strstr(w.last, "result 44 / player speed"));
     w.speed = 0;
     w.blocked = true;
     CHECK(run(Mark) == NotReady && !trip.marked);
-    w.blocked = false;
+    CHECK(std::strstr(w.last, "pin overlaps interior"));
+    w = {};
+    w.visible = false;
+    w.script_visible = true;
+    w.missing = 0x1880CDE50DEC38DBull;
+    CHECK(run(Mark) == NotReady && !trip.marked && !w.script_checks);
+    CHECK(std::strstr(w.last, "player visibility"));
+    w.missing = 0;
+    CHECK(run(Mark) == Saved && trip.marked && !w.writes && w.script_checks == 1);
+    CHECK(std::strstr(w.last, "script visibility"));
+    w.after_wait = +[]{ w.script_visible = false; };
+    CHECK(run(Waypoint) == Changed && !w.writes && w.script_checks >= 4);
+    CHECK(std::strstr(w.last, "result 49 / player visibility"));
+    trip = {};
+    w = {};
+    w.departure_wet = true;
+    CHECK(run(Mark) == NotReady && !trip.marked && std::strstr(w.last, "water over floor"));
+    w.departure_wet = false;
+    w.departure_no_floor = true;
+    CHECK(run(Mark) == NotReady && !trip.marked && std::strstr(w.last, "no ground hit"));
+    w.departure_no_floor = false;
+    w.position.z = 4.f;
+    CHECK(run(Mark) == NotReady && !trip.marked && std::strstr(w.last, "height above floor"));
     for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.slope, &w.unloaded,
                       &w.no_path, &w.no_floor, &w.unstable, &w.far}) {
         w = {};
         *flag = true;
         CHECK(run(Waypoint) == NoLanding && !w.writes && w.requests <= 32);
+        CHECK(w.logs == 1 && std::strstr(w.last, "result 48 / "));
     }
     for (void (*change)() : {+[]{ w.player.id++; }, +[]{ w.waypoint.x++; },
                               +[]{ w.position.y++; }, +[]{ w.loading = true; }}) {

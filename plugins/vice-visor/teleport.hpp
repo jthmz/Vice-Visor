@@ -34,18 +34,40 @@ inline bool supported(uint64_t command) {
     return command != Waypoint ||
         (nativeExists(0x3954A11BDFD4E440ull) && nativeExists(0x3C0878C4D64CF2F8ull));
 }
-inline bool stationary(Ped p, Vector3& at) {
-    if (!p.valid() || local_player() != p ||
-        (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
-        !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) || !(CAM::IS_SCREEN_FADED_IN() & 0xff) ||
-        (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) ||
-        !(PED::IS_PED_ON_FOOT(p) & 0xff) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ||
-        (PED::IS_PED_RAGDOLL(p) & 0xff) || (ENTITY::IS_ENTITY_IN_AIR(p) & 0xff) ||
-        (ENTITY::IS_ENTITY_IN_WATER(p) & 0xff) || !(ENTITY::IS_ENTITY_VISIBLE(p) & 0xff))
-        return false;
+// Report the failing guard once per request. Keep positions and handles private.
+inline int rejected(Result code, const char* reason) {
+    char line[128]{};
+    std::snprintf(line, sizeof(line), "Vice Visor / Teleport / result %d / %s", int(code), reason);
+    logLine(line);
+    return code;
+}
+// A null reason means the sample passed. Check the same player after each yield.
+inline const char* departure_issue(Ped p, Vector3& at, bool initial = false) {
+    if (!p.valid() || local_player() != p) return "player changed";
+    if (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) return "loading";
+    if (!(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff)) return "gameplay camera";
+    if (!(CAM::IS_SCREEN_FADED_IN() & 0xff)) return "screen fade";
+    if (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) return "game teleport active";
+    if (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) return "dead or dying";
+    if (!(PED::IS_PED_ON_FOOT(p) & 0xff)) return "not on foot";
+    if (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) return "entering vehicle";
+    if (PED::IS_PED_RAGDOLL(p) & 0xff) return "ragdoll";
+    if (ENTITY::IS_ENTITY_IN_AIR(p) & 0xff) return "airborne";
+    if (ENTITY::IS_ENTITY_IN_WATER(p) & 0xff) return "in water";
+    // As in the bike lab, the generic bit can be clear for a visible entity.
+    // The script flag must independently confirm this same player on every sample.
+    if (!(ENTITY::IS_ENTITY_VISIBLE(p) & 0xff)) {
+        if (!nativeExists(0x1880CDE50DEC38DBull) ||
+            !(ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(p) & 0xff)) return "player visibility";
+        if (initial) logLine("Vice Visor / Teleport / script visibility");
+    }
     const float speed = ENTITY::GET_ENTITY_SPEED(p);
+    if (!(speed >= 0 && speed < .35f)) return "player speed";
     at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
-    return speed >= 0 && speed < .35f && valid(at) && life::site(p, at) == life::Outside;
+    if (!valid(at)) return "invalid player position";
+    const auto site = life::site(p, at);
+    if (site != life::Outside) return site == life::Inside ? "indoors" : "unconfirmed exterior";
+    return nullptr;
 }
 inline bool waypoint(Vector3& at) {
     if (!(HUD::IS_WAYPOINT_ACTIVE() & 0xff)) return false;
@@ -55,34 +77,37 @@ inline bool waypoint(Vector3& at) {
 
 // Probe the floor directly below a standing player or navigation point.
 // Never use a marker's altitude, or guess a root height for a different body.
-inline bool ground(Vector3 probe, float& floor_z) {
+inline const char* ground_issue(Vector3 probe, float& floor_z) {
     probe.z += .45f;
     alignas(16) float height[4]{-5000.f}, normal[4]{}, water[4]{5000.f};
     if (!(MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
-        probe, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal)) & 0xff)) return false;
+        probe, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal)) & 0xff)) return "no ground hit";
     const float norm = normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2];
-    if (!std::isfinite(norm) || std::abs(norm - 1.f) > .03f || normal[2] < .9f ||
-        !std::isfinite(height[0]) || std::abs(height[0]) >= 2000.f) return false;
+    if (!std::isfinite(norm) || std::abs(norm - 1.f) > .03f) return "invalid ground normal";
+    if (normal[2] < .9f) return "steep ground";
+    if (!std::isfinite(height[0]) || std::abs(height[0]) >= 2000.f) return "invalid floor height";
     if ((WATER::GET_WATER_HEIGHT_NO_WAVES(probe, reinterpret_cast<Any>(water)) & 0xff) &&
-        (!std::isfinite(water[0]) || water[0] >= height[0] - .1f)) return false;
+        (!std::isfinite(water[0]) || water[0] >= height[0] - .1f)) return "water over floor";
     floor_z = height[0];
-    return true;
+    return nullptr;
 }
-inline bool landing(Ped p, Vector3 target, bool map, float lift, Vector3& spot) {
+inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, Vector3& spot) {
     alignas(16) Vector3 nav{100000.f, 100000.f, 5000.f};
-    if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff) ||
-        !valid(nav) || distance(target, nav) > (map ? 7.f : 2.f) ||
-        !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return false;
+    if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff))
+        return "no pedestrian path";
+    if (!valid(nav) || distance(target, nav) > (map ? 7.f : 2.f)) return "path outside target";
+    if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return "collision unloaded";
     float floor_z;
-    if (!ground(nav, floor_z) || std::abs(floor_z - nav.z) > 1.5f) return false;
+    if (const char* issue = ground_issue(nav, floor_z)) return issue;
+    if (std::abs(floor_z - nav.z) > 1.5f) return "path height";
     nav.z = floor_z + lift;
-    if ((!map && std::abs(nav.z - target.z) > 1.f) ||
-        INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
-        INTERIOR::GET_INTERIOR_FROM_COLLISION(nav) != 0 ||
-        (MISC::IS_POSITION_OCCUPIED(nav, 1.2f, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff))
-        return false;
+    if (!map && std::abs(nav.z - target.z) > 1.f) return "different floor";
+    if (INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
+        INTERIOR::GET_INTERIOR_FROM_COLLISION(nav) != 0) return "landing overlaps interior";
+    if (MISC::IS_POSITION_OCCUPIED(nav, 1.2f, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff)
+        return "landing occupied";
     spot = nav;
-    return true;
+    return nullptr;
 }
 
 struct Session {
@@ -99,14 +124,15 @@ struct Session {
         if (!supported(r.value)) return Unsupported;
         observe(p);
         Vector3 start{};
-        if (!stationary(p, start)) return NotReady;
+        if (const char* issue = departure_issue(p, start, true)) return rejected(NotReady, issue);
         float floor_z;
-        if (!ground(start, floor_z)) return NotReady;
+        if (const char* issue = ground_issue(start, floor_z)) return rejected(NotReady, issue);
         const float lift = start.z - floor_z;
-        if (lift < -.05f || lift > 1.5f) return NotReady;
+        if (lift < -.05f || lift > 1.5f) return rejected(NotReady, "player height above floor");
         if (r.value == Mark) {
             if (INTERIOR::GET_INTERIOR_AT_COORDS(start) != 0 ||
-                INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0) return NotReady;
+                INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0)
+                return rejected(NotReady, "pin overlaps interior");
             pin = start;
             owner = p;
             marked = true;
@@ -128,14 +154,17 @@ struct Session {
         // Require two consistent samples across a yield. Abort on any change.
         Vector3 last{};
         bool seen = false;
+        const char* issue = nullptr;
         for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
             Vector3 now{}, check{}, spot{};
-            if (!stationary(p, now) || distance(start, now) > .35f || std::abs(start.z - now.z) > .35f)
-                return Changed;
+            if (const char* why = departure_issue(p, now)) return rejected(Changed, why);
+            if (distance(start, now) > .35f || std::abs(start.z - now.z) > .35f)
+                return rejected(Changed, "player moved");
             if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
-                return Changed;
+                return rejected(Changed, "waypoint changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
-            if (landing(p, target, r.value == Waypoint, lift, spot)) {
+            issue = landing_issue(p, target, r.value == Waypoint, lift, spot);
+            if (!issue) {
                 if (distance(start, spot) < 2.f) return AlreadyHere;
                 if (seen && distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f) {
                     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, spot, FALSE, FALSE, FALSE, 0.f);
@@ -156,7 +185,7 @@ struct Session {
             }
             scriptWait(75);
         }
-        return NoLanding;
+        return rejected(NoLanding, issue ? issue : "unstable landing");
     }
 };
 } // namespace travel
