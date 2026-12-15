@@ -133,11 +133,14 @@ fn towards(here: Point, to: Point) -> String {
     }
     heading(here, to)
 }
-fn heading(here: Point, to: Point) -> String {
+fn compass_index(here: Point, to: Point) -> usize {
     let x = to[0] - here[0];
     let y = to[1] - here[1];
     let angle = x.atan2(y).to_degrees().rem_euclid(360.0);
-    let heading = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][(angle / 45.).round() as usize % 8];
+    (angle / 45.).round() as usize % 8
+}
+fn heading(here: Point, to: Point) -> String {
+    let heading = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][compass_index(here, to)];
     let metres = range(here, to);
     if metres > 1000. {
         format!("{:.1} km {heading}", metres / 1000.)
@@ -777,7 +780,7 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                     "Exit the bike lab and choose Play Vice Life in the launcher. On foot, open Life > Change clothes. Vice Life uses its own save.".into(),
                     Do(Wardrobe)));
             }
-            if l.story_editor {
+            if l.has_editor() {
                 v.push(Line("Random outfit","Clothes only".into(),"roll",
                     "Press {select} to try a new outfit on Lucia or Jason. Your face, hair and Life profile stay the same.".into(),
                     Do(RandomOutfit)));
@@ -1158,12 +1161,18 @@ pub(super) fn decorate(s: &State, spans: &mut Vec<Span>) {
         spans.push(span(127, "fitting", Tone::Dim));
     } else if l.draft.is_some() && l.portrait_before.is_none() {
         spans.push(span(127, "creator", Tone::Dim));
-        if l.has_editor() && at == 0 {
+        if l.has_editor() {
             let choices = creator::TIPS;
             let i = l.editor_tip;
-            spans.push(span(130, format!("{:02} / {}", i + 1, choices.len()), Tone::Dim));
-            spans.push(span(131, choices[step(i, choices.len(), false)].label(), Tone::Dim));
-            spans.push(span(132, choices[step(i, choices.len(), true)].label(), Tone::Dim));
+            if at == 0 {
+                spans.push(span(130, format!("{:02} / {}", i + 1, choices.len()), Tone::Dim));
+                spans.push(span(131, choices[step(i, choices.len(), false)].label(), Tone::Dim));
+                spans.push(span(132, choices[step(i, choices.len(), true)].label(), Tone::Dim));
+            }
+            for (j, section) in choices.iter().enumerate() {
+                let tone = if j == i { Tone::Value } else { Tone::Dim };
+                spans.push(span(133 + j as u16, section.label(), tone));
+            }
         }
     } else if l.page == PageLife::Homes {
         let (stage, amount) = l.sign(at, visor::life_site());

@@ -264,7 +264,7 @@ impl Life {
             if tour.stage == Stage::Walked && p.homes[i].is_none() && p.cash < HOMES[i].1 {
                 return "Door checked. Save up, then take the walk again when ready.";
             }
-            return tour.stage.tip();
+            return tour.tip();
         }
         match loc {
             None => CONNECT,

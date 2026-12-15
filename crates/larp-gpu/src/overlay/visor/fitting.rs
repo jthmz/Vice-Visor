@@ -150,17 +150,27 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
 }
 
 pub(super) fn controls(c: &mut Canvas, s: Style, prompts: Prompts, dock: Dock, editing: bool) {
-    let (w, h) = dock.size();
-    let x = (w as i32 - SIZE.0 as i32) / 2;
-    let y0 = h as i32 - 76;
-    let creator = dock != Dock::Fitting;
-    let [browse_key, horizontal_key, select_key, exit_key] = match (dock, editing) {
+    let labels = match (dock, editing) {
         (Dock::Fitting, _) => ["Browse", "Keep", "Try on", "Undo"],
         (Dock::Creator, true) => ["Letter", "Cursor", "Accept", "Cancel"],
         (Dock::Creator, false) => ["Move", "Change", "Select", "Back"],
         (Dock::Bike, false) => ["Move", "Adjust", "Select", "Back"],
         (Dock::Bike, true) => ["", "", "Confirm", "Cancel"],
     };
+    labeled_controls(c, s, prompts, dock, labels);
+}
+
+pub(super) fn labeled_controls(
+    c: &mut Canvas,
+    s: Style,
+    prompts: Prompts,
+    dock: Dock,
+    [browse_key, horizontal_key, select_key, exit_key]: [&str; 4],
+) {
+    let (w, h) = dock.size();
+    let x = (w as i32 - SIZE.0 as i32) / 2;
+    let y0 = h as i32 - 76;
+    let creator = dock != Dock::Fitting;
     let p = s.p;
     let keyboard = prompts == Prompts::Keyboard;
     for (y, browse, key, label) in [
@@ -202,7 +212,7 @@ pub(super) fn controls(c: &mut Canvas, s: Style, prompts: Prompts, dock: Dock, e
             LEFT,
         );
     }
-    let x = if dock == Dock::Bike && editing { x - 105 } else { x };
+    let x = if browse_key.is_empty() && horizontal_key.is_empty() { x - 105 } else { x };
     for (y, kb, pad, label) in [
         (y0, "Enter", "A", select_key),
         (y0 + 37, "Esc", "B", exit_key),

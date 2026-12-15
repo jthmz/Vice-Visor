@@ -1069,6 +1069,11 @@ fn studio_starts_in_the_world_and_returns_to_the_same_draft_after_f5() {
     let mut spans = vec![];
     decorate(&s, &mut spans);
     assert!(spans.iter().any(|x| x.column == 127 && x.text == "creator"));
+    for (j, section) in creator::TIPS.iter().enumerate() {
+        let label = spans.iter().find(|x| x.column == 133 + j as u16).unwrap();
+        assert_eq!(label.text, section.label());
+        assert_eq!(matches!(label.tone, Tone::Value), j == s.menu.life.editor_tip);
+    }
     for a in [DOWN, DOWN, RIGHT, DOWN, RIGHT] {
         act_on(&mut s, a);
     }
@@ -1122,7 +1127,11 @@ fn studio_wardrobe_shortcut_opens_once_and_preserves_the_resident() {
     first_open(&mut s);
     assert_eq!(s.menu.page, LIFE);
     let rows = options(&s.menu.life, None);
-    assert_eq!((rows[0].0, rows[1].0), ("Change clothes", "Edit resident"));
+    assert_eq!(
+        (rows[0].0, rows[1].0, rows[2].0),
+        ("Change clothes", "Random outfit", "Edit resident")
+    );
+    assert!(rows[1].4 == Pick::Do(Action::RandomOutfit));
     assert!(!s.menu.life.busy());
     // Stock editor builds have no event. Keep the menu and explain the
     // shortcut for the current input device instead of opening Player.
@@ -1407,12 +1416,13 @@ fn life_back_returns_to_the_selected_row_with_or_without_studio() {
         };
         s.menu.life.book.people[0].start = Some([0.; 3]);
         let rows = options(&s.menu.life, None);
-        assert_eq!(rows.len(), if story_editor { 17 } else { 16 });
+        let editor = studio_mode || story_editor;
+        assert_eq!(rows.len(), if editor { 17 } else { 16 });
         assert_eq!(
             rows.iter().filter(|r| r.4 == Pick::Do(Action::RandomOutfit)).count(),
-            usize::from(story_editor)
+            usize::from(editor)
         );
-        if story_editor {
+        if editor {
             s.menu.cursor[LIFE] = 0;
             act_on(&mut s, UP);
             assert_eq!((s.menu.cursor[LIFE], s.menu.top[LIFE]), (16, 17 - VISIBLE));

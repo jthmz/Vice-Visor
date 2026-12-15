@@ -160,7 +160,42 @@ fn life_creator_docks_on_the_right_and_shows_name_edit_controls() {
     let picker = render(&panel, Look::menu(1)).unwrap().pixels;
     let strip = 392 * image.width as usize..422 * image.width as usize;
     assert!(picker[strip.clone()] != image.pixels[strip]);
+    let tools = [
+        "Clothes", "Face", "Body", "Hair", "Makeup",
+        "Nails", "Accessories", "Surprise me", "Outfits", "Save look",
+    ];
+    let base = panel.rows[1].spans.len();
+    panel.rows[1].spans.extend(tools.iter().enumerate().map(|(i, label)| {
+        let mut option = span(133 + i as u16, label);
+        if i == 0 {
+            option.tone = Tone::Value;
+        }
+        option
+    }));
+    let indexed = render(&panel, Look::menu(1)).unwrap();
+    assert_eq!((indexed.width, indexed.height), creator::SIZE);
+    let region = |a: usize, b: usize| a * image.width as usize..b * image.width as usize;
+    assert!(indexed.pixels[region(133, 193)] != picker[region(133, 193)]);
     super::super::preview(&panel, true, "f10-life-sections");
+    // Ambiguous or incomplete snapshots must retain the old neighbour strip.
+    panel.rows[1].spans[base + 9].tone = Tone::Value;
+    assert!(render(&panel, Look::menu(1)).unwrap().pixels == picker);
+    panel.rows[1].spans[base].tone = Tone::Dim;
+    let save = render(&panel, Look::menu(1)).unwrap();
+    for band in [region(133, 161), region(165, 193)] {
+        assert!(save.pixels[band.clone()] != indexed.pixels[band]);
+    }
+    assert!(save.pixels[region(207, 560)] == indexed.pixels[region(207, 560)]);
+    panel.rows.last_mut().unwrap().spans.push(span(110, "xbox"));
+    let xbox = render(&panel, Look::menu(1)).unwrap();
+    assert!(xbox.pixels[region(0, 560)] == save.pixels[region(0, 560)]);
+    assert!(xbox.pixels[region(562, 644)] != save.pixels[region(562, 644)]);
+    panel.rows.last_mut().unwrap().spans.pop();
+    panel.rows[1].spans[base].tone = Tone::Value;
+    let mut last = panel.rows[1].spans.pop().unwrap();
+    assert!(render(&panel, Look::menu(1)).unwrap().pixels == picker);
+    last.tone = Tone::Dim;
+    panel.rows[1].spans.push(last);
     panel.rows[3].band = Band::Plain;
     panel.rows[4].band = Band::Selected;
     panel.rows[4].spans[1].text = "C[a]sey".into();
