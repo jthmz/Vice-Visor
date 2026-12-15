@@ -371,6 +371,8 @@ enum Edit {
     Theme(usize),
     Spawn,
     RideTrial,
+    MountBike(u32), // original spawn generation
+    Boarding(u32), // separate one-shot request ID
     Delete,
     Finish(usize),
     Remix(Build),
@@ -455,6 +457,9 @@ impl Garage {
         self.edit.is_some()
     }
     pub(super) fn cancel(&mut self) {
+        if let Some(Edit::Boarding(ticket)) = self.edit {
+            visor::cancel_mount(ticket);
+        }
         self.edit = None;
     }
     fn preview(&self, at: usize) -> Option<Build> {
@@ -528,6 +533,11 @@ pub(in crate::settings::menu) fn recall(s: &mut State) {
         .map(String::from);
 }
 pub(in crate::settings::menu) fn capture(s: &mut State) -> bool {
+    if let Some(Edit::Boarding(ticket)) = s.menu.spawn.garage.edit
+        && let Some(result) = visor::mount_result(ticket)
+    {
+        return electric::finish_mount(s, ticket, result);
+    }
     let Some((key, style)) = visor::take_capture() else {
         return false;
     };
@@ -822,6 +832,8 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_PAD,
         Some(Edit::Delete) => "A Remove   B Cancel",
+        Some(Edit::MountBike(_)) => "A Confirm & mount   B Cancel",
+        Some(Edit::Boarding(_)) => "Checking rider and seat",
         Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "A Confirm   B Cancel",
         None if matches!(b.garage.view, View::Electric(_)) =>
             "Up/Down Move   Left/Right Fit   A Select   B Back",
@@ -835,6 +847,8 @@ pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_KEYS,
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
+        Some(Edit::MountBike(_)) => "Enter/A confirm & mount    Esc/B cancel",
+        Some(Edit::Boarding(_)) => "Checking rider and seat",
         Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "Enter/A confirm    Esc/B cancel    F10 close",
         None if matches!(b.garage.view, View::Electric(_)) =>
             "Up/Down Move    Left/Right Fit    Enter Select    Esc Back",

@@ -385,6 +385,16 @@ impl Session {
         }
         state
     }
+    fn mount_candidate(&self, now: Instant) -> bool {
+        let s = self.status(now);
+        self.asset.mode == Mode::Manual && self.generation != 0 &&
+            s.stationary && s.drawing && !s.occluded && !s.stock
+    }
+    fn approve_mount(&mut self, bike: Bike, generation: u32, now: Instant) -> bool {
+        // Already fitted riders may remount. Never toggle an active trial off.
+        self.bike == bike && self.generation == generation && self.mount_candidate(now) &&
+            (self.fit.trial || self.edit(Adjustment::Trial, 0, now).is_ok())
+    }
     fn edit(&mut self, what: Adjustment, step: i32, now: Instant) -> Result<(), &'static str> {
         let current = self.status(now);
         if what == Adjustment::Compare {
@@ -667,6 +677,19 @@ pub fn status(bike: Bike) -> Option<Status> {
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref().filter(|s| s.bike == bike).map(|s| s.status(Instant::now()))
 }
+/// Opaque spawn ID for a fresh visible parked model. No entity crosses the bridge.
+pub fn mount_generation(bike: Bike) -> Option<u32> {
+    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().filter(|s| s.bike == bike && s.mount_candidate(Instant::now()))
+        .map(|s| s.generation)
+}
+
+/// Revalidate the selected generation at delivery, never by model alone.
+pub fn approve_mount(bike: Bike, generation: u32) -> bool {
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_mut().is_some_and(|s| s.approve_mount(bike, generation, Instant::now()))
+}
+
 pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str> {
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let session = guard.as_mut().filter(|s| s.bike == bike)

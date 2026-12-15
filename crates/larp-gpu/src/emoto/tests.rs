@@ -15,6 +15,42 @@ fn parked() -> Sample {
 }
 
 #[test]
+fn mounting_requires_the_same_visible_parked_manual_spawn() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let other = if bike == Bike::Light { Bike::Ultra } else { Bike::Light };
+        let mut s = session(bike, Mode::Manual);
+        let frame = s.update(parked(), false, now).unwrap();
+        assert!(!s.approve_mount(bike, 7, now));
+        s.acknowledge(&frame, now);
+        assert!(s.mount_candidate(now));
+        assert!(!s.approve_mount(other, 7, now));
+        assert!(!s.approve_mount(bike, 8, now));
+        assert!(!s.approve_mount(bike, 7, now + FRESH + Duration::from_millis(1)));
+        s.fit.occluded = true;
+        assert!(!s.approve_mount(bike, 7, now));
+        s.fit.occluded = false;
+        s.fit.stock = true;
+        assert!(!s.approve_mount(bike, 7, now));
+        s.fit.stock = false;
+        assert!(!s.fit.trial && s.approve_mount(bike, 7, now));
+        assert!(s.fit.trial);
+        let ridden = s.update(parked(), true, now).unwrap();
+        s.acknowledge(&ridden, now);
+        assert!(!s.approve_mount(bike, 7, now));
+        let parked_again = s.update(parked(), false, now).unwrap();
+        s.acknowledge(&parked_again, now);
+        assert!(s.approve_mount(bike, 7, now) && s.fit.trial);
+        for mode in [Mode::Parked, Mode::Aligned] {
+            let mut fixed = session(bike, mode);
+            let frame = fixed.update(parked(), false, now).unwrap();
+            fixed.acknowledge(&frame, now);
+            assert!(!fixed.approve_mount(bike, 7, now));
+        }
+    }
+}
+
+#[test]
 fn both_manual_bikes_require_a_parked_render_and_current_confirmation() {
     let now = Instant::now();
     for bike in [Bike::Light, Bike::Ultra] {

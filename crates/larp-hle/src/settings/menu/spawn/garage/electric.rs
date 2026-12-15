@@ -69,10 +69,23 @@ fn ready(s: Status) -> bool {
     s.stationary && s.drawing && !s.stock
 }
 
-// A parked preview doesn't stay on the bike when you mount. Keep the
-// confirmation on the dedicated trial row even for the top-row shortcut.
+// The first row seats only the explicitly selected spawn. The trial row
+// still approves just the fit. A parked rider can retry an occupied seat.
 fn offer_ride(mode: Result<Mode, &'static str>, live: Option<Status>) -> bool {
-    mode == Ok(Mode::Manual) && live.is_some_and(|v| !v.trial && !v.stock)
+    mode == Ok(Mode::Manual) && live.is_some_and(|v| !v.stock && (!v.trial || v.stationary))
+}
+
+pub(super) fn finish_mount(s: &mut State, ticket: u32, result: Result<(), &'static str>) -> bool {
+    if !matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(id)) if id == ticket) {
+        return false;
+    }
+    s.menu.spawn.garage.edit = None;
+    if !s.menu.open || s.menu.page != GARAGE { return false; }
+    match result {
+        Ok(()) => close_with(s, CONFIRM),
+        Err(why) => s.menu.note = Some(why.into()),
+    }
+    true
 }
 
 fn other_active(bike: Bike) -> Option<Bike> {
@@ -82,6 +95,19 @@ fn other_active(bike: Bike) -> Option<Bike> {
 pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     let row = s.menu.cursor[GARAGE];
     let yes = a & CONFIRM != 0;
+    if matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(_))) { return; }
+    if let Some(Edit::MountBike(generation)) = s.menu.spawn.garage.edit {
+        if a & BACK != 0 {
+            s.menu.spawn.garage.cancel();
+        } else if yes {
+            s.menu.spawn.garage.cancel();
+            match visor::request_mount(bike, generation) {
+                Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::Boarding(ticket)),
+                Err(why) => s.menu.note = Some(why.into()),
+            }
+        }
+        return;
+    }
     if matches!(s.menu.spawn.garage.edit, Some(Edit::RideTrial)) {
         if a & BACK != 0 || yes {
             s.menu.spawn.garage.cancel();
@@ -110,12 +136,14 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     }
     if !yes { return; }
     let live = emoto::status(bike);
-    let row = if row == 0 && offer_ride(emoto::mode(bike), live) {
-        s.menu.cursor[GARAGE] = TRIAL;
-        s.menu.top[GARAGE] = first_visible(TRIAL);
-        TRIAL
-    } else { row };
     let result = match row {
+        0 if offer_ride(emoto::mode(bike), live) => {
+            if let Some(generation) = emoto::mount_generation(bike) {
+                s.menu.spawn.garage.edit = Some(Edit::MountBike(generation));
+                return;
+            }
+            Err("Stand on foot facing the parked custom bike. Wait for a clear view.")
+        }
         0 if live.is_some() => {
             // Re-open the world view without duplicating the current vehicle.
             return close_with(s, CONFIRM);
@@ -173,7 +201,7 @@ fn instructions(
     }
     match row {
         0 if mode.is_err() => "The private model was unavailable at launch. Check the bike file and its checksum in the lab's e-moto folder.",
-        0 => "Stand outside on level ground. Spawn once and wait for the custom bike. Confirm Ride trial before you get on.",
+        0 => "Stand outside on level ground. Spawn once, wait for the model and choose Ride this bike to mount.",
         1..=3 | 6..=11 if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
         1 => "Match the distance between the two hubs. Left and Right resize the model by 1%. Set the rims separately below.",
         2 => "Move the bike under the rider. Left slides it back 1 cm. Right slides it forward. Check the seat and grips.",
@@ -181,7 +209,7 @@ fn instructions(
         4 => "Switch between the original motorcycle and the new model. Compare both wheels, seat, handlebars and foot pegs.",
         TRIAL if mode == Ok(Mode::Parked) => "This study stays parked. Mounting always shows the original motorcycle.",
         TRIAL if mode == Ok(Mode::Aligned) => "Mount the bike, then try Vehicle > Bike CVT for a steadier pull. Handling, collision and sound still come from the original.",
-        TRIAL => "Confirm before getting on. Ride solo to keep the custom bike visible. To adjust the fit, get off and choose End trial.",
+        TRIAL => "Approve the fit only. Mount manually or choose Ride this bike. To adjust the fit, get off and choose End trial.",
         6 => "Choose a 19-inch or 21-inch front rim. Both fit either rear. Handling stays the same.",
         7 => "Choose a 16-inch or 17-inch rear rim. Both fit either front. Handling stays the same.",
         8 => "Check both tires from the side. Left lowers them if they float. Right lifts them if they sink. Range ±8 cm.",
@@ -209,7 +237,7 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
     if manual && trial { motor.2 = "adjust"; }
     [
         if offer_ride(mode, live) {
-            ("Ride this bike".into(), "Check fit".into(), "ride")
+            ("Ride this bike".into(), "Check seat".into(), "ride")
         } else {
             (if live.is_some() { "View bike" } else { "Spawn parked" }.into(), mode_text(mode).into(), "spawn")
         },
@@ -241,7 +269,11 @@ pub(super) fn show(s: &State, bike: Bike) {
     let confirm = matches!(s.menu.spawn.garage.edit, Some(Edit::RideTrial));
     let mut items = rows(mode, live, confirm);
     let other = other_active(bike);
-    if let Some(active) = other {
+    let mounting = matches!(s.menu.spawn.garage.edit, Some(Edit::MountBike(_)));
+    let boarding = matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(_)));
+    if mounting || boarding {
+        items[0] = ("Ride this bike".into(), if boarding { "Checking seat" } else { "Confirm & mount" }.into(), "confirm");
+    } else if let Some(active) = other {
         items[0].1 = "Other bike active".into();
         items[RESTORE].1 = active.label().into();
     }
@@ -262,12 +294,16 @@ pub(super) fn show(s: &State, bike: Bike) {
             }
         }
         Some(v) if v.trial => format!("{} handling   /   Ride active   /   Vehicle > Bike CVT", name(bike)),
-        Some(_) if mode == Ok(Mode::Manual) => "Preview only   /   Confirm Ride trial before mounting".into(),
+        Some(_) if mode == Ok(Mode::Manual) => "Ride this bike to mount   /   Ride trial for fit only".into(),
         _ => "Model drawn   /   Check the fit from both sides".into(),
     };
     let row = s.menu.cursor[GARAGE];
     let help = match (row, live) {
-        (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Select here and confirm to keep this model when you mount. Closing the menu skips the trial.",
+        (0, _) if boarding => "Checking the selected bike. Stay on foot. The menu closes after the driver seat is confirmed.",
+        (0, _) if mounting && solo_available && live.is_some_and(|v| v.motor_sound == MotorMix::Solo) =>
+            "{select} mounts this bike only. Whine only mutes all other game audio while riding. {back} cancels.",
+        (0, _) if mounting => "{select} approves the fit and seats you on this bike only. Stand within 6 m. {back} cancels.",
+        (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Select twice to mount this bike. Choose Ride trial to approve only the fit.",
         (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
         (0, None) if other.is_some() => "Go up one row to Restore original, then return here to spawn the other bike.",
         (1..=3 | 6..=8 | 10..=11, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
@@ -406,6 +442,36 @@ mod tests {
         assert!(!offer_ride(mode, Some(live)));
         live.stock = false;
         live.trial = true;
+        live.drawing = true;
+        assert_eq!(rows(mode, Some(live), false)[0].0, "Ride this bike");
+        assert_eq!(rows(mode, Some(live), false)[TRIAL].1, "End trial");
+        live.stationary = false;
         assert_eq!(rows(mode, Some(live), false)[0].0, "View bike");
+    }
+
+    #[test]
+    fn mount_confirmation_is_cancelable_and_closes_only_on_the_right_success() {
+        let mut s = State {
+            path: Default::default(),
+            file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        for bike in BIKES {
+            s.menu.open = true;
+            enter(&mut s, View::Electric(bike), 0);
+            s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
+            super::act(&mut s, DOWN, bike);
+            assert_eq!(s.menu.cursor[GARAGE], 0);
+            super::act(&mut s, CONFIRM | BACK, bike);
+            assert!(s.menu.open && s.menu.spawn.garage.edit.is_none());
+            s.menu.spawn.garage.edit = Some(Edit::Boarding(8));
+            assert!(!finish_mount(&mut s, 7, Ok(())));
+            assert!(finish_mount(&mut s, 8, Err("Seat unavailable")));
+            assert!(s.menu.open && s.menu.spawn.garage.edit.is_none());
+            assert_eq!(s.menu.note.as_deref(), Some("Seat unavailable"));
+            s.menu.spawn.garage.edit = Some(Edit::Boarding(9));
+            assert!(finish_mount(&mut s, 9, Ok(())));
+            assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
+        }
     }
 }

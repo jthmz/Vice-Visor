@@ -23,6 +23,7 @@ struct Vehicle {
     bool operator!=(Vehicle other) const { return a != other.a || b != other.b; }
 };
 using Ped = Vehicle;
+constexpr Ped player{52, 1}, stranger{52, 2};
 struct Vector3 { float x = 0, y = 0, z = 0, _w = 0; };
 constexpr Vehicle ride{13, 42}, different{13, 43};
 constexpr uint64_t light = 0x10D323D555AC74DBull, ultra = 0x502184DCCEADEC47ull;
@@ -47,6 +48,7 @@ struct World {
     float frame = .02f, speed = 10.f, fov = 65.f;
     Vector3 bike{10, 20, 5}, right{1, 0, 0}, forward{0, 1, 0}, up{0, 0, 1};
     Vector3 camera{10, 15, 6}, rot{};
+    Vector3 rider{10, 15, 5};
 } world;
 bool nativeExists(uint64_t id) { return id != world.missing; }
 namespace visor {
@@ -64,7 +66,10 @@ int IS_ENTITY_IN_WATER(Vehicle v) { CHECK(v == ride); return world.water; }
 int IS_ENTITY_IN_AIR(Vehicle v) { CHECK(v == ride); return world.air; }
 int HAS_COLLISION_LOADED_AROUND_POSITION(Vector3) { return world.unloaded ? 0x100 : 0x101; }
 float GET_ENTITY_SPEED(Vehicle) { return world.speed; }
-Vector3 GET_ENTITY_COORDS(Vehicle, int flag) { CHECK(flag == FALSE); return world.bike; }
+Vector3 GET_ENTITY_COORDS(Vehicle v, int flag) {
+    CHECK(flag == FALSE);
+    return v == player ? world.rider : world.bike;
+}
 Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Vehicle, Vector3 local) {
     auto p = world.bike;
     auto add = [&](Vector3 axis, float distance) {
@@ -130,7 +135,6 @@ int GET_WATER_HEIGHT_NO_WAVES(Vector3 p, Any height) {
 #include "../emoto.hpp"
 
 // Session-only mocks, deliberately unavailable to the tracker above.
-constexpr Ped player{52, 1}, stranger{52, 2};
 struct Request {
     uint32_t id, op;
     uint64_t value;
@@ -140,6 +144,8 @@ constexpr Request spawn{7, 53, light, 1, 0}, stock{8, 54, 0, 0, 0};
 struct Lab {
     Ped actor = player, driver{};
     Vehicle result = ride, mounted{};
+    bool owned = true, blocked_on_restore = false, refuse_seat = false;
+    int seat_calls = 0;
     bool foot = true, dying = false, seat_free = true, focused = true;
     bool switch_on_create = false, visible = true, allow_restore = true, allow_hide = true;
     int creates = 0, passengers = 0, create_code = 1, hides = 0, restores = 0;
@@ -172,6 +178,10 @@ DWORD GetWindowThreadProcessId(int window, DWORD* result) {
     return 1;
 }
 Ped local_player() { return lab.actor; }
+bool same_spawn(Ped p, Vehicle v, uint64_t model, bool allow_driver) {
+    CHECK(p == player && v == ride && model == world.model && !allow_driver);
+    return lab.owned;
+}
 int create(const Request& r, Ped p, Vehicle* out) {
     CHECK(lab.calls[0] && r.id == 7 && r.op == 1 && r.value == world.model);
     CHECK(!r.flags && !r.reserved && p == player);
@@ -219,6 +229,7 @@ void SET_ENTITY_VISIBLE(Vehicle v, int state) {
         CHECK(lab.hides > 0);
         ++lab.restores;
         if (lab.allow_restore) lab.visible = true;
+        if (lab.blocked_on_restore) lab.driver = stranger;
     } else {
         CHECK(state == FALSE && lab.visible);
         ++lab.hides;
@@ -227,6 +238,15 @@ void SET_ENTITY_VISIBLE(Vehicle v, int state) {
 }
 }
 namespace PED {
+void SET_PED_INTO_VEHICLE(Ped p, Vehicle v, int seat) {
+    CHECK(p == player && v == ride && seat == -1 && lab.visible);
+    CHECK(lab.foot && lab.owned && lab.seat_free && !lab.driver.valid() && !lab.passengers);
+    ++lab.seat_calls;
+    if (lab.refuse_seat) return;
+    lab.foot = false;
+    lab.mounted = v;
+    lab.driver = p;
+}
 int IS_PED_ON_FOOT(Ped p) { CHECK(p == player); return lab.foot ? 0x101 : 0x100; }
 int IS_PED_DEAD_OR_DYING(Ped p, int) { CHECK(p == player); return lab.dying ? 0x101 : 0x100; }
 Vehicle GET_VEHICLE_PED_IS_USING(Ped p, int) { CHECK(p == player); return lab.mounted; }
@@ -408,6 +428,114 @@ void visibility_methods() {
     world.missing = 0x1880CDE50DEC38DBull;
     wait_count = 0;
     CHECK(session.apply(spawn, player) == 39 && lab.hides == 0);
+}
+
+void exact_mount() {
+    for (uint32_t bike : {1u, 2u}) {
+        for (int test = 0; test < 8; ++test) {
+            world = {};
+            lab = {};
+            wait_count = 0;
+            driver_after = visible_after = -1;
+            world.model = bike == 1 ? light : ultra;
+            world.speed = 0.f;
+            lab.expected_bike = bike;
+            lab.script_only = bike == 2;
+            emoto::Session session;
+            session.publish = publish;
+            const Request mount{8, 56, 7, bike, 0};
+            CHECK(session.apply(mount, player) == 64);
+            CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+            CHECK(session.apply(mount, player) == 64); // no pose yet
+            lab.answers[2] = 2;
+            step(session);
+            CHECK(!lab.visible && session.before_request(56) && !lab.restores && !lab.calls[4]);
+            CHECK(session.apply({8, 56, 6, bike, 0}, player) == 64); // prior generation
+            CHECK(session.apply({8, 56, 7, 3u - bike, 0}, player) == 64);
+            CHECK(session.apply({8, 56, 7, bike, 1}, player) == 5);
+            CHECK(session.apply(mount, stranger) == 7);
+            lab.focused = false;
+            CHECK(session.apply(mount, player) == 7);
+            lab.focused = true;
+            lab.dying = true;
+            CHECK(session.apply(mount, player) == 7);
+            lab.dying = false;
+            lab.mounted = different;
+            CHECK(session.apply(mount, player) == 7); // never switch rides
+            lab.mounted = {};
+            lab.driver = stranger;
+            CHECK(session.apply(mount, player) == 65);
+            lab.driver = {};
+            lab.seat_free = false;
+            CHECK(session.apply(mount, player) == 65);
+            lab.seat_free = true;
+            lab.passengers = 1;
+            CHECK(session.apply(mount, player) == 65);
+            lab.passengers = 0;
+            lab.owned = false;
+            CHECK(session.apply(mount, player) == 64);
+            lab.owned = true;
+            world.missing = 0x61E3F9C208A4F29Dull;
+            CHECK(session.apply(mount, player) == 5);
+            world.missing = 0;
+            for (float speed : {-.1f, .3f, nan_value}) {
+                world.speed = speed;
+                CHECK(session.apply(mount, player) == 66);
+            }
+            world.speed = 0.f;
+            for (auto pos : {Vector3{10, 13, 5}, Vector3{10, 20, 8}, Vector3{nan_value, 20, 5}}) {
+                world.rider = pos;
+                CHECK(session.apply(mount, player) == 66);
+            }
+            world.rider = {10, 15, 5};
+            world.air = 0x101;
+            CHECK(session.apply(mount, player) == 66);
+            world.air = 0x100;
+            world.water = 0x101;
+            CHECK(session.apply(mount, player) == 66);
+            world.water = 0x100;
+            CHECK(!lab.seat_calls && !wait_count && !lab.restores && lab.creates == 1);
+            switch (test) {
+            case 0:
+                CHECK(session.apply(mount, player) == 1 && lab.seat_calls == 1 && wait_count == 1);
+                CHECK(lab.mounted == ride && lab.visible && lab.driver == player && lab.restores == 1);
+                CHECK(session.apply(mount, player) != 1 && lab.seat_calls == 1);
+                lab.answers[3] = 2;
+                step(session);
+                CHECK(lab.calls[3] == 1 && lab.fades == 1 && lab.rider_visible);
+                break;
+            case 1:
+                lab.allow_restore = false;
+                CHECK(session.apply(mount, player) == 39 && !lab.seat_calls);
+                break;
+            case 2:
+                lab.blocked_on_restore = true;
+                CHECK(session.apply(mount, player) == 65 && !lab.seat_calls);
+                break;
+            case 3:
+                driver_after = 1;
+                CHECK(session.apply(mount, player) == 8 && lab.driver == stranger && lab.seat_calls == 1);
+                break;
+            case 4:
+                lab.refuse_seat = true;
+                CHECK(session.apply(mount, player) == 8 && !lab.driver.valid() && lab.seat_calls == 1);
+                break;
+            case 5:
+                world.model = bike == 1 ? ultra : light;
+                CHECK(session.apply(mount, player) != 1 && !lab.seat_calls);
+                break;
+            case 6:
+                CHECK(session.suspend());
+                CHECK(session.apply(mount, player) == 64 && !lab.seat_calls);
+                break;
+            default:
+                CHECK(session.apply(stock, player) == 1);
+                CHECK(session.apply(mount, player) == 64 && !lab.seat_calls);
+            }
+        }
+    }
+    wait_count = 0;
+    driver_after = visible_after = -1;
 }
 
 void session_ride() {
@@ -1251,6 +1379,7 @@ int main() {
     visibility();
     motion();
     binding();
+    exact_mount();
     visibility_methods();
     session_ride();
     rider_visibility();

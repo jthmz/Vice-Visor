@@ -117,7 +117,7 @@ int inspect_vehicle(const Request& r, Ped p, const visor::Controls& controls) {
 
 int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals,
              scene::Scenes& scenes) {
-    if (r.op == 53 || r.op == 54) return bikes.apply(r, p);
+    if (r.op == 53 || r.op == 54 || r.op == 56) return bikes.apply(r, p);
     if (!p.valid()) return 7;
     if (r.op == 55) return travel_session.apply(r, p);
     if (r.op == 23) return inspect_vehicle(r, p, controls);

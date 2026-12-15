@@ -32,6 +32,7 @@ struct Session {
 
     int apply(const Request& r, Ped p) {
         if (!r.id || r.reserved) return 5;
+        if (r.op == 56) return mount(r, p);
         if (r.op == 54) {
             if (r.flags || r.value) return 5;
             // An explicit restore remains available during a player change.
@@ -90,8 +91,9 @@ struct Session {
     // through a wash, repair or tune, even while the previous bike recovers.
     // Streaming operations (including nitrous) still need a clean handoff.
     bool before_request(uint32_t op) {
+        // A stale mount must be rejected before touching the current donor.
         if ((op >= 10 && op <= 21) || op == 23 || (op >= 30 && op <= 36) ||
-            op == 40 || op == 54) return true;
+            op == 40 || op == 54 || op == 56) return true;
         return suspend();
     }
 
@@ -208,6 +210,48 @@ struct Session {
     }
 
 private:
+    // The caller confirmed this spawn generation, never a nearby model.
+    // The standard spawn is 5 m ahead. Stay within one parking space and
+    // reject a bike on another level, in motion, airborne or occupied.
+    int mount(const Request& r, Ped p) {
+        if (!active() || !submitted_ || ending_ || suspended_ || restore_attempts_ ||
+            r.value != generation_ || r.flags != bike_ || r.id == generation_) return 64;
+        if (!nativeExists(0x61E3F9C208A4F29Dull) || // SET_PED_INTO_VEHICLE
+            !nativeExists(0xB68DFF497791C813ull) || // IS_ENTITY_IN_AIR
+            !nativeExists(0x53BB98DC221A3EDAull)) return 5; // IS_ENTITY_IN_WATER
+        const auto valid = [&] {
+            return p.valid() && p == owner_ && ::local_player() == p && focused() &&
+                !(PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) && matches(car_, model_) &&
+                !(ENTITY::IS_ENTITY_DEAD(car_) & 0xff);
+        };
+        const auto ready = [&] {
+            if (!valid() || (PED::IS_PED_ON_FOOT(p) & 0xff) != 1 ||
+                PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid()) return 7;
+            if (!empty(car_, VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1))) return 65;
+            if (!::same_spawn(p, car_, model_, false)) return 64;
+            const auto a = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+            const auto b = ENTITY::GET_ENTITY_COORDS(car_, FALSE);
+            const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+            const float speed = ENTITY::GET_ENTITY_SPEED(car_);
+            if (!(x*x + y*y + z*z <= 36.f && std::abs(z) <= 2.f &&
+                  speed >= 0.f && speed < .3f) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
+                (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff)) return 66;
+            return 1;
+        };
+        if (const int check = ready(); check != 1) return check;
+        // The parking pass may hide the whole donor. Never seat a rider
+        // on a hidden entity or borrow someone else's visibility override.
+        if (!restore() || !visible(car_)) return 39;
+        if (const int check = ready(); check != 1) return check;
+        PED::SET_PED_INTO_VEHICLE(p, car_, -1);
+        scriptWait(0);
+        if (!valid() || (PED::IS_PED_ON_FOOT(p) & 0xff) ||
+            PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car_ ||
+            VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) != p ||
+            VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) return 8;
+        return 1;
+    }
+
     bool lighting_ = false;
     uint64_t light_read_ms_ = 0;
     float clock_seconds_ = -1.f, direct_light_ = 0.f;

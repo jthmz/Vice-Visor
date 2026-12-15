@@ -89,6 +89,7 @@ pub(super) struct Inspection {
 struct Link {
     last: Option<Instant>,
     last_bike: Option<Instant>,
+    mount_done: Option<(u32, i32)>,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -139,7 +140,10 @@ impl Link {
     fn expire(&mut self, now: Instant) {
         if let Some(p) = &self.work {
             let age = now.saturating_duration_since(p.since);
-            if age > if p.sent { LIMIT } else { FRESH } {
+            let limit = if p.request.op == 56 {
+                if p.sent { FRESH } else { Duration::from_millis(350) }
+            } else if p.sent { LIMIT } else { FRESH };
+            if age > limit {
                 self.message = if p.sent {
                     "No reply. Check the scene before trying again."
                 } else {
@@ -204,6 +208,9 @@ impl Link {
             return Err("Waiting for the matching story plugin to report the scene.");
         }
         self.next = self.next.wrapping_add(1).max(1);
+        if r.op == 56 {
+            self.mount_done = None;
+        }
         if r.op == 23 {
             self.inspected = None;
         }
@@ -265,6 +272,10 @@ impl Link {
                 let bike_cvt = p.request.op == 13 && matches!(p.request.value,
                     BIKE_CVT_TUNE | RESTORE_CVT_TUNE | RESET_CVT_TUNE | EXTENDED_CVT_TUNE);
                 self.message = match result {
+                    code if p.request.op == 56 => {
+                        self.mount_done = Some((p.request.id, code));
+                        mount_message(code).into()
+                    }
                     1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
                     2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
                     39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),
@@ -406,6 +417,65 @@ impl Link {
 }
 
 static LINK: LazyLock<Mutex<Link>> = LazyLock::new(|| Mutex::new(Link::default()));
+
+fn mount_message(code: i32) -> &'static str {
+    match code {
+        1 => "Mounted the selected bike.",
+        7 => "Mount cancelled. Stand on foot beside your bike.",
+        8 => "Seat unconfirmed. Check the bike before retrying.",
+        39 => "Bike visibility not restored. Check the bike first.",
+        64 => "Bike or fit changed. Face the parked bike and confirm again.",
+        65 => "Seat unavailable. Wait for an empty bike, then retry.",
+        66 => "Stand within 6 m of the stopped bike on dry ground.",
+        _ => "Mount unavailable. Check the matching bike plugin.",
+    }
+}
+
+impl Link {
+    fn mount_result(&mut self, ticket: u32, now: Instant) -> Option<Result<(), &'static str>> {
+        self.expire(now);
+        if self.work.as_ref().is_some_and(|p| p.request.op == 56 && p.request.id == ticket) {
+            return None;
+        }
+        if let Some((id, code)) = self.mount_done && id == ticket {
+            self.mount_done = None;
+            return Some(if code == 1 { Ok(()) } else { Err(mount_message(code)) });
+        }
+        Some(Err("No mount confirmation. Check your rider before retrying."))
+    }
+
+    fn cancel_mount(&mut self, ticket: u32) {
+        if self.work.as_ref().is_some_and(|p| !p.sent && p.request.op == 56 && p.request.id == ticket) {
+            self.work = None;
+        }
+    }
+
+    fn decline_mount(&mut self, ticket: u32) {
+        if self.work.as_ref().is_some_and(|p| p.sent && p.request.op == 56 && p.request.id == ticket) {
+            self.work = None;
+            self.mount_done = Some((ticket, 64));
+            self.message = mount_message(64).into();
+        }
+    }
+}
+
+pub(super) fn request_mount(bike: larp_gpu::emoto::Bike, generation: u32) -> Result<u32, &'static str> {
+    if larp_gpu::emoto::mount_generation(bike) != Some(generation) {
+        return Err(mount_message(64));
+    }
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    let request = Request { op: 56, value: u64::from(generation), flags: bike as u32, ..Request::default() };
+    link.submit(request, None, bike.label(), Instant::now())?;
+    Ok(link.next)
+}
+
+pub(super) fn mount_result(ticket: u32) -> Option<Result<(), &'static str>> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).mount_result(ticket, Instant::now())
+}
+
+pub(super) fn cancel_mount(ticket: u32) {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).cancel_mount(ticket);
+}
 static TRAVEL: AtomicU32 = AtomicU32::new(0);
 
 pub(super) fn travel_status() -> (u32, u32) {
@@ -468,6 +538,14 @@ pub fn poll(state: u32, done: u32, result: i32) -> Request {
         .exchange(state, done, result, Instant::now());
     if done != 0 || request.id != 0 {
         STATUS_CHANGED.store(true, Ordering::Relaxed);
+    }
+    // Drop the mailbox lock before checking a live renderer. An older,
+    // replaced, hidden or moving preview cannot authorize a seat request.
+    if request.op == 56 && !larp_gpu::emoto::Bike::from_id(request.flags).is_some_and(|bike| {
+        u32::try_from(request.value).is_ok_and(|generation| larp_gpu::emoto::approve_mount(bike, generation))
+    }) {
+        LINK.lock().unwrap_or_else(|e| e.into_inner()).decline_mount(request.id);
+        return Request::default();
     }
     request
 }
@@ -766,6 +844,46 @@ fn vehicle_progress(p: &Pending, now: Instant) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_mount_is_single_use_and_requires_a_matching_reply() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        for (result, expected) in [(1, ""), (5, "plugin"), (7, "on foot"), (8, "unconfirmed"),
+                                   (39, "visibility"), (64, "changed"), (65, "Seat unavailable"), (66, "6 m")] {
+            let target = Request { op: 56, flags: 2, value: 90, ..Request::default() };
+            link.submit(target, None, "Ultra Bee", now).unwrap();
+            let ticket = link.next;
+            assert!(link.submit(target, None, "Ultra Bee", now).is_err());
+            assert!(link.mount_result(ticket, now).is_none());
+            let r = link.exchange(1, 0, 0, now);
+            assert_eq!((r.op, r.id, r.flags, r.value, r.reserved), (56, ticket, 2, 90, 0));
+            link.cancel_mount(ticket); // already delivered
+            assert_eq!(link.exchange(1, 90, 1, now).id, 0);
+            assert!(link.mount_result(ticket, now).is_none());
+            assert_eq!(link.exchange(1, ticket, result, now).id, 0);
+            let got = link.mount_result(ticket, now).unwrap();
+            if result == 1 { assert!(got.is_ok()); }
+            else { assert!(got.unwrap_err().contains(expected)); }
+            assert!(link.mount_result(ticket, now).unwrap().is_err());
+        }
+        let request = Request { op: 56, value: 90, flags: 1, ..Request::default() };
+        link.submit(request, None, "Light Bee X", now).unwrap();
+        let first = link.next;
+        link.cancel_mount(first);
+        assert_eq!(link.exchange(1, 0, 0, now).id, 0);
+        link.submit(request, None, "Light Bee X", now).unwrap();
+        let current = link.exchange(1, 0, 0, now).id;
+        link.decline_mount(first);
+        assert!(link.mount_result(current, now).is_none());
+        link.decline_mount(current);
+        assert!(link.mount_result(current, now).unwrap().unwrap_err().contains("changed"));
+        link.submit(request, None, "Light Bee X", now).unwrap();
+        let later = now + Duration::from_millis(400);
+        assert_eq!(link.exchange(1, 0, 0, later).id, 0);
+        assert!(link.work.is_none());
+    }
 
     #[test]
     fn editor_needs_a_single_launch_mode_and_complete_installation() {
