@@ -57,7 +57,7 @@ impl Resident {
             Some((pos, 1, Some(true))) if near(pos, door) && (room[2] - pos[2]).abs() > 2.5 => {
                 "Check the floor of your saved room. You can move for free in Homes."
             }
-            _ => "Follow the compass home and walk inside. You can move to another room for free.",
+            _ => "Open Homes and select your base for a compass guide to the door. You can move for free.",
         };
         format!("{name} / {tip}")
     }
@@ -188,7 +188,9 @@ impl Life {
             _ => "waiting",
         };
         let label = if at < 3 && owned {
-            if p.current == i {
+            if p.current == i && p.doors[i].is_some() {
+                if self.guide.is_some() { "Stop guidance" } else { "Guide me home" }
+            } else if p.current == i {
                 "Your home base"
             } else {
                 "Owned"
@@ -234,6 +236,7 @@ impl Life {
                 self.pending = Some(Action::Deed(slot, door, pos));
             }
             None | Some(Stage::Retry(_)) => {
+                self.guide = None;
                 self.tour = Some(Tour::start(slot, pos, indoor, Instant::now()));
             }
             // Return to the walk without resetting its progress or timer.
@@ -248,6 +251,9 @@ impl Life {
             return "Select to end this tour. Your saved homes stay in place.";
         }
         if at < HOMES.len() && p.homes[at].is_some() {
+            if at == p.current && self.guide.is_some() {
+                return "Guiding you home   /   Select to stop. Close F10 to keep going.";
+            }
             if loc.is_none() {
                 return CONNECT;
             }
@@ -255,6 +261,8 @@ impl Life {
                 "Owned   /   Select to make this your home base."
             } else if p.at_home(at, loc) {
                 "At home   /   Return to Life for free meals, rest and friends."
+            } else if p.doors[at].is_some() {
+                "Select Guide me home for directions while F10 is closed."
             } else {
                 "Home base   /   Follow the compass or choose Move to a new home."
             };
@@ -353,7 +361,11 @@ impl Life {
                 continue;
             }
             let old = p.doors[i].is_none();
-            let hint = if i == p.current {
+            let base = i == p.current && !old;
+            let guiding = base && self.guide.is_some();
+            let hint = if guiding {
+                "Follow the compass to your saved entrance. Approach from the street and walk in on foot. Select again to stop.".into()
+            } else if i == p.current {
                 p.home_hint(loc)
             } else if old {
                 "Make this old pin your base, then select Move to a new home to transfer it indoors for free.".into()
@@ -362,8 +374,10 @@ impl Life {
             };
             let tag = if old {
                 "old pin"
-            } else if i == p.current {
-                "base"
+            } else if guiding {
+                "stop"
+            } else if base {
+                "guide"
             } else {
                 "move in"
             };
@@ -372,7 +386,7 @@ impl Life {
                 p.directions(i, loc),
                 tag,
                 hint,
-                Pick::Do(Action::Home(i)),
+                if base { Pick::GuideHome } else { Pick::Do(Action::Home(i)) },
             ));
         }
         if p.homes[p.current].is_some() {

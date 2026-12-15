@@ -558,6 +558,7 @@ pub(super) struct Life {
     fitting: Option<studio::TryOn>,
     undo_warning: Option<&'static str>,
     tour: Option<Tour>,
+    guide: Option<walk::HomeGuide>,
     letter: Option<usize>,
     old_name: String,
     custom_name: String,
@@ -724,6 +725,7 @@ impl Life {
         self.commit(file, book)?;
         if matches!(a, Action::Profile(_) | Action::Deed(..) | Action::Home(_)) {
             self.tour = None;
+            self.guide = None;
         }
         Ok(result)
     }
@@ -734,6 +736,7 @@ enum Pick {
     Go(PageLife),
     Do(Action),
     View(usize),
+    GuideHome,
     StopTour,
 }
 struct Line(&'static str, String, &'static str, String, Pick);
@@ -1050,6 +1053,16 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             Ok(()) if l.pending.is_none() => close_with(s, CONFIRM),
             Ok(()) => {}
         },
+        Pick::GuideHome => {
+            if l.guide.take().is_some() {
+                s.menu.note = Some("Home guidance stopped. Address unchanged.".into());
+            } else if l.tour.is_some() {
+                s.menu.note = Some("Finish or cancel your current tour first.".into());
+            } else {
+                l.guide = Some(walk::HomeGuide::start(Instant::now()));
+                close_with(s, CONFIRM);
+            }
+        }
         Pick::StopTour => {
             l.tour = None;
             s.menu.note = Some("Tour cancelled. No charge.".into());

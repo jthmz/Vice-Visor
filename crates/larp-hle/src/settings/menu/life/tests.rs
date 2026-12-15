@@ -467,6 +467,72 @@ fn first_day_budget_allows_a_free_tour_but_no_deed() {
 }
 
 #[test]
+fn a_bought_home_can_guide_after_reload_without_rewriting_the_deed() {
+    let root = std::env::temp_dir().join(format!("vv-return-guide-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.ini");
+    let file = Life::path(&path);
+    let mut s = state_for(&path);
+    s.menu.life = Life::default();
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    jump(&mut s, PageLife::Homes, 0);
+    act_at(&mut s, CONFIRM, exterior(0.));
+    walk_through(&mut s.menu.life, 0.);
+    s.menu.open = true;
+    act_at(&mut s, CONFIRM, foot(0.));
+    act_at(&mut s, CONFIRM, foot(0.));
+    assert_eq!(s.menu.life.player().cash, 250);
+    let deed = fs::read(&file).unwrap();
+    s.menu.life = Life::load_in(&path, visor::EditorMode::Off, false);
+    let before = s.menu.life.book.clone();
+    jump(&mut s, PageLife::Homes, 0);
+    assert_eq!(s.menu.life.sign(0, exterior(200.)).1, "Guide me home");
+    assert!(s.menu.life.listings(None)[0].4 == Pick::GuideHome);
+    act_at(&mut s, CONFIRM, exterior(200.));
+    assert!(!s.menu.open && !s.menu.life.busy() && !s.menu.life.looking_for_door());
+    assert!(s.menu.life.guide.is_some() && s.menu.life.tour.is_none());
+    assert_eq!(s.menu.life.sign(0, None).1, "Stop guidance");
+    s.menu.open = true;
+    act_at(&mut s, CONFIRM, None);
+    assert!(s.menu.open && s.menu.life.guide.is_none());
+    act_at(&mut s, CONFIRM, exterior(200.));
+    s.menu.open = true;
+    s.menu.cursor[LIFE] = 1;
+    act_at(&mut s, CONFIRM, exterior(200.));
+    assert!(s.menu.life.guide.is_none() && s.menu.life.looking_for_door());
+    s.menu.open = true;
+    s.menu.cursor[LIFE] = 0;
+    act_at(&mut s, CONFIRM, exterior(200.));
+    assert!(s.menu.life.guide.is_none() && s.menu.life.looking_for_door());
+    assert!(s.menu.note.as_deref().unwrap().contains("cancel your current tour"));
+    assert_eq!(s.menu.life.book, before);
+    assert_eq!(fs::read(&file).unwrap(), deed);
+
+    s.menu.life.tour = None;
+    act_at(&mut s, CONFIRM, exterior(200.));
+    assert!(s.menu.life.guide.is_some());
+    let p = &mut s.menu.life.book.people[0];
+    p.homes[1] = Some([200., 35., 8.]);
+    p.doors[1] = Some([200., 31., 8.]);
+    assert!(s.menu.life.listings(None)[1].4 == Pick::Do(Action::Home(1)));
+    s.menu.life.apply(&path, Action::Home(1), None).unwrap();
+    assert!(s.menu.life.guide.is_none());
+    assert_eq!(s.menu.life.player().cash, before.people[0].cash);
+    let switched = s.menu.life.book.clone();
+    s.menu.open = true;
+    s.menu.cursor[LIFE] = 1;
+    act_at(&mut s, CONFIRM, exterior(0.));
+    assert!(s.menu.life.guide.is_some());
+    s.menu.life.apply(&path, Action::Profile(1), None).unwrap();
+    assert!(s.menu.life.walk_hint().is_none());
+    assert_eq!(s.menu.life.book.people[0], switched.people[0]);
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(root.join("ram-assist")).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
 fn a_lost_walk_after_review_never_writes_a_deed() {
     let root = std::env::temp_dir().join(format!("vv-lost-walk-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
@@ -639,6 +705,7 @@ fn legacy_house_can_move_inside_for_free_without_resetting_any_other_progress() 
         ..Default::default()
     };
     let mut expected = l.book.clone();
+    assert!(matches!(options(&l, foot(10.))[0].4, Pick::Do(Action::Home(0))));
     assert!(matches!(options(&l, foot(10.))[3].4, Pick::View(0)));
     assert!(l.review(0, exterior(10.)).is_ok());
     walk_through(&mut l, 10.);

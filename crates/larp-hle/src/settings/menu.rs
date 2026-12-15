@@ -284,6 +284,11 @@ pub(crate) fn input_with_pad_ids(
     let instruction = if s.menu.open { None } else { room.or_else(|| s.menu.life.walk_hint()) };
     if instruction != s.menu.walk_display {
         overlay::home_walk(instruction);
+        // Scene captures precede the HUD. Keep the same on-screen prompts
+        // in a private replay, without logging a name or address.
+        if s.menu.replay_focus.is_some() {
+            tracing::info!("Vice Life / walk replay / {}", instruction.unwrap_or("closed"));
+        }
         s.menu.walk_display = instruction;
     }
     let closing = s.menu.swallow.as_ref().map_or(0, |hold| hold.sources);

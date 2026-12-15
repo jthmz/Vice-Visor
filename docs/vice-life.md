@@ -201,7 +201,11 @@ The three illustrations are price tiers for a building you find. **Sunset Courts
 
 An outdoor walkway can overlap the building on the map. Vice Life now recognizes the walkway when the building is loaded, the player has no assigned interior, the ground reports no indoor room and the surface is marked outdoors. If these checks disagree, let the scene load or move a few steps before trying again.
 
-**Come home.** Select an owned address as your base and follow the distance and compass heading in **Homes**. Enter on foot. Home activities work inside within 12 m of the saved spot and 2.5 m of its height. The preview uses the indoor signal and distance. Adjoining rooms can overlap. Use **Dream Garage** in a clear area outdoors.
+**Guide me home.** In **F10 → Life → Homes**, highlight your home base. To visit another owned address, make it your base first. If the card says **Guide me home**, press **A**, **Cross** or **Enter**. The menu closes and the corner compass points toward the entrance you saved. You can drive there. Park nearby, approach the door on foot from the street and take a few steps inside. **Welcome home** appears after the guide sees you cross into your saved room. If the door is locked, use the free move below.
+
+Select the same row again to stop guidance. It also ends on arrival, after 15 minutes, when switching residents or bases, or when you start a new tour. The guide never spends money, changes an address or moves your character. On older builds, follow the distance and compass heading in **Homes**.
+
+Home activities still work inside within 12 m of the saved spot and 2.5 m of its height. You can use them without starting guidance. The preview uses the indoor signal and distance. Adjoining rooms can overlap. Use **Dream Garage** in a clear area outdoors.
 
 **Already bought a place?** Your old pin still works. To move it, select it as your base. Near the new home, choose **Homes → Move to a new home** and take the same walk. Select **Move to a new home** again inside and confirm. The address changes only on confirmation. You keep your kitchen upgrade and pay nothing.
 

@@ -1,5 +1,5 @@
-//! A deed needs a return trip through one real doorway. Only a live tour
-//! observes the plugin. No level coordinates, game handles or route in saves.
+//! A deed needs a return trip through one real doorway. A saved visit
+//! uses the same crossing check, without authorizing purchases or moves.
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -238,10 +238,105 @@ impl Tour {
     }
 }
 
+// The saved address never becomes a listing tour. The only crossing we
+// need on the way home is the first street-to-room leg, on foot.
+const ARRIVED: &str = "Welcome home   /   Open Life for meals, rest and friends";
+const WALK_IN: &str = "At your entrance   /   Walk inside on foot";
+const APPROACH: &str = "Approach your saved door from the street";
+const TO_ROOM: [&str; 8] = [
+    "Inside   /   Your room is north", "Inside   /   Your room is northeast",
+    "Inside   /   Your room is east", "Inside   /   Your room is southeast",
+    "Inside   /   Your room is south", "Inside   /   Your room is southwest",
+    "Inside   /   Your room is west", "Inside   /   Your room is northwest",
+];
+
+pub(super) struct HomeGuide {
+    poll: Instant,
+    until: Instant,
+    crossing: Option<Tour>,
+    hint: &'static str,
+}
+
+impl HomeGuide {
+    pub(super) fn start(now: Instant) -> Self {
+        Self {
+            poll: now,
+            until: now + Duration::from_secs(900),
+            crossing: None,
+            hint: "Finding your saved entrance",
+        }
+    }
+
+    fn update(&mut self, now: Instant, sample: Option<(Instant, visor::LifeSite)>, p: &Resident) {
+        self.poll = now + SAMPLE;
+        let i = p.current;
+        let (Some(door), Some(room)) = (p.doors[i], p.homes[i]) else { return };
+        let Some((sent, loc @ (pos, mode, indoor))) =
+            sample.filter(|(at, _)| now.saturating_duration_since(*at) <= GAP)
+        else {
+            self.crossing = None;
+            self.hint = "Waiting for your location   /   Reopen Homes to stop";
+            return;
+        };
+
+        // The existing tour verifies continuous on-foot movement and two
+        // independent interior observations. An indoor flag on a nearby
+        // street, by itself, never produces a welcome.
+        if mode == 1 && indoor == Some(true)
+            && let Some(t) = &mut self.crossing
+        {
+            t.observe(now, Some((sent, loc)));
+            if t.stage == Stage::Return && same_level(door, t.door, DOOR_RADIUS) {
+                if p.at_home(i, Some(loc)) {
+                    self.hint = ARRIVED;
+                    self.crossing = None;
+                    self.until = now + Duration::from_secs(5);
+                    self.poll = self.until;
+                } else if (room[2] - pos[2]).abs() > 2.5 {
+                    self.hint = if pos[2] > room[2] { "Your room is below you" } else { "Your room is above you" };
+                } else {
+                    self.hint = TO_ROOM[compass_index(pos, room)];
+                }
+                return;
+            }
+            if t.stage == Stage::Enter {
+                self.hint = STEP_IN;
+                return;
+            }
+        }
+        self.crossing = None;
+        self.hint = if range(pos, door) > HOME_RADIUS {
+            BACK_TO_DOOR[compass_index(pos, door)]
+        } else if mode != 1 {
+            "Near home   /   Park and get out to find your door"
+        } else if (door[2] - pos[2]).abs() > 1.5 {
+            if pos[2] > door[2] { "Your entrance is below you" } else { "Your entrance is above you" }
+        } else if indoor.is_none() {
+            LOADING
+        } else if indoor == Some(true) {
+            APPROACH
+        } else if range(pos, door) > DOOR_RADIUS {
+            BACK_TO_DOOR[compass_index(pos, door)]
+        } else {
+            self.crossing = Some(Tour::start(i, pos, false, sent));
+            WALK_IN
+        };
+    }
+}
+
 impl Life {
     // The menu is usually closed while the player walks. Never poll the
-    // plugin, allocate, or even read the clock when there is no tour.
+    // plugin, allocate, or even read the clock without an explicit request.
     pub(in crate::settings::menu) fn track_walk(&mut self) {
+        if let Some(guide) = &mut self.guide {
+            let now = Instant::now();
+            if now >= guide.until {
+                self.guide = None;
+            } else if now >= guide.poll {
+                guide.update(now, visor::life_observation(), &self.book.people[self.book.index]);
+            }
+            return;
+        }
         let Some(tour) = self.tour.as_mut() else {
             return;
         };
@@ -265,6 +360,9 @@ impl Life {
 
     pub(in crate::settings::menu) fn walk_hint(&self) -> Option<&'static str> {
         use Stage::*;
+        if let Some(guide) = &self.guide {
+            return Some(guide.hint);
+        }
         let tour = self.tour.as_ref()?;
         Some(match tour.stage {
             Retry(_) if tour.poll.elapsed() < Duration::from_secs(8) => {
@@ -299,6 +397,66 @@ mod tests {
 
     fn street() -> Tour {
         Tour::start(0, [0.; 3], false, Instant::now())
+    }
+
+    #[test]
+    fn a_saved_visit_needs_a_live_walk_through_the_right_door() {
+        let start = Instant::now();
+        let mut life = Life::default();
+        let p = &mut life.book.people[0];
+        p.doors[0] = Some([0.; 3]);
+        p.homes[0] = Some([0., 4., 0.]);
+        let before = life.book.clone();
+        let mut guide = HomeGuide::start(start);
+        let visit = |guide: &mut HomeGuide, ms, pos, mode, site| {
+            let at = start + Duration::from_millis(ms);
+            guide.update(at, Some((at, (pos, mode, site))), life.player());
+            guide.hint
+        };
+        const IN: Option<bool> = Some(true);
+        const OUT: Option<bool> = Some(false);
+        assert_eq!(visit(&mut guide, 0, [-90., 0., 0.], 2, None), BACK_TO_DOOR[2]);
+        assert!(visit(&mut guide, 300, [0.; 3], 2, None).contains("Park"));
+        assert_eq!(visit(&mut guide, 600, [0., 1., 0.], 1, IN), APPROACH);
+        assert!(visit(&mut guide, 900, [0., 0., 4.], 1, OUT).contains("below"));
+        assert_eq!(visit(&mut guide, 1200, [0.; 3], 1, OUT), WALK_IN);
+        assert_eq!(visit(&mut guide, 1500, [0., 1., 0.], 1, IN), STEP_IN);
+        assert_eq!(visit(&mut guide, 1500, [0., 2., 0.], 1, IN), STEP_IN); // duplicate timestamp
+        assert_eq!(visit(&mut guide, 1800, [0.; 3], 1, None), LOADING);
+        assert_eq!(visit(&mut guide, 2100, [0., 2., 0.], 1, IN), APPROACH);
+        visit(&mut guide, 2400, [0.; 3], 1, OUT);
+        assert_eq!(visit(&mut guide, 2700, [0., 6., 0.], 1, IN), APPROACH); // jump
+        visit(&mut guide, 3000, [0.; 3], 1, OUT);
+        guide.update(start + Duration::from_secs(5),
+            Some((start + Duration::from_secs(3), ([0., 1., 0.], 1, IN))), life.player());
+        assert!(guide.hint.contains("Waiting") && guide.crossing.is_none());
+        assert_eq!(visit(&mut guide, 5300, [0.; 3], 1, OUT), WALK_IN);
+        assert_eq!(visit(&mut guide, 5600, [0., 1., 0.], 1, IN), STEP_IN);
+        assert_eq!(visit(&mut guide, 5900, [0., 2., 0.], 1, IN), ARRIVED);
+        assert_eq!(guide.until, start + Duration::from_millis(10900));
+        assert_eq!(guide.poll, guide.until);
+        guide.until = Instant::now();
+        life.guide = Some(guide);
+        life.track_walk();
+        assert!(life.walk_hint().is_none() && life.tour.is_none());
+        assert!(life.checked_door(0, [0.; 3]).is_err());
+        assert_eq!(life.book, before);
+    }
+
+    #[test]
+    fn a_deep_saved_room_gets_its_own_direction_after_crossing() {
+        let start = Instant::now();
+        let mut life = Life::default();
+        let p = &mut life.book.people[0];
+        p.doors[0] = Some([0.; 3]);
+        p.homes[0] = Some([0., 15., 0.]);
+        let mut guide = HomeGuide::start(start);
+        for (step, hint) in [WALK_IN, STEP_IN, TO_ROOM[0], ARRIVED].into_iter().enumerate() {
+            let sent = start + Duration::from_millis(300 * step as u64);
+            let site = ([0., step as f32, 0.], 1, Some(step != 0));
+            guide.update(sent, Some((sent, site)), p);
+            assert_eq!(guide.hint, hint);
+        }
     }
 
     #[test]
