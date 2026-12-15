@@ -17,7 +17,7 @@ Tap **F9** to spot a stutter. Open **F10** to tune the game or build a car. Choo
 
 Vice Visor is Joe Martin’s free, open source toolkit for Grand Theft Auto VI in offline story mode. It uses a custom build of **VODKA**, the Windows fork of **LARP**. Bring your existing **Americas Launcher** setup and your own game files.
 
-[Try F9 and F10 in your browser](https://vice-visor.lovable.app/#tools) · Switch between sample readings and the settings menu before you install.
+[See the Windows street test](street-test.md) · [Try F9 and F10 with sample readings in your browser](https://vice-visor.lovable.app/#tools)
 
 </section>
 
@@ -55,9 +55,29 @@ Choose **Updates → Check for updates**. The dashboard also manages runtime fil
 
 ### Edit your character in 3D
 
-The regular Life tab includes a resident portrait. Install Studio separately for the experimental 3D editor with Modmee and VISE. Studio starts with a copy of your saves.
+The regular Life tab includes a resident portrait. Install Studio separately for the experimental 3D editor with Modmee and VISE. The dedicated **Your story** profile starts with $450 and its own copy of your saves.
 
 [Compare Life options](vice-life.md) · [Studio setup](vice-life-research.md#install-a-local-studio)
+
+</div>
+
+</section>
+
+<section class="feature reverse" markdown="1">
+
+<a href="{{ '/street-test/' | relative_url }}"><img src="art/street-test.jpg" width="1280" height="720" loading="lazy" alt="Watch the 20-second sequence of Vice Life and bike lab gameplay stills with recorded readings"></a>
+
+<div markdown="1">
+
+**Street test · Development builds**
+
+## Can two jobs buy a home?
+
+One market delivery and a Foot courier shift took our dedicated Life wallet from **$450 to $1,250**. See why the first job's distance bar went backwards, then compare the Light Bee X and Ultra Bee on a bridge approach.
+
+Drag the timeline to see how frame times changed on the RTX 4090 test PC. Check how much of its 512 GB of RAM went to the archive cache. The two custom models require the private bike lab.
+
+[Watch the highlights and explore the readings](street-test.md)
 
 </div>
 
@@ -165,7 +185,7 @@ Choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds
 
 </section>
 
-*Menu previews use sample readings and simulated game replies. The pixel mascot and skyline are original Vice Visor artwork. Illustrated car scenes are AI-generated concept art.*
+*The street test uses recorded game readings. Menu previews elsewhere on this page use sample readings and simulated game replies. The pixel mascot and skyline are original Vice Visor artwork. Illustrated car scenes are AI-generated concept art.*
 
 ## Install stable on Windows x64
 

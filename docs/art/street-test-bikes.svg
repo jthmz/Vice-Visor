@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 592 326" role="img" aria-labelledby="title desc">
+  <title id="title">Electric bike acceleration on the bridge approach</title>
+  <desc id="desc">The Ultra Bee reached 35.568 mph by 1.209 seconds. The Light Bee X reached 30.224 mph by 1.203 seconds.</desc>
+  <rect width="592" height="326" rx="20" fill="#0c1123"/>
+  <g font-family="Segoe UI,system-ui,sans-serif" font-size="19" fill="#c8d3ea" style="font-variant-numeric:tabular-nums">
+  <text x="26" y="38" font-weight="700" fill="#ffffff">Speed · mph</text>
+  <path d="M196 32h31" stroke="#ffca86" stroke-width="5"/><text x="236" y="39" fill="#ffca86" font-weight="700">Ultra Bee</text>
+  <path d="M364 32h31" stroke="#6bf2df" stroke-width="5" stroke-dasharray="10 5"/><text x="404" y="39" fill="#6bf2df" font-weight="700">Light Bee X</text>
+  <path d="M64 256H540" stroke="#37415b"/><text x="53" y="262" text-anchor="end">0</text>
+  <path d="M64 213.3H540" stroke="#37415b"/><text x="53" y="219.3" text-anchor="end">10</text>
+  <path d="M64 170.5H540" stroke="#37415b"/><text x="53" y="176.5" text-anchor="end">20</text>
+  <path d="M64 127.8H540" stroke="#37415b"/><text x="53" y="133.8" text-anchor="end">30</text>
+  <path d="M64 85H540" stroke="#37415b"/><text x="53" y="91" text-anchor="end">40</text>
+  <path d="M70,253.6 92,251.9 112.4,247.2 142.1,240.8 171.1,232.1 192.2,227.3 213.6,220.5 243.9,211.5 272.4,201.6 292.5,194.7 322.9,182.5 344.8,174.8 374.4,161.6 405.1,150.3 435.1,138.5 464.8,127.1 495.2,116.7 524.3,103.9" stroke="#ffca86" stroke-width="4" fill="none" stroke-linejoin="round"/>
+  <circle cx="524.3" cy="103.9" r="6" fill="#ffca86"/>
+  <text x="523.3" y="88.9" text-anchor="end" fill="#ffca86" font-weight="700">35.6</text>
+  <path d="M71,254.3 98.3,251.4 126.4,245.7 155.7,238.8 183.5,232 204.7,227 234.4,219.6 264.4,211.6 294.7,204 323.2,196.3 353.3,186 382.4,176.6 409.5,166.2 429.5,158.9 461.6,147.8 490.9,137.3 522.2,126.8" stroke="#6bf2df" stroke-width="4" stroke-dasharray="10 6" fill="none" stroke-linejoin="round"/>
+  <circle cx="522.2" cy="126.8" r="6" fill="#6bf2df"/>
+  <text x="521.2" y="155.8" text-anchor="end" fill="#6bf2df" font-weight="700">30.2</text>
+  <text x="64" y="294" text-anchor="middle">0s</text>
+  <text x="178.2" y="294" text-anchor="middle">0.3s</text>
+  <text x="292.5" y="294" text-anchor="middle">0.6s</text>
+  <text x="406.7" y="294" text-anchor="middle">0.9s</text>
+  <text x="521" y="294" text-anchor="middle">1.2s</text>
+  </g>
+</svg>

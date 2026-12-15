@@ -4,12 +4,12 @@
 
 We verified Lucia riding both bikes solo after changing clothes. The first Light Bee X test exposed a problem. Hiding the original bike also hid the rider. The current plugin keeps the vehicle visible to the game and fades its body while ridden. **Restore original** returns the bike to its stock appearance.
 
-**Fit is experimental.** The 1,380 mm Ultra Bee rig clipped through the rider at full size. The first shorter fit still left a gap under the wheels. The new starting point for that rig is **92% (1,270 mm), Forward 0 cm, Height −46 cm** with raised grips and separate wheel placement. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
+**Fit is experimental.** Start with these settings on the two measured manual rigs. Both start at **Forward 0 cm** and **Ground 0 cm**. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
 
-| In the fitting bay | Motorcycle in the world | What the lab changes |
-| --- | --- | --- |
-| Light Bee X | Sanchez | Body, fork, handlebars and rolling wheels |
-| Ultra Bee | Manchez | A separate body, steering assembly and wheel pair |
+| In the fitting bay | Motorcycle in the world | Wheelbase | Height | Front / rear rims |
+| --- | --- | --- | --- | --- |
+| Light Bee X | Sanchez | 100% (1,255 mm) | −32 cm | 19 / 16 in |
+| Ultra Bee | Manchez | 92% (1,270 mm) | −46 cm | 21 / 17 in |
 
 Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
 
@@ -27,7 +27,7 @@ The card has a 4½-second timer. If a menu or another display leaves too little 
 2. Open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Pick **Surron / Light Bee X** or **Surron / Ultra Bee**, then **Spawn parked**. Wait for the model to draw. You can close the panel for a closer look before the ride.
 3. Walk to the side. Reopen the same page. The narrow panel leaves the center clear. **Compare** alternates between the original motorcycle and the imported model.
 4. On a manual fit, use left and right on the D-pad or keyboard. Set **Wheelbase** first, then **Forward** and **Height**. Wheelbase adjusts the frame scale in 1% steps. The two position controls move the frame by 1 cm per step. On the two measured rigs the wheels keep their full outside diameter. Use **Ground** to tune tire contact. Check both sides.
-5. Show the custom model. **Ride this bike** confirms the fit and requests the driver seat on the selected spawn. **Ride trial → Confirm fit** approves just the fit so you can mount manually. On older builds that only show **Confirm fit**, mount manually. Check rider visibility, hand placement, tire rotation, cornering and stopping slowly. The alignment is temporary. A new spawn requires a new check.
+5. Show the custom model. **Ride this bike** confirms the fit and requests the driver seat on the selected spawn. **Ride trial → Confirm fit** approves just the fit so you can mount manually. On older builds that only show **Confirm fit**, mount manually. Check rider visibility, hand placement, tire rotation, cornering and stopping slowly. Each new spawn needs a fresh ride confirmation, even after you [apply a saved fit](#save-your-fit).
 6. **End trial** returns to manual fitting. **Restore original** ends the session and leaves the regular bike in the world. Either bike page can release the active bike before switching. **Reset fit** returns the manual adjustments to their starting values.
 
 **Seat unavailable** means someone is aboard or the driver seat is reserved. The menu stays open. Wait for the bike to be empty and choose **Ride this bike** again. A confirmed fit can stay active even if the seat request fails. If the seat is unconfirmed, check your rider before retrying. Vice Visor never substitutes a nearby bike or ejects a passenger.
@@ -68,9 +68,11 @@ Stand beside the parked custom bike with the model in view. Open its fitting pan
 | --- | --- | --- | --- |
 | Save my fit | F | Y | Triangle |
 | Apply my fit | V | RT | R2 |
-| Undo fit immediately after applying | V | RT | R2 |
+| Undo fit once the bike redraws | V | RT | R2 |
 
-Save replaces the previous fit for this model. Respawn the same model, open the panel and choose **Apply my fit**. The saved fit includes the wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate. Resetting the live fit leaves the saved one available.
+Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt` or `ultra-bee-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate.
+
+On the next spawn, choose **Apply my fit**. Keep the parked bike in view until the custom model redraws. **Undo fit** restores the previous settings on that same spawn while the applied fit is unchanged. Neither undo nor **Reset fit** erases the saved preset.
 
 ### Motor sound
 
@@ -93,7 +95,7 @@ Manual-fit bikes normally start **Off**. If the runner lacks audio isolation, th
 
 **Look below the rider's knees.** On the two measured manual models, the latest lab source adds a sculpted graphite panel on each side of the battery. Look for three vent details, a bright shoulder stripe and an **X** on the Light Bee X or **two slanted bars** on the Ultra Bee. The runner builds these shapes in memory when the bike loads. It leaves the model files and collision unchanged. If the fit, frame geometry or available model space doesn't match, the runner skips the panels.
 
-**Still to check in game.** The earlier solo rides predate these panels and power profiles. Watch for knees clipping through the panels at full lean, a gap beneath either tire under acceleration and flickering trim in motion.
+The new fit gives the Ultra Bee a taller frame and reduces the stretch on the Light Bee X. The footrests keep their previous height relative to the seat. The earlier solo rides predate these changes. Turn the bars both ways and brake slowly. Check the gap between the front guard and tire, the rider's knees against the panels and the graphics for flicker in motion.
 
 Start with the camera low on the rider's side. Roll away, brake and turn slowly on a slope. These three details are easiest to see in motion.
 
@@ -113,7 +115,9 @@ The matching V4 runner and plugin measure the pavement near both axles, includin
 
 Start a check on flat pavement with **Ground** at **0 cm**. Turn the camera sideways and accelerate straight, then make a gentle turn. If a tire lifts, compare the stock bike on the same road. Real wheelies and jumps clear the road measurement. Steep lean, steps, banking or missing terrain data can interrupt the fit. The earlier V3 pair measures only under the center up to walking speed. V2 keeps its stationary measurement and burnout signal. V1 supplies road travel only.
 
-After a fall, the next plugin checks whether the game has made the original bike visible again. Wash, repair and power changes can run without interrupting the replacement. If the game declines the original appearance after several attempts, get off and choose **Restore original** to retry.
+After a fall, the plugin checks whether the game has made the original bike visible again. Wash, repair and power changes can run without interrupting the replacement. If the game declines the original appearance after several attempts, get off and choose **Restore original** to retry.
+
+**Switching to the [FAN-E 72V scooter](garage.md#fan-e-scooter-72v)?** Park the Surron and mount the scooter. The bike trial pauses while you ride another vehicle. After enabling the scooter tune, stop on level pavement outdoors and keep the scooter in view so the deck can measure its height. The footboard draws over the stock scooter. Dismount to remove it. When you return to the Surron, wait for its custom model to appear again.
 
 ## If the original is still showing
 

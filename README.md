@@ -8,9 +8,25 @@
 
 Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source performance toolkit and trainer for **Grand Theft Auto VI offline story mode** on Windows x64. It runs inside a custom build of **VODKA**, the Windows fork of **LARP**, using your **Americas Launcher** setup and your own game files.
 
-[Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
+[Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
 
 > **Life and the controller shortcut shipped in [Vice Visor 0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0).** Press **F10** or hold **Menu / Options** for 0.6 seconds. For the newest signed game and dashboard, use [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Features marked **source** or **private lab** need separate setup.
+
+## Street test · Two jobs and a pair of electric bikes
+
+[![Vice Visor PC street test. Open the 20-second sequence of gameplay stills and measurements](docs/art/street-test.jpg)](https://jthmz.github.io/Vice-Visor/street-test/)
+
+**[Watch the 20-second highlights](https://jthmz.github.io/Vice-Visor/street-test/)** · [MP4 · 2.8 MB](docs/art/street-test.mp4) · [Looping GIF · 1.1 MB](docs/art/street-test.gif)
+
+These highlights combine real gameplay stills with measurements from separate Windows development tests. The bike readings come from an earlier build than the ride pictures. The edit skips time between scenes.
+
+In a dedicated Vice Life development build, one [market delivery](docs/art/street-test-work.csv) and a [Foot courier shift](docs/art/street-test-courier.csv) took the wallet from **$450 to $1,250**. That covers the $1,200 Sunset Courts price with $50 to spare.
+
+During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-test/#frames), the RTX 4090 PC logged a median **39.1 host FPS** across [44 reports](docs/art/street-test-frames.csv). DLSS frame generation was set to 2×. The host count excludes generated frames. On a machine with 512 GB of RAM the [archive cache](docs/art/street-test-cache.csv) held **18.5 GiB** at its last reading. The [graphics memory budget](docs/art/street-test-vram.csv) stayed separate.
+
+On separate [bike lab runs](docs/art/street-test-bikes.csv), the Light Bee X reached **30.2 mph** and the Ultra Bee **35.6 mph** about 1.2 seconds after the throttle command. These are short acceleration samples. The private models stay out of the public download.
+
+**[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md)
 
 ## Which download do I need?
 
@@ -139,9 +155,9 @@ For a separate 3D editing session, [install Studio](docs/vice-life-research.md#i
 <td width="35%" valign="top"><img src="docs/art/vice-life-studio.png" alt="The F10 creator with 3D appearance, name, trait, career and portrait"></td>
 <td width="65%" valign="top">
 
-1. Choose **Start Vice Life**. Once the world loads, press **F10**. A new Studio opens the creator. Returning players can use **Life → Edit resident**.
-2. On **3D appearance**, press **F5** to open Modmee. Try a look on the character, close the editor with **F5**, then return with **F10**.
-3. Choose a name, trait and career. **Energizer** spends less energy on a shift. The optional **Portrait** is pixel art for your Life card.
+1. Choose **Play Vice Life** for the dedicated profile or **Start Vice Life** for classic Studio. Once you have control, open **F10**. Returning players can use **Life → Edit resident**.
+2. On **3D appearance**, select a section in the updated wardrobe or press **F5** to open Modmee. Save the look in the editor and close it. Press **F10** or hold **Menu / Options** to return.
+3. The new dedicated creator resumes a first draft on **Name**. Press **Up** to revisit your look or continue down through **Trait** and **Career**. **Portrait** is optional.
 4. Choose **Begin life**. Next time, the dashboard can show your resident, day and balance under **Continue Vice Life**.
 
 </td>
@@ -160,7 +176,7 @@ The Lucia, Jason and Mandy profiles track separate progress. Choosing a profile 
 
 **Vice Visor 0.4.0** lets you mark a door and confirm from inside. **Source builds after 0.4.0** add a [guided return trip](docs/vice-life.md#find-your-place) and [ten in-game appearance shortcuts](docs/vice-life-wardrobe.md). The shortcuts need the separately installed wardrobe.
 
-1. **Pick a door.** Find a room you can enter again. Outside, choose **F10 → Life → Homes → Sunset Courts**. In 0.4.0, close F10 and walk inside. If the menu closes automatically and a guide appears, follow it through the same door in, out and back in. You have five minutes.
+1. **Pick a door.** Find a room you can enter again. Outside, choose **F10 → Life → Homes → Sunset Courts**. Before your first purchase, the dedicated source build also offers **Starter address** for a free compass guide to a possible entrance. In 0.4.0, close F10 and walk inside. If the menu closes automatically and a guide appears, follow it through the same door in, out and back in. You have five minutes.
 2. **Check the price.** Reopen the same listing inside the room. In the guided build, wait for **Door checked** first. Review the $1,200 purchase and confirm. That leaves $250 in classic Studio or $75 after two market deliveries in dedicated Vice Life. The listings set the price tier for the place you found. A purchase leaves locked doors and story ownership unchanged.
 3. **Take a shift.** Choose **Career → Foot courier** and **Start shift** on foot. Walk at least 100 m away, then reopen **Life → Finish shift** on foot. The game measures the distance between your two check-ins. A lap back to the front door pays nothing.
 
@@ -287,6 +303,7 @@ The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acc
 - **F10 → Spawn → Movie bikes** starts with the Manchez, Sanchez and Enduro supermotos. All three use Sport 2x and request **Street tires (test)**. The game may keep the original tires. In earlier previews, find the [Manchez and Sanchez in Midnight Customs](docs/midnight.md#build-a-supermoto-pair).
 - **Source builds after 0.4.0** · [Bike CVT](docs/garage.md#bike-cvt) gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
 - **[Surron fitting bay](docs/e-moto.md)** is a separate Windows experiment. We've ridden the Light Bee X and Ultra Bee using private models. The current source separates suspension travel from rider contact points, shades the tires and motor against the road, and adds a **Whine only** sound option. That option mutes the rest of the game while you ride. The public download includes no branded models. [Creator tools and credits](https://github.com/jthmz/Vice-Visor-EMoto#for-creators)
+- **[FAN-E scooter 72V](docs/garage.md#fan-e-scooter-72v)** is a source experiment for the standing scooter. It adds a wider deck and an optional acceleration assist without private models. The 68 mph setting is a target. Check actual speed with F9.
 - **F10 → Vehicle → [Inspect this ride](docs/garage.md#power-nitrous-and-shop-parts)** reads fitted parts. Check it before and after a shop visit. **Acceleration** now goes up to an experimental **10×**. That number describes requested power. **F9** measures actual mph and km/h.
 - **Vehicle → Nitrous → NOS Burst 5x** gives you a short boost. Tap the gas, release and hold the second press. Watch the three-second countdown and six-second recharge on F9. The same menu offers a separate game kit on 29 catalog-listed rides.
 - **[Smooth 2-1x](docs/garage.md#when-a-bike-sounds-stuck-in-gear)** is optional for any vehicle. Choose **F10 → Vehicle → Acceleration** and watch the gold multiplier on **F9**. Boost eases from 2× to 1× between 22 and 56 mph (36–90 km/h). The gears stay the same.

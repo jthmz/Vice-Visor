@@ -1,0 +1,243 @@
+elapsed_seconds,shown_metres,goal_metres,hud_prompt
+0.000000,0,125,Walk farther from your start
+8.453178,1,125,Walk farther from your start
+8.966428,2,125,Walk farther from your start
+28.958102,3,125,Walk farther from your start
+29.471225,4,125,Walk farther from your start
+29.727809,5,125,Walk farther from your start
+29.984894,7,125,Walk farther from your start
+30.240707,8,125,Walk farther from your start
+30.499043,9,125,Walk farther from your start
+30.755917,10,125,Walk farther from your start
+31.267781,12,125,Walk farther from your start
+31.525435,13,125,Walk farther from your start
+31.782656,14,125,Walk farther from your start
+32.040693,15,125,Walk farther from your start
+32.298338,17,125,Walk farther from your start
+32.555606,18,125,Walk farther from your start
+32.813169,20,125,Walk farther from your start
+33.071068,21,125,Walk farther from your start
+33.328057,23,125,Walk farther from your start
+33.579464,24,125,Walk farther from your start
+33.837642,26,125,Walk farther from your start
+34.094534,27,125,Walk farther from your start
+34.352630,29,125,Walk farther from your start
+34.867728,32,125,Walk farther from your start
+35.382149,33,125,Walk farther from your start
+35.637319,34,125,Walk farther from your start
+35.895023,36,125,Walk farther from your start
+36.152541,37,125,Walk farther from your start
+36.409823,39,125,Walk farther from your start
+36.924462,40,125,Walk farther from your start
+40.757823,41,125,Walk farther from your start
+41.009693,42,125,Walk farther from your start
+41.267951,43,125,Walk farther from your start
+41.526297,45,125,Walk farther from your start
+41.784810,46,125,Walk farther from your start
+42.040490,48,125,Walk farther from your start
+42.298471,49,125,Walk farther from your start
+42.556464,51,125,Walk farther from your start
+43.072450,53,125,Walk farther from your start
+43.324432,54,125,Walk farther from your start
+43.574525,55,125,Walk farther from your start
+43.826668,56,125,Walk farther from your start
+70.645802,57,125,Walk farther from your start
+71.159826,58,125,Walk farther from your start
+71.410450,59,125,Walk farther from your start
+71.667095,60,125,Walk farther from your start
+71.923833,62,125,Walk farther from your start
+72.181262,63,125,Walk farther from your start
+72.431796,65,125,Walk farther from your start
+72.688352,67,125,Walk farther from your start
+73.204249,68,125,Walk farther from your start
+73.461228,70,125,Walk farther from your start
+73.717593,72,125,Walk farther from your start
+73.972986,73,125,Walk farther from your start
+74.230183,75,125,Walk farther from your start
+74.488322,77,125,Walk farther from your start
+74.745521,78,125,Walk farther from your start
+75.003839,80,125,Walk farther from your start
+75.514692,81,125,Walk farther from your start
+75.765488,83,125,Walk farther from your start
+76.023943,84,125,Walk farther from your start
+76.275175,86,125,Walk farther from your start
+76.789113,87,125,Walk farther from your start
+80.627298,88,125,Walk farther from your start
+80.884305,89,125,Walk farther from your start
+81.142159,91,125,Walk farther from your start
+81.643912,92,125,Walk farther from your start
+81.900780,94,125,Walk farther from your start
+82.150873,96,125,Walk farther from your start
+82.405776,97,125,Walk farther from your start
+82.663270,99,125,Walk farther from your start
+82.918851,101,125,Walk farther from your start
+83.175412,102,125,Walk farther from your start
+83.687434,104,125,Walk farther from your start
+83.945192,105,125,Walk farther from your start
+84.201050,107,125,Walk farther from your start
+84.457060,108,125,Walk farther from your start
+84.715403,109,125,Walk farther from your start
+96.498399,108,125,Walk farther from your start
+96.755712,107,125,Walk farther from your start
+97.270910,106,125,Walk farther from your start
+97.528297,105,125,Walk farther from your start
+97.785501,103,125,Walk farther from your start
+98.043457,101,125,Walk farther from your start
+98.300517,99,125,Walk farther from your start
+98.557624,98,125,Walk farther from your start
+99.058847,96,125,Walk farther from your start
+99.308915,95,125,Walk farther from your start
+99.566046,93,125,Walk farther from your start
+99.823776,91,125,Walk farther from your start
+100.080588,90,125,Walk farther from your start
+100.336941,88,125,Walk farther from your start
+100.594528,87,125,Walk farther from your start
+101.107980,85,125,Walk farther from your start
+101.365229,83,125,Walk farther from your start
+101.622965,82,125,Walk farther from your start
+101.880825,80,125,Walk farther from your start
+102.138035,78,125,Walk farther from your start
+102.396708,77,125,Walk farther from your start
+102.653672,75,125,Walk farther from your start
+102.911865,73,125,Walk farther from your start
+103.424578,72,125,Walk farther from your start
+103.683206,70,125,Walk farther from your start
+103.940878,68,125,Walk farther from your start
+104.198477,67,125,Walk farther from your start
+104.449001,65,125,Walk farther from your start
+104.699031,63,125,Walk farther from your start
+104.956652,62,125,Walk farther from your start
+105.470702,60,125,Walk farther from your start
+105.728526,58,125,Walk farther from your start
+105.986563,57,125,Walk farther from your start
+106.242464,55,125,Walk farther from your start
+106.500124,53,125,Walk farther from your start
+106.751051,52,125,Walk farther from your start
+107.008273,50,125,Walk farther from your start
+107.266179,49,125,Walk farther from your start
+107.524586,47,125,Walk farther from your start
+108.040759,45,125,Walk farther from your start
+108.298311,44,125,Walk farther from your start
+108.548337,42,125,Walk farther from your start
+108.798603,41,125,Walk farther from your start
+109.055093,39,125,Walk farther from your start
+109.313724,38,125,Walk farther from your start
+109.828759,36,125,Walk farther from your start
+110.086942,34,125,Walk farther from your start
+110.344105,33,125,Walk farther from your start
+110.602167,31,125,Walk farther from your start
+110.859606,29,125,Walk farther from your start
+111.116649,28,125,Walk farther from your start
+111.373070,26,125,Walk farther from your start
+111.630600,25,125,Walk farther from your start
+111.886327,23,125,Walk farther from your start
+112.392192,21,125,Walk farther from your start
+112.648445,20,125,Walk farther from your start
+112.899608,18,125,Walk farther from your start
+113.159074,17,125,Walk farther from your start
+113.412241,15,125,Walk farther from your start
+113.669701,13,125,Walk farther from your start
+113.920074,12,125,Walk farther from your start
+114.432486,10,125,Walk farther from your start
+114.689219,8,125,Walk farther from your start
+114.939762,7,125,Walk farther from your start
+115.196530,5,125,Walk farther from your start
+115.452576,4,125,Walk farther from your start
+115.708758,2,125,Walk farther from your start
+115.959010,1,125,Walk farther from your start
+116.729718,2,125,Walk farther from your start
+116.980186,4,125,Walk farther from your start
+117.237163,5,125,Walk farther from your start
+117.494503,7,125,Walk farther from your start
+117.750609,8,125,Walk farther from your start
+118.008463,10,125,Walk farther from your start
+118.258876,12,125,Walk farther from your start
+118.515520,13,125,Walk farther from your start
+118.771813,15,125,Walk farther from your start
+119.030278,16,125,Walk farther from your start
+119.542616,18,125,Walk farther from your start
+119.799270,19,125,Walk farther from your start
+120.056086,21,125,Walk farther from your start
+120.311660,22,125,Walk farther from your start
+120.569053,24,125,Walk farther from your start
+120.827420,26,125,Walk farther from your start
+121.084704,27,125,Walk farther from your start
+121.335601,29,125,Walk farther from your start
+121.586990,31,125,Walk farther from your start
+122.100884,32,125,Walk farther from your start
+122.352492,34,125,Walk farther from your start
+122.608869,36,125,Walk farther from your start
+122.865970,37,125,Walk farther from your start
+123.122856,39,125,Walk farther from your start
+123.380268,41,125,Walk farther from your start
+123.893060,42,125,Walk farther from your start
+124.150857,44,125,Walk farther from your start
+124.401326,45,125,Walk farther from your start
+124.651844,47,125,Walk farther from your start
+165.896981,48,125,Walk farther from your start
+166.403761,47,125,Walk farther from your start
+166.912800,46,125,Walk farther from your start
+167.164654,44,125,Walk farther from your start
+167.667628,42,125,Walk farther from your start
+167.924935,41,125,Walk farther from your start
+168.182657,39,125,Walk farther from your start
+168.439906,36,125,Walk farther from your start
+168.697594,34,125,Walk farther from your start
+168.954304,32,125,Walk farther from your start
+169.212043,30,125,Walk farther from your start
+169.725848,28,125,Walk farther from your start
+169.983930,26,125,Walk farther from your start
+170.242035,24,125,Walk farther from your start
+170.497895,22,125,Walk farther from your start
+170.754419,20,125,Walk farther from your start
+171.009536,17,125,Walk farther from your start
+171.260586,16,125,Walk farther from your start
+171.517474,14,125,Walk farther from your start
+171.773720,12,125,Walk farther from your start
+172.030655,10,125,Walk farther from your start
+172.287286,8,125,Walk farther from your start
+172.799014,6,125,Walk farther from your start
+173.049116,4,125,Walk farther from your start
+173.300617,3,125,Finish on foot
+173.557380,1,125,Finish on foot
+174.073487,0,125,Finish on foot
+177.928609,1,125,Finish on foot
+178.186449,3,125,Finish on foot
+178.444015,5,125,Finish on foot
+178.701787,7,125,Finish on foot
+178.951955,9,125,Finish on foot
+179.208971,12,125,Finish on foot
+179.466771,14,125,Finish on foot
+179.723186,17,125,Finish on foot
+179.980507,20,125,Finish on foot
+180.237459,22,125,Finish on foot
+180.495100,25,125,Finish on foot
+180.750472,28,125,Finish on foot
+181.008562,31,125,Finish on foot
+181.264790,35,125,Finish on foot
+181.521714,38,125,Finish on foot
+181.777772,42,125,Finish on foot
+182.034100,45,125,Finish on foot
+182.291048,48,125,Finish on foot
+182.548695,52,125,Finish on foot
+182.807580,56,125,Finish on foot
+183.063951,59,125,Finish on foot
+183.320160,63,125,Finish on foot
+183.577444,66,125,Finish on foot
+183.835225,70,125,Finish on foot
+184.093668,74,125,Finish on foot
+184.350778,77,125,Finish on foot
+184.608704,81,125,Finish on foot
+184.864722,85,125,Finish on foot
+185.122407,88,125,Finish on foot
+185.372929,92,125,Finish on foot
+185.630000,96,125,Finish on foot
+185.887894,100,125,Finish on foot
+186.143299,104,125,Finish on foot
+186.398564,107,125,Finish on foot
+186.656526,111,125,Finish on foot
+186.906641,115,125,Finish on foot
+187.162525,118,125,Finish on foot
+187.419109,122,125,Finish on foot
+187.674694,125,125,Finish on foot
+226.626282,125,125,F10 / Side gigs / Deliver on foot

@@ -1,0 +1,90 @@
+/* Only loaded by the street test. Charts and captions work without JavaScript. */
+.road {
+  --rim: linear-gradient(108deg,var(--ice),#b694ff,var(--rose),var(--sun));
+  --pad: clamp(1rem,3vw,2rem);
+  font-variant-numeric: tabular-nums;
+}
+nav a[aria-current="page"] { color:var(--sun); text-decoration:underline; text-underline-offset:.35em }
+.road :is(figure,dl,dd) { margin:0 }
+.road :is(h1,h2) { border:0; padding:0; margin:.4em 0 }
+.road h1 { font-size:clamp(2.2rem,5.8vw,4.25rem); max-width:18ch; line-height:1.04 }
+.road .label,.road dt {
+  margin:0; font:700 .85rem/1.5 ui-monospace,Consolas,monospace;
+  letter-spacing:.065em; color:var(--ice); text-transform:uppercase;
+}
+.road .label { display:flex; align-items:baseline; gap:.7rem }
+.road .label::before { content:""; width:1.8rem; height:.62rem; flex-shrink:0;
+  transform:skew(-22deg); background:repeating-linear-gradient(90deg,currentColor 0 6px,transparent 6px 10px) }
+.road .lede { max-width:65ch; color:var(--text); font-size:clamp(1rem,1.65vw,1.22rem) }
+.road .heading { display:flex; align-items:end; justify-content:space-between; flex-wrap:wrap; gap:.5rem 2rem }
+.road .tags { display:flex; flex-wrap:wrap; gap:.5rem 1rem; margin:0 0 1.25rem; font-size:.95rem }
+.road .tags a { padding:.28rem 0; font-weight:650 }
+.road details { background:var(--panel); border:1px solid var(--line); border-radius:.85rem; padding:.7rem 1rem }
+.road summary { cursor:pointer; color:var(--ice); font-weight:700 }
+.road summary:hover { color:var(--rose) }
+.road .footage { padding:2px; border-radius:1.15rem; background:var(--rim); box-shadow:0 1rem 3rem #07091966 }
+.road video { display:block; width:100%; height:auto; background:#090b19; border-radius:1rem; aspect-ratio:16/9 }
+.road video:focus-visible { outline:3px solid var(--sun); outline-offset:6px }
+.road figcaption,.road .data { color:var(--soft); font-size:.945rem; margin:.75rem 0 0 }
+.road .numbers,.road .machine {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  border-radius:1rem; background:var(--line); border:1px solid var(--line); gap:1px; overflow:hidden;
+}
+.road .numbers { margin-block:1.6rem; background:var(--rim) }
+.road .numbers div,.road .machine div { background:var(--panel); padding:1rem var(--pad) }
+.road .numbers dd { font-size:clamp(1.9rem,4.4vw,3.4rem); font-weight:850; line-height:1.18; letter-spacing:-.04em; color:white }
+.road .numbers small { display:block; letter-spacing:0; font:500 .94rem/1.6 "Segoe UI",system-ui,sans-serif; color:var(--soft) }
+.road .numbers div:nth-child(2) dt,.road #frames .label { color:var(--rose) }
+.road .numbers div:last-child dt,.road #bikes .label { color:var(--sun) }
+.road .spread { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); gap:var(--pad); align-items:center }
+.road section { margin-top:clamp(2rem,4vw,3.25rem); padding-top:clamp(1.25rem,3vw,2rem); border-top:1px solid var(--line) }
+.road .plot { display:block; width:100%; border:1px solid var(--line); border-radius:1rem }
+.road .plot:hover { border-color:var(--ice) }
+.road .trace { display:block; position:relative }
+.road #trace-position {
+  position:absolute; inset-block:16% 13%; width:2px; background:#fff;
+  outline:1px solid #12172c; pointer-events:none;
+}
+.road #run { background:var(--panel); border:1px solid var(--line); border-radius:1rem; margin-top:.65rem; padding:1rem }
+.road #run label { display:block; font-weight:700 }
+.road #run-time { width:100%; margin:.35rem 0; height:2.35rem; accent-color:var(--ice); cursor:pointer }
+.road #run-info { display:block; color:var(--sun); font-weight:650; font-size:.98rem; line-height:1.55; min-height:3.1em }
+.road .stops { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.8rem }
+.road .stops button {
+  flex:1 0 auto; padding:.43rem .65rem; min-height:44px; background:#202941; color:var(--text);
+  font:600 .92rem "Segoe UI",system-ui,sans-serif; border:1px solid #77839c; border-radius:.6rem; cursor:pointer;
+}
+.road .stops button:hover,.road .stops button[aria-current="true"] { background:var(--ice); color:#072921 }
+.road #run :focus-visible { outline:3px solid var(--sun); outline-offset:3px }
+.road .guide-card {
+  background:linear-gradient(145deg,#142944,#181a31 56%,#331b39);
+  padding:var(--pad); border:1px solid var(--line); border-radius:1rem;
+}
+.road .guide-card h3 { margin:0 0 .8rem }
+.road .guide-card ol { margin-bottom:0 }
+.road .guide-card li::marker { color:var(--ice); font-weight:700 }
+.road .machine { margin-top:1.3rem }
+.road .machine dd { font-weight:600; margin-top:.35rem }
+.road .machine small { color:var(--soft); font-weight:400; display:block; font-size:.93rem }
+.road .memory { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:1rem 2rem }
+.road .memory div { --fill:var(--ice) }
+.road .memory div:last-child { --fill:var(--rose) }
+.road .memory label { color:var(--fill); font-weight:700 }
+.road .memory a { font-size:.96rem }
+.road meter { display:block; width:100%; height:1.5rem; margin:.33rem 0; accent-color:var(--fill) }
+.road meter::-webkit-meter-bar { background:var(--line); border:0 }
+.road meter::-webkit-meter-optimum-value { background:var(--fill) }
+.road meter::-moz-meter-bar { background:var(--fill) }
+.road .channels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:1rem; gap:1.5rem }
+.road .channels h3 { margin-top:0; color:var(--sun) }
+@media (max-width:840px) {
+  .road .spread,.road .channels { grid-template-columns:minmax(0,1fr) }
+  .road .machine { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .road .numbers div { padding:.95rem }
+}
+@media (max-width:630px) {
+  .road .machine,.road .numbers { grid-template-columns:minmax(0,1fr) }
+  .road .label,.road dt { font-size:.8rem }
+  .road .numbers div { padding:.8rem 1rem }
+  .road .numbers small { line-height:1.4 }
+}

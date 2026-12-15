@@ -1,0 +1,149 @@
+---
+title: Vice Visor PC street test · Vice Life, RTX 4090 and electric bikes
+description: >-
+  Follow a Vice Life market delivery and a courier shift on a Windows PC.
+  See the actual RTX 4090 frame times, compare two bike runs and download the readings.
+permalink: /street-test/
+image: /art/street-test.jpg
+landing: true
+street_test: true
+---
+
+<article class="road">
+  <p class="label">PC street test &nbsp; / &nbsp; 15 December 2026</p>
+  <div class="heading">
+    <div>
+      <h1>Can two jobs buy a home?</h1>
+      <p class="lede">We took $450 to the street in Vice Life, made a market delivery and picked up a courier shift. The cheapest home costs $1,200. Here's how the money, distance and frame times added up on one Windows PC.</p>
+    </div>
+    <p class="tags"><a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#bikes">Bike runs</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+  </div>
+  <figure>
+    <div class="footage">
+      <video controls playsinline preload="none" width="1280" height="720" aria-label="Vice Visor gameplay highlights, silent with captions" aria-describedby="film-caption" poster="{{ '/art/street-test.jpg' | relative_url }}">
+        <source src="{{ '/art/street-test.mp4' | relative_url }}" type="video/mp4">
+        <a href="{{ '/art/street-test.mp4' | relative_url }}">Open the gameplay highlights</a>
+      </video>
+    </div>
+    <figcaption id="film-caption"><strong>Gameplay highlights · 20 seconds.</strong> We combined real in-game stills and measurements from separate development tests. The bike speeds come from an earlier build than the bike pictures. The sequence is silent and skips time between scenes.</figcaption>
+  </figure>
+  <p class="tags"><a href="{{ '/art/street-test.mp4' | relative_url }}">Open MP4 · 2.8 MB</a><a href="{{ '/art/street-test.gif' | relative_url }}">View looping GIF · 1.1 MB</a><a href="{{ '/art/street-test.jpg' | relative_url }}">Still cover · 296 KB</a></p>
+  <details>
+    <summary>Read the highlights</summary>
+    <ul>
+      <li><strong>0–6 seconds.</strong> A new resident starts with $450. The 3D wardrobe opens over the game. One recorded opening took 2.6 seconds on this machine.</li>
+      <li><strong>6–13 seconds.</strong> A market delivery brings the wallet to $850. A street sequence follows the courier's progress from 61 to 100 m. Collecting $320 plus an $80 Social bonus takes the balance to $1,250.</li>
+      <li><strong>13–20 seconds.</strong> The Light Bee X and Ultra Bee appear with early acceleration results from the bridge. The clip ends with the project address and credit to Joe Martin.</li>
+    </ul>
+  </details>
+  <dl class="numbers">
+    <div><dt>Life wallet</dt><dd>$1,250<small>After two paid jobs</small></dd></div>
+    <div><dt>Host frame rate</dt><dd>39.1 FPS<small>Median of 44 reports</small></dd></div>
+    <div><dt>Ultra Bee</dt><dd>35.6 mph<small>About 1.2 seconds into a roll-on</small></dd></div>
+  </dl>
+  <p class="data">The dedicated Life profile and the bike lab run separately. The private models in the ride tests stay out of the public download. <a href="#play">Compare versions and setup</a>.</p>
+
+  <section id="life" class="spread" aria-labelledby="life-title">
+    <div>
+      <p class="label">01 &nbsp; / &nbsp; Vice Life</p>
+      <h2 id="life-title">Enough for Sunset Courts</h2>
+      <p><strong>$450 → $850.</strong> The market pays $400. We got 109 m from the start, then doubled back. The distance dropped all the way to zero. The game counts how far away you are, so walking in circles won't finish the job.</p>
+      <p>We reached 125 m in a vehicle. The card still said <strong>Finish on foot</strong>. Once we got out, it offered <strong>Deliver on foot</strong>. We opened Side gigs and collected.</p>
+      <p><strong>$850 → $1,250.</strong> The next 100 m went to a Foot courier shift. The first job had raised Social to 75, adding an $80 bonus to the $320 shift. That gave us enough to cover Sunset Courts with $50 to spare.</p>
+      <p class="data">Download the HUD readings in CSV format. <a id="job-csv" href="{{ '/art/street-test-work.csv' | relative_url }}" download>Market delivery</a> · <a href="{{ '/art/street-test-courier.csv' | relative_url }}" download>Foot courier</a></p>
+    </div>
+    <div class="guide-card">
+      <h3>Try the first night</h3>
+      <ol>
+        <li>In a dedicated <strong>Play Vice Life</strong> setup, choose <strong>3D appearance</strong>. Save the look in the editor and close it. Return with <strong>F10</strong>, hold <strong>Menu</strong> on Xbox or hold <strong>Options</strong> on a PlayStation controller.</li>
+        <li>On the new creator, choose <strong>Name</strong>, <strong>Trait</strong> and <strong>Career</strong>. Pick <strong>Foot courier</strong>. Press Down twice to skip the optional portrait, then confirm <strong>Begin life</strong>.</li>
+        <li>Choose <strong>Side gigs → Market delivery</strong>. After collecting, choose <strong>Life → Start shift</strong>. Finish both on foot.</li>
+        <li>In the new source build, try <strong>Homes → Starter address</strong> for a free compass guide. The door may be locked in your world. Walk through a real opening both ways before you review a purchase.</li>
+      </ol>
+      <p><a href="{{ '/vice-life.html' | relative_url }}#your-first-night-in-vice-life">Full walkthrough and controls</a></p>
+    </div>
+  </section>
+
+  <section id="frames" class="spread" aria-labelledby="frame-title">
+    <div>
+      <p class="label">02 &nbsp; / &nbsp; The market run</p>
+      <h2 id="frame-title">What the PC rendered</h2>
+      <p>The runner reported <strong>34.2 to 42.7 FPS</strong> over the market delivery. The median was <strong>39.1 FPS</strong>, or about <strong>25.6 ms</strong> per frame. Those are host frames. DLSS frame generation was set to 2× and can pause when focus changes.</p>
+      <p>We kept all 44 reports between the first 0 m reading and the first prompt to collect on foot. The <a href="https://github.com/jthmz/Vice-Visor/blob/main/crates/larp-gpu/src/host.rs">runner</a> records a roughly one-second average about every five seconds. Brief drops can fall between those samples.</p>
+      <p>One route on one PC can't measure a gain from RAM Assist or predict performance on another machine. Try <strong>F9</strong> twice to check a slow corner on yours.</p>
+      <p class="data"><a id="frame-csv" href="{{ '/art/street-test-frames.csv' | relative_url }}" download>Download the 44 reports (CSV)</a> · <a href="{{ '/gta-6-fps-counter-overlay/' | relative_url }}">Read F9</a></p>
+    </div>
+    <figure>
+      <a class="trace" href="{{ '/art/street-test-work.svg' | relative_url }}"><img class="plot" src="{{ '/art/street-test-work.svg' | relative_url }}" width="592" height="488" loading="lazy" alt="Enlarge two plots. Progress fell from 109 m back to zero before reaching 125 m. The lowest host reading was 34.2 FPS."><span id="trace-position" aria-hidden="true" hidden></span></a>
+      <div id="run" hidden>
+        <label for="run-time">Explore the market run</label>
+        <input id="run-time" type="range" min="0" max="227" value="188" step="1">
+        <output for="run-time" id="run-info"></output>
+        <div class="stops">
+          <button type="button" data-time="85">Turn back</button>
+          <button type="button" data-time="175">Back at zero</button>
+          <button type="button" data-time="188">125 m</button>
+          <button type="button" data-time="227">On foot</button>
+        </div>
+        <p class="data">Move the slider or choose a moment. The card shows the latest reading up to that time.</p>
+      </div>
+      <figcaption>Both charts start at the first market reading. The bar reached 125 m after 187.7 seconds. The on-foot prompt appeared at 226.6 seconds. The job bar stops at its target.</figcaption>
+    </figure>
+  </section>
+
+  <section id="bikes" class="spread" aria-labelledby="bikes-title">
+    <div>
+      <p class="label">03 &nbsp; / &nbsp; Private bike lab</p>
+      <h2 id="bikes-title">Two bikes on the bridge approach</h2>
+      <p>On an earlier build we gave both bikes the same 88% throttle command with Sport 2×, Extended CVT and Strong motor sound. Around 1.2 seconds in, the <strong>Light Bee X hit 30.2 mph</strong> and the <strong>Ultra Bee hit 35.6 mph</strong>.</p>
+      <p>The starts differed slightly in position and heading. The Light Bee rider came off around 1.5 seconds, so the comparison ends early. We still need longer, matched runs to compare top speeds.</p>
+      <p>The current source shows a model nameplate when you mount. In the fitting bay, park, get off and end the ride trial to <strong>Save my fit</strong> or <strong>Apply my fit</strong>. The two private models use existing motorcycles for handling.</p>
+      <p><strong>Whine only</strong> fades the entire game mix. Use <strong>Strong</strong> if you want to hear traffic and the donor engine.</p>
+      <p class="data"><a href="{{ '/art/street-test-bikes.csv' | relative_url }}" download>Download both runs (CSV)</a> · <a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a></p>
+    </div>
+    <figure>
+      <a href="{{ '/art/street-test-bikes.svg' | relative_url }}"><img class="plot" src="{{ '/art/street-test-bikes.svg' | relative_url }}" width="592" height="326" loading="lazy" alt="Enlarge the acceleration plot. The solid Ultra Bee line ends at 35.6 mph, above the dashed Light Bee X line at 30.2 mph."></a>
+      <figcaption>One short pull per bike. Each line joins recorded speed samples. The final samples were 1.203 s for the Light Bee X and 1.209 s for the Ultra Bee.</figcaption>
+      <p class="data"><strong>Another electric option</strong> in the source build is the <a href="{{ '/gta-6-garage-car-customization/' | relative_url }}#fan-e-scooter-72v">standing FAN-E scooter</a>. Its 72V setting targets 68 mph. That target still needs a measured run. The scooter requires no private model pack.</p>
+    </figure>
+  </section>
+
+  <section id="pc" aria-labelledby="pc-title">
+    <p class="label">04 &nbsp; / &nbsp; Hardware</p>
+    <h2 id="pc-title">Inside the test PC</h2>
+    <p>Joe's workstation has 512 GB of memory. The desktop and the game's output window used different resolutions. These are the test conditions for the market run.</p>
+    <dl class="machine">
+      <div><dt>Processor</dt><dd>AMD Ryzen Threadripper PRO 5975WX<small>32 cores · 64 threads</small></dd></div>
+      <div><dt>Graphics</dt><dd>NVIDIA GeForce RTX 4090<small>DLSS frame generation 2×</small></dd></div>
+      <div><dt>Memory</dt><dd>512 GB DDR4<small>8 × 64 GB · DDR4-3200</small></dd></div>
+      <div><dt>Motherboard</dt><dd>ASUS Pro WS WRX80E-SAGE SE WIFI</dd></div>
+      <div><dt>System</dt><dd>Windows 11 Pro x64<small>Build 26300</small></dd></div>
+      <div><dt>Game output</dt><dd>3840 × 2160 window<small>2560 × 1440 desktop · 240 Hz</small></dd></div>
+    </dl>
+    <h3>How much of that RAM did the cache use?</h3>
+    <p>On the last market-run report, <strong>RAM Assist held 18.5 GiB</strong> of game archives. It had permission to grow to 125 GiB. The graphics card tracked a separate budget for VRAM.</p>
+    <div class="memory">
+      <div>
+        <label for="archive">RAM Assist · 18.5 of 125 GiB</label>
+        <meter id="archive" min="0" max="128000" value="18948" aria-valuetext="18.5 of 125 GiB">14.8%</meter>
+        <a href="{{ '/art/street-test-cache.csv' | relative_url }}" download>7 archive snapshots (CSV)</a>
+      </div>
+      <div>
+        <label for="vram">GPU memory · 13.5 of 22.8 GiB</label>
+        <meter id="vram" min="0" max="23370" value="13782" aria-valuetext="13.5 of 22.8 GiB">59.0%</meter>
+        <a href="{{ '/art/street-test-vram.csv' | relative_url }}" download>10 graphics snapshots (CSV)</a>
+      </div>
+    </div>
+    <p class="data">Each bar uses its own scale and the last reading in the test window. From the first to last cache report, 73,881 of 80,488 tracked requests hit the cache, or 91.8%. The cache was already warm. This measures repeat reads. It doesn't tell us how many FPS the cache added.</p>
+  </section>
+
+  <section id="play" aria-labelledby="play-title">
+    <p class="label">05 &nbsp; / &nbsp; Availability</p>
+    <h2 id="play-title">What can I play?</h2>
+    <div class="channels">
+      <div><h3>Signed release</h3><p>Regular Play includes F9, Garage and F10 → Life with jobs and homes from 0.4.0 onward. Use your own game files for offline story mode.</p><a href="{{ '/install/' | relative_url }}">Install on Windows</a></div>
+      <div><h3>Dedicated Life</h3><p>The creator shortcuts, job card and Starter address guide use a development build. The separate 3D wardrobe needs Modmee and VISE. Back up your saves before setup.</p><a href="{{ '/vice-life-research.html' | relative_url }}#install-a-local-studio">Set up Studio</a></div>
+      <div><h3>Electric bikes</h3><p>The public E-Moto project provides presets and creator tools. Riding the two custom models shown here requires a private setup and separately licensed models.</p><a href="https://github.com/jthmz/Vice-Visor-EMoto">Explore E-Moto</a></div>
+    </div>
+  </section>
+</article>

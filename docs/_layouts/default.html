@@ -113,6 +113,10 @@ footer { border-top:1px solid var(--line); background:#090b19; color:var(--soft)
   h2 { margin-top:1.3em }
 }
 </style>
+{% if page.street_test %}
+<link rel="stylesheet" href="{{ '/art/street-test.css' | relative_url }}">
+<script defer src="{{ '/art/street-test.js' | relative_url }}"></script>
+{% endif %}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -120,6 +124,7 @@ footer { border-top:1px solid var(--line); background:#090b19; color:var(--soft)
 <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/vice-visor-helmet.svg' | relative_url }}" alt="" width="42" height="42">VICE<b>VISOR</b></a>
 <nav aria-label="Guides">
 <a href="{{ '/vice-life.html' | relative_url }}">Vice Life</a>
+<a href="{{ '/street-test/' | relative_url }}"{% if page.street_test %} aria-current="page"{% endif %}>Street test</a>
 <a href="{{ '/desktop-shortcut-updates/' | relative_url }}">Launcher</a>
 <a href="{{ '/gta-6-fps-stutter-fix/' | relative_url }}">FPS help</a>
 <a href="{{ '/gta-6-fps-counter-overlay/' | relative_url }}">F9</a>
