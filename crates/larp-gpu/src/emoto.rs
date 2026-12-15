@@ -483,6 +483,13 @@ impl Session {
         {
             return None;
         }
+        // The parked pass can hide the whole donor. The ridden pass only
+        // fades its chassis. Require a new draw before either handoff, even
+        // on a remount with the same fit, and retire pending GPU readbacks.
+        if self.frame.as_ref().is_some_and(|prev| prev.mounted != mounted) {
+            self.invalidate();
+            self.fit.waiting = if mounted { "Waiting for the rider view" } else { "Waiting for the parked bike" };
+        }
         self.fit.stationary = !mounted && s.speed_mps < 0.3;
         self.last_sample = Some(now);
         // The road in suspension space changes as soon as the nose rises.

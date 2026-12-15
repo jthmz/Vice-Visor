@@ -69,10 +69,11 @@ fn ready(s: Status) -> bool {
     s.stationary && s.drawing && !s.stock
 }
 
-// The first row seats only the explicitly selected spawn. The trial row
-// still approves just the fit. A parked rider can retry an occupied seat.
+// A missing pose can mean a blocked seat or a lost camera view. Keep
+// the retry visible without claiming we know which one suspended the fit.
+const WAIT_TO_MOUNT: &str = "Stand on foot by the parked bike. Keep it in view with the seat empty.";
 fn offer_ride(mode: Result<Mode, &'static str>, live: Option<Status>) -> bool {
-    mode == Ok(Mode::Manual) && live.is_some_and(|v| !v.stock && (!v.trial || v.stationary))
+    mode == Ok(Mode::Manual) && live.is_some_and(|v| !v.stock && (!v.trial || v.stationary || !v.observed))
 }
 
 pub(super) fn finish_mount(s: &mut State, ticket: u32, result: Result<(), &'static str>) -> bool {
@@ -142,7 +143,7 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
                 s.menu.spawn.garage.edit = Some(Edit::MountBike(generation));
                 return;
             }
-            Err("Stand on foot facing the parked custom bike. Wait for a clear view.")
+            Err(WAIT_TO_MOUNT)
         }
         0 if live.is_some() => {
             // Re-open the world view without duplicating the current vehicle.
@@ -237,7 +238,9 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
     if manual && trial { motor.2 = "adjust"; }
     [
         if offer_ride(mode, live) {
-            ("Ride this bike".into(), "Check seat".into(), "ride")
+            let can_check = live.is_some_and(ready);
+            let hint = if can_check { "Check seat" } else { "Waiting for bike" };
+            ("Ride this bike".into(), hint.into(), if can_check { "ride" } else { "wait" })
         } else {
             (if live.is_some() { "View bike" } else { "Spawn parked" }.into(), mode_text(mode).into(), "spawn")
         },
@@ -282,6 +285,7 @@ pub(super) fn show(s: &State, bike: Bike) {
             format!("{} active. Restore original before switching.", active.label())
         }),
         Some(v) if v.stock => format!("{} visible   /   Original model", name(bike)),
+        Some(v) if !v.observed && mode == Ok(Mode::Manual) => "Waiting for a clear view and an empty bike".into(),
         Some(v) if !v.observed => "Waiting for the bike in your camera view".into(),
         Some(v) if !v.trial && !v.stationary => "Park and get off to continue fitting".into(),
         Some(v) if v.occluded => "Model out of view   /   Try a clear side angle".into(),
@@ -303,6 +307,8 @@ pub(super) fn show(s: &State, bike: Bike) {
         (0, _) if mounting && solo_available && live.is_some_and(|v| v.motor_sound == MotorMix::Solo) =>
             "{select} mounts this bike only. Whine only mutes all other game audio while riding. {back} cancels.",
         (0, _) if mounting => "{select} approves the fit and seats you on this bike only. Stand within 6 m. {back} cancels.",
+        (0, Some(v)) if offer_ride(mode, live) && !ready(v) =>
+            "Wait for an empty seat and a clear view of the custom bike. When Check seat appears, select twice to mount.",
         (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Select twice to mount this bike. Choose Ride trial to approve only the fit.",
         (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
         (0, None) if other.is_some() => "Go up one row to Restore original, then return here to spawn the other bike.",
@@ -447,6 +453,18 @@ mod tests {
         assert_eq!(rows(mode, Some(live), false)[TRIAL].1, "End trial");
         live.stationary = false;
         assert_eq!(rows(mode, Some(live), false)[0].0, "View bike");
+        // An occupied seat suspends the live pose. A previous trial
+        // must not turn a retry into an accidental menu close.
+        live.observed = false;
+        live.drawing = false;
+        for trial in [true, false] {
+            live.trial = trial;
+            let row = &rows(mode, Some(live), false)[0];
+            assert_eq!(row.0, "Ride this bike");
+            assert_eq!(row.2, "wait");
+            assert!(!ready(live));
+        }
+        assert_eq!(rows(mode, Some(parked()), false)[0].2, "ride");
     }
 
     #[test]

@@ -15,6 +15,37 @@ fn parked() -> Sample {
 }
 
 #[test]
+fn ride_and_parking_each_need_their_own_visible_frame() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        s.fit.trial = true;
+        // Match publish_inner's frame handoff. All samples are inside
+        // the freshness window, including the out-of-order completions.
+        let mut previous = s.update(parked(), true, now).unwrap();
+        s.frame = Some(previous.clone());
+        s.acknowledge(&previous, now);
+        assert!(s.status(now).drawing);
+        for mounted in [false, true, false] {
+            let next = s.update(parked(), mounted, now).unwrap();
+            s.frame = Some(next.clone());
+            assert!(!s.status(now).drawing);
+            s.acknowledge(&previous, now);
+            assert!(!s.status(now).drawing);
+            assert!(!s.approve_mount(bike, 7, now));
+            s.acknowledge(&next, now);
+            assert!(s.status(now).drawing);
+            assert_eq!(s.approve_mount(bike, 7, now), !mounted);
+            // A second pose in the same phase must not cause flicker.
+            let follow = s.update(parked(), mounted, now).unwrap();
+            s.frame = Some(follow.clone());
+            assert!(s.status(now).drawing && s.fit.trial);
+            previous = follow;
+        }
+    }
+}
+
+#[test]
 fn mounting_requires_the_same_visible_parked_manual_spawn() {
     let now = Instant::now();
     for bike in [Bike::Light, Bike::Ultra] {

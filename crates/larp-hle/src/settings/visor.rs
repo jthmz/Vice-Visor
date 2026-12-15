@@ -424,9 +424,9 @@ fn mount_message(code: i32) -> &'static str {
         7 => "Mount cancelled. Stand on foot beside your bike.",
         8 => "Seat unconfirmed. Check the bike before retrying.",
         39 => "Bike visibility not restored. Check the bike first.",
-        64 => "Bike or fit changed. Face the parked bike and confirm again.",
+        64 => "Bike or fit changed. Wait for an empty bike in view and confirm again.",
         65 => "Seat unavailable. Wait for an empty bike, then retry.",
-        66 => "Stand within 6 m of the stopped bike on dry ground.",
+        66 => "Stand within 6 m on dry ground and wait for both wheels to settle.",
         _ => "Mount unavailable. Check the matching bike plugin.",
     }
 }
@@ -865,7 +865,11 @@ mod tests {
             assert_eq!(link.exchange(1, ticket, result, now).id, 0);
             let got = link.mount_result(ticket, now).unwrap();
             if result == 1 { assert!(got.is_ok()); }
-            else { assert!(got.unwrap_err().contains(expected)); }
+            else {
+                let reason = got.unwrap_err();
+                assert!(reason.contains(expected));
+                if result == 66 { assert!(reason.contains("settle")); }
+            }
             assert!(link.mount_result(ticket, now).unwrap().is_err());
         }
         let request = Request { op: 56, value: 90, flags: 1, ..Request::default() };
