@@ -2,7 +2,7 @@
 
 To change what you're wearing, open **F10 → Life → Change clothes** in a session with the full wardrobe. You can dress the character you're playing before creating a resident.
 
-> **In development** · The ten appearance shortcuts, keyboard naming and guided door check below are source changes after 0.4.0. They need a rebuilt runner, matching Vice Visor plugin and, for direct editor links, the updated [optional wardrobe](vice-life-wardrobe.md). The screenshots show the earlier layout. A standard signed update leaves your optional wardrobe installation alone.
+> **In development** · The ten appearance shortcuts, keyboard naming and guided door check below are source changes after 0.4.0. They need a rebuilt runner, matching Vice Visor plugin and, for direct editor links, the updated [optional wardrobe](vice-life-wardrobe.md). The ten-section creator below shows the new layout. Other screens may show earlier builds. A standard signed update leaves your optional wardrobe installation alone.
 
 | On the dashboard | What you play | Save location |
 | --- | --- | --- |
@@ -94,9 +94,11 @@ The [outfit gallery](mods-manager.md#three-photo-albums) stores pictures separat
 
 ## Create your resident
 
-![The Studio creator next to the regular Mandy preview](art/vice-life-studio.png) ![Regular Life preview creator with a Mandy outfits entry](art/vice-life-creator.png)
+![Create a life menu with the ten appearance sections, from Clothes through Save look](art/vice-life-sections.png)
 
-1. **Style your character.** Highlight **3D appearance**. Left and Right browse **Clothes, Face, Body, Hair, Makeup, Nails, Accessories, Surprise me, Outfits** and **Save look**. Go left once from Clothes to reach Save look. The side labels show where each direction leads. Press **Enter**, **A** or **Cross** to open that section in the [Modmee editor](https://github.com/Modmee/modmee-character-editor). Makeup and Nails depend on the character. If you get the older editor prompt, select the row a second time to try Clothes. If it stays closed, press **F5**, or hold **RB / R1** and tap **D-pad Right**.
+*In-game panel rendered by the development build with an example resident. The wallet shown is for classic Studio. Dedicated Vice Life starts at $450.*
+
+1. **Style your character.** Highlight **3D appearance**. Left and Right browse **Clothes, Face, Body, Hair, Makeup, Nails, Accessories, Surprise me, Outfits** and **Save look**. Go left once from Clothes to reach Save look. The mint highlight follows your selection across both rows. Press **Enter**, **A** or **Cross** to open that section in the [Modmee editor](https://github.com/Modmee/modmee-character-editor). Makeup and Nails depend on the character. If you get the older editor prompt, select the row a second time to try Clothes. If it stays closed, press **F5**, or hold **RB / R1** and tap **D-pad Right**.
 2. **Return to your draft.** Save your look under **Saved characters → Save current character**. Close Modmee with **Esc**, **B** or **Circle**, then press **F10** or hold **Menu / Options** for 0.6 seconds. Your Life draft reopens. Leaving that draft does not undo changes made in Modmee.
 3. **Give your resident a name, trait and career.** Read the highlighted job's pay and travel requirement. Select **Begin life**. Return through **Life → Edit resident** in Studio. Finish or cancel an active shift before changing jobs.
 
