@@ -1,6 +1,6 @@
 //! Manual ride geometry for the two measured rigs. The donor still owns
 //! collision, rider animations and suspension. Fit the rendered bike to it.
-use super::{Asset, Bike, Mode, Session, Status, Vertex, pose::{ImportOrigin, Placement, Roll, dot}};
+use super::{Asset, Bike, Mode, Part, Session, Status, Vertex, pose::{ImportOrigin, Placement, Roll, dot}};
 
 // Mirror the same bend on either side of the bike. The inner end is
 // fixed, the transition is affine, and the outer assembly moves rigidly.
@@ -23,6 +23,127 @@ fn bend(v: &mut Vertex, inner: f32, outer: f32, [dx, dy, dz]: [f32; 3]) {
     }
 }
 
+// Closed, chamfered alloy carrier. Use distinct vertices on each flat so
+// the narrow bevel catches light independently of the adjacent faces.
+// Two rings, eight sides and two caps = 48 vertices, 84 indices.
+fn carrier(frame: &mut Part, start: [f32; 3], end: [f32; 3], thin: f32, wide: f32) {
+    let cross = |[x,y,z]: [f32; 3], [a,b,c]: [f32; 3]| [y*c-z*b, z*a-x*c, x*b-y*a];
+    let delta = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|i| a[i] - b[i]);
+    let unit = |v: [f32; 3]| {
+        let length = dot(v, v).sqrt();
+        v.map(|x| x / length)
+    };
+    // Both the inclined stay and the horizontal rail run across the bike.
+    let axis = unit(delta(end, start));
+    let u = unit(cross(axis, [0., 0., 1.]));
+    let v = cross(axis, u);
+    let ring = |center: [f32; 3]| -> [[f32; 3]; 8] {
+        [(1.,0.78), (0.65,1.), (-0.65,1.), (-1.,0.78),
+         (-1.,-0.78), (-0.65,-1.), (0.65,-1.), (1.,-0.78)]
+            .map(|(a,b)| std::array::from_fn(|i| center[i] + u[i]*thin*a + v[i]*wide*b))
+    };
+    let mut face = |points: &[[f32; 3]]| {
+        let base = frame.vertices.len() as u16;
+        let normal = unit(cross(delta(points[1], points[0]), delta(points[2], points[0])));
+        frame.vertices.extend(points.iter().map(|&position| Vertex {
+            position, normal, rgba: [102,103,116,255],
+        }));
+        for i in 2..points.len() as u16 {
+            frame.indices.extend([base, base+i-1, base+i]);
+        }
+    };
+    let (mut a, b) = (ring(start), ring(end));
+    for i in 0..8 {
+        let j = (i+1) % 8;
+        face(&[a[i], a[j], b[j], b[i]]);
+    }
+    a.reverse();
+    face(&a);
+    face(&b);
+}
+
+// The Light's platforms sit behind the arch, the Ultra's above the sole.
+// Move both *whole* platforms in frame space, independently
+// of the rider. The fixed pivots stay on the case. Close the gap with a
+// diagonal hanger and a rail under the teeth, before AO and shadow drawing.
+fn fit_platforms(asset: &mut Asset, [inner, y0, z0]: [f32; 3], [dx, dy, dz]: [f32; 3]) -> bool {
+    if asset.parts.iter().map(|p| p.vertices.len()).sum::<usize>() + 4*48 > 65_535
+        || asset.parts.iter().map(|p| p.indices.len()).sum::<usize>() + 4*84 > 144_000
+    {
+        return false;
+    }
+    let frame = &mut asset.parts[0];
+    let platform = |v: &Vertex| {
+        let [x,y,z] = v.position;
+        let x = x.abs();
+        let z = (z - z0).abs();
+        if (y - y0).abs() > 0.012 || z > 0.023 { return false; }
+        match v.rgba {
+            [175,180,186,_] => (z - 0.022).abs() < 0.0001
+                && ((x - inner).abs() < 0.0001 || (x - inner - 0.082).abs() < 0.0001),
+            [102,103,116,_] => (0.001..0.083).contains(&(x - inner)),
+            _ => false,
+        }
+    };
+    // Require the original heel, edge and teeth on both sides. Never tear
+    // a plate away from a shared triangle on a different revision.
+    let mut marks = [0u8; 2];
+    for v in frame.vertices.iter().filter(|v| platform(v)) {
+        let x = v.position[0];
+        marks[usize::from(x > 0.)] |= if v.rgba[0] == 102 { 4 } else if x.abs() < inner + 0.001 { 1 } else { 2 };
+    }
+    if marks != [7, 7] { return false; }
+    let selected = |&i: &u16| platform(&frame.vertices[i as usize]);
+    if frame.indices.chunks_exact(3).any(|tri| tri.iter().any(selected) && !tri.iter().all(selected)) {
+        return false;
+    }
+    for v in frame.vertices.iter_mut().filter(|v| platform(v)) {
+        v.position[0] += v.position[0].signum()*dx;
+        v.position[1] += dy;
+        v.position[2] += dz;
+    }
+    let [x, y, z] = [inner + dx, y0 + dy - 0.006, z0 + dz];
+    for side in [-1., 1.] {
+        let root = [side*(inner - 0.004), y0 + 0.003, z0];
+        let knee = [side*(x + 0.004), y, z];
+        carrier(frame, root, knee, 0.010, 0.014);
+        carrier(frame, [side*(x - 0.006), y, z], [side*(x + 0.080), y, z], 0.007, 0.020);
+    }
+    true
+}
+
+// The Light's upswept cushion and the top of the guard protruded through
+// the seated rider. Shorten the cushion about the seat datum, lower its
+// rear and stretch the guard back to its original tip above the tire.
+// Use a single affine transform per piece to keep the long panels planar.
+fn tuck_light_tail(v: &mut Vertex) {
+    let [_, y, z] = v.position;
+    let (scale_y, shear, scale_z) = match v.rgba {
+        [38,39,49,_] if y > 0.8 && z < -0.45 => {
+            // At z = -.46 the overlap follows the shortened seat. The
+            // free end at -.6275 is fixed in Z even at full compression.
+            (0.55, -0.42, 1. + 0.22*(0.46 - 0.0925)/(0.6275 - 0.46))
+        }
+        [39,37,43,_] => (1., 0.176, 0.78),
+        [38,39,49,_] if y > 0.723 && z < -0.10 => (1., 0.155, 0.78),
+        [29,31,35,_] | [255,48,48,_] if (0.74..0.765).contains(&y) && (-0.322..-0.275).contains(&z)
+            => (1., 0.155, 0.78),
+        _ => return,
+    };
+    if shear < 0. {
+        v.position[1] = 0.785 + scale_y*(y-0.822) + shear*(z+0.46);
+        v.position[2] = -0.6275 + scale_z*(z+0.6275);
+    } else {
+        v.position[1] += shear*(z+0.0925);
+        v.position[2] = -0.0925 + scale_z*(z+0.0925);
+    }
+    let [nx,ny,nz] = v.normal;
+    let ny = ny / scale_y;
+    let nz = (nz - shear*ny) / scale_z;
+    let length = nx.hypot(ny).hypot(nz);
+    v.normal = [nx,ny,nz].map(|a| a / length);
+}
+
 /// Apply the fixed part of the fit once, before occlusion and GPU upload.
 /// The donor owns the rider's skeleton. Aim for the normal riding pose,
 /// never chase the moving hand or planted foot of an idle animation.
@@ -41,21 +162,23 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
             bend(v, inner, outer, reach);
         }
     }
-    let (waist, [mount, heel_y, heel_z], extension) = match bike {
-        Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.020, -0.016, 0.038]),
-        Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.023, -0.010, 0.032]),
+    let (waist, base, shift, extension) = match bike {
+        Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.043,-0.024,0.0895], [0.020,-0.016,0.038]),
+        Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.051,-0.110,0.0720], [0.023,-0.010,0.032]),
     };
+    let rigid_pegs = fit_platforms(asset, base, shift);
+    let [mount, heel_y, heel_z] = base;
     for v in &mut asset.parts[0].vertices {
         let [x, y, z] = v.position;
         if matches!(v.rgba, [39,37,43,_]) {
             // Narrow the cushion by 4–7 mm per side for the inner thighs.
-            // Keep its height, centreline, reference point and pitch.
+            // Keep its centreline and seated reference point.
             v.position[0] *= waist;
             let [nx, ny, nz] = v.normal;
             let nx = nx / waist;
             let length = nx.hypot(ny).hypot(nz);
             v.normal = [nx, ny, nz].map(|a| a / length);
-        } else if matches!(v.rgba, [175,180,186,_] | [102,103,116,_])
+        } else if !rigid_pegs && matches!(v.rgba, [175,180,186,_] | [102,103,116,_])
             && (y - heel_y).abs() < 0.012 && (z - heel_z).abs() < 0.023
             && x.abs() > mount + 0.001 && x.abs() < mount + 0.084
         {
@@ -63,6 +186,7 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
             // the same plane so the steel teeth stay on the platform.
             bend(v, mount, mount + 0.082, extension);
         }
+        if bike == Bike::Light { tuck_light_tail(v); }
     }
 }
 
@@ -172,6 +296,147 @@ mod tests {
 
     fn near(p: [f32; 3], q: [f32; 3]) {
         assert!((0..3).all(|i| (p[i]-q[i]).abs() < 1e-6), "{p:?} vs {q:?}");
+    }
+
+    fn ultra_platforms() -> super::Asset {
+        let mut asset = pack::tests::fixture(Bike::Ultra, Mode::Manual);
+        let mounts = &mut asset.rig.parts;
+        mounts.front.pivot = [0., 0.3213, 0.69];
+        mounts.rear.pivot = [0., 0.3273, -0.69];
+        mounts.steering.pivot = [0., 0.94878, 0.3734105];
+        let frame = &mut asset.parts[0];
+        for side in [-1., 1.] {
+            let silver = [175,180,186,255];
+            let idx = frame.vertices.len() as u16;
+            frame.vertices.extend([
+                point([side*0.097, 0.4075, -0.212], silver),
+                point([side*0.179, 0.4225, -0.212], silver),
+                point([side*0.097, 0.4225, -0.168], silver),
+                point([side*0.166, 0.4285, -0.1755], [102,103,116,255]),
+                point([side*0.0975, 0.408, -0.191], silver),
+            ]);
+            frame.indices.extend([idx,idx+1,idx+2]);
+        }
+        asset
+    }
+
+    #[test]
+    fn ultra_platforms_move_rigidly_and_clear_the_banked_road() {
+        let mut asset = ultra_platforms();
+        let before = asset.parts[0].vertices.len();
+        let old_indices = asset.parts[0].indices.len();
+        super::rider_contacts(&mut asset, Bike::Ultra);
+        let frame = &asset.parts[0];
+        assert_eq!(frame.vertices.len(), before + 4*48);
+        assert_eq!(frame.indices.len(), old_indices + 4*84);
+        for (side, idx) in [(-1.,3), (1.,8)] {
+            near(frame.vertices[idx].position, [side*0.148, 0.2975, -0.140]);
+            near(frame.vertices[idx+1].position, [side*0.230, 0.3125, -0.140]);
+            near(frame.vertices[idx+2].position, [side*0.148, 0.3125, -0.096]);
+            near(frame.vertices[idx+3].position, [side*0.217, 0.3185, -0.1035]);
+            near(frame.vertices[idx+4].position, [side*0.0975, 0.408, -0.191]);
+        }
+        for t in frame.indices[old_indices..].chunks_exact(3) {
+            let [a,b,c] = [t[0],t[1],t[2]].map(|i| frame.vertices[i as usize]);
+            let [x,y,z] = std::array::from_fn(|i| b.position[i] - a.position[i]);
+            let [u,v,w] = std::array::from_fn(|i| c.position[i] - a.position[i]);
+            let normal = [y*w-z*v, z*u-x*w, x*v-y*u];
+            assert!(super::dot(normal, a.normal) > 1e-8);
+            assert!((super::dot(a.normal, a.normal) - 1.).abs() < 1e-5);
+            assert_eq!(a.normal, b.normal);
+            assert_eq!(a.normal, c.normal);
+        }
+        // Conservative simultaneous limits for the default Ultra fit:
+        // highest measured floor, up >= .85, either bank and either grade.
+        // The pegs are on the frame, so steering angle does not enter.
+        for v in &frame.vertices[3..] {
+            let [x,y,z] = v.position;
+            let hinge = 0.9216862 + 0.0725577*z;
+            let fitted = hinge + 0.854*(y-hinge);
+            let gap = -0.46 + 0.28 + 0.92*(fitted - 0.62*x.abs() - 0.12*z.abs());
+            assert!(gap / 1.184 > 0.020, "low platform at {:?}", v.position);
+        }
+    }
+
+    #[test]
+    fn light_platforms_reach_forward_while_clearing_the_banked_road() {
+        let mut asset = pack::tests::fixture(Bike::Light, Mode::Manual);
+        let mounts = &mut asset.rig.parts;
+        mounts.front.pivot = [0., RADIUS, 0.6275];
+        mounts.rear.pivot = [0., RADIUS, -0.6275];
+        mounts.steering.pivot = [0., 0.8715695, 0.3124035];
+        let frame = &mut asset.parts[0];
+        for side in [-1., 1.] {
+            let silver = [175,180,186,255];
+            let idx = frame.vertices.len() as u16;
+            frame.vertices.extend([
+                point([side*0.082, 0.3375, -0.1845], silver),
+                point([side*0.164, 0.3375, -0.1845], silver),
+                point([side*0.164, 0.3525, -0.1405], silver),
+                point([side*0.15, 0.3585, -0.1625], [102,103,116,255]),
+            ]);
+            frame.indices.extend([idx,idx+1,idx+2]);
+        }
+        super::rider_contacts(&mut asset, Bike::Light);
+        let verts = &asset.parts[0].vertices[3..];
+        assert_eq!(verts.len(), 8 + 4*48);
+        for (side, idx) in [(-1.,0), (1.,4)] {
+            near(verts[idx].position, [side*0.125, 0.3135, -0.095]);
+            near(verts[idx+1].position, [side*0.207, 0.3135, -0.095]);
+            near(verts[idx+2].position, [side*0.207, 0.3285, -0.051]);
+            near(verts[idx+3].position, [side*0.193, 0.3345, -0.073]);
+        }
+        for v in verts {
+            let [x,y,z] = v.position;
+            let hinge = 0.8395207 + 0.1025908*z;
+            let fitted = hinge + 1.220*(y-hinge);
+            let gap = -0.32 + 0.28 + fitted - 0.62*x.abs() - 0.12*z.abs();
+            assert!(gap / 1.184 > 0.015, "low platform at {:?}", v.position);
+        }
+    }
+
+    #[test]
+    fn light_tail_tucks_below_seat_and_clears_compressed_tire() {
+        let guard = [38,39,49,255];
+        let mut seat = point([0.,0.883,-0.46], [39,37,43,255]);
+        let mut root = point([0.,0.822,-0.46], guard);
+        let mut tip = point([0.,0.895,-0.6275], guard);
+        let mut bracket = point([0.,0.719,-0.117], guard);
+        for v in [&mut seat, &mut root, &mut tip, &mut bracket] {
+            super::tuck_light_tail(v);
+            assert!((super::dot(v.normal, v.normal) - 1.).abs() < 1e-5);
+        }
+        near(seat.position, [0.,0.81832,-0.37915]);
+        near(root.position, [0.,0.785,-0.37915]);
+        near(tip.position, [0.,0.8955,-0.6275]);
+        near(bracket.position, [0.,0.719,-0.117]);
+        // The guard stays attached at the seat and clears the full-size
+        // tire even at the smallest frame setting and +15 cm of travel.
+        for i in 0..=32 {
+            let t = i as f32 / 32.;
+            let [_,y,z] = std::array::from_fn(|i| root.position[i]*(1.-t) + tip.position[i]*t);
+            let hinge = 0.8395207 + 0.1025908*z;
+            let fitted = hinge + 1.220*(y-hinge);
+            assert!(0.8*(fitted - RADIUS - 0.15).hypot(z + 0.6275) > RADIUS);
+        }
+    }
+
+    #[test]
+    fn incomplete_shared_or_full_frames_do_not_get_carriers() {
+        let mut missing = ultra_platforms();
+        missing.parts[0].vertices[6].rgba = [12,34,56,255];
+        let fit = |asset: &mut super::Asset| super::fit_platforms(
+            asset, [0.097, 0.418, -0.19], [0.051, -0.110, 0.072]);
+        assert!(!fit(&mut missing));
+        let mut shared = ultra_platforms();
+        shared.parts[0].indices.extend([3,4,7]);
+        assert!(!fit(&mut shared));
+        let mut full = ultra_platforms();
+        full.parts[0].indices.resize(143_850, 0);
+        assert!(!fit(&mut full));
+        for asset in [missing, shared, full] {
+            near(asset.parts[0].vertices[4].position, [-0.179,0.4225,-0.212]);
+        }
     }
 
     #[test]

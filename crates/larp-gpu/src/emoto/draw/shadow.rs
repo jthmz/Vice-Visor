@@ -2,6 +2,11 @@
 //! the same light basis so wheel roll cannot move the shadow independently.
 use super::{Constants, Lighting, Road, View, belly_patch, road};
 
+// Maximum vertical road departure over the full cast. The shader allows
+// less close to the tires where the two measured supports constrain it.
+pub(super) const CAST_GAP: f32 = 0.16;
+const MAX_REACH: f32 = 2.75;
+
 pub(super) struct Cast {
     pub parts: [Constants; 4],
     pub receiver: Constants,
@@ -18,7 +23,8 @@ pub(super) fn key(sun: Option<[f32; 3]>, strength: f32) -> [f32; 4] {
         return fallback;
     }
     let elevation = z / length;
-    [x/length, y/length, elevation, strength.clamp(0.,1.) * fade(elevation, 0.09, 0.35)]
+    if elevation <= 0.09 { return fallback; }
+    [x/length, y/length, elevation, strength.clamp(0.,1.)]
 }
 
 fn fade(v: f32, low: f32, high: f32) -> f32 {
@@ -77,18 +83,23 @@ pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: 
     let g = road(wheels, radii, &transforms[0])?;
     let [dx, dy] = axes(&g, x, y);
     let incidence = z - g.grade*dy;
-    // A sun grazing the road would need a very large unreliable patch.
-    // Fade it before losing the measured plane, retaining tire contact.
-    let strength = power * fade(incidence, 0.18, 0.40);
+    // One grazing fade. Multiplying separate horizon and grade fades
+    // all but erased a late-afternoon cast even on a 4.5% road.
+    let strength = power * fade(z.min(incidence), 0.09, 0.20);
     if !(strength > 0.001) { return None; }
     lighting[1][3] = strength;
-    let ray = [-dx/incidence, -dy/incidence];
+    // Bound grazing reach without rotating the silhouette or clipping
+    // the taller parts of the bike at the edge of the shadow map.
+    let divisor = incidence.max(dx.hypot(dy) / MAX_REACH);
+    let ray = [-dx/divisor, -dy/divisor];
     // Include the whole footprint and another 1.5 m of projected height.
-    // Bound the far end on low sun, feathering before the map edge.
-    let [cx,cy] = ray.map(|v| (0.75*v).clamp(-1.6,1.6));
+    // directionalCoverage uses the same midpoint to recover the ray.
+    let [cx,cy] = ray.map(|v| 0.75*v);
     let width = 0.90 + cx.abs();
     let length = 0.5*g.span + 0.57 + cy.abs();
-    let bounds = [cx,cy,width,length];
+    // An elevated or depressed receiver moves the sampling point along
+    // this ray. Expand just the raster bounds, retaining map resolution.
+    let bounds = [cx,cy,width + CAST_GAP*ray[0].abs(),length + CAST_GAP*ray[1].abs()];
     let mut receiver = belly_patch(&g, view, &parts[0], Some(bounds))?;
     receiver[6][3] = -3.;
     lighting[2] = [cx,cy,0.5/width,0.5/length];
@@ -120,6 +131,41 @@ pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: 
     Some(Cast { parts: caster, receiver, lighting })
 }
 
+// Lab replay only. Report CPU submission decisions, never pixels or
+// absolute world coordinates. Do not stall presentation for a readback.
+pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
+    lighting: Lighting, cast: Option<&Cast>, depth: i32) {
+    use std::time::{Duration, Instant};
+    static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    let Ok(mut last) = LAST.try_lock() else { return; };
+    let now = Instant::now();
+    if last.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)) { return; }
+    *last = Some(now);
+    drop(last);
+    let input = &frame.inputs;
+    let pose = &input.frame;
+    let m = &pose.transforms;
+    let ground = road([&m[2],&m[3]], radii, &m[0]);
+    let meter = lighting[0];
+    let [x,y,z,power] = lighting[1];
+    let mode = if !grounded { "off" }
+        else if cast.is_some() { "projected" }
+        else if meter[2] <= 0. { "ambient/no meter" }
+        else if power <= 0. { "ambient/no sun" }
+        else if ground.is_none() { "ambient/no plane" }
+        else { "ambient/angle or bounds" };
+    let incidence = ground.as_ref().map(|g| z-g.grade*axes(g,x,y)[1]);
+    let eye_m = ground.as_ref().map(|g| {
+        [0,1,2].map(|j| (input.view.to_world[3][j]-f64::from(g.middle[12+j])) as f32)
+    });
+    tracing::info!(bike=?pose.bike, mode, ?meter, ?eye_m, sun=?pose.sun, direct=pose.sun_strength,
+        grade=?ground.as_ref().map(|g| g.grade), ?incidence,
+        effective=cast.map_or(0., |c| c.lighting[1][3]), map=?cast.map(|c| c.lighting[2]),
+        rect=?cast.map(|c| c.receiver[4]), render=?input.render, output=?frame.surface.size,
+        jitter=?input.jitter, reverse=input.inverted, color=frame.surface.format.0, depth,
+        "E-Moto road shadow");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,8 +180,8 @@ mod tests {
         assert_eq!(key(up, f32::NAN)[3], 0.);
         assert_eq!(key(up, 0.45)[3], 0.45);
         assert_eq!(key(up, 2.)[3], 1.);
-        let low = key(Some([0.98,0.,0.20]), 1.);
-        assert!(low[3] > 0. && low[3] < 0.5);
+        // Defer fading until the measured road angle is available.
+        assert_eq!(key(Some([0.98,0.,0.20]), 1.)[3], 1.);
     }
 
     #[test]
@@ -207,6 +253,30 @@ mod tests {
             let forward_cast = project(&parts,&transforms,[radius;2],&forward,lights).unwrap();
             assert_eq!(forward_cast.receiver[..4],cast.receiver[..4]);
             assert_eq!(forward_cast.parts[0],cast.parts[0]);
+            // Near the measured 17:00 incidence, direct light should be
+            // preserved and the cast length bounded along its azimuth.
+            lights[1] = key(Some([-0.917,0.323,0.23256]),0.85);
+            let low = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
+            assert!((low.lighting[1][3]-0.85).abs() < 0.001);
+            assert_eq!(low.receiver[6][2], CAST_GAP);
+            let [cx,cy,..] = low.lighting[2];
+            assert!((cx.hypot(cy)/0.75-MAX_REACH).abs() < 1e-5);
+            assert!((cx*0.323+cy*0.917).abs() < 1e-5);
+            // The receiving surface slopes across the bike by 5%.
+            // Following the ray back from that surface recovers the
+            // exact footprint of a caster one metre above the axle line.
+            let across = cx/0.75;
+            let bank_x = across/(1.+0.05*across);
+            let bank_z = 0.05*bank_x;
+            assert!(bank_z > 0.060 && bank_z < CAST_GAP);
+            let sample = (bank_x + cx*(bank_z/0.75-1.))*low.lighting[2][2]+0.5;
+            let caster = 0.5*(low.parts[0][3][0]+low.parts[0][1][0])+0.5;
+            assert!((sample-caster).abs() < 1e-5);
+            lights[1] = key(Some([0.,0.975,0.225]),1.);
+            let grazing = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
+            assert!((0.1..0.5).contains(&grazing.lighting[1][3]));
+            lights[1] = key(Some([0.,0.99,0.15]),1.);
+            assert!(project(&parts,&transforms,[radius;2],&view,lights).is_none());
         }
     }
 }

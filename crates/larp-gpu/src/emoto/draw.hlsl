@@ -445,12 +445,18 @@ bool roadAxis(int2 t, int2 axis, float3 p, out float3 delta) {
 // Darken the actual receiver gently in shade and more in bright areas.
 // One local display read, only for an accepted patch. A copy-only target
 // retains the neutral exposure and never reads the null color descriptor.
-float roadExposure(float2 screen) {
-    [branch] if (meter.z == 0.0) return 1.0;
+float2 roadExposure(float2 screen) {
+    [branch] if (meter.z == 0.0) return float2(1.0,0.0);
     float3 road = sceneColor.Load(int3(int2(screen), 0)).rgb;
     float gray = dot(road, float3(.23,.67,.10));
     float bright = eyeAndWhite.w > 0.0 ? smoothstep(.11,.44,gray) : smoothstep(.035,.42,gray);
-    return lerp(.63,1.06,bright);
+    // Ambient remains in shade. Use a separate, higher threshold for
+    // direct sun to avoid layering a second cast over the rider's.
+    // In SDR, scale by the share of the pixel above the shade floor.
+    // The .68 divisor exceeds peak opacity so darker detail stays darker.
+    float direct = eyeAndWhite.w > 0.0 ? smoothstep(.17,.43,gray)
+                                      : saturate((gray-.22) / max(.68*gray,.001));
+    return float2(lerp(.63,1.06,bright),direct);
 }
 
 // Short-range ambient occlusion, in metres on the grade-corrected plane.
@@ -495,8 +501,11 @@ float tireAt(float2 p, float4 foot) {
 // Estimate the local caster height, then soften the silhouette. The side
 // stand and tire stay crisp while the bars cast a wider penumbra. Sample
 // explicitly at LOD zero because nearby non-road fragments exit early.
-float directionalCoverage(float2 p) {
-    float2 uv = (p - shadowRect.xy) * shadowRect.zw + .5;
+float directionalCoverage(float3 p) {
+    // The map is on the grade plane, but the measured receiver can be
+    // on a bank. Follow the light ray from the actual surface back to
+    // the map. Its centre is the projected offset at 0.75 m height.
+    float2 uv = (p.xy + shadowRect.xy * (p.z / .75 - 1.0)) * shadowRect.zw + .5;
     float2 edge = min(uv,1.0-uv);
     if (any(edge <= 0.0)) return 0.0;
     float texel = 1.0 / 256.0;
@@ -506,7 +515,7 @@ float directionalCoverage(float2 p) {
                  + bikeMask.SampleLevel(maskFilter, uv+b, 0) + bikeMask.SampleLevel(maskFilter, uv-b, 0)) * .25;
     float height = saturate(core.y / max(.025,core.x));
     // Use a small outer footprint even just outside the hard silhouette.
-    float2 r = max(.75 * texel, shadowRect.zw * (.010 + .026 * height));
+    float2 r = max(.75 * texel, shadowRect.zw * (.007 + .017 * height));
     float2 x = float2(r.x,.27*r.y), y = float2(-.27*r.x,r.y);
     float halo = (bikeMask.SampleLevel(maskFilter,uv+x,0).x + bikeMask.SampleLevel(maskFilter,uv-x,0).x
                 + bikeMask.SampleLevel(maskFilter,uv+y,0).x + bikeMask.SampleLevel(maskFilter,uv-y,0).x) * .25;
@@ -536,18 +545,21 @@ float tireContact(float2 screen) {
     ellipse = p.xy * normalY.zw;
     float feather = saturate(1.0 - dot(ellipse, ellipse));
     if ((!directional && feather <= 0.0) || abs(p.z) >= normalZ.z) return 0.0;
-    float gap = 1.0 - smoothstep(.014, normalZ.z, abs(p.z));
-    float exposure = roadExposure(screen);
-    float density = normalZ.x * gap * exposure;
+    float gap = 1.0 - smoothstep(.024, min(.060,normalZ.z), abs(p.z));
+    float2 exposure = roadExposure(screen);
+    float density = normalZ.x * gap * exposure.x;
     [branch] if (directional) {
         float body = density * underbodyContact(p.xy,feather);
         float tire = max(tireAt(p.xy,frontFoot),tireAt(p.xy,rearFoot));
-        float ambient = max(body,tire * gap * exposure * (eyeAndWhite.w > 0.0 ? .115 : .390));
-        // Suppress direct shadow on pavement already darkened by the
-        // world or a nearby vehicle. Keep the original ambient contact.
-        float opacity = sun.w * smoothstep(.65,1.00,exposure) * (eyeAndWhite.w > 0.0 ? .096 : .315);
+        float ambient = max(body,tire * gap * exposure.x * (eyeAndWhite.w > 0.0 ? .125 : .425));
+        // A 5% crossfall is already 10 cm off the tire plane two metres
+        // out. Widen only the direct receiver away from the known
+        // supports. Keep contact small and preserve the depth checks.
+        float bank = min(.080,.058 * abs(p.x) + .025 * max(abs(p.y)-.65,0.0));
+        float receiver = 1.0 - smoothstep(.040+bank, min(normalZ.z,.080+bank), abs(p.z));
+        float opacity = sun.w * exposure.y * receiver * (eyeAndWhite.w > 0.0 ? .150 : .520);
         if (opacity <= .001) return ambient;
-        return max(ambient,opacity * gap * directionalCoverage(p.xy));
+        return max(ambient,opacity * directionalCoverage(p));
     }
     if (normalZ.w < -1.5) {
         return density * underbodyContact(p.xy, feather);

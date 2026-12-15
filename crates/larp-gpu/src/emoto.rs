@@ -140,16 +140,19 @@ pub struct SampleV5 {
 }
 const _: () = assert!(size_of::<SampleV5>() == 140);
 
-// ViceHook supplies local story time but no renderer sun vector. Use a
-// low-latitude equinox arc (+X east, +Y north, +Z up). Missing time, indoor
-// poses and heavy rain leave only the existing local contact shading.
+// ViceHook supplies story time, not a renderer light vector. Fit a smooth
+// arc to the rider's native shadow in fixed-camera street captures from
+// 10:00 to 17:00. Sunrise and sunset are extrapolations. Coordinates are
+// +X east, +Y north, +Z up. Bad readings keep only local contact shading.
 fn daylight(seconds: f32, direct: f32) -> Option<([f32; 3], f32)> {
     if !(0.0..86400.).contains(&seconds) || !(0.0..=1.0).contains(&direct) || direct == 0. {
         return None;
     }
-    let hour_angle = (seconds - 43200.) * (std::f32::consts::TAU / 86400.);
+    const SOLAR_NOON: f32 = 13. * 3600. + 20. * 60.;
+    let hour_angle = ((seconds - SOLAR_NOON) * (17.5 / 3600.)).to_radians();
+    if hour_angle.abs() >= std::f32::consts::FRAC_PI_2 { return None; }
     let (sin, cos) = hour_angle.sin_cos();
-    let dir = [-sin, -0.43837115 * cos, 0.89879405 * cos]; // 26 degrees
+    let dir = [-sin, -0.309017 * cos, 0.95105654 * cos]; // 18 degree tilt
     (dir[2] > 0.09).then_some((dir, direct))
 }
 

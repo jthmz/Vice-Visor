@@ -678,8 +678,8 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
     // Camera rows are right, up, back, eye in tire contact coordinates.
     // Use the same tolerance for the projected volume and the shader fade.
     // A few centimetres of suspension travel should not erase the shadow.
-    const MAX_GAP: f32 = 0.060;
-    let gap = f64::from(MAX_GAP);
+    let max_gap = if bounds.is_some() { shadow::CAST_GAP } else { 0.060 };
+    let gap = f64::from(max_gap);
     // Project eight corners, keeping the raster area small at low angles.
     let extent = if let Some((span, grade)) = body {
         [0.355, 0.73*f64::from(span), gap + f64::from(grade.abs()*span)]
@@ -700,7 +700,11 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
             offset = [across - camera[3][0], along - camera[3][1], height - camera[3][2]];
         }
         let component = |i: usize| dot(offset, std::array::from_fn(|j| camera[i][j]));
-        *projected = [component(0)*view.to_clip[0][0], component(1)*view.to_clip[1][1], -component(2)];
+        // Match the inverse used for depth reconstruction, including
+        // the principal point if the camera is off-centre.
+        let point = [component(0),component(1),component(2),1.];
+        let clip = |j: usize| (0..4).map(|i| point[i]*view.to_clip[i][j]).sum::<f64>();
+        *projected = [clip(0),clip(1),clip(3)];
     }
     let rect = shadow::clip(&corners, bounds.is_some())?;
 
@@ -724,9 +728,9 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
     c[5] = [2./(mesh[8][2]+1.), -2./(mesh[8][3]+1.), 1./extent[0] as f32, 1./extent[1] as f32];
     // Attenuate more gently in PQ code space than for an SDR surface.
     c[6] = if let Some((_, grade)) = body {
-        [if mesh[7][3] > 0. { 0.060 } else { 0.185 }, grade, MAX_GAP, -2.]
+        [if mesh[7][3] > 0. { 0.067 } else { 0.210 }, grade, max_gap, -2.]
     } else {
-        [if mesh[7][3] > 0. { 0.115 } else { 0.390 }, 0., MAX_GAP, -1.]
+        [if mesh[7][3] > 0. { 0.125 } else { 0.425 }, 0., max_gap, -1.]
     };
     c.iter().flatten().all(|v| v.is_finite()).then_some(c)
 }
@@ -821,6 +825,9 @@ impl Flight {
         let cast = if grounded {
             shadow::project(parts, &pose.transforms, radii, &frame.inputs.view, lighting)
         } else { None };
+        if *super::RIDE_PROBE {
+            shadow::report(frame, grounded, radii, lighting, cast.as_ref(), depth_format.0);
+        }
         let (sample, unbind) = if meter.is_some() {
             crate::barriers::bracket(scene, crate::barriers::ACCESS_SHADER_RESOURCE)
         } else { (Vec::new(), Vec::new()) };
@@ -1201,6 +1208,14 @@ mod tests {
         mesh[9] = [0.25,-0.125,1.,0.];
         let c = contact_patch(&m, 0.3213, &view, &mesh).unwrap();
         assert_eq!(c[6][3], -1.);
+        let mut offset = view;
+        offset.to_clip[2][0] = -0.125;
+        offset.from_clip[3][0] = -0.125;
+        let shifted = contact_patch(&m, 0.3213, &offset, &mesh).unwrap();
+        for i in [0,2] {
+            assert!((shifted[4][i]-c[4][i]-0.125).abs() < 1e-6);
+        }
+        assert!((0.125*shifted[0][0]+shifted[3][0]).abs() < 1e-6);
         let mut other = m;
         other[13] -= 1.25;
         other[14] -= 0.10;

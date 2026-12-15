@@ -524,20 +524,32 @@ fn ride_pair_exercises_park_mount_lean_turn_reverse_and_restore() {
 
 #[test]
 fn daylight_tracks_story_time_and_disables_on_bad_or_missing_input() {
-    for second in [-1., 0., 21600., 64800., 86399., 86400., f32::NAN, f32::INFINITY] {
+    for second in [-1., 0., 21600., 28800., 68400., 86399., 86400., f32::NAN, f32::INFINITY] {
         assert!(daylight(second, 1.).is_none());
     }
     for bad in [0., -1., 1.1, f32::NAN] {
         assert!(daylight(43200., bad).is_none());
     }
-    let (east, strength) = daylight(32400., 0.4).unwrap();
-    let (west, _) = daylight(54000., 1.).unwrap();
+    let (east, strength) = daylight(36000., 0.4).unwrap();
+    let (west, _) = daylight(60000., 1.).unwrap();
     assert_eq!(strength, 0.4);
     assert!(east[0] > 0. && west[0] < 0. && (east[2] - west[2]).abs() < 0.0001);
-    let (noon, _) = daylight(43200., 1.).unwrap();
+    let (noon, _) = daylight(48000., 1.).unwrap();
     assert!(noon[0].abs() < 0.0001 && noon[1] < 0. && noon[2] > east[2]);
     for v in [east, west, noon] {
         assert!((v.iter().map(|x| x*x).sum::<f32>() - 1.).abs() < 0.0001);
+    }
+    // Native rider silhouettes on the same shoulder. Match the direction
+    // and elevation within the uncertainty of the rider pose and bank.
+    for (hour, observed) in [
+        (10., [0.85, -0.14, 0.51]), (12., [0.42, -0.31, 0.85]),
+        (13., [0.15, -0.32, 0.94]), (14., [-0.28, -0.26, 0.93]),
+        (16., [-0.74, -0.22, 0.64]), (17., [-0.89, -0.14, 0.43]),
+    ] {
+        let (dir, _) = daylight(hour * 3600., 1.).unwrap();
+        for (actual, reference) in dir.into_iter().zip(observed) {
+            assert!((actual - reference).abs() < 0.10, "{hour}h {dir:?}");
+        }
     }
 }
 
