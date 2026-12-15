@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 mod meters;
 #[cfg(windows)]
+mod trial;
+#[cfg(windows)]
 pub(super) use meters::start_test_meters;
 
 const MAX_CHANNELS: usize = (GROUP_OUTPUT - GROUP_BUFFERS) / size_of::<usize>();
@@ -41,12 +43,14 @@ pub(super) unsafe fn output(base: usize, group: usize) {
     use larp_gpu::emoto;
     use std::ptr::read_volatile;
 
-    let quiet = emoto::solo_active();
+    let solo = emoto::solo_active();
+    let trial = trial::requested();
+    let quiet = solo && !trial;
     let measure = meters::enabled();
     if !measure && !quiet && emoto::solo_available() && !CHANGING.load(Ordering::Relaxed) { return; }
     if base == 0 || group == 0 { return; }
-    // SAFETY: same verified group layout as the pad mix. Only the explicit
-    // lab meter observes intermediate levels. Never silence those groups.
+    // SAFETY: same verified group layout as the pad mix. Intermediate
+    // frames are read-only outside the separate one-shot A/B experiment.
     unsafe {
         let output = read_volatile((group + GROUP_OUTPUT) as *const usize) != 0;
         if !output && !measure { return; }
@@ -62,17 +66,23 @@ pub(super) unsafe fn output(base: usize, group: usize) {
             let sends = read_volatile((group + super::GROUP_SENDS) as *const u32);
             let buffers = (group + GROUP_BUFFERS) as *const *const [f32; FRAME];
             // Use the same live channel buffers as the haptic level meter.
-            // Only accumulate level, no clips, device capture or mixer edits.
+            // Observe before any optional A/B attenuation.
             let mut peak = 0.0f32;
             for c in 0..channels.min(8) {
                 let channel = *buffers.add(c);
                 if channel.is_null() || !channel.is_aligned() { continue; }
-                peak = peak.max(meters::energy(&*channel));
+                peak = peak.max(meters::channel(i, channels, sends, output, c, &*channel));
             }
             meters::record(i, peak, channels, sends, output);
+            if trial {
+                trial::compare(i, channels, sends, output, peak, solo, buffers);
+            }
         }
         if !output { return; }
         if !emoto::solo_available() { emoto::register_solo_output(); }
+        // A failed, unarmed or completed experiment must leave all
+        // final outputs alone. Never fall back to silencing the game.
+        if trial { return; }
         let was = QUIET[i].load(Ordering::Relaxed);
         if !quiet && !was { return; }
         let buffers = (group + GROUP_BUFFERS) as *const *mut [f32; FRAME];
