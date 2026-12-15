@@ -106,6 +106,20 @@ The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them i
 
 **Roadside stops** · When the game has no pedestrian path to a marker within 90 meters, Vice Visor looks for a dry, level patch off the road near your elevation. It checks the center and four edges of that patch and requires two matching readings before moving you. For a long trip, try shorter hops along an open street.
 
+### Jump when I close the map
+
+1. Stand still outside in offline free roam. Choose **World → Teleport → Jump on next marker**. Confirm, then close Vice Visor.
+2. Open the game map. Put a **new** destination on a nearby street and close the map. Stay still for a moment. An unchanged marker does nothing.
+3. The one-use option expires after two minutes or one attempt. **Every new marker** stays on for later map visits until you choose **Stop auto jump**, leave the session, change character, start a bike trial or lose focus. A rejected landing will not automatically retry.
+
+If you see **Map tracking unavailable**, use **Map waypoint** manually after closing the map. The automatic options need the matching Windows runner with map input support. They start off and are never saved. End automatic travel before starting a mission or opening the wardrobe.
+
+### Visit several objectives in order
+
+The game build exposes your own marker. It does not provide a verified list of story objectives. In free roam, place your marker beside a point of interest, close the map and choose **Queue map stop**. Repeat in the order you want to visit, up to eight stops. Keep automatic travel off while planning.
+
+**Next stop** visits the first remaining marker. If you arrive or are already there, the next one moves to the front. A failed landing leaves the queue intact. Walk closer or choose **Clear stops** to start over. Your separate saved pin and Return point are unaffected by clearing the queue. Loading a save or changing characters clears the route.
+
 The plugin checks the gameplay camera, visibility, movement, water, slope, collision, interiors and occupied space. Those checks cannot identify every mission or guarantee a clear landing. If arrival is unconfirmed, check your position before trying again.
 
 ## Vehicle customization, weather and player controls
