@@ -287,9 +287,16 @@ private:
             if (center < -1.36f || !query(0, mid, nm) ||
                 std::abs(mid - center) > .035f || detail::dot(nm,nf) < .98f ||
                 detail::dot(nm,nr) < .98f) return false;
-            // Beyond one metre, accept only a nearly flat, continuous patch.
-            if (center < -1.05f && (std::abs(slope) > .05f ||
-                std::abs(mid - center) > .02f || nm.z < .99f)) return false;
+            // A smooth shoulder can drop more than 5% along the wheelbase.
+            // For a deep spawn also check its midpoint tangent against the
+            // axle-to-axle grade. A flat step must not look like a slope.
+            if (center < -1.05f) {
+                const Vector3 forward{s.forward[0], s.forward[1], s.forward[2]};
+                const float mid_grade = -detail::dot(nm, forward) / detail::dot(nm, up);
+                if (std::abs(slope) > .10f || std::abs(mid - center) > .02f ||
+                    nm.z < .99f || nf.z < .99f || nr.z < .99f ||
+                    std::abs(mid_grade - slope) > .035f) return false;
+            }
         } else if (center < -.62f) return false;
         // A curb can give two flat normals at different heights. Reject
         // steps that disagree with both local surface tangents.

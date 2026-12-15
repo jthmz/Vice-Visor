@@ -39,7 +39,7 @@ struct World {
     bool paired = false, miss_front = false;
     bool center_probe = false, unloaded = false, flooded = false;
     int patch_interior = 0;
-    float step_front = 0.f;
+    float step_front = 0.f, grade = 0.f;
     Vector3 normal{0, 0, 1};
     uint32_t ms = 100;
     float frame = .02f, speed = 10.f, fov = 65.f;
@@ -97,7 +97,8 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
     CHECK(height && normal && (height % 16) == 0 && (normal % 16) == 0);
     ++world.ground_queries;
     if (world.miss_front && p.y > world.bike.y) return 0;
-    *reinterpret_cast<float*>(height) = world.ground + (p.y > world.bike.y ? world.step_front : 0.f);
+    *reinterpret_cast<float*>(height) = world.ground + world.grade * (p.y - world.bike.y)
+        + (p.y > world.bike.y ? world.step_front : 0.f);
     auto* n = reinterpret_cast<float*>(normal);
     n[0] = world.normal.x;
     n[1] = world.normal.y;
@@ -936,6 +937,25 @@ void parked_spawn_support() {
     for (int n = 0; n < 4; ++n) read(verge);
     CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
     CHECK(verge.apply(stock, player) == 1);
+
+    // Measured on the roadside. Drops of 1.324, 1.279 and 1.233 m.
+    for (unsigned bike : {1u, 2u}) {
+        emoto::Session shoulder;
+        start(shoulder, bike);
+        world.ground = 5.f - 1.2785f;
+        world.grade = -.091f / 1.26f;
+        world.normal = {.069f, .07186f, .995f};
+        read(shoulder);
+        read(shoulder);
+        CHECK(!lab.road.grounded);
+        read(shoulder);
+        CHECK(lab.road.grounded && close_to(lab.road.slope, world.grade));
+        CHECK(close_to(lab.sample.pose.bike[2], world.ground + (bike == 2 ? .44f : .36f)));
+        world.normal = {0, 0, 1};
+        for (int n = 0; n < 4; ++n) read(shoulder);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        CHECK(shoulder.apply(stock, player) == 1);
+    }
 
     for (int fault = 0; fault < 13; ++fault) {
         emoto::Session session;
