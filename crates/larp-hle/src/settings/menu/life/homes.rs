@@ -1,11 +1,11 @@
 //! Real estate is tied to the place the character can physically enter.
 //! We never unlock doors, warp through walls or persist an interior handle.
+use super::walk::Stage;
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-const SCAN: &str = "No interior signal yet. Wait inside or check the preview plugin.";
-const WALK: &str = "Walk through the door first. Close F10, go inside, then reopen Homes.";
-const TOUR_LIMIT: Duration = Duration::from_secs(5 * 60);
+const SCAN: &str = "Waiting for an indoor or outdoor reading from the story plugin.";
+const WALK: &str = "Step back inside through the tested door before you confirm.";
 
 pub(super) fn doorway_ok(door: Point, room: Point) -> bool {
     range(door, room) <= 25. && (door[2] - room[2]).abs() <= 6.
@@ -20,12 +20,6 @@ fn inside(loc: Location) -> Result<Point, &'static str> {
     }
 }
 
-pub(super) struct Tour {
-    slot: usize,
-    door: Point,
-    began: Instant,
-}
-
 pub(super) fn money(n: u32) -> String {
     match n {
         0..=999 => n.to_string(),
@@ -38,11 +32,13 @@ impl Resident {
     pub(super) fn home_hint(&self, loc: Location) -> String {
         let i = self.current;
         let Some(room) = self.homes[i] else {
-            return "Find a room you can enter again. Walk inside, open Homes and choose a price tier.".into();
+            return "Find a room you can walk into. Pick a price tier and check the door both ways for free. Locked doors stay locked.".into();
         };
         let name = HOMES[i].0;
         let Some(door) = self.doors[i] else {
-            return format!("{name} uses an old map pin. Walk into your new room and select Move to a new home for free.");
+            return format!(
+                "{name} uses an old map pin. Walk into your new room and select Move to a new home for free."
+            );
         };
         let tip = match loc {
             None => "Waiting for your location. Your home and kitchen are saved.",
@@ -158,18 +154,37 @@ impl Resident {
 }
 
 impl Life {
+    // The last row can be Cancel tour for another price tier, even if
+    // the player already owns a different home with a Move row.
+    fn cancel_row(&self, at: usize) -> bool {
+        let p = self.player();
+        self.tour.is_some() && at == HOMES.len() + usize::from(p.homes[p.current].is_some())
+    }
+
+    pub(super) fn listing_slot(&self, at: usize) -> usize {
+        if at < HOMES.len() {
+            return at;
+        }
+        if self.cancel_row(at)
+            && let Some(t) = &self.tour
+        {
+            return t.slot;
+        }
+        self.player().current
+    }
+
     pub(super) fn sign(&self, at: usize, loc: Location) -> (&'static str, String) {
         let p = self.player();
-        let i = if at < 3 { at } else { p.current };
+        let i = self.listing_slot(at);
         let owned = p.homes[i].is_some();
         let price = HOMES[i].1;
-        let stage = match loc {
+        let stage = match (loc, self.tour_for(i)) {
             _ if self.pending.is_some() => "review",
             _ if at < 3 && owned => "owned",
-            Some((_, 1, Some(true))) => "inside",
-            Some((_, 1, Some(false))) if self.tour_for(i).is_some() => "marked",
-            Some((_, 1, Some(false))) => "outside",
-            Some((_, 2 | 3, _)) => "driving",
+            (_, Some(t)) => t.stage.label(),
+            (Some((_, 1, Some(true))), _) => "inside",
+            (Some((_, 1, Some(false))), _) => "outside",
+            (Some((_, 2 | 3, _)), _) => "driving",
             _ => "waiting",
         };
         let label = if at < 3 && owned {
@@ -179,7 +194,7 @@ impl Life {
                 "Owned"
             }
             .to_owned()
-        } else if at >= 3 && !(owned && at == 3) {
+        } else if self.cancel_row(at) {
             "Cancel for free".into()
         } else if owned {
             "Moving is free".into()
@@ -192,9 +207,13 @@ impl Life {
     }
 
     fn tour_for(&self, slot: usize) -> Option<&Tour> {
-        self.tour
-            .as_ref()
-            .filter(|t| t.slot == slot && t.began.elapsed() < TOUR_LIMIT)
+        self.tour.as_ref().filter(|t| t.slot == slot)
+    }
+
+    pub(super) fn checked_door(&self, slot: usize, pos: Point) -> Result<Point, &'static str> {
+        self.tour_for(slot)
+            .ok_or("Start a walk from Homes before you buy.")?
+            .address(Instant::now(), pos)
     }
 
     pub(super) fn review(&mut self, slot: usize, loc: Location) -> Result<(), &'static str> {
@@ -202,37 +221,32 @@ impl Life {
             return Err(SAFE);
         }
         let pos = standing(loc)?;
-        let resident = self.player();
-        let moving = resident.homes[slot].is_some();
-        if !moving && resident.cash < HOMES[slot].1 {
-            return Err("Try another shift to cover the balance.");
-        }
-        let tour = self.tour_for(slot);
-        match loc.unwrap().2 {
-            None => Err(SCAN),
-            Some(false) if tour.is_some() => Err(WALK),
-            Some(false) => {
-                self.tour = Some(Tour {
-                    slot,
-                    door: pos,
-                    began: Instant::now(),
-                });
-                Ok(())
-            }
-            Some(true) => {
-                // Starting indoors works too, e.g. loading a save in a flat.
-                let door = tour.map_or(pos, |t| t.door);
-                if !doorway_ok(door, pos) {
-                    return Err("Too far from the marked door. Cancel this tour or go back.");
+        let indoor = loc.unwrap().2.ok_or(SCAN)?;
+        match self.tour_for(slot).map(|t| t.stage) {
+            Some(Stage::Walked) => {
+                // Looking for a door is free, including on the first day.
+                let resident = self.player();
+                if resident.homes[slot].is_none() && resident.cash < HOMES[slot].1 {
+                    return Err("Save up before buying. The walk cost you nothing.");
                 }
+                let pos = inside(loc)?;
+                let door = self.checked_door(slot, pos)?;
                 self.pending = Some(Action::Deed(slot, door, pos));
-                Ok(())
             }
+            None | Some(Stage::Retry(_)) => {
+                self.tour = Some(Tour::start(slot, pos, indoor, Instant::now()));
+            }
+            // Return to the walk without resetting its progress or timer.
+            Some(_) => {}
         }
+        Ok(())
     }
 
     pub(super) fn status(&self, at: usize, loc: Location) -> &'static str {
         let p = self.player();
+        if self.cancel_row(at) {
+            return "Select to end this tour. Your saved homes stay in place.";
+        }
         if at < HOMES.len() && p.homes[at].is_some() {
             if loc.is_none() {
                 return CONNECT;
@@ -245,23 +259,20 @@ impl Life {
                 "Home base   /   Follow the compass or choose Move to a new home."
             };
         }
+        let i = if at < HOMES.len() { at } else { p.current };
+        if let Some(tour) = self.tour_for(i) {
+            if tour.stage == Stage::Walked && p.homes[i].is_none() && p.cash < HOMES[i].1 {
+                return "Door checked. Save up, then take the walk again when ready.";
+            }
+            return tour.stage.tip();
+        }
         match loc {
             None => CONNECT,
             Some((_, 1, None)) => SCAN,
             Some((_, 1, Some(true))) => {
-                "Inside   /   Choose a home, review the price and confirm here on foot."
+                "Inside   /   Check the exit and walk back in before you pay."
             }
-            Some((_, 1, Some(false)))
-                if self
-                    .tour
-                    .as_ref()
-                    .is_some_and(|t| self.tour_for(t.slot).is_some()) =>
-            {
-                WALK
-            }
-            Some((_, 1, Some(false))) => {
-                "Outside   /   Pick a listing here or walk inside a home first."
-            }
+            Some((_, 1, Some(false))) => "Outside   /   Pick a price tier to start a free walk.",
             _ => FOOT,
         }
     }
@@ -269,55 +280,67 @@ impl Life {
     fn listing(&self, i: usize, loc: Location, relocate: bool) -> Line {
         let p = self.player();
         let (place, price) = HOMES[i];
-        let touring = self.tour_for(i).is_some();
         let label = if relocate {
             "Move to a new home"
         } else {
             place
         };
-        let ready = inside(loc).is_ok();
-        let tag = if !relocate && price > p.cash {
-            "locked"
-        } else if ready {
-            "review"
-        } else if touring {
-            "enter"
-        } else {
-            "tour"
-        };
-        let value = if relocate {
-            format!("{place} / free")
-        } else {
-            let action = if price > p.cash {
-                "save up"
-            } else if ready {
-                "buy here"
-            } else if touring {
-                "door marked"
-            } else {
-                "walk in"
-            };
-            format!("${} / {action}", money(price))
-        };
+        let stage = self.tour_for(i).map(|t| t.stage);
         if !relocate && price > p.cash {
+            let (action, tag, hint) = match stage {
+                Some(Stage::Walked) => ("save up", "locked", "Your wallet is unchanged."),
+                Some(Stage::Retry(_)) => ("try again", "retry", "Select to restart the free walk."),
+                Some(_) => ("walking", "resume", "Select to continue the free walk."),
+                None => (
+                    "tour free",
+                    "walk",
+                    "Select to try the door both ways for free.",
+                ),
+            };
             return Line(
                 label,
-                value,
+                format!("${} / {action}", money(price)),
                 tag,
-                p.savings_hint(price - p.cash),
+                format!("{hint} {}", p.savings_hint(price - p.cash)),
                 Pick::View(i),
             );
         }
-        let hint = if relocate && touring && !ready {
-            "The front door is marked. Close F10, walk inside, then return to this row to move your home for free."
-        } else if relocate {
-            "Transfer your base to another accessible interior for free. This replaces its address and keeps your kitchen upgrade."
-        } else if ready {
-            "You're indoors. Choose a room you can return to. After you confirm, walk back inside for meals, rest and visitors."
-        } else if touring {
-            "Door marked for five minutes. Close F10, walk inside, then reopen Homes and select this listing to finish the purchase."
+        let (action, tag, hint) = match stage {
+            Some(Stage::Retry(_)) => (
+                "try again",
+                "retry",
+                "Select to try a door again on foot. Your old home and balance stay yours until you confirm a new address.",
+            ),
+            Some(Stage::Walked) => (
+                "door checked",
+                "review",
+                "Review the price from inside. Your last confirmation saves this entrance and room. No money changes hands yet.",
+            ),
+            Some(_) => (
+                "walking",
+                "resume",
+                "Select to continue the five-minute walk. Take a few steps past the doorway in each direction. Reopen Homes when the door is checked.",
+            ),
+            None if relocate => (
+                "test door",
+                "move",
+                "Move for free. Test another door on foot first. Keep your kitchen and wallet. Only confirmation replaces the old address.",
+            ),
+            None if matches!(loc, Some((_, 1, Some(true)))) => (
+                "test exit",
+                "walk",
+                "Select to close the menu. Walk outside and back inside through the same door. Reopen Homes to review. You have five minutes.",
+            ),
+            None => (
+                "find a door",
+                "walk",
+                "Select to close the menu. Find an open home on foot. Walk inside, outside and inside again, then reopen Homes. You have five minutes.",
+            ),
+        };
+        let value = if relocate {
+            format!("Free / {action}")
         } else {
-            "Stand by an open front door and select to mark it. Walk inside before buying. Life cannot open locked buildings."
+            format!("${} / {action}", money(price))
         };
         Line(label, value, tag, hint.into(), Pick::View(i))
     }
@@ -344,7 +367,13 @@ impl Life {
             } else {
                 "move in"
             };
-            rows.push(Line(place, p.directions(i, loc), tag, hint, Pick::Do(Action::Home(i))));
+            rows.push(Line(
+                place,
+                p.directions(i, loc),
+                tag,
+                hint,
+                Pick::Do(Action::Home(i)),
+            ));
         }
         if p.homes[p.current].is_some() {
             rows.push(self.listing(p.current, loc, true))

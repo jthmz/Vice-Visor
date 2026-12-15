@@ -1,6 +1,6 @@
 //! Local, opt-in model discovery and ownership for both Feature 18 backends.
 mod caller;
-mod digest;
+pub(super) mod digest;
 mod direct;
 
 use super::{Host, Map, OnceLock, succeeded};
@@ -861,9 +861,19 @@ mod tests {
         }
     }
 
+    // TEMP often contains an 8.3 alias on Windows. These two fixtures
+    // exercise ordinary, non-aliased paths. Production model discovery
+    // must still reject redirects and compare the caller's literal path.
+    fn fixture_root(label: &str) -> PathBuf {
+        std::env::temp_dir()
+            .canonicalize()
+            .expect("resolve the temporary folder for test fixtures")
+            .join(format!("larp-nr-{label}-{}", std::process::id()))
+    }
+
     #[test]
     fn missing_or_tampered_compatibility_gives_f10_guidance() {
-        let root = std::env::temp_dir().join(format!("larp-nr-compat-{}", std::process::id()));
+        let root = fixture_root("compat");
         let compat = root.join("dlss-nr-compat");
         std::fs::create_dir_all(&compat).unwrap();
         assert!(matches!(compatibility(&root), Err(MISSING)));
@@ -916,7 +926,7 @@ mod tests {
 
     #[test]
     fn ordinary_local_model_is_pinned_and_still_requires_a_signature() {
-        let root = std::env::temp_dir().join(format!("larp-nr-path-{}", std::process::id()));
+        let root = fixture_root("path");
         std::fs::create_dir(&root).unwrap();
         let path = root.join(RUNTIME);
         std::fs::write(&path, b"unsigned model").unwrap();

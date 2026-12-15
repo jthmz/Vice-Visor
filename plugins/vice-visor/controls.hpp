@@ -3,6 +3,8 @@
 #include "street.hpp"
 #include "nitrous.hpp"
 #include "burst.hpp"
+#include "scooter.hpp"
+#include "bike_cvt.hpp"
 
 // Include after ViceHook 0.9.0 main.h and natives.h. Call on the script fiber.
 // Part catalog and example parameters from 0x000NULL/vicehook v0.9.0,
@@ -12,12 +14,18 @@ namespace visor {
 // Keep these one-based choices in sync with garage.rs. Zero leaves a slot
 // alone. Saved files never supply raw part IDs to ViceHook.
 struct Controls {
+    // ViceHook v0.9.0 menu/spawnlist.h. Boomazoom uses the throttle tune,
+    // never the shop bottle, a car body kit or the dirt-bike tire swap.
+    static constexpr uint64_t mobility_scooter = 0x3CBD42C50F146E14ull;
     // Bits 23 and 26-27 are independent of acceleration and lights.
     // Field 4 remains retired.
     static constexpr uint32_t body_kit = 1u << 27;
     static constexpr uint32_t options = body_kit | StreetTires::flag | Nitrous::flag;
     static constexpr uint32_t ops[] = {12, 15, 16, 17, 18, 13, 14, 19};
     static constexpr uint32_t sizes[] = {9, 6, 4, 8, 14, 7, 2, 9};
+    // Op 13 has one extra LIVE choice. Bit 23 of the packed style is
+    // nitrous, so CVT must never enter the saved acceleration nibble.
+    static constexpr uint32_t live_cvt = 7;
     enum class Tune : unsigned { Normal = 1, Sport, Quick, Smooth, Burst, Seven, Ten };
     static constexpr uint32_t parts[8][14] = {
         {0x1E999670, 0xBD7415B9, 0x05F909B9, 0x61474F9A,
@@ -33,6 +41,7 @@ struct Controls {
     };
 
     static bool valid_style(uint32_t style, uint64_t model = 0) {
+        if (model == mobility_scooter && (style & options)) return false;
         if ((style & Nitrous::flag) && !Nitrous::supports(model)) return false;
         if ((style & StreetTires::flag) && (!StreetTires::supports(model) || (style & 0xf000u)))
             return false;
@@ -83,8 +92,10 @@ struct Controls {
         const bool street = (style & StreetTires::flag) != 0;
         const bool nitrous = (style & Nitrous::flag) != 0;
         const bool paint = (style & 0xf000000fu) != 0;
-        const uint64_t model = street || kit || nitrous || (request && paint) ? PaintReport::model_key(car) : 0;
-        if ((street || nitrous || (model && expected)) && model != expected) return Fit::Partial;
+        // Verify the exact spawn even for a power-only scooter preset.
+        const bool require_model = street || nitrous || expected == mobility_scooter;
+        const uint64_t model = require_model || kit || (request && paint) ? PaintReport::model_key(car) : 0;
+        if ((require_model || (model && expected)) && model != expected) return Fit::Partial;
         // Fit the livery and body parts first. Premixes go on last so a kit
         // cannot replace them. No assumption that a stripe uses paint 2.
         bool complete = !kit || (model && fit_body(car, model));
@@ -109,10 +120,12 @@ struct Controls {
     }
 
     // Only a running override needs the script's per-frame wakeup.
-    bool active() const { return rate_ > 1.f || smooth_ || burst_mode_; }
+    bool active() const { return rate_ > 1.f || smooth_ || burst_mode_ || cvt_.armed(); }
     float power_multiplier() const { return ride_.valid() ? rate_ : 1.f; }
-    // F9 accepts Smooth in hundredths and Burst state in codes 201..210.
+    // F9 accepts Smooth in hundredths, Burst codes 201..210, and CVT
+    // state 211 or 212 with the virtual ratio in the next byte on pull.
     uint32_t power_sample() const {
+        if (cvt_.armed()) return cvt_.sample();
         if (burst_mode_) return burst_.sample();
         return smooth_ ? static_cast<uint32_t>(rate_ * 100.f + .5f)
                        : static_cast<uint32_t>(power_multiplier());
@@ -182,6 +195,18 @@ struct Controls {
         if (!count_ && !ride_.valid()) return;
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         if (ride_.valid() && ride_ != car) reset();
+        if (cvt_.armed()) {
+            // CVT belongs to this one rider, generation and exact model.
+            // It is never remembered as a parked tune or carried over.
+            if (car == player || !live_vehicle(car) || (PED::IS_PED_ON_FOOT(player) & 0xff) ||
+                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player ||
+                PaintReport::model_key(car) != cvt_.model()) {
+                forget();
+                return;
+            }
+            cvt_.step(player, car, GetTickCount64());
+            return;
+        }
         const auto power = power_for(car);
         if (power == Tune::Normal) {
             if (ride_.valid()) reset();
@@ -281,6 +306,9 @@ private:
     bool smooth_ = false;
     bool burst_mode_ = false;
     Burst burst_{};
+    bool scooter_mode_ = false;
+    ScooterBoost scooter_{};
+    BikeCvt cvt_{};
 
     // Compare the complete opaque 16-byte handle. Never key power by model.
     struct Boost { Vehicle car; Tune power; };
@@ -289,7 +317,8 @@ private:
     unsigned count_ = 0, scan_ = 0;
 
     static bool live_vehicle(Vehicle car) {
-        return car.valid() && ENTITY::DOES_ENTITY_EXIST(car) && ENTITY::IS_ENTITY_A_VEHICLE(car);
+        return car.valid() && (ENTITY::DOES_ENTITY_EXIST(car) & 0xff) &&
+               (ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff);
     }
     void select_player(Ped player) {
         if (owner_ == player) return;
@@ -331,12 +360,18 @@ private:
             look_ = 0;
         }
     }
+    void finish_burst(const char* reason) {
+        scooter_.finish(reason);
+        scooter_mode_ = false;
+        burst_.reset();
+    }
     void forget() {
+        cvt_.finish();
+        finish_burst("driver or ride changed");
         ride_ = {};
         rate_ = 1.0f;
         smooth_ = false;
         burst_mode_ = false;
-        burst_.reset();
     }
 
     static void write_rate(Ped player, Vehicle ride, float rate) {
@@ -345,6 +380,7 @@ private:
     }
 
     void reset() {
+        if (cvt_.armed()) return forget(); // Nothing persisted on this entity.
         if (!ride_.valid() || live_vehicle(ride_)) write_rate(owner_, ride_, 1.0f);
         else discard_vehicle(ride_);
         forget();
@@ -363,14 +399,24 @@ private:
             // Sample the game's mapped throttle/brake only for the current
             // driver. Never synthesize a key, change the horn or stack tunes.
             if (active() && ride_ != ride) reset();
+            const bool scooter = PaintReport::model_key(ride) == mobility_scooter;
+            const bool changed = scooter_mode_ != scooter;
+            if (changed) {
+                finish_burst("model changed");
+                scooter_mode_ = scooter;
+            }
             const float throttle = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u); // INPUT_VEH_ACCELERATE
             const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
-            const float rate = burst_.step(GetTickCount64(), throttle, brake);
+            const auto now = GetTickCount64();
+            const float rate = burst_.step(now, throttle, brake, scooter);
             // Log transitions only. A short throttle pulse can begin and end
             // between F9 samples. Never log continuous pedal input.
-            if (rate > 1.f && (!burst_mode_ || rate_ == 1.f))
+            if (scooter) {
+                if (burst_.driving()) scooter_.step(player, ride, now, rate > 1.f);
+                else scooter_.finish(burst_.end_reason());
+            } else if (rate > 1.f && (!burst_mode_ || rate_ == 1.f))
                 logLine("Vice Visor / NOS Burst / 5x engaged");
-            else if (rate == 1.f && burst_mode_ && rate_ > 1.f)
+            else if (!changed && rate == 1.f && burst_mode_ && rate_ > 1.f)
                 logLine("Vice Visor / NOS Burst / recharging");
             if (burst_mode_ && ride_ == ride && rate_ == 1.f && rate == 1.f) return;
             set_rate(player, ride, rate, false, true);
@@ -387,6 +433,8 @@ private:
     void set_rate(Ped player, Vehicle ride, float rate, bool smooth = false, bool burst = false) {
         // A command may arrive before the next per-frame validation.
         if (active() && ride_ != ride) reset();
+        cvt_.finish();
+        if (burst_mode_ && !burst) finish_burst("tune changed");
         write_rate(player, ride, rate);
         if (rate == 1.0f && !smooth && !burst) {
             forget();
@@ -395,22 +443,37 @@ private:
         ride_ = ride;
         rate_ = rate;
         smooth_ = smooth;
-        if (burst_mode_ && !burst) burst_.reset();
         burst_mode_ = burst;
     }
 
     int vehicle_action(uint32_t op, uint64_t value, Ped player) {
         if (op < 10 || op > 19) return 5;
+        const bool cvt = op == 13 && value == live_cvt;
         if (op == 10 || op == 11) {
             if (value != 0) return 5;
-        } else {
+        } else if (!cvt) {
             const int field = find_field(op);
             if (field < 0 || value >= sizes[field]) return 5;
         }
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
-        if (!car.valid() || !ENTITY::DOES_ENTITY_EXIST(car)) return 3;
-        if (!ENTITY::IS_ENTITY_A_VEHICLE(car) ||
+        if (!car.valid() || car == player || !(ENTITY::DOES_ENTITY_EXIST(car) & 0xff)) return 3;
+        if (!(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) ||
             VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) return 6;
+        if (cvt) {
+            const auto model = PaintReport::model_key(car);
+            if (!model || model == UINT64_MAX) return 42;
+            if (!BikeCvt::motorcycle(model)) return 41;
+            if (!BikeCvt::supported()) return 42;
+            if (PED::IS_PED_ON_FOOT(player) & 0xff) return 6;
+            if (cvt_.armed() && ride_ == car && cvt_.model() == model) return 1;
+            // Validate before replacing a previous tune. Capture and garage
+            // inspection report factory power while this live overlay runs.
+            if (active()) reset();
+            remove_power(car);
+            ride_ = car;
+            cvt_.enable(model);
+            return 1;
+        }
         switch (op) {
         case 10:
             VEHICLE::SET_VEHICLE_FIXED(car);

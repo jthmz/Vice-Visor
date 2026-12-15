@@ -153,11 +153,13 @@ pub(super) fn controls(c: &mut Canvas, s: Style, prompts: Prompts, dock: Dock, e
     let (w, h) = dock.size();
     let x = (w as i32 - SIZE.0 as i32) / 2;
     let y0 = h as i32 - 76;
-    let creator = dock == Dock::Creator;
+    let creator = dock != Dock::Fitting;
     let [browse_key, horizontal_key, select_key, exit_key] = match (dock, editing) {
         (Dock::Fitting, _) => ["Browse", "Keep", "Try on", "Undo"],
         (Dock::Creator, true) => ["Letter", "Cursor", "Accept", "Cancel"],
         (Dock::Creator, false) => ["Move", "Change", "Select", "Back"],
+        (Dock::Bike, false) => ["Move", "Adjust", "Select", "Back"],
+        (Dock::Bike, true) => ["", "", "Confirm", "Cancel"],
     };
     let p = s.p;
     let keyboard = prompts == Prompts::Keyboard;
@@ -170,6 +172,7 @@ pub(super) fn controls(c: &mut Canvas, s: Style, prompts: Prompts, dock: Dock, e
             horizontal_key,
         ),
     ] {
+        if label.is_empty() { continue; }
         if keyboard {
             art::cap(c, s, x + 20, y, 84, 27, p.surface_hover);
             c.text(key, x + 20, y, 84, 27, 14, 700, p.fg, CENTER);
@@ -199,6 +202,7 @@ pub(super) fn controls(c: &mut Canvas, s: Style, prompts: Prompts, dock: Dock, e
             LEFT,
         );
     }
+    let x = if dock == Dock::Bike && editing { x - 105 } else { x };
     for (y, kb, pad, label) in [
         (y0, "Enter", "A", select_key),
         (y0 + 37, "Esc", "B", exit_key),

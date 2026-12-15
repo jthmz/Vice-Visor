@@ -2,6 +2,7 @@
 //! save boundary. Names, vehicle handles and game assets never go to disk.
 use super::*;
 mod midnight;
+mod electric;
 mod specs;
 use midnight::*;
 
@@ -112,10 +113,13 @@ pub(super) const TIPS: [&str; 8] = [
     "Add a glow under the car. Some vehicles have no lighting kit.",
     "Choose a rim style for compatible wheels.",
     "Factory wheel positions are preserved.",
-    "1x is normal power. Choose a tune to see how it works. F9 measures road speed.",
+    "Pick one tune. Changing power replaces NOS Burst. F9 measures road speed.",
     "Use normal lighting or keep the headlights on.",
     "Accent paint affects the second paint surface. A stripe or decal can have its own fixed color.",
 ];
+
+pub(super) const SCOOTER_POWER: &str = "Drive + NOS";
+pub(super) const SCOOTER_HELP: &str = "Hold gas for a 55 mph target. Tap, release, then hold for 3s of NOS toward 80 mph. F9 shows actual speed.";
 
 // One-based Garage choices. Live Vehicle choices use zero-based indices.
 pub(super) fn power_help(slot: usize) -> &'static str {
@@ -125,9 +129,9 @@ pub(super) fn power_help(slot: usize) -> &'static str {
         2 => "2x asks for double engine power. Grip and gearing still limit road speed.",
         3 => "5x boosts engine power. Wheels may spin. Top speed still depends on gearing.",
         4 => "2x for launch, fading to 1x from 36 to 90 km/h. Keeps the stock gears.",
-        5 => "Tap gas, release, then hold. 5x for up to 3s. Brake to stop. Recharges in 6s.",
+        5 => "Tap gas, release, then hold within 0.4s. 5x for 3s. Recharges in 6s. No shop kit needed.",
         6 => "Experimental 7x engine power. Ease onto the gas. F9 shows actual speed.",
-        7 => "Experimental 10x power. Expect wheelspin. Your vehicle can still hit redline.",
+        7 => "Experimental 10x power replaces NOS Burst. Expect wheelspin. Gearing still limits speed.",
         _ => TIPS[5],
     }
 }
@@ -138,6 +142,10 @@ struct Build {
     style: u32,
 }
 impl Build {
+    fn scooter_nos(self) -> bool {
+        self.model.code == "mobilityscooter" && self.slot(5) == 5
+    }
+
     fn supports_street_tires(self) -> bool {
         matches!(self.model.code, "manchez" | "sanchez" | "enduro")
     }
@@ -217,6 +225,9 @@ impl Build {
         self.style = (self.style & !mask) | (n as u32) << (4 * i);
     }
     fn part(self, i: usize) -> &'static str {
+        if i == 5 && self.scooter_nos() {
+            return SCOOTER_POWER;
+        }
         self.slot(i)
             .checked_sub(1)
             .map_or("Factory", |v| FIELDS[i].2[v])
@@ -271,6 +282,10 @@ impl Special {
         if b.supports_street_tires() {
             b.toggle_street_tires();
             b.set(5, 2);
+        } else if b.model.code == "mobilityscooter" {
+            // Boomazoom has no compatible shop bottle. Use the existing
+            // throttle burst, which leaves the permanent kit flag clear.
+            b.set(5, 5);
         } else {
             b.set(5, 3);
         }
@@ -345,6 +360,7 @@ enum View {
     Home,
     Movies,
     MovieBikes,
+    Electric(larp_gpu::emoto::Bike),
     Customs,
     Dream,
     Studio(Build, Option<usize>),
@@ -354,6 +370,7 @@ enum Edit {
     Part(usize, usize),
     Theme(usize),
     Spawn,
+    RideTrial,
     Delete,
     Finish(usize),
     Remix(Build),
@@ -449,7 +466,9 @@ impl Garage {
             View::Home if at == 6 => recent(),
             View::Home => self.data.cars.get(at.checked_sub(SAVED)?).copied(),
             View::Movies => FILMS.get(at)?.build(),
-            View::MovieBikes => MOVIE_BIKES.get(at)?.build(),
+            View::MovieBikes => MOVIE_BIKES.get(at).and_then(Special::build)
+                .or_else(|| electric::choice(at).and_then(electric::donor)),
+            View::Electric(bike) => electric::donor(bike),
             View::Customs => CUSTOMS.get(at)?.build(),
             View::Dream => Some(self.lineup()[bay_index(at).unwrap_or(1)]),
             View::Studio(mut ride, _) => {
@@ -494,6 +513,9 @@ pub(super) fn movies(s: &mut State) {
 pub(super) fn movie_bikes(s: &mut State) {
     enter(s, View::MovieBikes, 0)
 }
+pub(super) fn movie_bike_count() -> usize {
+    MOVIE_BIKES.len() + electric::count()
+}
 pub(super) fn draft(s: &mut State, m: Model) {
     s.menu.spawn.garage.origin = None;
     enter(s, View::Studio(Build { model: m, style: 0 }, None), 0);
@@ -534,6 +556,10 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
     let mut accent = None;
     let mut ride = None;
     if s.menu.page == GARAGE {
+        if let View::Electric(bike) = g.view {
+            spans.push(span(127, "e-moto", Tone::Dim));
+            spans.push(span(128, (bike as u32).to_string(), Tone::Dim));
+        }
         ride = g.preview(at);
         let dream = matches!(g.view, View::Dream);
         spans.push(span(83, if dream { "dream" } else { "midnight" }, Tone::Dim));
@@ -629,6 +655,9 @@ fn step(a: u32, i: usize, count: usize) -> usize {
     }) % count
 }
 pub(super) fn act(s: &mut State, a: u32) {
+    if let View::Electric(bike) = s.menu.spawn.garage.view {
+        return electric::act(s, a, bike);
+    }
     let at = s.menu.cursor[GARAGE];
     let g = &mut s.menu.spawn.garage;
     let yes = a & CONFIRM != 0;
@@ -696,7 +725,8 @@ pub(super) fn act(s: &mut State, a: u32) {
     let len = match view {
         View::Home => SAVED + g.data.cars.len(),
         View::Movies => FILMS.len(),
-        View::MovieBikes => MOVIE_BIKES.len(),
+        View::MovieBikes => movie_bike_count(),
+        View::Electric(_) => return,
         View::Customs => CUSTOMS.len(),
         View::Dream => 7,
         View::Studio(build, slot) => build.remove_row() + usize::from(slot.is_some()),
@@ -706,6 +736,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             View::Home => close(s),
             View::Movies => enter(s, View::Home, 2),
             View::MovieBikes => enter(s, View::Home, 3),
+            View::Electric(_) => return,
             View::Customs => enter(s, View::Home, 0),
             View::Dream => enter(s, View::Home, 1),
             View::Studio(..) => {
@@ -732,6 +763,12 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         View::Home if at == 2 => movies(s),
         View::Home if at == 3 => movie_bikes(s),
+        View::Electric(_) => return,
+        View::MovieBikes if at >= MOVIE_BIKES.len() => {
+            if let Some(bike) = electric::choice(at) {
+                enter(s, View::Electric(bike), 0);
+            }
+        }
         View::Home if at == 4 => g.edit = Some(Edit::Theme(g.data.theme)),
         View::Dream if at == 6 => enter(s, View::Home, 1),
         View::Dream => s.menu.note = g.choose_display(at),
@@ -785,7 +822,9 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_PAD,
         Some(Edit::Delete) => "A Remove   B Cancel",
-        Some(Edit::Display | Edit::Clear) => "A Confirm   B Cancel",
+        Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "A Confirm   B Cancel",
+        None if matches!(b.garage.view, View::Electric(_)) =>
+            "Up/Down Move   Left/Right Fit   A Select   B Back",
         Some(Edit::Remix(_)) => "Left/Right Reroll   A Apply   B Cancel",
         Some(_) => "Left/Right Choose   A Confirm   B Cancel",
         None => "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM",
@@ -796,7 +835,9 @@ pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_KEYS,
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
-        Some(Edit::Display | Edit::Clear) => "Enter/A confirm    Esc/B cancel    F10 close",
+        Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "Enter/A confirm    Esc/B cancel    F10 close",
+        None if matches!(b.garage.view, View::Electric(_)) =>
+            "Up/Down Move    Left/Right Fit    Enter Select    Esc Back",
         Some(Edit::Remix(_)) => "Left/Right reroll    Enter/A apply    Esc/B cancel",
         Some(_) => "Left/Right choose    Enter/A confirm    Esc/B cancel",
         None => "Enter/A select   Esc/B back   G Garage   Q Recall   S Spawn   R RAM assist",
@@ -811,6 +852,7 @@ pub(super) fn show(s: &State) {
     let title: String;
     let help: String;
     match g.view {
+        View::Electric(bike) => return electric::show(s, bike),
         View::Home => {
             title = format!("Garage / {:02} of {MAX} saved", g.data.cars.len());
             rows.push(("Midnight Customs".into(), format!("{} builds", CUSTOMS.len()), "open"));
@@ -822,7 +864,7 @@ pub(super) fn show(s: &State) {
             ));
             rows.push((
                 "Movie bikes".into(),
-                format!("{} builds", MOVIE_BIKES.len()),
+                format!("{} builds", movie_bike_count()),
                 "open",
             ));
             rows.push((
@@ -876,7 +918,12 @@ pub(super) fn show(s: &State) {
                     "studio",
                 ));
             }
-            help = films[at].3.into();
+            if matches!(g.view, View::MovieBikes) && electric::count() != 0 {
+                electric::list(&mut rows);
+            }
+            help = films.get(at).map_or_else(
+                || electric::description(at), |film| film.3.into()
+            );
         }
         View::Studio(build, slot) => {
             let ride = g.preview(at).unwrap_or(build);
@@ -936,6 +983,8 @@ pub(super) fn show(s: &State) {
                 Some(Edit::Spawn)=>b.vehicle_help(ride.model),
                 Some(Edit::Delete)=>"Remove this saved build? {select} confirms. {back} cancels.".into(),
                 _=>match at{
+                    0 if ride.scooter_nos() =>
+                        "Hold gas for speed. Tap, release, then hold for NOS. Keep holding after the burst to carry speed. Brake to cancel.".into(),
                     0=>"Check placement and spawn this design. The picture previews your colors. The game supplies the vehicle.".into(),
                     1=>"Save this combination. The game chooses the remaining factory parts.".into(),
                     FINISH=>"Preview a complete color treatment. Confirm to apply it to this design. Power and headlights stay as set.".into(),
@@ -952,6 +1001,7 @@ pub(super) fn show(s: &State) {
                     n if ride.supports_nitrous() && n == ride.nitrous_row() =>
                         "Request the game part on spawn. Check it in Vehicle. NOS Burst is a separate tune.".into(),
                     n if n == ride.remove_row()=>"Remove this design without touching a live vehicle.".into(),
+                    2..FINISH if ORDER[at-2] == 5 && ride.scooter_nos() => SCOOTER_HELP.into(),
                     2..FINISH if ORDER[at-2] == 5 => power_help(ride.slot(5)).into(),
                     2..FINISH if ORDER[at-2] == 3 && ride.supports_street_tires() =>
                         "Custom rims turn off Street tires (test). For road tread, toggle Street tires below Body kit.".into(),
@@ -1054,6 +1104,31 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
 mod tests {
     use super::*;
     #[test]
+    fn boomazoom_burst_is_a_reversible_tune_and_factory_stays_stock() {
+        let key = 0x3CBD_42C5_0F14_6E14;
+        let stock = Build::checked(key, 0).unwrap();
+        assert_eq!(stock.model.code, "mobilityscooter");
+        assert_eq!(stock.spawn_style(), 0);
+        assert!(!stock.supports_nitrous());
+        assert!(Build::checked(key, NITROUS).is_none());
+        let mut scooter = CUSTOMS.iter().find(|p| p.1 == "mobilityscooter").unwrap().build().unwrap();
+        assert_eq!(scooter.model, stock.model);
+        assert_eq!(scooter.specs(), ["Burst", "Factory", "On"]);
+        assert_eq!(scooter.part(5), "Drive + NOS");
+        assert!(!stock.scooter_nos());
+        assert_eq!(scooter.spawn_style() & (OPTIONS | 0x00ff_f000), 5 << 20);
+        for tune in [1, 2, 3, 4, 5, 6, 7] {
+            scooter.set(5, tune);
+            assert_eq!(scooter.scooter_nos(), tune == 5);
+            let saved = Collection { theme: 0, cars: vec![scooter] }.encode();
+            let restored = Collection::decode(&saved).unwrap().cars[0];
+            assert_eq!(restored, scooter);
+            assert_eq!(restored.spawn_style() >> 20 & 15, tune as u32);
+        }
+        assert_eq!(Build::checked(key, 0), Some(stock));
+    }
+
+    #[test]
     fn trim_is_model_specific_and_independent_of_power_lights_and_wheels() {
         assert!(FILMS.iter().chain(MOVIE_BIKES).all(|film| film.build().unwrap().kit().is_some()));
         let stock = Build::checked(CUSTOMS[0].build().unwrap().model.key, 0x82307367).unwrap();
@@ -1098,6 +1173,23 @@ mod tests {
         assert_eq!(old.cars[0].spawn_style(), 0x8a300003);
         assert_eq!(old.cars[0].specs(), ["5x", "Factory", "On"]);
         assert!(!old.cars[0].street_tires());
+    }
+
+    #[test]
+    fn live_cvt_cannot_be_replayed_as_a_power_tune_or_hide_shop_nitrous() {
+        // Saving a one-based 8 would occupy the existing shop kit flag.
+        let eighth = (visor::BIKE_CVT_TUNE as u32 + 1) << 20;
+        assert_eq!(eighth, NITROUS);
+        for bike in MODELS.iter().filter(|m| m.kind == 1 && m.group == "Motorcycles") {
+            let stock = Build::checked(bike.key, 0).unwrap();
+            let mut restored = Build::checked(bike.key, eighth);
+            assert_eq!(restored.is_some(), stock.supports_nitrous());
+            if let Some(kit) = restored.as_mut() {
+                assert_eq!(kit.slot(5), 0);
+                kit.set(5, 7);
+                assert_eq!(kit.spawn_style(), NITROUS | (7 << 20));
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use super::*;
 
-fn example(page: &str, group: &str, theme: &str) -> Panel {
+pub(super) fn example(page: &str, group: &str, theme: &str) -> Panel {
     let tabs = [
         "Spawn",
         "Garage",
@@ -153,6 +153,14 @@ fn life_creator_docks_on_the_right_and_shows_name_edit_controls() {
     assert!(image.pixels[..header] != returning.pixels[..header]);
     assert!(image.pixels[header..] == returning.pixels[header..]);
     panel.rows[1].spans[0].text = "Create a life".into();
+    panel.rows[1].spans.extend([
+        span(130, "01 / 10"), span(131, "Save look"), span(132, "Face"),
+    ]);
+    panel.rows[3].spans[1].text = "< Clothes >".into();
+    let picker = render(&panel, Look::menu(1)).unwrap().pixels;
+    let strip = 392 * image.width as usize..422 * image.width as usize;
+    assert!(picker[strip.clone()] != image.pixels[strip]);
+    super::super::preview(&panel, true, "f10-life-sections");
     panel.rows[3].band = Band::Plain;
     panel.rows[4].band = Band::Selected;
     panel.rows[4].spans[1].text = "C[a]sey".into();
@@ -240,6 +248,15 @@ fn life_home_tour_card_tracks_the_door_and_budget_without_covering_listings() {
     assert!(moving != marked);
     set(&mut panel, 128, "inside");
     assert!(image(&panel) != moving);
+    let mut previous = moving;
+    for stage in ["enter", "return", "reenter", "walked", "review", "owned", "retry", "leave"] {
+        set(&mut panel, 128, stage);
+        let next = image(&panel);
+        assert_ne!(&previous[441 * 952..537 * 952], &next[441 * 952..537 * 952], "{stage}");
+        assert!(plain[..441 * 952] == next[..441 * 952]);
+        assert!(plain[537 * 952..] == next[537 * 952..]);
+        previous = next;
+    }
     set(&mut panel, 128, "unknown");
     assert!(image(&panel) == plain);
 }
@@ -355,6 +372,13 @@ fn illustrated_groups_use_the_catalog_category() {
         let menu = Menu::from_panel(&panel).unwrap();
         assert_eq!(menu.subject("Vehicle", ""), subject, "{name}");
     }
+    let mut panel = example("Vehicle", "Sports & supercars", "Coast");
+    panel.rows[1].spans.push(Span {
+        column: 76, text: "Sports & supercars".into(), tone: Tone::Value,
+    });
+    let menu = Menu::from_panel(&panel).unwrap();
+    assert_eq!(menu.subject("Bike CVT", "This ride only"), Subject::Moto);
+    assert_eq!(menu.subject("Acceleration", "7 options"), Subject::Coupe);
 }
 
 #[test]
@@ -568,6 +592,45 @@ fn supermoto_and_stripes_change_the_illustration_as_well_as_the_title() {
         assert_ne!(stock, lift(&panel));
         super::super::preview(&panel, true, &format!("f10-{code}"));
     }
+}
+
+#[test]
+fn boomazoom_shows_a_scooter_and_only_marks_the_burst_tune() {
+    let mut panel = example("Garage", "Bicycles & scooters", "Coast");
+    let selected = panel.rows.iter_mut().find(|r| selected(r)).unwrap();
+    selected.spans[0].text = "Boomazoom scooter".into();
+    let field = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
+    let header = &mut panel.rows[1].spans;
+    header.iter_mut().find(|s| s.column == 76).unwrap().tone = Tone::Rgb([134, 46, 204]);
+    header.iter_mut().find(|s| s.column == 79).unwrap().tone = Tone::Rgb([191, 186, 23]);
+    header.extend([
+        field(80, "1x"), field(81, "Factory"), field(82, "On"), field(83, "midnight"),
+        field(84, "Boomazoom scooter"), field(96, "Bike / scooter"), field(98, "Violet / Gold"),
+        field(100, "Factory"), field(104, "1"), field(105, "1"), field(106, "4"), field(107, "1x"),
+    ]);
+    let lift = |p: &Panel| {
+        let picture = render(p, Look::menu(1)).unwrap();
+        picture.pixels.chunks_exact(picture.width as usize)
+            .skip(189).take(150)
+            .flat_map(|row| row[470..930].iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let set = |p: &mut Panel, column, text: &str| {
+        p.rows[1].spans.iter_mut().find(|s| s.column == column).unwrap().text = text.into();
+    };
+    let bicycle = lift(&panel);
+    set(&mut panel, 96, "Mobility scooter");
+    let stock = lift(&panel);
+    assert_ne!(bicycle, stock);
+    for power in ["2x", "5x", "7x", "10x", "Smooth"] {
+        set(&mut panel, 107, power);
+        assert_eq!(stock, lift(&panel));
+    }
+    set(&mut panel, 107, "Burst");
+    set(&mut panel, 80, "Burst");
+    set(&mut panel, 98, "Drive + NOS  /  3s boost  /  6s recharge");
+    assert_ne!(stock, lift(&panel));
+    super::super::preview(&panel, true, "f10-aisle-5");
 }
 
 #[test]

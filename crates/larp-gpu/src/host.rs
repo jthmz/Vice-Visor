@@ -16211,7 +16211,12 @@ impl Host {
         }
         // Select one scene for generation, both warp paths, readbacks and direct
         // presentation. The title keeps its unmodified image and temporal history.
+        // Snapshot before NR can release the submitted guides. Composite
+        // only on a private scene after NR, before generation, warp and HUD.
+        let bike = crate::dlssfg::take_bike(size);
         let enhanced = crate::dlss::nr::present(self, shown, size, format);
+        let scene = enhanced.as_deref().unwrap_or(shown);
+        let enhanced = crate::emoto::draw::present(self, scene, size, format, bike).or(enhanced);
         let shown = enhanced.as_deref().unwrap_or(shown);
         let texture = &shown.texture;
         // Frame generation shows the frame itself, behind the frames it

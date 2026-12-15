@@ -109,7 +109,13 @@ impl Style {
         };
         Self {
             p,
-            kit: super::motors::Kit::from_label(meta(99).map_or("", |v| v.text.as_str())),
+            kit: if meta(96).is_some_and(|v| v.text == "Mobility scooter") {
+                super::motors::Kit::Scooter {
+                    nos: meta(107).is_some_and(|v| v.text == "Burst"),
+                }
+            } else {
+                super::motors::Kit::from_label(meta(99).map_or("", |v| v.text.as_str()))
+            },
             sky,
             dusk,
             sun,
@@ -177,6 +183,10 @@ impl Menu<'_> {
         }
         if page == "Player" {
             return Local;
+        }
+        // Vehicle defaults to the sports car illustration until a scan.
+        if page == "Vehicle" && label == "Bike CVT" {
+            return Moto;
         }
         if !matches!(page, "Spawn" | "Garage" | "Vehicle") {
             return None;

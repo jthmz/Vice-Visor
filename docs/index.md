@@ -157,7 +157,7 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 Stable 0.3.1 includes [12 movie-inspired presets](garage.md). Dial in the paint and acceleration, then save up to 32 builds. The preview’s [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The stable [spawner](spawn.md) has **269 models**, including 16 animals. The [preview catalog](catalog.md) has **285**, including 205 vehicles and 32 animals. Try [Animal Storm](animal-storm.md) or browse the 14 builds in [Midnight Customs and Dream Garage](midnight.md).
+The stable [spawner](spawn.md) has **269 models**, including 16 animals. The [preview catalog](catalog.md) has **286**, including 206 vehicles and 32 animals. Try [Animal Storm](animal-storm.md) or browse the 15 builds in [Midnight Customs and Dream Garage](midnight.md).
 
 **In the preview**, choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The upcoming [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
 

@@ -238,6 +238,11 @@ const SCENE: u32 = 200;
 const LEAD: u32 = 300;
 const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const NOW: u32 = 400;
+// This chooser only sends a live power request. Keep it out of Garage FIELDS.
+const BIKE_CVT: u32 = 700;
+const CVT_HELP: &str = "Surrons and motorcycles only. Simulates a steady pull past the usual gearing wall. Replaces your power tune until you dismount or pick another tune.";
+const CVT_ON: &str = "Get rolling, then hold at least 75% throttle on the ground. Either brake pauses the pull. Assist fades out at 120 mph. The bike keeps its own gears and engine sound.";
+const CVT_OFF: &str = "Reset the current vehicle to normal 1x power. This also clears NOS Burst or any other power tune. Fitted shop parts stay in place.";
 const LEAD_MISSING: &str = "Check native mods, mandy-love.asi and protagonist-swap.ini.";
 const LEAD_CHANGED: &str = "Mandy Love settings changed. Reopen the choice to try again.";
 
@@ -491,8 +496,14 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 if op == 13 {
                     list.push(choice(
                         "Nitrous", 22, &["NOS Burst 5x", "Install game kit", "Check game kit", "Remove game kit", "Reset power 1x"],
-                        "Choose a double-tap burst on any ride or manage the game's own nitrous kit on compatible models.",
+                        "NOS Burst replaces your acceleration tune. The optional shop kit only fits certain vehicles.",
                     ));
+                    list.push(Item {
+                        name: "Bike CVT",
+                        value: if overlay::perf::bike_cvt_enabled() { "On / this ride" } else { "This ride only" }.into(),
+                        help: CVT_HELP,
+                        action: Action::Option(BIKE_CVT, &["On / virtual CVT", "Off / reset to 1x"]),
+                    });
                 }
             }
             list.push(choice(
@@ -607,7 +618,11 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 },action:Action::Open(Shelf::Groups(kind))});
             }
             rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
-            rows.push(Item{name:"Movie bikes",value:format!("{} builds",garage::MOVIE_BIKES.len()),help:"Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike.",action:Action::MovieBikes});
+            rows.push(Item{name:"Movie bikes",value:format!("{} builds",garage::movie_bike_count()),help:if larp_gpu::emoto::enabled() {
+                "Open the Surron fitting lab, three supermotos or the Carbon RS."
+            } else {
+                "Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike."
+            },action:Action::MovieBikes});
             rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use {pin} on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
             for (i,(name,options,help)) in [
                 ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
@@ -778,6 +793,10 @@ pub(super) fn act(s: &mut State, a: u32) {
                 return;
             }
             let sent = match op {
+                BIKE_CVT => {
+                    let tune = if i == 0 { visor::BIKE_CVT_TUNE } else { 0 };
+                    visor::submit(13, tune, 0, values[i])
+                }
                 22 => {
                     let (command, value) = shop::nitrous_choice(i);
                     visor::submit(command, value, 0, values[i])
@@ -982,6 +1001,8 @@ pub(super) fn show(s: &State) {
         garage::power_help(i + 1).into()
     } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {
         shop::nitrous_help(i).into()
+    } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        if i == 0 { CVT_ON } else { CVT_OFF }.into()
     } else if page == SPAWN && b.shelf == Shelf::Storm {
         list.get(at)
             .map_or_else(String::new, |row| b.storm.help(row, b.choice))

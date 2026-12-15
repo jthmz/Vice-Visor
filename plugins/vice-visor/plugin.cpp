@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <type_traits>
 #include "controls.hpp"
 #include "vitals.hpp"
 
@@ -22,6 +23,8 @@ Ped local_player() {
 #include "loadouts.hpp"
 #include "scenes.hpp"
 #include "life.hpp"
+#include "emoto.hpp"
+#include "emoto_session.hpp"
 
 using Poll = Request (*)(uint32_t state, uint32_t finished, int result);
 Poll poll = nullptr;
@@ -37,6 +40,7 @@ Drive drive = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
 life::Reporter life_report;
+emoto::Session bikes;
 
 // ViceHook's BOOL results are meaningful in the low byte. Never count a
 // passenger or a character entering a vehicle as an active driver.
@@ -66,8 +70,12 @@ void report_life() {
 
 void report(Ped p, const visor::Controls& controls, const visor::Vitals& vitals) {
     if (!drive) return;
+    // A request also polls the dashboard before dispatch. Let the tune's
+    // compatibility check return its normal error on a partial runtime
+    // without calling a missing speed native here first.
+    static const bool has_speed = nativeExists(0x5ACC207E04945AEFull);
     const uint32_t god = vitals.god_mode() ? 1u : 0u;
-    if (p.valid() && !(PED::IS_PED_ON_FOOT(p) & 0xff)) {
+    if (has_speed && p.valid() && !(PED::IS_PED_ON_FOOT(p) & 0xff)) {
         const Vehicle car = driven_vehicle(p);
         if (car.valid()) {
             drive(ENTITY::GET_ENTITY_SPEED(car), controls.power_sample(), god);
@@ -107,6 +115,7 @@ int inspect_vehicle(const Request& r, Ped p, const visor::Controls& controls) {
 
 int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals,
              scene::Scenes& scenes) {
+    if (r.op == 53 || r.op == 54) return bikes.apply(r, p);
     if (!p.valid()) return 7;
     if (r.op == 23) return inspect_vehicle(r, p, controls);
     if (r.op == 41 || r.op == 42 || (r.op >= 50 && r.op <= 52))
@@ -192,12 +201,15 @@ void story() {
             next_sample = now + 50;
         }
         if (r.id) {
+            const bool ready = bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();
-            result = dispatch(r, p, controls, vitals, scenes);
-            if (r.op == 32) report(local_player(), controls, vitals);
+            result = ready ? dispatch(r, p, controls, vitals, scenes) : 39;
+            if (r.op == 32 || r.op == 13) report(local_player(), controls, vitals);
             char status[100]{};
-            if (r.op == 13 && result == 1)
+            if (r.op == 13 && r.value == visor::Controls::live_cvt && result == 1)
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Bike CVT armed", r.id);
+            else if (r.op == 13 && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
             else if (r.op == 1 || r.op == 41)
@@ -209,14 +221,15 @@ void story() {
         }
         // Dispatch can yield while streaming. Recheck the player and deadline
         // before reporting the wave, even on consecutive menu requests.
-        scenes.tick(r.id ? local_player() : p, r.id == 0);
+        scenes.tick(r.id ? local_player() : p, r.id == 0, [] { return bikes.suspend(); });
         const auto scene_now = GetTickCount64();
+        if (bikes.active()) bikes.tick(local_player(), scene_now);
         if ((scene_report || life_report) && (r.id || scene_now >= next_scene)) {
             if (scene_report) scene_report(scenes.room.bays(), scenes.storm.live(), scenes.storm.remaining());
             if (life_report) report_life();
             next_scene = scene_now + 250;
         }
-        scriptWait((done || controls.active() || vitals.active()) ? 0 : 60);
+        scriptWait((done || controls.active() || vitals.active() || bikes.active()) ? 0 : 60);
     }
 }
 } // namespace
@@ -231,6 +244,11 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
         life_report.v1 = reinterpret_cast<life::V1>(GetProcAddress(app, "ViceVisorLifeV1"));
         life_report.v2 = reinterpret_cast<life::V2>(GetProcAddress(app, "ViceVisorLifeV2"));
+        life_report.scout.hint = reinterpret_cast<life::RoomHint>(GetProcAddress(app, "ViceVisorRoomHintV1"));
+        bikes.bind(reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV1")),
+                   reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV2")),
+                   reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV3")),
+                   reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV4")));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

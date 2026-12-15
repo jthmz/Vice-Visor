@@ -46,14 +46,75 @@ inline Site site(Ped p, Vector3 at) {
     return result;
 }
 
+// Query one nearby point per outdoor report, only when the player has
+// explicitly started a tour. A loaded room is a lead, never proof of access.
+using RoomHint = uint32_t (*)(uint32_t);
+struct Scout {
+    RoomHint hint = nullptr;
+    Vector3 target{};
+    unsigned cursor = 0, remaining = 0;
+
+    static bool room(Vector3 at) {
+        if (!nativeExists(0xA3B96F8F322C9361ull) || !nativeExists(0xDE705969AFAB2E5Aull) ||
+            !nativeExists(0xAE81DA4D0D6EC694ull) || !nativeExists(0xA6086093FE83E4CEull) ||
+            !nativeExists(0x2BA240376BEA9F2Dull)) return false;
+        const int id = INTERIOR::GET_INTERIOR_AT_COORDS(at);
+        return id > 0 && INTERIOR::GET_INTERIOR_FROM_COLLISION(at) == id &&
+            (INTERIOR::IS_COLLISION_MARKED_OUTSIDE(at) & 0xff) == 0 &&
+            (INTERIOR::IS_VALID_INTERIOR(id) & 0xff) == 1 &&
+            (INTERIOR::IS_INTERIOR_READY(id) & 0xff) == 1;
+    }
+
+    void update(Vector3 at, Site here) {
+        if (!hint) return;
+        const auto state = hint(0);
+        if (!state || here != Outside) {
+            cursor = remaining = 0;
+            if (state > 1) hint(1);
+            return;
+        }
+        // Drop cached candidates when the menu begins a fresh search.
+        if (state == 1) remaining = 0;
+        constexpr float axis[] = {0.f, .707107f, 1.f, .707107f, 0.f, -.707107f, -1.f, -.707107f};
+        constexpr float radii[] = {7.f, 14.f, 23.f};
+        const auto bearing = cursor % 8;
+        const float radius = radii[cursor / 8];
+        cursor = (cursor + 1) % 24;
+        Vector3 test = at;
+        test.x += radius * axis[bearing];
+        test.y += radius * axis[(bearing + 2) % 8];
+        const float distance = std::hypot(target.x - at.x, target.y - at.y);
+        if (remaining) --remaining;
+        if (std::abs(target.z - at.z) > 2.f || distance > 28.f || distance < 1.f) remaining = 0;
+        if ((!remaining || radius < distance) && room(test)) {
+            target = test;
+            // A full sweep is 24 reports. Let the same point renew its
+            // hint on that tick, without a gap while the player stands still.
+            remaining = 24;
+        }
+        if (!remaining) {
+            if (state != 1) hint(1);
+            return;
+        }
+        // 2..9 go clockwise from north. World +X is east and +Y is north.
+        const float angle = std::atan2(target.x - at.x, target.y - at.y);
+        const int sector = static_cast<int>(std::round(angle * (4.f / 3.14159265f)));
+        hint(2u + static_cast<uint32_t>((sector + 8) % 8));
+    }
+};
+
 struct Reporter {
     V1 v1 = nullptr;
     V2 v2 = nullptr;
+    Scout scout;
     explicit operator bool() const { return v2 || v1; }
 
-    void send(Ped p, Vector3 at, uint32_t mode) const {
-        if (v2) v2(at.x, at.y, at.z, mode, mode == 1 ? site(p, at) : Unknown);
-        else if (v1) v1(at.x, at.y, at.z, mode);
+    void send(Ped p, Vector3 at, uint32_t mode) {
+        if (v2) {
+            const Site here = mode == 1 ? site(p, at) : Unknown;
+            v2(at.x, at.y, at.z, mode, here);
+            scout.update(at, here);
+        } else if (v1) v1(at.x, at.y, at.z, mode);
     }
 };
 } // namespace life

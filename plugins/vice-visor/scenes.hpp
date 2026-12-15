@@ -342,7 +342,7 @@ struct Storm {
 
     // Neither model polling nor visibility waits block normal menu requests.
     // Only the SDK spawn itself may yield. No missed ticks are replayed.
-    void tick(Ped p, uint64_t now, bool idle) {
+    void tick(Ped p, uint64_t now, bool idle, bool (*before_spawn)() = nullptr) {
         if (!owner.valid()) return;
         if (!valid(p, now)) { stop(); return; }
         // Menu traffic may defer a spawn, but must never defer cleanup.
@@ -394,7 +394,11 @@ struct Storm {
         int result = model.step(started, tries++);
         if (!result) { next = now + 50; return; }
         const auto key = model.key;
-        if (result == 1) result = place(attempted, key);
+        if (result == 1) {
+            // Do not yield in place() until the bike is back on screen.
+            if (before_spawn && !before_spawn()) { next = now + 50; return; }
+            result = place(attempted, key);
+        }
         model.release();
         model = {};
         ++attempted;
@@ -417,14 +421,14 @@ struct Scenes {
         if (r.op == 52) return compact_single(r, p);
         return storm.apply(r, p);
     }
-    void tick(Ped p, bool idle) {
+    void tick(Ped p, bool idle, bool (*before_spawn)() = nullptr) {
         const auto now = GetTickCount64();
         if (now >= room.next_check) {
             room.refresh();
             for (auto& animal : storm.animals)
                 if (animal.ref.valid() && !animal.matches(false)) animal = {};
         }
-        storm.tick(p, now, idle);
+        storm.tick(p, now, idle, before_spawn);
     }
 };
 

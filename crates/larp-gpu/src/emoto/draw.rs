@@ -1,0 +1,1113 @@
+//! Rigid e-moto parts on a private scene copy. The same picture feeds
+//! direct presentation, generation, frame warp and capture. Never draw
+//! into the title's color, history, depth, velocity or UI planes.
+use super::{Asset, Vertex};
+use crate::dlssfg::{BikeInputs, View, INPUT_REST};
+use crate::host::{Host, transition};
+use crate::hostmem::Pool;
+use crate::resource::HostTexture;
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use windows::core::{Result, s};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::{Direct3D::ID3DBlob, Direct3D12::*, Dxgi::Common::*};
+
+const SHADER: &str = include_str!("draw.hlsl");
+const FLIGHTS: usize = 4;
+const WORDS: u32 = 40;
+// One extra vector, shared across all four mesh draws and all three contact
+// patches. Meter the unmodified scene without CPU readback or a new copy.
+const METER_WORDS: u32 = 4;
+type Constants = [[f32; 4]; 10];
+const _: () = assert!(size_of::<Vertex>() == 28 && size_of::<Constants>() == WORDS as usize * 4);
+
+struct Pass {
+    root: ID3D12RootSignature,
+    pipeline: ID3D12PipelineState,
+}
+
+impl Pass {
+    fn new(device: &ID3D12Device, format: DXGI_FORMAT) -> Result<Self> {
+        let range = D3D12_DESCRIPTOR_RANGE {
+            RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+            NumDescriptors: 2,
+            ..Default::default()
+        };
+        let params = [
+            D3D12_ROOT_PARAMETER {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                Anonymous: D3D12_ROOT_PARAMETER_0 {
+                    DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
+                        NumDescriptorRanges: 1, pDescriptorRanges: &range,
+                    },
+                },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            },
+            D3D12_ROOT_PARAMETER {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+                Anonymous: D3D12_ROOT_PARAMETER_0 {
+                    Constants: D3D12_ROOT_CONSTANTS {
+                        ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: WORDS + METER_WORDS,
+                    },
+                },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+            },
+        ];
+        let signature = D3D12_ROOT_SIGNATURE_DESC {
+            NumParameters: params.len() as u32,
+            pParameters: params.as_ptr(),
+            Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
+            ..Default::default()
+        };
+        // SAFETY: the two parameters, their range and the blob live through use.
+        let root: ID3D12RootSignature = unsafe {
+            let mut blob: Option<ID3DBlob> = None;
+            D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &mut blob, None)?;
+            let blob = blob.ok_or_else(windows::core::Error::empty)?;
+            let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
+            device.CreateRootSignature(0, bytes)?
+        };
+        let vs = crate::host::compile(SHADER, s!("projectBike"), s!("vs_5_1"))?;
+        let ps = crate::host::compile(SHADER, s!("shadeBike"), s!("ps_5_1"))?;
+        let bytecode = |bytes: &[u8]| D3D12_SHADER_BYTECODE {
+            pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len(),
+        };
+        let element = |name, format, at| D3D12_INPUT_ELEMENT_DESC {
+            SemanticName: name, Format: format, AlignedByteOffset: at,
+            InputSlotClass: D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+            ..Default::default()
+        };
+        let layout = [
+            element(s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
+            element(s!("NORMAL"), DXGI_FORMAT_R32G32B32_FLOAT, 12),
+            element(s!("COLOR"), DXGI_FORMAT_R8G8B8A8_UNORM, 24),
+        ];
+        let mut blend = D3D12_BLEND_DESC::default();
+        // The mesh writes alpha 1 as before. Only the three contact
+        // patches use premultiplied transparency on the private copy.
+        blend.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
+            BlendEnable: true.into(),
+            SrcBlend: D3D12_BLEND_ONE, DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
+            BlendOp: D3D12_BLEND_OP_ADD,
+            SrcBlendAlpha: D3D12_BLEND_ONE, DestBlendAlpha: D3D12_BLEND_INV_SRC_ALPHA,
+            BlendOpAlpha: D3D12_BLEND_OP_ADD,
+            LogicOp: D3D12_LOGIC_OP_NOOP,
+            RenderTargetWriteMask: D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8,
+            ..Default::default()
+        };
+        let mut targets = [DXGI_FORMAT_UNKNOWN; 8];
+        targets[0] = format;
+        // SAFETY: borrowed root pointer and array storage through creation only.
+        let pipeline = unsafe {
+            device.CreateGraphicsPipelineState(&D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+                pRootSignature: std::mem::transmute_copy(&root),
+                VS: bytecode(&vs),
+                PS: bytecode(&ps),
+                InputLayout: D3D12_INPUT_LAYOUT_DESC {
+                    pInputElementDescs: layout.as_ptr(),
+                    NumElements: layout.len() as u32,
+                },
+                BlendState: blend,
+                SampleMask: u32::MAX,
+                RasterizerState: D3D12_RASTERIZER_DESC {
+                    FillMode: D3D12_FILL_MODE_SOLID,
+                    CullMode: D3D12_CULL_MODE_NONE,
+                    DepthClipEnable: true.into(),
+                    ..Default::default()
+                },
+                DepthStencilState: D3D12_DEPTH_STENCIL_DESC {
+                    DepthEnable: true.into(),
+                    DepthWriteMask: D3D12_DEPTH_WRITE_MASK_ALL,
+                    DepthFunc: D3D12_COMPARISON_FUNC_GREATER_EQUAL,
+                    ..Default::default()
+                },
+                PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                NumRenderTargets: 1,
+                RTVFormats: targets,
+                DSVFormat: DXGI_FORMAT_D32_FLOAT,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            })?
+        };
+        Ok(Self { root, pipeline })
+    }
+}
+
+// Restrict CopyResource to plain matching display formats. Plane zero of
+// the guide can be read as a depth SRV only for compatible typed resources
+// or typeless backing textures, never a fully typed DSV.
+fn formats(color: D3D12_RESOURCE_DESC, depth: D3D12_RESOURCE_DESC,
+    size: [u32; 2], render: [u32; 2], format: DXGI_FORMAT, hdr: bool) -> Option<DXGI_FORMAT> {
+    for d in [color, depth] {
+        if d.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.DepthOrArraySize != 1
+            || d.SampleDesc.Count != 1 || d.SampleDesc.Quality != 0 || d.MipLevels != 1 {
+            return None;
+        }
+    }
+    if color.Width != u64::from(size[0]) || color.Height != size[1]
+        || size.contains(&0) || render.contains(&0)
+        || depth.Width < u64::from(render[0]) || depth.Height < render[1]
+        || depth.Flags.contains(D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)
+        || (hdr && format != DXGI_FORMAT_R10G10B10A2_UNORM)
+    {
+        return None;
+    }
+    let compatible = match color.Format {
+        DXGI_FORMAT_R8G8B8A8_TYPELESS | DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT_B8G8R8A8_TYPELESS | DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => DXGI_FORMAT_B8G8R8A8_UNORM,
+        DXGI_FORMAT_R10G10B10A2_TYPELESS | DXGI_FORMAT_R10G10B10A2_UNORM => DXGI_FORMAT_R10G10B10A2_UNORM,
+        _ => return None,
+    };
+    if format != compatible { return None; }
+    match depth.Format {
+        DXGI_FORMAT_R32_FLOAT | DXGI_FORMAT_R32_TYPELESS => Some(DXGI_FORMAT_R32_FLOAT),
+        DXGI_FORMAT_R16_UNORM | DXGI_FORMAT_R16_TYPELESS => Some(DXGI_FORMAT_R16_UNORM),
+        DXGI_FORMAT_R24G8_TYPELESS => Some(DXGI_FORMAT_R24_UNORM_X8_TYPELESS),
+        DXGI_FORMAT_R32G8X24_TYPELESS => Some(DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS),
+        _ => None,
+    }
+}
+
+// Use the same unjittered area for all parts so the wheels cannot change
+// brightness as they rotate. Keep samples off the HUD and screen edges.
+fn light_meter(parts: &[Constants; 4], size: [u32; 2], src: D3D12_RESOURCE_DESC) -> Option<[f32; 4]> {
+    if parts[0][6][3] < 0.5 || size[0] < 64 || size[1] < 64 ||
+        src.Flags.contains(D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
+        matches!(src.Format, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB) {
+        return None;
+    }
+    let a = parts[2][3];
+    let b = parts[3][3];
+    let w = a[3] + b[3];
+    if !w.is_finite() || w < 0.1 { return None; }
+    let u = (0.5 + 0.5 * (a[0] + b[0]) / w).clamp(0.21, 0.79);
+    let v = (0.5 - 0.5 * (a[1] + b[1]) / w).clamp(0.26, 0.81);
+    let [width, height] = size.map(|n| n as f32);
+    let meter = [u * width, v * height, 0.085 * width, 0.065 * height];
+    meter.iter().all(|x| x.is_finite()).then_some(meter)
+}
+
+fn resource(host: &Host, desc: D3D12_RESOURCE_DESC, initial: D3D12_RESOURCE_STATES,
+    pool: Pool) -> Result<ID3D12Resource> {
+    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+    let mut output: Option<ID3D12Resource> = None;
+    // SAFETY: ordinary committed buffer or texture, initially ours alone.
+    unsafe {
+        host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, initial, None, &mut output)?;
+    }
+    let output = output.ok_or_else(windows::core::Error::empty)?;
+    crate::hostmem::committed(pool, &heap, &output);
+    Ok(output)
+}
+
+struct Surface {
+    size: [u32; 2],
+    format: DXGI_FORMAT,
+    color: Arc<HostTexture>,
+    z: ID3D12Resource,
+    pass: Pass,
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        // Host::dsv caches by raw resource address. The color HostTexture
+        // can outlive this owner on later presents, so its Drop is too late
+        // to retire the view of the separately allocated self-depth target.
+        crate::host::invalidate_target_views();
+    }
+}
+
+impl Surface {
+    fn new(host: &Host, size: [u32; 2], format: DXGI_FORMAT) -> Result<Self> {
+        let pass = Pass::new(&host.device, format)?;
+        let texture = |format, flags, initial| resource(host, D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: u64::from(size[0]), Height: size[1], DepthOrArraySize: 1, MipLevels: 1,
+            Format: format, Flags: flags, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            ..Default::default()
+        }, initial, Pool::FrameGen);
+        let color = texture(format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON)?;
+        let z = texture(DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_STATE_DEPTH_WRITE)?;
+        Ok(Self { size, format, pass, z, color: Arc::new(HostTexture::own(color, 0)) })
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Region {
+    vertex: D3D12_VERTEX_BUFFER_VIEW,
+    index: D3D12_INDEX_BUFFER_VIEW,
+    bounds: [[f32; 3]; 2],
+}
+
+// Conservative frustum check in homogeneous clip coordinates. Behind-camera
+// geometry alone must never acknowledge a replacement or hide the donor.
+fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
+    // Include the raised controls in the steering part's conservative box.
+    bounds[1][1] += c[9][3];
+    let mut inside = [false; 6];
+    for corner in 0..8 {
+        let p = [bounds[corner & 1][0], bounds[(corner >> 1) & 1][1], bounds[(corner >> 2) & 1][2], 1.0];
+        let [x, y, z, w] = std::array::from_fn(|column| {
+            (0..4).map(|row| p[row] * c[row][column]).sum::<f32>()
+        });
+        for (hit, visible) in inside.iter_mut().zip([x >= -w, x <= w, y >= -w, y <= w, z >= 0.0, z <= w]) {
+            *hit |= visible;
+        }
+    }
+    inside.into_iter().all(|hit| hit)
+}
+
+// A single immutable GPU-local buffer per model. The staging resource lives
+// only through the first flight, never streamed once per camera update.
+struct Mesh {
+    source: Arc<Asset>,
+    buffer: ID3D12Resource,
+    ranges: [Region; 4],
+}
+
+impl Mesh {
+    fn new(host: &Host, asset: &Arc<Asset>) -> Result<(Self, ID3D12Resource)> {
+        let mut ranges = [Region::default(); 4];
+        let mut total = 0u64;
+        for (range, part) in ranges.iter_mut().zip(&asset.parts) {
+            if part.vertices.is_empty() || part.vertices.len() > 65536 ||
+                part.indices.is_empty() || part.indices.len() > 3_000_000 ||
+                part.indices.len() % 3 != 0 || part.indices.iter().any(|&i| i as usize >= part.vertices.len()) {
+                return Err(windows::core::Error::empty());
+            }
+            let v = size_of_val(part.vertices.as_slice()) as u32;
+            let i = size_of_val(part.indices.as_slice()) as u32;
+            range.bounds = [part.vertices[0].position; 2];
+            for vertex in &part.vertices {
+                for (axis, value) in vertex.position.into_iter().enumerate() {
+                    range.bounds[0][axis] = range.bounds[0][axis].min(value);
+                    range.bounds[1][axis] = range.bounds[1][axis].max(value);
+                }
+            }
+            range.vertex = D3D12_VERTEX_BUFFER_VIEW {
+                BufferLocation: total, SizeInBytes: v, StrideInBytes: size_of::<Vertex>() as u32,
+            };
+            total += u64::from(v);
+            range.index = D3D12_INDEX_BUFFER_VIEW {
+                BufferLocation: total, SizeInBytes: i, Format: DXGI_FORMAT_R16_UINT,
+            };
+            total = (total + u64::from(i) + 3) & !3;
+        }
+        let buffer = resource(host, D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+            Width: total, Height: 1, DepthOrArraySize: 1, MipLevels: 1,
+            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            ..Default::default()
+        }, D3D12_RESOURCE_STATE_COPY_DEST, Pool::Geometry)?;
+        let (staging, mapped) = host.upload_buffer(Pool::Upload, total).ok_or_else(windows::core::Error::empty)?;
+        // SAFETY: the exact byte spans of the validated slices above occupy
+        // disjoint ranges in the freshly mapped upload. Vertex is repr(C).
+        unsafe {
+            let base = buffer.GetGPUVirtualAddress();
+            for (r, part) in ranges.iter_mut().zip(&asset.parts) {
+                let to = mapped.add(r.vertex.BufferLocation as usize);
+                std::ptr::copy_nonoverlapping(part.vertices.as_ptr().cast::<u8>(), to, r.vertex.SizeInBytes as usize);
+                let to = mapped.add(r.index.BufferLocation as usize);
+                std::ptr::copy_nonoverlapping(part.indices.as_ptr().cast::<u8>(), to, r.index.SizeInBytes as usize);
+                r.vertex.BufferLocation += base;
+                r.index.BufferLocation += base;
+            }
+            staging.Unmap(0, None);
+        }
+        Ok((Self { source: asset.clone(), buffer, ranges }, staging))
+    }
+}
+
+// Column-major glTF transforms become rows for VODKA's row-vector math.
+// Fold the camera translation in double precision before uploading floats.
+// Cofactors transform normals correctly even with unequal axis scales.
+fn constants(m: &[f32; 16], view: &View, size: [u32; 2], render: [u32; 2],
+    jitter: [f32; 2], inverted: bool, paper_white: f32) -> Option<Constants> {
+    let mut c = [[0.0; 4]; 10];
+    for row in 0..4 {
+        let mut eye = [0.0; 4];
+        for j in 0..4 {
+            for k in 0..4 {
+                eye[j] += f64::from(m[row*4 + k]) * view.from_world[k][j];
+            }
+        }
+        for j in 0..4 {
+            c[row][j] = (0..4).map(|k| eye[k] * view.to_clip[k][j]).sum::<f64>() as f32;
+        }
+    }
+    for i in 0..3 {
+        let a = ((i + 1) % 3) * 4;
+        let b = ((i + 2) % 3) * 4;
+        for j in 0..3 {
+            let u = (j+1)%3;
+            let v = (j+2)%3;
+            c[4+i][j] = m[a+u] * m[b+v] - m[a+v] * m[b+u];
+        }
+    }
+    let det = (0..3).map(|j| c[4][j] * m[j]).sum::<f32>();
+    if !det.is_finite() || det == 0.0 { return None; }
+    for row in &mut c[4..7] {
+        for n in &mut row[..3] { *n /= det; }
+    }
+    for j in 0..3 { c[7][j] = (view.to_world[3][j] - f64::from(m[12+j])) as f32; }
+    let distance = c[7][0].hypot(c[7][1]).hypot(c[7][2]);
+    if !(0.001..=400.0).contains(&distance) { return None; }
+    for j in 0..3 { c[7][j] /= distance; }
+    c[7][3] = paper_white;
+    c[8] = [
+        render[0] as f32 / size[0] as f32,
+        render[1] as f32 / size[1] as f32,
+        render[0] as f32 - 1.0,
+        render[1] as f32 - 1.0,
+    ];
+    c[9] = [jitter[0], jitter[1], if inverted { 1.0 } else { 0.0 }, 0.0];
+    c.iter().flatten().all(|v| v.is_finite()).then_some(c)
+}
+
+// Both reviewed rigs have a nominal 19-inch bead. Model-space radii are
+// measured about the local X axle. Keep the hub, tire OD and brake rotor
+// fixed, so changing a rim never changes the contact patch or spin rate.
+fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
+    if !matches!(inches, 16 | 17 | 19 | 21) || !(0.30..=0.34).contains(&outer_radius) {
+        return [0.; 2];
+    }
+    // This part's scale can differ from the frame's. Measure a radial
+    // column of the actual wheel matrix, including any calibration.
+    let scale = (m[4]*m[4] + m[5]*m[5] + m[6]*m[6]).sqrt();
+    if !(0.5..=2.).contains(&scale) { return [0.; 2]; }
+    let delta = 0.0127 * (f32::from(inches) / scale - 19.);
+    if delta.abs() < 1e-6 { return [0.; 2]; }
+    // Leave the knobbies alone at normal scale. On small meshes allow the
+    // sidewall to taper farther out, stopping short of the outermost tread.
+    // Bound the slope of both ramps in draw.hlsl so radii never fold over.
+    let end = (0.248 + delta / 0.8).clamp(0.285, outer_radius - 0.0015);
+    [delta.clamp(-0.8 * (0.222 - 0.125), 0.8 * (end - 0.248)), end]
+}
+
+fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
+    // Session gates these choices on the two supported manual rigs. The
+    // four spare W lanes preserve the existing 40-word part constants.
+    if frame.front_in != 0 && frame.rear_in != 0 {
+        let first = if frame.style == 1 { 1. } else { 5. };
+        for (i, c) in parts.iter_mut().enumerate() {
+            c[6][3] = first + i as f32; // body, steering, front, rear
+        }
+    }
+    if frame.front_in != 0 && frame.bike == super::Bike::Ultra {
+        parts[1][9][3] = 0.065; // steering-local Y lift in metres
+    }
+    let rig = &frame.asset.rig.parts;
+    for (i, inches, radius) in [(2, frame.front_in, rig.front.radius), (3, frame.rear_in, rig.rear.radius)] {
+        let [delta, end] = rim_profile(&frame.transforms[i], inches, radius.unwrap_or_default());
+        parts[i][4][3] = delta;
+        parts[i][5][3] = end;
+    }
+}
+
+// Bound a short ellipse under the tread. The pixel shader must find an
+// actual, nearly horizontal surface here in this frame's scene depth.
+// Returns no draw for a fallen bike, low camera or off-screen contact.
+fn contact_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants) -> Option<Constants> {
+    road_patch(wheel, radius, view, mesh, None)
+}
+
+// Soft, short-range occlusion under the battery and swingarm. Use the
+// line between the actual tread patches, independent of steering and spin.
+fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], view: &View, mesh: &Constants) -> Option<Constants> {
+    let mut feet = [[0.;3];2];
+    for ((foot, m), r) in feet.iter_mut().zip(wheels).zip(radii) {
+        let flat = m[0].hypot(m[1]);
+        if !(0.30..=0.34).contains(&r) || !(0.82..=1.005).contains(&flat) { return None; }
+        *foot = [m[12] + r*m[0]*m[2]/flat, m[13] + r*m[1]*m[2]/flat, m[14] - r*flat];
+    }
+    let [x,y,z] = std::array::from_fn(|i| feet[0][i] - feet[1][i]);
+    let span = x.hypot(y);
+    if !(0.9..=1.65).contains(&span) || !(z.abs() <= 0.25*span) { return None; }
+    let mut middle = [0.;16];
+    middle[0] = y/span;
+    middle[1] = -x/span;
+    for i in 0..3 { middle[12+i] = 0.5*(feet[0][i]+feet[1][i]); }
+    middle[14] += 0.32;
+    road_patch(&middle, 0.32, view, mesh, Some((span, z/span)))
+}
+
+fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
+    body: Option<(f32, f32)>) -> Option<Constants> {
+    let [x, y, z] = [wheel[0], wheel[1], wheel[2]].map(f64::from);
+    let flat = (x*x + y*y).sqrt();
+    if !(0.30..=0.34).contains(&radius) || !(0.99..=1.01).contains(&(flat*flat + z*z))
+        || flat < 0.82 { return None; }
+    // Project world down into the rolling circle. X is the unspun axle.
+    let (a, b) = (x / flat, y / flat);
+    let foot = [a*z, b*z, -flat];
+    let eye: [f64; 3] = std::array::from_fn(|i| {
+        view.to_world[3][i] - f64::from(wheel[12+i]) - foot[i] * f64::from(radius)
+    });
+    if eye[2] < 0.12 { return None; }
+    let axes = [[a,b,0.], [-b,a,0.], [0.,0.,1.]];
+    let dot = |u: [f64; 3], v: [f64; 3]| u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+    let mut camera = [[0.; 4]; 4];
+    for i in 0..4 {
+        let v = if i == 3 { eye } else { std::array::from_fn(|j| view.to_world[i][j]) };
+        for j in 0..3 { camera[i][j] = dot(v, axes[j]); }
+    }
+    camera[3][3] = 1.;
+    // Camera rows are right, up, back, eye in tire contact coordinates.
+    // Use the same tolerance for the projected volume and the shader fade.
+    // A few centimetres of suspension travel should not erase the shadow.
+    const MAX_GAP: f32 = 0.060;
+    let gap = f64::from(MAX_GAP);
+    // Project eight corners, keeping the raster area small at low angles.
+    let extent = if let Some((span, grade)) = body {
+        [0.355, 0.73*f64::from(span), gap + f64::from(grade.abs()*span)]
+    } else { [0.145, 0.275, gap] };
+    // Start with the real projected bounds. Seeding with the viewport
+    // edges incorrectly pulls an offscreen patch back onto the screen.
+    let mut rect = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    for corner in 0..8 {
+        let offset = std::array::from_fn(|j| {
+            let s = if corner & (1 << j) == 0 { -1. } else { 1. };
+            extent[j] * s - camera[3][j]
+        });
+        let component = |i: usize| dot(offset, std::array::from_fn(|j| camera[i][j]));
+        let w = -component(2);
+        if !(0.65..=20.).contains(&w) { return None; }
+        for i in 0..2 {
+            let ndc = (component(i) * view.to_clip[i][i] / w) as f32;
+            rect[i] = f32::min(rect[i], ndc);
+            rect[i+2] = f32::max(rect[i+2], ndc);
+        }
+    }
+    for v in &mut rect { *v = v.clamp(-1., 1.); }
+    if rect[0] >= rect[2] || rect[1] >= rect[3] { return None; }
+
+    // Reuse the position rows for the inverse map on these draws. Fold the
+    // eye-relative subtraction into the f64 matrix before upload. Both
+    // depth conventions are sampled in reverse Z for near-plane precision.
+    let mut inverse = view.from_clip;
+    if mesh[9][2] == 0. {
+        for j in 0..4 {
+            inverse[3][j] += view.from_clip[2][j];
+            inverse[2][j] = -view.from_clip[2][j];
+        }
+    }
+    let mut c = *mesh;
+    for i in 0..4 {
+        for j in 0..4 {
+            c[i][j] = (0..4).map(|k| inverse[i][k] * camera[k][j]).sum::<f64>() as f32;
+        }
+    }
+    c[4] = rect;
+    c[5] = [2./(mesh[8][2]+1.), -2./(mesh[8][3]+1.), 1./extent[0] as f32, 1./extent[1] as f32];
+    // Attenuate more gently in PQ code space than for an SDR surface.
+    c[6] = if let Some((_, grade)) = body {
+        [if mesh[7][3] > 0. { 0.060 } else { 0.185 }, grade, MAX_GAP, -2.]
+    } else {
+        [if mesh[7][3] > 0. { 0.115 } else { 0.390 }, 0., MAX_GAP, -1.]
+    };
+    c.iter().flatten().all(|v| v.is_finite()).then_some(c)
+}
+
+// Keep the exact model, descriptor, guide pool lease, source and resolved
+// scene used by each list until its own signal has completed. The command
+// allocator is never reused in flight. No CPU fence wait on presentation.
+struct Flight {
+    allocator: ID3D12CommandAllocator,
+    list: ID3D12GraphicsCommandList,
+    srv: ID3D12DescriptorHeap,
+    visibility: ID3D12QueryHeap,
+    samples: ID3D12Resource,
+    sent: u64,
+    hold: Option<Held>,
+}
+
+struct Held {
+    inputs: BikeInputs,
+    mesh: Arc<Mesh>,
+    surface: Arc<Surface>,
+    staging: Option<ID3D12Resource>,
+    _source: ID3D12Resource,
+}
+
+impl Flight {
+    fn new(host: &Host) -> Result<Self> {
+        let device = &host.device;
+        let samples = host.read_back_buffer(Pool::ReadBack, 8).ok_or_else(windows::core::Error::empty)?;
+        // SAFETY: private allocator, list, readback and single query/SRV
+        // per flight. Resolve writes one u64 at an eight-byte-aligned offset.
+        unsafe {
+            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
+            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
+            list.Close()?;
+            let srv = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                NumDescriptors: 2,
+                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                NodeMask: 0,
+            })?;
+            let mut heap: Option<ID3D12QueryHeap> = None;
+            device.CreateQueryHeap(&D3D12_QUERY_HEAP_DESC {
+                Type: D3D12_QUERY_HEAP_TYPE_OCCLUSION,
+                Count: 1,
+                NodeMask: 0,
+            }, &mut heap)?;
+            let visibility = heap.ok_or_else(windows::core::Error::empty)?;
+            Ok(Self { allocator, list, srv, visibility, samples, sent: 0, hold: None })
+        }
+    }
+
+    // The caller has already observed this list's fence. Mapping is never
+    // used to force completion. No result is safer than a false positive.
+    fn visible_samples(&self) -> Option<u64> {
+        let range = D3D12_RANGE { Begin: 0, End: 8 };
+        let mut ptr = std::ptr::null_mut();
+        // SAFETY: the private resolve completed and its slot is still
+        // pinned. Read only that u64 and report no CPU writes on Unmap.
+        unsafe {
+            self.samples.Map(0, Some(&range), Some(&mut ptr)).ok()?;
+            let count = (!ptr.is_null()).then(|| ptr.cast::<u64>().read_unaligned());
+            self.samples.Unmap(0, Some(&D3D12_RANGE::default()));
+            count
+        }
+    }
+
+    fn record(&self, host: &Host, scene: &HostTexture, frame: &Held, depth_format: DXGI_FORMAT, parts: &[Constants; 4]) -> Result<()> {
+        let surface = &frame.surface;
+        let color = &surface.color.texture;
+        let depth = &frame.inputs.depth;
+        let target = host.rtv(0, Some(color), None);
+        let z = host.dsv(&surface.z, None);
+        let list = &self.list;
+        let [w,h] = surface.size;
+        let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: depth_format,
+            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() },
+            },
+        };
+        let (read, restore) = crate::barriers::bracket(scene, crate::barriers::ACCESS_COPY_SOURCE);
+        let meter = light_meter(parts, surface.size, unsafe { scene.texture.GetDesc() });
+        let (sample, unbind) = if meter.is_some() {
+            crate::barriers::bracket(scene, crate::barriers::ACCESS_SHADER_RESOURCE)
+        } else { (Vec::new(), Vec::new()) };
+        // SAFETY: exclusive idle slot. The caller validates the copy and SRV
+        // formats and pins every referenced resource to this list's fence.
+        unsafe {
+            self.allocator.Reset()?;
+            list.Reset(&self.allocator, Some(&surface.pass.pipeline))?;
+            let cpu = self.srv.GetCPUDescriptorHandleForHeapStart();
+            host.device.CreateShaderResourceView(depth, Some(&view), cpu);
+            // The shader sees a null SRV and a zero footprint if the title
+            // provided a copy-only target. Never reinterpret a typed sRGB view.
+            let next = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr +
+                host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize };
+            let scene_view = D3D12_SHADER_RESOURCE_VIEW_DESC { Format: surface.format, ..view };
+            host.device.CreateShaderResourceView(meter.map(|_| &scene.texture), Some(&scene_view), next);
+            if let Some(staging) = &frame.staging {
+                list.CopyBufferRegion(&frame.mesh.buffer, 0, staging, 0, frame.mesh.buffer.GetDesc().Width);
+                list.ResourceBarrier(&[transition(&frame.mesh.buffer, D3D12_RESOURCE_STATE_COPY_DEST,
+                    D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER)]);
+            }
+            crate::barriers::record_textures(list, &read);
+            list.ResourceBarrier(&[transition(color, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            list.CopyResource(color, &scene.texture);
+            crate::barriers::record_textures(list, &restore);
+            crate::barriers::record_textures(list, &sample);
+            list.ResourceBarrier(&[
+                transition(color, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET),
+                transition(depth, INPUT_REST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
+            ]);
+            list.ClearDepthStencilView(z, D3D12_CLEAR_FLAG_DEPTH, 0.0, 0, None);
+            list.OMSetRenderTargets(1, Some(&target), false, Some(&z));
+            list.SetDescriptorHeaps(&[Some(self.srv.clone())]);
+            list.SetGraphicsRootSignature(&surface.pass.root);
+            list.SetGraphicsRootDescriptorTable(0, self.srv.GetGPUDescriptorHandleForHeapStart());
+            let footprint = meter.unwrap_or_default();
+            list.SetGraphicsRoot32BitConstants(1, METER_WORDS, footprint.as_ptr().cast(), WORDS);
+            list.RSSetViewports(&[D3D12_VIEWPORT {
+                Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0, ..Default::default()
+            }]);
+            list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 }]);
+            list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
+            // Query the actual mesh, not its bounding box. Only samples
+            // surviving the shader's world-depth discard and our D32 count.
+            list.BeginQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
+            for (part, words) in frame.mesh.ranges.iter().zip(parts) {
+                list.SetGraphicsRoot32BitConstants(1, WORDS, words.as_ptr().cast(), 0);
+                list.IASetVertexBuffers(0, Some(std::slice::from_ref(&part.vertex)));
+                list.IASetIndexBuffer(Some(&part.index));
+                list.DrawIndexedInstanced(part.index.SizeInBytes / 2, 1, 0, 0, 0);
+            }
+            list.EndQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
+            list.ResolveQueryData(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0, 1, &self.samples, 0);
+            // Outside the query: a contact patch cannot authorize hiding
+            // the donor. Each triangle instance uses only the first three
+            // vertices of the already-bound rear wheel, a validated minimum.
+            let pose = &frame.inputs.frame;
+            if pose.contact && pose.front_in != 0 && pose.rear_in != 0 {
+                let rig = &pose.asset.rig.parts;
+                if let Some(c) = battery_shadow([&pose.transforms[2], &pose.transforms[3]],
+                    [rig.front.radius.unwrap_or_default(), rig.rear.radius.unwrap_or_default()],
+                    &frame.inputs.view, &parts[0])
+                {
+                    list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
+                    list.DrawInstanced(3, 2, 0, 0);
+                }
+                for (i, wheel) in [(2, rig.front), (3, rig.rear)] {
+                    if let Some(c) = contact_patch(&pose.transforms[i], wheel.radius.unwrap_or_default(),
+                        &frame.inputs.view, &parts[i])
+                    {
+                        list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
+                        list.DrawInstanced(3, 2, 0, 0);
+                    }
+                }
+            }
+            crate::barriers::record_textures(list, &unbind);
+            list.ResourceBarrier(&[
+                transition(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, INPUT_REST),
+                transition(color, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON),
+            ]);
+            list.Close()
+        }
+    }
+}
+
+struct Renderer {
+    flights: Vec<Flight>,
+    fence: ID3D12Fence,
+    sent: u64,
+    surface: Option<Arc<Surface>>,
+    // Keep a prepared upload even if the first pose is offscreen. Only
+    // transfer the mesh on the first flight that will actually draw it.
+    mesh: Option<(Arc<Mesh>, Option<ID3D12Resource>)>,
+}
+
+// Flight slots are reused out of index order. A newer zero must beat
+// an older positive when several lists retire on the same present.
+fn newest_completed(sent: impl Iterator<Item = Option<u64>>, done: u64) -> Option<usize> {
+    if done == u64::MAX {
+        return None;
+    }
+    sent.enumerate()
+        .filter_map(|(i, v)| v.filter(|&n| n <= done).map(|n| (n, i)))
+        .max()
+        .map(|(_, i)| i)
+}
+
+impl Renderer {
+    fn new(host: &Host) -> Result<Self> {
+        // SAFETY: initial value zero, signalled only on our graphics queue.
+        let fence = unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE)? };
+        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None })
+    }
+
+    fn reap(&mut self) -> Result<bool> {
+        // SAFETY: only called while our mutex guards the list pool.
+        let done = unsafe { self.fence.GetCompletedValue() };
+        if done == u64::MAX { return Err(windows::core::Error::empty()); }
+        let sent = self.flights.iter().map(|f| f.hold.as_ref().map(|_| f.sent));
+        if let Some(index) = newest_completed(sent, done) {
+            let flight = &self.flights[index];
+            if let Some(held) = &flight.hold {
+                let pose = &held.inputs.frame;
+                if super::current(pose) {
+                    match flight.visible_samples() {
+                        Some(n) if n > 0 => super::rendered(pose),
+                        _ => super::missed(pose),
+                    }
+                }
+            }
+        }
+        for f in &mut self.flights {
+            if f.sent <= done { f.hold = None; }
+        }
+        Ok(self.sent <= done)
+    }
+
+    fn draw(&mut self, host: &Host, scene: &HostTexture, size: [u32; 2],
+        format: DXGI_FORMAT, inputs: BikeInputs, hint: &mut &'static str) -> Result<Option<Arc<HostTexture>>> {
+        // SAFETY: both inputs are held for the duration of this call.
+        let (color, depth) = unsafe { (scene.texture.GetDesc(), inputs.depth.GetDesc()) };
+        let hdr = crate::hdr::hdr_active();
+        let Some(srv) = formats(color, depth, size, inputs.render, format, hdr) else {
+            *hint = "Unsupported color or depth format. See the game log.";
+            static ONCE: AtomicBool = AtomicBool::new(false);
+            if !ONCE.swap(true, Ordering::Relaxed) {
+                tracing::warn!(color=color.Format.0, depth=depth.Format.0, "E-Moto needs a sampleable depth guide and compatible scene");
+            }
+            return Ok(None);
+        };
+        let mut parts = [[[0.0; 4]; 10]; 4];
+        let white = if hdr { crate::hdr::paper_white() } else { 0.0 };
+        for (c, transform) in parts.iter_mut().zip(&inputs.frame.transforms) {
+            let Some(values) = constants(transform, &inputs.view, size, inputs.render, inputs.jitter, inputs.inverted, white) else {
+                *hint = "Waiting for a valid camera projection.";
+                return Ok(None);
+            };
+            *c = values;
+        }
+        appearance(&mut parts, &inputs.frame);
+        let index = match self.flights.iter().position(|f| f.hold.is_none()) {
+            Some(i) => i,
+            None if self.flights.len() < FLIGHTS => {
+                self.flights.push(Flight::new(host)?);
+                self.flights.len() - 1
+            },
+            None => {
+                *hint = "Graphics queue busy. Waiting for the next frame.";
+                return Ok(None);
+            }
+        };
+        if self.surface.as_ref().is_none_or(|t| t.size != size || t.format != format) {
+            // Full-resolution color + depth, plus a small allowance for
+            // alignment and the mesh. Leave the donor alone on tight cards.
+            let bytes = u64::from(size[0]) * u64::from(size[1]) * 8 + (32 << 20);
+            if host.video_memory().is_some_and(|[budget,used,..]| budget.saturating_sub(used) < bytes) {
+                *hint = "Low video memory. Keeping the original bike visible.";
+                return Ok(None);
+            }
+            self.surface = Some(Arc::new(Surface::new(host, size, format)?));
+        }
+        let Some(surface) = self.surface.as_ref() else { return Ok(None) };
+        // A first shader compilation or a scene change may have aged this
+        // dispatch out. Never switch models on the strength of an old pose.
+        if !super::current(&inputs.frame) {
+            *hint = "Waiting for a fresh bike position.";
+            return Ok(None);
+        }
+        if self.mesh.as_ref().is_none_or(|(m, _)| !Arc::ptr_eq(&m.source, &inputs.frame.asset)) {
+            let (m, upload) = Mesh::new(host, &inputs.frame.asset)?;
+            self.mesh = Some((Arc::new(m), Some(upload)));
+        }
+        let Some((mesh, staging)) = self.mesh.as_mut() else { return Ok(None) };
+        if !mesh.ranges.iter().zip(&parts).any(|(part, c)| in_frustum(part.bounds, c)) {
+            super::missed(&inputs.frame);
+            return Ok(None);
+        }
+        let draw = Held {
+            inputs, surface: surface.clone(), mesh: mesh.clone(), staging: staging.take(),
+            _source: scene.texture.clone(),
+        };
+        let flight = &mut self.flights[index];
+        flight.record(host, scene, &draw, srv, &parts)?;
+        // A queue failure may occur after execution and before Signal. Pin
+        // the list and its references *before* submission. On any driver
+        // error the renderer is permanently quarantined, no resets or frees.
+        flight.hold = Some(draw);
+        self.sent += 1;
+        flight.sent = self.sent;
+        host.run_own_over_picture(&flight.list, &self.fence, self.sent)?;
+        Ok(Some(surface.color.clone()))
+    }
+}
+
+static STATE: Mutex<Option<Renderer>> = Mutex::new(None);
+static RESIDENT: AtomicBool = AtomicBool::new(false);
+static DISABLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn unavailable() -> bool {
+    DISABLED.load(Ordering::Acquire)
+}
+
+pub(crate) fn accepting() -> bool {
+    super::active() && !unavailable()
+}
+
+pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
+    format: DXGI_FORMAT, inputs: Option<BikeInputs>) -> Option<Arc<HostTexture>> {
+    if DISABLED.load(Ordering::Acquire) || (inputs.is_none() && !RESIDENT.load(Ordering::Acquire)) {
+        return None;
+    }
+    let attempted = inputs.as_ref().map(|b| b.frame.clone()).or_else(super::frame);
+    let mut hint = super::WAIT_FOR_GUIDES;
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let result = (|| -> Result<Option<Arc<HostTexture>>> {
+        if guard.is_none() {
+            if inputs.is_none() { return Ok(None); }
+            *guard = Some(Renderer::new(host)?);
+            RESIDENT.store(true, Ordering::Release);
+        }
+        let Some(renderer) = guard.as_mut() else { return Ok(None) };
+        let idle = renderer.reap()?;
+        if let Some(inputs) = inputs {
+            return renderer.draw(host, scene, size, format, inputs, &mut hint);
+        }
+        if idle && !super::active() {
+            *guard = None;
+            RESIDENT.store(false, Ordering::Release);
+            crate::dlssfg::release_nr_inputs();
+        }
+        Ok(None)
+    })();
+    if !matches!(&result, Ok(Some(_))) && let Some(frame) = attempted {
+        super::skipped(&frame, hint);
+    }
+    match result {
+        Ok(color) => color,
+        Err(error) => {
+            DISABLED.store(true, Ordering::Release);
+            tracing::warn!(%error, "E-Moto renderer unavailable for this session. Keeping the original bike.");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_reconstruction_handles_both_depth_modes_and_rejects_unseen_tires() {
+        // Straight down, three metres above a tire on the road at Z=0.
+        // World coordinates are large to check camera-relative subtraction.
+        let mut view = View {
+            to_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [5000.,-6000.,3.,1.]],
+            from_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [-5000.,6000.,-3.,1.]],
+            to_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,-1.], [0.,0.,0.1,0.]],
+            from_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,10.], [0.,0.,-1.,0.]],
+            near: 0.1, far: 10000., fov: 1., aspect: 1.,
+        };
+        let mut m = [1.,0.,0.,0., 0.,0.,1.,0., 0.,1.,0.,0., 5000.,-6000.,0.3213,1.];
+        let mut mesh = [[0.;4];10];
+        mesh[8] = [0.5,0.5,959.,539.];
+        mesh[9] = [0.25,-0.125,1.,0.];
+        let c = contact_patch(&m, 0.3213, &view, &mesh).unwrap();
+        assert_eq!(c[6][3], -1.);
+        let mut other = m;
+        other[13] -= 1.25;
+        other[14] -= 0.10;
+        let body = battery_shadow([&m,&other], [0.3213;2], &view, &mesh).unwrap();
+        assert_eq!(body[6][3], -2.);
+        assert!((body[6][1] - 0.08).abs() < 1e-5 && body[6][0] < c[6][0]);
+        assert!(battery_shadow([&m,&m], [0.3213;2], &view, &mesh).is_none());
+        let mut steep = other;
+        steep[14] -= 0.4;
+        assert!(battery_shadow([&m,&steep], [0.3213;2], &view, &mesh).is_none());
+        assert!(c[4][0] < 0. && c[4][1] < 0. && c[4][2] > 0. && c[4][3] > 0.);
+        let height = |c: &Constants, distance: f32| {
+            let z = 0.1 / distance;
+            (z*c[2][2] + c[3][2]) / (z*c[2][3] + c[3][3])
+        };
+        assert!(height(&c, 3.).abs() < 1e-5);
+        let max_gap = c[6][2];
+        assert_eq!(body[6][2], max_gap);
+        assert!(height(&c, 2.95) < max_gap && height(&c, 3.05) > -max_gap);
+        assert!(height(&c, 2.93) > max_gap && height(&c, 3.07) < -max_gap);
+        // The near edge of the faded contact volume must be inside the
+        // rasterized quad at both ends, even with a top-down camera.
+        let half_height = c[5][3].recip() / (3. - max_gap);
+        assert!((c[4][1] + half_height).abs() < 1e-5);
+        assert!((c[4][3] - half_height).abs() < 1e-5);
+        mesh[9][2] = 0.;
+        mesh[7][3] = 200.;
+        view.from_clip[2][3] = -10.;
+        view.from_clip[3][3] = 10.;
+        let forward = contact_patch(&m, 0.3213, &view, &mesh).unwrap();
+        assert_eq!(forward[..4], c[..4]);
+        assert!(forward[6][0] < c[6][0]);
+        let pq_body = battery_shadow([&m,&other], [0.3213;2], &view, &mesh).unwrap();
+        assert!(pq_body[6][0] > 0. && pq_body[6][0] < forward[6][0]);
+        assert!(pq_body[6][0] < body[6][0]);
+        let mut banked = m;
+        banked[0] = 0.75_f32.sqrt();
+        banked[2] = -0.5;
+        assert!(contact_patch(&banked, 0.3213, &view, &mesh).is_some());
+        banked[0] = 0.8;
+        banked[2] = -0.6;
+        assert!(contact_patch(&banked, 0.3213, &view, &mesh).is_none());
+        m[0] = 0.;
+        m[2] = 1.;
+        assert!(contact_patch(&m, 0.3213, &view, &mesh).is_none());
+        m[0] = 1.;
+        m[2] = 0.;
+        m[12] += 10.;
+        assert!(contact_patch(&m, 0.3213, &view, &mesh).is_none());
+        m[12] -= 10.;
+        for (axis, offset) in [(12, -10.), (13, 10.), (13, -10.)] {
+            let mut hidden = m;
+            hidden[axis] += offset;
+            assert!(contact_patch(&hidden, 0.3213, &view, &mesh).is_none());
+        }
+        let mut edge = m;
+        edge[12] += 3.;
+        let bounds = contact_patch(&edge, 0.3213, &view, &mesh).unwrap()[4];
+        assert!(bounds[0] > 0.9 && bounds[0] < bounds[2]);
+        assert_eq!(bounds[2], 1.);
+        m[14] += 4.;
+        assert!(contact_patch(&m, 0.3213, &view, &mesh).is_none());
+    }
+
+    #[test]
+    fn nominal_bead_diameter_uses_wheel_scale_and_preserves_tread() {
+        for outer in [0.3113, 0.3213, 0.3273] {
+            for scale in [0.92, 1., 1.2] {
+                let mut m = [0.; 16];
+                m[5] = 0.6 * scale;
+                m[6] = 0.8 * scale;
+                for size in [16, 17, 19, 21] {
+                    let [delta, end] = rim_profile(&m, size, outer);
+                    assert!(((0.2413 + delta) * scale - f32::from(size) * 0.0127).abs() < 1e-6);
+                    if delta != 0. {
+                        assert!(end <= outer - 0.0015);
+                        assert!(0.125 < 0.222 + delta && 0.248 + delta < end);
+                    }
+                }
+                for stock in [0, 12, 30] {
+                    assert_eq!(rim_profile(&m, stock, outer), [0.; 2]);
+                }
+            }
+        }
+        let mut m = [0.; 16];
+        m[5] = 0.80;
+        let [delta, end] = rim_profile(&m, 21, 0.3113);
+        assert!(0.248 + delta < end && end < 0.3113);
+        m[5] = f32::NAN;
+        assert_eq!(rim_profile(&m, 21, 0.3113), [0.; 2]);
+    }
+
+    #[test]
+    fn trim_and_riser_touch_only_their_own_parts_and_constant_lanes() {
+        use crate::emoto::{Bike, Mode, Sample, Session, pack};
+        let asset = Arc::new(pack::tests::fixture(Bike::Ultra, Mode::Manual));
+        let mut session = Session::new(Bike::Ultra, 7, asset);
+        let parked = Sample {
+            bike: [5.,10.,1.], right: [1.,0.,0.], forward: [0.,1.,0.], up: [0.,0.,1.],
+            camera: [5.,5.,2.], camera_right: [1.,0.,0.],
+            camera_forward: [0.,1.,0.], camera_up: [0.,0.,1.],
+            fov_deg: 65., steer_rad: 0., travel_m: 0., speed_mps: 0.,
+        };
+        let mut frame = session.update(parked, false, std::time::Instant::now()).unwrap();
+        let encode = |f: &crate::emoto::Frame| {
+            let mut parts = [[[0.; 4]; 10]; 4];
+            appearance(&mut parts, f);
+            parts
+        };
+        // The synthetic pack is not a matched rig.
+        assert_eq!(encode(&frame), [[[0.; 4]; 10]; 4]);
+        frame.front_in = 21;
+        frame.rear_in = 16;
+        frame.style = 1;
+        let parts = encode(&frame);
+        for (i, c) in parts.iter().enumerate() {
+            assert_eq!(c[6][3], (i + 1) as f32);
+            assert_eq!(c[9][3], if i == 1 { 0.065 } else { 0. });
+            assert_eq!(c[5][3] > 0., i >= 2);
+            assert!((c[4][3] - [0., 0., 0.0254, -0.0381][i]).abs() < 1e-6);
+            for (row, values) in c.iter().enumerate() {
+                assert_eq!(&values[..3], &[0.; 3]);
+                if !matches!(row, 4 | 5 | 6 | 9) { assert_eq!(values[3], 0.); }
+            }
+        }
+        frame.bike = Bike::Light;
+        frame.style = 0;
+        frame.front_in = 19;
+        frame.rear_in = 17;
+        let mut expected = [[[0.; 4]; 10]; 4];
+        // Factory paint uses the matched rig's own material response.
+        for (i, c) in expected.iter_mut().enumerate() { c[6][3] = 5. + i as f32; }
+        // The front keeps its original bead. Only the rear profile changes.
+        expected[3][4][3] = -2. * 0.0127;
+        expected[3][5][3] = 0.285;
+        assert_eq!(encode(&frame), expected);
+    }
+
+    #[test]
+    fn only_the_newest_finished_flight_can_report_visibility() {
+        let slots = [Some(11), None, Some(10), Some(12)];
+        assert_eq!(newest_completed(slots.into_iter(), 9), None);
+        assert_eq!(newest_completed(slots.into_iter(), 10), Some(2));
+        assert_eq!(newest_completed(slots.into_iter(), 11), Some(0));
+        assert_eq!(newest_completed(slots.into_iter(), 15), Some(3));
+        assert_eq!(newest_completed(slots.into_iter(), u64::MAX), None);
+        assert_eq!(newest_completed([None; 4].into_iter(), 15), None);
+    }
+
+    #[test]
+    fn light_meter_is_rig_wide_and_bounded_and_ignores_copy_only_targets() {
+        let mut p = [[[0.;4];10];4];
+        let mut src = D3D12_RESOURCE_DESC { Format: DXGI_FORMAT_R8G8B8A8_TYPELESS, ..Default::default() };
+        let size = [1920, 1080];
+        p[2][3] = [-3.,0.,0.,4.];
+        p[3][3] = [3.,0.,0.,4.];
+        assert!(light_meter(&p, size, src).is_none());
+        p[0][6][3] = 1.;
+        let center = light_meter(&p, size, src).unwrap();
+        assert_eq!(center[..2], [960.,540.]);
+        p[0][6][3] = 5.;
+        p[2][3] = [30.,-22.,0.,4.];
+        let [u,v,dx,dy] = light_meter(&p, size, src).unwrap();
+        assert!(u + 2.*dx < 1920. && v + 2.*dy < 1080.);
+        src.Flags = D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+        assert!(light_meter(&p, size, src).is_none());
+        src.Flags = D3D12_RESOURCE_FLAG_NONE;
+        src.Format = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+        assert!(light_meter(&p, size, src).is_none());
+    }
+
+    #[test]
+    fn rigid_bike_shaders_compile_with_the_host_compiler() {
+        for (entry, profile) in [(s!("projectBike"), s!("vs_5_1")), (s!("shadeBike"), s!("ps_5_1"))] {
+            let blob = crate::host::compile(SHADER, entry, profile).unwrap();
+            assert!(blob.starts_with(b"DXBC"));
+        }
+    }
+
+    #[test]
+    fn accepts_a_smaller_depth_guide_but_never_an_incompatible_view() {
+        let plain = |format| D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: 1920,
+            Height: 1080,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            ..Default::default()
+        };
+        let color = plain(DXGI_FORMAT_R8G8B8A8_TYPELESS);
+        let check = |d, hdr| formats(color, d, [1920,1080], [1280,720], DXGI_FORMAT_R8G8B8A8_UNORM, hdr);
+        let mut depth = plain(DXGI_FORMAT_R32_TYPELESS);
+        depth.Width = 1280;
+        depth.Height = 720;
+        assert_eq!(check(depth, false), Some(DXGI_FORMAT_R32_FLOAT));
+        assert_eq!(check(depth, true), None);
+        assert_eq!(check(plain(DXGI_FORMAT_R24G8_TYPELESS), false), Some(DXGI_FORMAT_R24_UNORM_X8_TYPELESS));
+        assert_eq!(check(plain(DXGI_FORMAT_D32_FLOAT), false), None);
+        depth.Height = 719;
+        assert_eq!(check(depth, false), None);
+        depth.Height = 720;
+        depth.Flags = D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+        assert_eq!(check(depth, false), None);
+        depth.Flags = D3D12_RESOURCE_FLAG_NONE;
+        depth.SampleDesc.Count = 4;
+        assert_eq!(check(depth, false), None);
+    }
+
+    #[test]
+    fn source_columns_land_in_clip_space_and_keep_depth_and_jitter_separate() {
+        let mut identity = [[0.0; 4]; 4];
+        for i in 0..4 { identity[i][i] = 1.0; }
+        let mut view = View {
+            to_world: identity, from_world: identity, to_clip: identity, from_clip: identity,
+            near: 0.1, far: 100.0, fov: 1.0, aspect: 1.0,
+        };
+        view.to_world[3][0] = 5000.0;
+        view.from_world[3][0] = -5000.0;
+        let mut m = [0.,2.,0.,0., -1.,0.,0.,0., 0.,0.,1.,0., 5000.,0.,0.5,1.];
+        let encode = |m: &[f32; 16]| constants(m, &view, [1920,1080], [960,540], [0.25,-0.25], true, 0.);
+        let c = encode(&m).unwrap();
+        assert_eq!(c[0], [0.,2.,0.,0.]);
+        assert_eq!(c[3], [0.,0.,0.5,1.]);
+        assert_eq!(c[4], [0.,0.5,0.,0.]);
+        assert_eq!(c[8], [0.5,0.5,959.,539.]);
+        assert_eq!(c[9], [0.25,-0.25,1.,0.]);
+        let bounds = [[-0.25;3], [0.25;3]];
+        assert!(in_frustum(bounds, &c));
+        m[12] += 3.0;
+        assert!(!in_frustum(bounds, &encode(&m).unwrap()));
+        m[1] = 0.0;
+        assert!(encode(&m).is_none());
+    }
+}

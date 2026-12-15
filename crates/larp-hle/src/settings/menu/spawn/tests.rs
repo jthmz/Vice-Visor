@@ -54,6 +54,7 @@ fn all_positions_and_option_ranges_fit() {
                     13 => 7,
                     16 => 4,
                     22 => 5,
+                    BIKE_CVT => 2,
                     33..=37 | 39 => 1,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
@@ -74,6 +75,25 @@ fn all_positions_and_option_ranges_fit() {
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
         }
+    }
+}
+
+#[test]
+fn bike_cvt_covers_the_motorcycle_shelf_and_stays_out_of_saved_tunes() {
+    let source = include_str!("../../../../../../plugins/vice-visor/bike_cvt.hpp");
+    let (_, models) = source.split_once("constexpr uint64_t models[] = {").unwrap();
+    let (models, _) = models.split_once("};").unwrap();
+    let keys: Vec<_> = models.lines().filter_map(|line| {
+        let key = line.trim().strip_prefix("0x")?.split_once("ull")?.0;
+        Some(u64::from_str_radix(key, 16).unwrap())
+    }).collect();
+    let motorcycles: Vec<_> = MODELS.iter()
+        .filter(|m| m.kind == 1 && m.group == "Motorcycles")
+        .map(|m| m.key).collect();
+    assert_eq!(keys, motorcycles);
+    assert_eq!(garage::FIELDS[5].2.len(), 7);
+    for help in [CVT_HELP, CVT_ON, CVT_OFF] {
+        assert!(wrap(help, 74).len() <= 3);
     }
 }
 
@@ -342,6 +362,21 @@ fn offline_menu_to_plugin_and_back() {
     let kit = poll();
     assert_eq!(kit.value, 0);
     ack(kit, 22);
+    keys(&[DOWN, CONFIRM, BACK]); // cancel with no power change
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    #[cfg(debug_assertions)]
+    preview("vehicle-bike-cvt");
+    press(CONFIRM);
+    let cvt = poll();
+    assert_eq!((cvt.value, cvt.flags, cvt.reserved), (7, 0, 0));
+    ack(cvt, 13);
+    assert!(visor::status().contains("Bike CVT armed"));
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    let reset = poll();
+    assert_eq!(reset.value, 0);
+    ack(reset, 13);
+    press(UP);
     keys(&vec![UP; acceleration]);
     keys(&[CONFIRM, RIGHT, CONFIRM]);
     let r = poll();

@@ -41,7 +41,14 @@ impl Sheet {
         let tune = scan.tune as usize;
         let nitrous = scan.parts.iter().any(|&(_, id)| id == 0x587B_20F4);
         let count = scan.parts.len();
-        let power = tune.checked_sub(1).and_then(|i| garage::FIELDS[5].2.get(i)).copied().unwrap_or("Normal 1x");
+        let (power, help) = if tune == 5 && model.is_some_and(|m| m.code == "mobilityscooter") {
+            (garage::SCOOTER_POWER, garage::SCOOTER_HELP)
+        } else if tune <= 1 && model.is_some_and(|m| m.group == "Motorcycles") {
+            ("Normal 1x", "Engine power is stock. F9 shows any live Bike CVT assist separately. It ends when you dismount and never goes into a Garage save.")
+        } else {
+            let label = tune.checked_sub(1).and_then(|i| garage::FIELDS[5].2.get(i)).copied().unwrap_or("Normal 1x");
+            (label, garage::power_help(tune.max(1)))
+        };
         let mut rows = vec![
             Line {
                 label: "Refresh inspection",
@@ -51,7 +58,7 @@ impl Sheet {
             Line {
                 label: "Vice Visor power",
                 value: power.into(),
-                help: garage::power_help(tune.max(1)),
+                help,
             },
             Line {
                 label: "Road speed",
@@ -156,6 +163,31 @@ mod tests {
     #[test]
     fn kit_actions_and_burst_use_independent_commands() {
         assert_eq!([0, 1, 2, 3, 4].map(nitrous_choice), [(13, 4), (22, 0), (22, 1), (22, 2), (13, 0)]);
+    }
+
+    #[test]
+    fn scooter_drive_is_separate_from_the_shop_bottle() {
+        for (key, tune, label) in [
+            (0x3CBD_42C5_0F14_6E14, 5, "Drive + NOS"),
+            (0x3CBD_42C5_0F14_6E14, 1, "Normal 1x"),
+            (0xD3A1_9CEC_E719_C563, 5, "NOS Burst 5x"),
+        ] {
+            let sheet = Sheet::read(visor::Inspection { key, tune, parts: vec![] });
+            assert_eq!(sheet.rows[1].value, label);
+            assert!(!sheet.nitrous);
+        }
+    }
+
+    #[test]
+    fn bike_inspection_explains_the_difference_between_power_and_live_assist() {
+        for key in [0x10D3_23D5_55AC_74DB, 0x5021_84DC_CEAD_EC47] {
+            let sheet = Sheet::read(visor::Inspection { key, tune: 1, parts: vec![] });
+            assert_eq!(sheet.rows[1].value, "Normal 1x");
+            assert!(sheet.rows[1].help.contains("F9"));
+            assert!(sheet.rows[1].help.contains("Bike CVT"));
+            let sport = Sheet::read(visor::Inspection { key, tune: 2, parts: vec![] });
+            assert_eq!(sport.rows[1].value, "Sport 2x");
+        }
     }
 
     #[test]

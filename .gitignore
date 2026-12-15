@@ -21,6 +21,8 @@ node_modules/
 *.xs
 
 # Local runtime downloads and game-derived data.
+*.vvbike
+*.vvbike.sha256
 /D3D12/
 /dlss/
 /fsr/

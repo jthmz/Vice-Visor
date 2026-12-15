@@ -1,0 +1,266 @@
+#pragma once
+
+// Read only, on ViceHook's story script fiber. The caller supplies the exact
+// vehicle returned by its own spawn, never a nearby bike or the current ride.
+// The renderer receives values only. Never send it a game reference.
+namespace emoto {
+
+struct Sample {
+    float bike[3]{}, right[3]{}, forward[3]{}, up[3]{};
+    float camera[3]{}, camera_right[3]{}, camera_forward[3]{}, camera_up[3]{};
+    float fov_deg = 0;   // vertical
+    float steer_rad = 0; // estimated, positive toward the bike's right
+    float travel_m = 0;  // signed distance since the previous accepted sample
+    float speed_mps = 0; // magnitude reported by the game
+};
+static_assert(sizeof(float) == 4 && sizeof(Sample) == 112, "E-moto pose ABI");
+static_assert(offsetof(Sample, camera) == 48 && offsetof(Sample, fov_deg) == 96);
+
+// Only a V2 export can receive the extra values. Keep the V1 prefix and
+// function prototype so the same plugin also works with an older runner.
+struct SampleV2 {
+    Sample pose{};
+    float rear_travel_m = 0; // signed travel or estimated burnout rotation distance
+    float floor_m = 0;       // occasional valid reading along chassis up, 0 if unavailable
+    float burnout = 0;       // 1 when the game reports a burnout, otherwise 0
+};
+static_assert(std::is_standard_layout_v<SampleV2> && sizeof(SampleV2) == 124);
+static_assert(offsetof(SampleV2, pose) == 0 && offsetof(SampleV2, rear_travel_m) == 112 &&
+              offsetof(SampleV2, floor_m) == 116 && offsetof(SampleV2, burnout) == 120);
+
+// Only a V3 runner receives the extra contact signal. Slope is local road
+// height change per metre forward, valid only with a fresh floor reading.
+struct SampleV3 {
+    SampleV2 v2{};
+    float grounded = 0;
+    float slope = 0;
+};
+static_assert(std::is_standard_layout_v<SampleV3> && sizeof(SampleV3) == 132);
+static_assert(offsetof(SampleV3, v2) == 0 && offsetof(SampleV3, grounded) == 124 &&
+              offsetof(SampleV3, slope) == 128);
+
+namespace detail {
+inline bool finite(Vector3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+inline bool world_point(Vector3 v) {
+    // Match the numeric limits checked again by the receiving renderer.
+    return finite(v) && std::abs(v.x) <= 100000.f && std::abs(v.y) <= 100000.f && std::abs(v.z) <= 100000.f;
+}
+inline Vector3 sub(Vector3 a, Vector3 b) {
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+inline Vector3 scale(Vector3 a, float s) {
+    return {a.x * s, a.y * s, a.z * s};
+}
+inline float dot(Vector3 a, Vector3 b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+inline Vector3 cross(Vector3 a, Vector3 b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline Vector3 unit(Vector3 v) { return scale(v, 1.f / std::sqrt(dot(v, v))); }
+inline void store(float (&out)[3], Vector3 v) {
+    out[0] = v.x;
+    out[1] = v.y;
+    out[2] = v.z;
+}
+struct Pose { Vector3 pos{}, right{}, forward{}, up{}; };
+
+// Capability probes use the IDs from ViceHook v0.9.0 sdk/inc/natives.h
+// (ScriptHook VI NativeDB, CC BY 4.0). The actual calls use its typed API.
+inline bool supported() {
+    constexpr uint64_t required[] = {
+        0xD1F0E9882BD42914ull, // DOES_ENTITY_EXIST
+        0xA03313B33C26950Bull, // IS_ENTITY_A_VEHICLE
+        0x18AFB44582A4E077ull, // IS_ENTITY_DEAD
+        0x6C660BB25792A0F9ull, // GET_ENTITY_COORDS
+        0x4F1ED7B7E7660CD7ull, // GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS
+        0x5ACC207E04945AEFull, // GET_ENTITY_SPEED
+        0x13D4BE90ACAD1FDAull, // GET_FINAL_RENDERED_CAM_COORD
+        0x7A22D9359FD97A42ull, // GET_FINAL_RENDERED_CAM_ROT
+        0xE1AF7095FB508868ull, // GET_FINAL_RENDERED_CAM_FOV
+        0xB7CB1BED799F158Eull, // IS_GAMEPLAY_CAM_RENDERING
+        0x0430B50DC8065BD9ull, // IS_SCREEN_FADED_IN
+        0xB4913DED09CECB3Aull, // IS_FIRST_PERSON_AIM_CAM_ACTIVE
+        0xEB31C3C7A18DFDD6ull, // GET_FRAME_TIME
+        0x582C0998B0981713ull, // GET_GAME_TIMER
+    };
+    for (const auto id : required)
+        if (!nativeExists(id)) return false;
+    return true;
+}
+
+// Transform points instead of reading a heading. The three independent
+// axes include lean and wheelies. A longer baseline reduces cancellation
+// far from the world origin. Reject torn or mirrored samples before use.
+inline bool chassis(Vehicle car, Pose& p) {
+    p.pos = ENTITY::GET_ENTITY_COORDS(car, FALSE);
+    if (!world_point(p.pos)) return false;
+    auto axis = [&](Vector3 offset) {
+        return scale(sub(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(car, offset), p.pos), .25f);
+    };
+    const auto r = axis({4.f, 0.f, 0.f});
+    const auto f = axis({0.f, 4.f, 0.f});
+    const auto u = axis({0.f, 0.f, 4.f});
+    auto valid = [](Vector3 v) { return finite(v) && std::abs(dot(v, v) - 1.f) < .03f; };
+    if (!valid(r) || !valid(f) || !valid(u) || std::abs(dot(f, u)) > .025f ||
+        std::abs(dot(r, f)) > .025f || std::abs(dot(r, u)) > .025f ||
+        dot(cross(r, f), u) < .95f) return false;
+    p.forward = unit(f);
+    p.right = unit(cross(f, u));
+    p.up = cross(p.right, p.forward);
+    return true;
+}
+
+// Final camera conventions from Modmee 0.31.21 creator.inc and thumbs.inc:
+// order 2, radians, vertical FOV in degrees. Roll rotates the screen basis
+// about the sight line. Keep the player's real camera entirely untouched.
+inline bool camera(Vector3 target, Pose& p, float& fov) {
+    p.pos = CAM::GET_FINAL_RENDERED_CAM_COORD();
+    const auto rot = CAM::GET_FINAL_RENDERED_CAM_ROT(2);
+    fov = CAM::GET_FINAL_RENDERED_CAM_FOV();
+    if (!world_point(p.pos) || !finite(rot) || !(fov >= 5.f && fov <= 150.f) ||
+        std::abs(rot.x) > 6.284f || std::abs(rot.y) > 6.284f || std::abs(rot.z) > 6.284f)
+        return false;
+    const float sx = std::sin(rot.x), cx = std::cos(rot.x);
+    const float sz = std::sin(rot.z), cz = std::cos(rot.z);
+    p.forward = {-sz * cx, cz * cx, sx};
+    const Vector3 horizontal{cz, sz, 0.f};
+    p.right = sub(scale(horizontal, std::cos(rot.y)), scale(cross(horizontal, p.forward), std::sin(rot.y)));
+    p.up = cross(p.right, p.forward);
+    // The SDK labels IS_FIRST_PERSON_CAMERA_ACTIVE "guide-order-conflict".
+    // Use the verified pose to exclude cockpit-distance and rearward views.
+    const auto d = sub(target, p.pos);
+    const float d2 = dot(d, d);
+    return std::isfinite(d2) && d2 > 1.6f * 1.6f && dot(d, p.forward) > 1.f;
+}
+} // namespace detail
+
+class Tracker {
+    const char* reason_ = "no sample";
+    Vehicle owner_{};
+    uint64_t model_ = 0, wall_ = 0;
+    uint32_t generation_ = 0, clock_ = 0;
+    bool available_ = false, timed_ = false, linked_ = false;
+    detail::Pose last_{};
+    float speed_ = 0, steering_ = 0, motion_dt_ = 0;
+
+    void motion(const detail::Pose& p, float dt, Sample& out) {
+        using namespace detail;
+        const auto d = sub(p.pos, last_.pos);
+        const auto a = last_.forward, b = p.forward;
+        const float faster = speed_ > out.speed_mps ? speed_ : out.speed_mps;
+        const float limit = .35f + 1.5f * faster * dt;
+        // Streaming, a teleport or a large attitude jump starts a new
+        // baseline. Never run the wheels through the missing distance.
+        if (dot(a, b) < .5f || dot(last_.up, p.up) < .5f || dot(d, d) > limit * limit) return;
+        const auto tangent = unit({a.x + b.x, a.y + b.y, a.z + b.z});
+        const float along = dot(d, tangent);
+        if (std::abs(along) > 25.f) return;
+        motion_dt_ = dt;
+        if (std::abs(along) >= .001f) out.travel_m = along;
+
+        // Project heading onto the road plane. Signed travel naturally
+        // reverses the steering inference when backing up. Avoid inferring
+        // a lock angle from tiny parking movements or a nearly vertical bike.
+        float target = 0.f;
+        if (std::abs(along) > .01f && faster > .2f && std::abs(a.z) < .9f && std::abs(b.z) < .9f) {
+            const float yaw = std::atan2(a.y * b.x - a.x * b.y, a.x * b.x + a.y * b.y);
+            // Axle spacing of the supplied Light Bee X and Ultra Bee rigs.
+            // This is a visual estimate, not a readout of the donor forks.
+            const float base = model_ == visor::StreetTires::sanchez ? 1.255f : 1.38f;
+            const float angle = std::atan(base * yaw / along);
+            target = angle < -.6f ? -.6f : angle > .6f ? .6f : angle;
+        }
+        out.steer_rad = steering_ + (target - steering_) * (1.f - std::exp(-dt / .065f));
+    }
+
+public:
+    const char* reason() const { return reason_; }
+    float motion_dt() const { return motion_dt_; }
+    void reset() { *this = Tracker{}; }
+    void interrupt() { linked_ = false; } // keep the clock to detect pauses
+
+    // One tracker per live spawn. A nonzero generation belongs to one full
+    // opaque handle and model. A lost or repurposed handle retires that
+    // generation. Only the caller can register a new spawn or reset it.
+    bool sample(Vehicle car, uint64_t expected_model, uint32_t generation, uint64_t now_ms,
+                Sample& out, bool check_occlusion = true) {
+        using namespace detail;
+        out = {};
+        motion_dt_ = 0;
+        reason_ = "vehicle or model";
+        const bool had_pose = linked_;
+        linked_ = false; // all exits on bad data break the integration chain
+        if (!car.valid() || !generation ||
+            (expected_model != visor::StreetTires::sanchez && expected_model != visor::StreetTires::manchez))
+            return false;
+        if (generation_ != generation) {
+            reset();
+            owner_ = car;
+            model_ = expected_model;
+            generation_ = generation;
+            available_ = supported();
+        }
+        if (!available_ || car != owner_ || expected_model != model_) return false;
+        if ((ENTITY::DOES_ENTITY_EXIST(car) & 0xff) != 1 ||
+            (ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) != 1 ||
+            (ENTITY::IS_ENTITY_DEAD(car) & 0xff) || visor::PaintReport::model_key(car) != model_) {
+            available_ = false;
+            return false;
+        }
+        // The simulation can pause while wall time continues. Keep the
+        // last clock even on a rejected sample so a paused tick stays dark.
+        const auto timer = static_cast<uint32_t>(MISC::GET_GAME_TIMER());
+        const uint32_t elapsed = timer - clock_; // unsigned wrap at 2^32 ms
+        const bool paused = timed_ && !elapsed;
+        // GetTickCount64 can repeat on a high-refresh display. Count movement
+        // whenever the simulation advanced and neither clock skipped a frame budget.
+        const bool continuous = had_pose && timed_ && now_ms >= wall_ && now_ms - wall_ <= 120 && elapsed <= 120;
+        timed_ = true;
+        clock_ = timer;
+        wall_ = now_ms;
+        const float frame = MISC::GET_FRAME_TIME();
+        reason_ = "game clock";
+        if (paused || !std::isfinite(frame) || frame <= 0.f) return false;
+        reason_ = "gameplay camera";
+        if ((CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) != 1) return false;
+        reason_ = "fade or aiming";
+        if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
+            (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff)) return false;
+        // A hidden donor can itself affect engine visibility queries.
+        // The caller may skip this preflight while its depth pass is active.
+        reason_ = "occluded";
+        if (check_occlusion && (!nativeExists(0x7B9BA9DBEBFE7717ull) ||
+                                (ENTITY::IS_ENTITY_OCCLUDED(car) & 0xff))) return false;
+
+        Pose p, view;
+        float fov = 0;
+        reason_ = "chassis basis";
+        if (!chassis(car, p)) return false;
+        reason_ = "camera transform";
+        if (!camera(p.pos, view, fov)) return false;
+        reason_ = "speed";
+        const float speed = ENTITY::GET_ENTITY_SPEED(car);
+        if (!std::isfinite(speed) || speed < 0.f || speed > 220.f) return false;
+        store(out.bike, p.pos);
+        store(out.right, p.right);
+        store(out.forward, p.forward);
+        store(out.up, p.up);
+        store(out.camera, view.pos);
+        store(out.camera_right, view.right);
+        store(out.camera_forward, view.forward);
+        store(out.camera_up, view.up);
+        out.fov_deg = fov;
+        out.speed_mps = speed;
+        if (continuous) motion(p, static_cast<float>(elapsed) * .001f, out);
+        last_ = p;
+        speed_ = speed;
+        steering_ = out.steer_rad;
+        linked_ = true;
+        reason_ = "ready";
+        return true;
+    }
+};
+} // namespace emoto

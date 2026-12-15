@@ -3,6 +3,7 @@
 mod art;
 mod canvas;
 mod creator;
+mod emoto;
 mod fitting;
 mod glow;
 mod icons;
@@ -36,6 +37,7 @@ pub(super) fn render(panel: &Panel, look: Look) -> Option<Picture> {
         match dock {
             Some(Dock::Fitting) => fitting::draw(&menu, &mut c),
             Some(Dock::Creator) => creator::draw(&menu, &mut c),
+            Some(Dock::Bike) => emoto::draw(&menu, &mut c),
             None => menu.draw(&mut c, h as i32),
         }
     } else {
@@ -48,6 +50,7 @@ pub(super) fn render(panel: &Panel, look: Look) -> Option<Picture> {
 enum Dock {
     Fitting,
     Creator,
+    Bike,
 }
 
 impl Dock {
@@ -55,6 +58,7 @@ impl Dock {
         match self {
             Self::Fitting => fitting::SIZE,
             Self::Creator => creator::SIZE,
+            Self::Bike => emoto::SIZE,
         }
     }
 }
@@ -118,13 +122,11 @@ impl<'a> Menu<'a> {
     // Require the complete picker. Ordinary Life pages, settings sliders
     // and partial panels must keep their original dimensions and position.
     fn dock(&self) -> Option<Dock> {
-        if self.page() != "Life" {
-            return None;
-        }
         let hint = self.intro.spans.iter().find(|s| s.column == 127)?;
-        let dock = match (hint.text.as_str(), self.rows.len()) {
-            ("fitting", 9) => Dock::Fitting,
-            ("creator", 6) => Dock::Creator,
+        let dock = match (self.page(), hint.text.as_str(), self.rows.len()) {
+            ("Life", "fitting", 9) => Dock::Fitting,
+            ("Life", "creator", 6) => Dock::Creator,
+            ("Garage", "e-moto", 8) => Dock::Bike,
             _ => return None,
         };
         (self.rows.iter().filter(|r| selected(r)).count() == 1

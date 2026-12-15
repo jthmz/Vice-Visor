@@ -7,8 +7,10 @@ mod creator;
 mod gigs;
 mod homes;
 mod studio;
+mod walk;
 mod wardrobe;
-use homes::{Tour, doorway_ok};
+use homes::doorway_ok;
+use walk::Tour;
 
 const CAST: [&str; 3] = ["Lucia", "Jason", "Mandy"];
 const HOMES: [(&str, u32); 3] = [
@@ -55,7 +57,7 @@ const STYLES: [(&str, &[&str]); 11] = [
 ];
 const ALPHABET: &[u8] = b" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-'";
 type Point = [f32; 3];
-type Location = Option<(Point, u32, Option<bool>)>;
+type Location = Option<visor::LifeSite>;
 const CONNECT: &str = "Waiting for a current location from the Vice Life story plugin.";
 const FOOT: &str = "Step out onto solid ground first.";
 const SAFE: &str = "Life save unavailable. Check vice-life.txt and reload.";
@@ -542,6 +544,7 @@ pub(super) struct Life {
     portrait_before: Option<[usize; 11]>,
     studio_mode: bool,
     story_editor: bool,
+    bike_lab: bool,
     life_story: bool,
     welcome: bool,
     welcome_since: Option<Instant>,
@@ -554,6 +557,8 @@ pub(super) struct Life {
     tour: Option<Tour>,
     letter: Option<usize>,
     old_name: String,
+    custom_name: String,
+    typing: creator::Typing,
 }
 impl Life {
     fn has_editor(&self) -> bool {
@@ -575,6 +580,7 @@ impl Life {
         let mut l = Self {
             studio_mode: mode == visor::EditorMode::Studio,
             story_editor: mode == visor::EditorMode::Story,
+            bike_lab: larp_gpu::emoto::enabled(),
             life_story: mode == visor::EditorMode::Studio && story,
             welcome: mode == visor::EditorMode::Studio,
             ..Self::default()
@@ -674,6 +680,13 @@ impl Life {
         if self.locked {
             return Err(SAFE);
         }
+        // A reviewed address can go stale while the player reads the
+        // price. Require the same live walk until confirmation.
+        if let Action::Deed(i, door, room) = a
+            && self.checked_door(i, room)? != door
+        {
+            return Err("The door changed. Review your home again.");
+        }
         let mut book = self.book.clone();
         let result = match a {
             Action::Profile(i) => {
@@ -759,6 +772,10 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                     "Press {select} for Clothes. Use {editor_tabs} to find Outfits and save or wear a set."
                 };
                 v.push(Line("Change clothes","Live wardrobe".into(),"open",hint.into(),Do(Wardrobe)));
+            } else if l.bike_lab {
+                v.push(Line("Change clothes","Off in bike lab".into(),"help",
+                    "Exit the bike lab and choose Play Vice Life in the launcher. On foot, open Life > Change clothes. Vice Life uses its own save.".into(),
+                    Do(Wardrobe)));
             }
             if l.story_editor {
                 v.push(Line("Random outfit","Clothes only".into(),"roll",
@@ -798,7 +815,7 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                 Line("Upgrade kitchen",if at_home.is_some_and(|i|p.upgraded[i]){"Installed"}else{"$250"}.into(),"upgrade","Upgrade the home where you are standing. Full breakfast after resting and free parties for this address.".into(),Do(Upgrade)),
                 Line("Dream Garage","3 display bays".into(),"open","Open your real showroom controls. Find a wide, clear spot before placing your three cars.".into(),Do(Garage)),
             ]);
-            if !l.has_editor() {
+            if !l.has_editor() && !l.bike_lab {
                 v.push(Line("Wardrobe","Player options".into(),"open","Open Player options for the current character. Mandy outfits require the separate mod. Try live looks in Create a character.".into(),Do(Wardrobe)));
             }
             if p.start.is_some(){v.push(Line("Cancel shift","No pay".into(),"cancel","End this shift without spending energy. Your career remains active.".into(),Do(Cancel)));}
@@ -860,6 +877,26 @@ pub(super) fn appearance_key(s: &mut State, raw: &[u8]) -> bool {
     }
     false
 }
+pub(super) fn ignore_held_name_keys(s: &mut State, raw: &[u8]) {
+    if s.menu.page == LIFE && s.menu.life.letter.is_some() {
+        s.menu.life.typing.ignore_held(raw);
+    }
+}
+pub(super) fn type_name(s: &mut State, raw: &[u8]) -> bool {
+    let l = &mut s.menu.life;
+    if s.menu.page != LIFE {
+        return false;
+    }
+    let (Some(cursor), Some(draft)) = (l.letter.as_mut(), l.draft.as_mut()) else {
+        return false;
+    };
+    if l.typing.update(raw, &mut draft.name, cursor) {
+        s.menu.note = None;
+        s.menu.prompts = prompts::Device::Keyboard;
+        return true;
+    }
+    false
+}
 pub(super) fn close_editor(s: &mut State) {
     if std::mem::take(&mut s.menu.life.resume_draft) {
         return;
@@ -909,10 +946,13 @@ fn studio(s: &mut State, a: u32) {
                 return;
             }
             draft.name = draft.name.trim().into();
+            l.custom_name = draft.name.clone();
             l.letter = None;
         } else if a & (LEFT | RIGHT) != 0 {
+            l.typing.place_cursor();
             l.letter = Some(step(i, 12, a & RIGHT != 0));
         } else if a & (UP | DOWN) != 0 {
+            l.typing.place_cursor();
             let mut bytes = draft.name.as_bytes().to_vec();
             bytes.resize(12, b' ');
             let index = ALPHABET.iter().position(|&v| v == bytes[i]).unwrap_or(0);
@@ -992,9 +1032,11 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     };
     let l = &mut s.menu.life;
     match line.4 {
-        Pick::View(i) => {
-            s.menu.note = l.review(i, loc).err().map(String::from);
-        }
+        Pick::View(i) => match l.review(i, loc) {
+            Err(why) => s.menu.note = Some(why.into()),
+            Ok(()) if l.pending.is_none() => close_with(s, CONFIRM),
+            Ok(()) => {}
+        },
         Pick::StopTour => {
             l.tour = None;
             s.menu.note = Some("Tour cancelled. No charge.".into());
@@ -1022,6 +1064,11 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
                 let back = s.menu.prompts.help("{back}");
                 s.menu.note = Some(format!("Press {back} to close. {shortcut}. Choose Clothes."));
             }
+        }
+        Pick::Do(Wardrobe) if l.bike_lab => {
+            // The isolated bike lab has no editor. Player options would land
+            // on Movement or Mandy's outfits, neither of which can dress Lucia.
+            s.menu.note = Some("Exit the lab. Choose Play Vice Life, then Life > Change clothes.".into());
         }
         Pick::Do(Wardrobe) => {
             s.menu.page = PLAYER;
@@ -1089,8 +1136,8 @@ pub(super) fn decorate(s: &State, spans: &mut Vec<Span>) {
     } else {
         l.player()
     };
-    let h = if l.page == PageLife::Homes && at < 3 {
-        at
+    let h = if l.page == PageLife::Homes {
+        l.listing_slot(at)
     } else {
         p.current
     };
@@ -1111,6 +1158,13 @@ pub(super) fn decorate(s: &State, spans: &mut Vec<Span>) {
         spans.push(span(127, "fitting", Tone::Dim));
     } else if l.draft.is_some() && l.portrait_before.is_none() {
         spans.push(span(127, "creator", Tone::Dim));
+        if l.has_editor() && at == 0 {
+            let choices = creator::TIPS;
+            let i = l.editor_tip;
+            spans.push(span(130, format!("{:02} / {}", i + 1, choices.len()), Tone::Dim));
+            spans.push(span(131, choices[step(i, choices.len(), false)].label(), Tone::Dim));
+            spans.push(span(132, choices[step(i, choices.len(), true)].label(), Tone::Dim));
+        }
     } else if l.page == PageLife::Homes {
         let (stage, amount) = l.sign(at, visor::life_site());
         spans.push(span(128, stage, Tone::Dim));

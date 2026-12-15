@@ -24,6 +24,13 @@ int interior = 37, valid = 0x101, ready = 0x101;
 int location = 0, collision = 0, outside = 0x100;
 unsigned probes = 0, validations = 0, checks = 0, old_calls = 0, calls = 0;
 unsigned locations = 0, collisions = 0, outside_checks = 0;
+bool scouting = false;
+uint32_t advice = 0;
+uint32_t hint(uint32_t v) {
+    CHECK(v <= 9);
+    if (v) advice = v;
+    return advice;
+}
 uint32_t reported_mode = 0, site = 0;
 bool nativeExists(uint64_t id) { return id != missing; }
 namespace INTERIOR {
@@ -33,6 +40,11 @@ int GET_INTERIOR_FROM_ENTITY(Ped p) {
     return interior;
 }
 void check_position(Vector3 at) {
+    if (scouting) {
+        const float d = std::hypot(at.x - sample_point.x, at.y - sample_point.y);
+        CHECK(d > 6.9f && d < 23.1f && at.z == sample_point.z);
+        return;
+    }
     CHECK(at.x == sample_point.x && at.y == sample_point.y && at.z == sample_point.z);
     CHECK(interior == 0);
 }
@@ -192,5 +204,38 @@ int main() {
     expect(motel, 0, life::Unknown);
     CHECK(validations == 9 && checks == 6);
     expect(motel, motel, life::Inside);
+    scouting = true;
+    life::Scout scout;
+    scout.hint = hint;
+    const unsigned before = locations;
+    scout.update(sample_point, life::Outside);
+    CHECK(locations == before && advice == 0);
+    advice = 1;
+    scout.update(sample_point, life::Inside);
+    CHECK(locations == before && advice == 1);
+    scout.update(sample_point, life::Outside);
+    CHECK(locations == before + 1 && advice == 2 && site == life::Inside);
+    scout.update(sample_point, life::Unknown);
+    CHECK(advice == 1 && !scout.remaining);
+    collision = 0;
+    scout.update(sample_point, life::Outside);
+    CHECK(advice == 1);
+    collision = motel;
+    ready = 0x100;
+    scout.update(sample_point, life::Outside);
+    CHECK(advice == 1);
+    ready = 0x101;
+    scout.update(sample_point, life::Outside);
+    CHECK(advice == 4); // E after rejected N and NE
+    missing = 0xA3B96F8F322C9361ull;
+    for (int i = 0; i < 23; ++i) scout.update(sample_point, life::Outside);
+    CHECK(advice == 4 && scout.remaining == 1);
+    missing = 0;
+    scout.update(sample_point, life::Outside);
+    CHECK(advice == 4 && scout.remaining == 24);
+    missing = 0xA3B96F8F322C9361ull;
+    for (int i = 0; i < 24; ++i) scout.update(sample_point, life::Outside);
+    CHECK(advice == 1 && !scout.remaining);
+    CHECK(site == life::Inside); // suggestions never publish a player site
     std::puts("Vice Life interior and V1/V2 reporting tests passed.");
 }

@@ -1,0 +1,94 @@
+# Surron fitting bay
+
+**Experimental Windows bike lab.** This is a private, offline fitting tool for a matching Vice Visor runner and plugin. The public [E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) still work with the regular Garage. Those presets contain no Surron meshes.
+
+We verified Lucia riding both bikes solo after changing clothes. The first Light Bee X test exposed a problem. Hiding the original bike also hid the rider. The current plugin keeps the vehicle visible to the game and fades its body while ridden. **Restore original** returns the bike to its stock appearance.
+
+**Fit is experimental.** The 1,380 mm Ultra Bee rig clipped through the rider at full size. The first shorter fit still left a gap under the wheels. The new starting point for that rig is **92% (1,270 mm), Forward 0 cm, Height −46 cm** with raised grips and separate wheel placement. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
+
+| In the fitting bay | Motorcycle in the world | What the lab changes |
+| --- | --- | --- |
+| Light Bee X | Sanchez | Body, fork, handlebars and rolling wheels |
+| Ultra Bee | Manchez | A separate body, steering assembly and wheel pair |
+
+Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations, controls and engine sound. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
+
+## Fit a bike
+
+**Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot and keep the bike in sight. Choose **Ride trial** and confirm the fit before mounting. With Xbox controls, press **A** twice on that row, then **Y** to get on. Closing the menu to view a parked bike leaves the stock model active when you mount.
+
+1. Start the separate lab in offline free play. Stand on foot in an open, level area and switch to third person.
+2. Open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Pick **Surron / Light Bee X** or **Surron / Ultra Bee**, then **Spawn parked**. Wait for the model to draw. You can close the panel for a closer look before the ride.
+3. Walk to the side. Reopen the same page. The narrow panel leaves the center clear. **Compare** alternates between the original motorcycle and the imported model.
+4. On a manual fit, use left and right on the D-pad or keyboard. Set **Wheelbase** first, then **Forward** and **Height**. Wheelbase adjusts the frame scale in 1% steps. The two position controls move the frame by 1 cm per step. On the two measured rigs the wheels keep their full outside diameter. Use **Ground** to tune tire contact. Check both sides.
+5. Show the custom model. With the bike parked and in view, select **Ride trial → Confirm fit**. The **Ride this bike** shortcut opens the same confirmation on manual builds. Mount normally. Check rider visibility, hand placement, tire rotation, cornering and stopping slowly. The alignment is temporary. A new spawn requires a new check.
+6. **End trial** returns to manual fitting. **Restore original** ends the session and leaves the regular bike in the world. Either bike page can release the active bike before switching. **Reset fit** returns the manual adjustments to their starting values.
+
+A parked-only pack keeps the original visible and cannot start a ride. An aligned pack uses a reviewed transform and can start a ride without manual fitting. A measured fit still needs an in-game check.
+
+### Try a continuous pull
+
+Once mounted, open **F10 → Vehicle → Bike CVT → On / virtual CVT**. Hold **RT / R2** at least three-quarters down as you ride straight. **F9** shows the measured speed and when the assist engages. **[Bike CVT](garage.md#bike-cvt)** ends on dismount. The optional **Motor sound** follows the virtual drive when it is on. Listen for the winding to settle as the belt pitch keeps rising. The original engine can still be heard.
+
+## Wheels, paint and motor sound
+
+Scroll past **Ride trial** to see the extra rows. If you already rode the bike, get off and choose **Ride trial → End trial** first. These settings are temporary and affect the selected bike only.
+
+| Control | What to try |
+| --- | --- |
+| Front rim / Rear rim | Mix either front (19 or 21 inches) with either rear (16 or 17 inches). **Reset fit** restores **21/17** on the Ultra Bee and **19/16** on the Light Bee X. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
+| Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
+| Motor sound | Turn this on while parked, then confirm the ride. The Light Bee X has a higher whine and the Ultra Bee has a deeper hum. Try accelerating, holding speed, then coasting. The electric layer plays through the Windows default playback device alongside the stock engine. It starts off and fades when ride updates stop. |
+| Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
+
+**For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.
+
+Both finishes use brushed spokes, machined rotor faces, graphite tire rubber and a low-gloss saddle. The lab shades tight spaces around the frame and fork once when the measured packs load. It leaves the original model files intact. On compatible targets the bike samples the scene around the two wheels before the HUD appears. The entire bike shares one estimate of the street's brightness and color, so spinning the wheels doesn't change the paint. Copy-only and typed sRGB targets use fixed lighting.
+
+The plugin can report a burnout separately from road speed. When the game reports one, the rear wheel spins even at a standstill. Its visual speed is estimated. The front wheel follows actual travel. The new wheel fitting and paint require matching manual rigs.
+
+The matching V4 runner and plugin measure the pavement near both axles, including under acceleration. A parked bike leaning on its stand can use a fresh reading from both wheels. The fork can extend while the rear suspension compresses. Steering changes the angle and height of the front hub, so the fit follows the turned wheel. The renderer aims for 8 mm of tire compression at the center of the tread. The outside knobs can sink slightly farther in a turn. Short contact shadows soften the edges under both tires and the battery.
+
+Start a check on flat pavement with **Ground** at **0 cm**. Turn the camera sideways and accelerate straight, then make a gentle turn. If a tire lifts, compare the stock bike on the same road. Real wheelies and jumps clear the road measurement. Steep lean, steps, banking or missing terrain data can interrupt the fit. The earlier V3 pair measures only under the center up to walking speed. V2 keeps its stationary measurement and burnout signal. V1 supplies road travel only.
+
+After a fall, the next plugin checks whether the game has made the original bike visible again. Wash, repair and power changes can run without interrupting the replacement. If the game declines the original appearance after several attempts, get off and choose **Restore original** to retry.
+
+## If the original is still showing
+
+- **Check the back seat first.** Ride trials are for one rider. If a companion climbs on, the game shows the original seat and motorcycle for both people. Stop, dismount and ride solo. The bike lab never removes a passenger.
+- **Check the trial row on foot.** If it reads **Check fit**, select it and confirm. **End trial** means the trial is already on. The name shown on the game's vehicle card still comes from the Sanchez or Manchez.
+- **File or checksum error** means the runner declined the local pack. Both the file and its checksum are read once at launch. Recreate them together from a trusted source. A checksum detects a changed file but cannot establish authorship.
+- **Waiting for depth and camera** means the lab has no current draw confirmation. It needs compatible scene depth and camera data from DLSS, FSR or XeSS. Native TAA2 currently lacks that path. The lab never changes graphics settings or enables frame generation.
+- **Low video memory** or a busy graphics queue keeps the original visible while the lab waits for room to draw. If the renderer stops or reports an unsupported format, restore the bike and check the game log.
+- **Out of view** means the model failed a screen or depth check. Step back and use an unobstructed third-person side view. Pauses, focus changes, camera cuts, a different driver or a missing bike can also interrupt the replacement.
+- **Model returns during motion** can mean a manual fit is still awaiting confirmation. Park, dismount, select the custom view, check the fit and confirm.
+
+The renderer draws four separate parts onto a private copy of the scene before the HUD. A completed GPU visibility query must report surviving bike pixels before the plugin can hide the original. Tire shadows draw after that check. Transitions may briefly show both models or a gap. Steering follows changes in heading. Wheel spin uses travel and radius, so skids, jumps and suspension travel can look different from the original bike. Lighting is approximate. Passing bright objects may affect the estimate. The bike still lacks a full cast shadow, scene reflections and motion vectors. Check for ghosting with frame generation.
+
+## Offline verification for developers
+
+Use a matching source checkout and an x64 Developer PowerShell with the normal Windows build dependencies. Close the game before compiling.
+
+```powershell
+.\scripts\Test-ViceVisorBikes.ps1
+.\scripts\Test-ViceVisorBikes.ps1 -BikeDirectory C:\Private\RideTrial\e-moto
+```
+
+The first command exercises synthetic models. The second uses both private manual or aligned packs. The script checks the C++ mocks, runner types, package reader, poses, shaders, render state, Garage and request handling. With the measured manual packs, it checks the lowest transformed tire vertices at 27 combinations of lean, pitch and steering per bike. A positive clearance is a gap above the test road. These checks cannot prove how the real camera, rider or graphics driver will behave.
+
+The matching [VVBK packer](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/rig-lab/VVBK.md) produces these files. Keep them inside an isolated test install next to its own runner.
+
+```text
+vodka.exe
+e-moto/
+  light-bee-x.vvbike
+  light-bee-x.vvbike.sha256
+  ultra-bee.vvbike
+  ultra-bee.vvbike.sha256
+```
+
+Use the matching [story plugin and ViceHook runtime](spawn.md) with a separate save profile. Set `VICE_VISOR_BIKE_LAB=1` only for the test process. This switch enables the lab in that process. Save isolation is a separate step. Keep other replacement tools disabled there. Without the switch the lab stays off. Never include private models, game data or runtime binaries in source control.
+
+For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release.
+
+Vice Visor and E-Moto by Joe Martin. See the [SDK and community credits](spawn.md) and [model sources](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md).

@@ -98,7 +98,7 @@ use crate::object::This;
 const MOST_GENERATED: u32 = 3;
 
 /// The state our input copies are in between the lists that use them.
-const INPUT_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+pub(crate) const INPUT_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
 /// The state our pictures (the kept frame and the generated ones) are in
 /// between the lists that use them: the two they are shown from, a copy
@@ -534,6 +534,9 @@ struct Inputs {
     vectors_at_output: bool,
     camera: Option<Camera>,
     consumed: crate::framewarp::ConsumedInput,
+    // Captured on the same recording as this view. Discarded with the
+    // recording on a reset or failed submission, never reused next frame.
+    bike: Option<(crate::emoto::Frame, [u32; 2])>,
     // An NR activation and its dispatch. Zero means NR was inactive.
     serial: u64,
     nr_epoch: u64,
@@ -680,8 +683,13 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
     Some(made)
 }
 
+fn wants_guides() -> bool {
+    generated_each() != 0 || crate::xefg::presents() || crate::framewarp::wants_inputs()
+        || crate::dlss::nr::epoch() != 0
+}
+
 fn wants_inputs() -> bool {
-    generated_each() != 0 || crate::xefg::presents() || crate::framewarp::wants_inputs() || crate::dlss::nr::epoch() != 0
+    wants_guides() || crate::emoto::draw::accepting()
 }
 
 // CopyResource reads every mip, slice and plane. The submitted layout alone
@@ -704,7 +712,14 @@ fn guide_transitions(
 /// `title_list`: the frame's depth and motion vectors are copied where the
 /// dispatch stands, and its camera is read.
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
-    if !wants_inputs() {
+    // A suspended lab (comparison view, lost pose) should not copy whole
+    // depth and velocity surfaces if no other feature is using them.
+    let bike = if crate::emoto::draw::accepting() {
+        crate::emoto::frame().map(|frame| (frame, d.upscale))
+    } else {
+        None
+    };
+    if bike.is_none() && !wants_guides() {
         return;
     }
     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
@@ -777,6 +792,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         vectors_at_output: d.vectors_at_output,
         camera: CAMERA_SOURCE.get().and_then(|read| read()),
         consumed: crate::framewarp::snapshot_consumed(),
+        bike,
         serial,
         nr_epoch,
     };
@@ -866,6 +882,74 @@ fn submit_pending<T>(pending: &mut Vec<(usize, Option<T>)>, lists: &[This], mut 
             submit(pending.remove(i).1);
         }
     }
+}
+
+/// Only the pose is consumed before neural rendering. The other consumers
+/// must still see the same camera, reset, depth, motion vectors and misses.
+pub(crate) struct BikeInputs {
+    pub(crate) frame: crate::emoto::Frame,
+    pub(crate) view: View,
+    pub(crate) render: [u32; 2],
+    pub(crate) jitter: [f32; 2],
+    pub(crate) inverted: bool,
+    pub(crate) depth: ID3D12Resource,
+    // A COM reference alone doesn't prevent the pool reusing the texture.
+    _lease: Arc<InputCopies>,
+}
+
+pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
+    if !crate::emoto::draw::accepting() {
+        return None;
+    }
+    let shared = wants_guides() || wanted().1 != 0 || crate::framewarp::active();
+    let mut submitted = held(&SUBMITTED);
+    // When only the bike needs depth, release the dispatch as a generator
+    // would. Otherwise leave everything but this one pose for the consumer.
+    let mut solo;
+    let i = if shared {
+        submitted.as_mut()?.as_mut()?
+    } else {
+        solo = submitted.take()??;
+        &mut solo
+    };
+    let (frame, output) = i.bike.take()?;
+    if frame.taken.elapsed() > Duration::from_millis(200) || i.reset || output.contains(&0)
+        || i.render.contains(&0) || size.contains(&0)
+        || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
+    {
+        return None;
+    }
+    // Prefer the actual viewport record. A build without a viewport hook
+    // may use the final-render camera supplied with the bike pose. Its
+    // orientation and projection still have to agree with the dispatch.
+    let camera = i.camera.unwrap_or_else(|| {
+        let axis = |[x, y, z]: [f32; 3], w| [x, y, z, w];
+        Camera {
+            matrix: [
+                axis(frame.camera_right, 0.0),
+                axis(frame.camera_up, 0.0),
+                axis(frame.camera_forward.map(|x| -x), 0.0),
+                axis(frame.camera, 1.0),
+            ],
+            near: i.planes[0],
+            far: i.planes[1],
+            fov_degrees: frame.fov_deg,
+            aspect: output[0] as f32 / output[1] as f32,
+        }
+    });
+    let view = View::of(&camera, i)?;
+    if (view.aspect - size[0] as f32 / size[1] as f32).abs() > 0.04 {
+        return None;
+    }
+    Some(BikeInputs {
+        frame,
+        view,
+        render: i.render,
+        jitter: i.jitter,
+        inverted: i.depth_inverted,
+        depth: i.copies.depth.clone(),
+        _lease: i.copies.clone(),
+    })
 }
 
 /// What XeSS frame generation ([`crate::xefg`]) takes of the frame the title presents next.

@@ -22,7 +22,7 @@ try {
     if ($LabOnly) { return }
     $env:LARP_TEST_4GIB = $null
     $testArgs = @('test','--locked','--lib','-p','larp-game','-p','larp-gpu','-p','larp-hle','--',
-        'ram_assist','dual_gpu','arc_layout','arc_compute','settings::','cardmem::','pager::','modules::dstorage::','shadow::host_ram_floor','ownedslab::','overlay::','population::','gameinput::tests::')
+        'ram_assist','dual_gpu','arc_layout','arc_compute','emoto::','settings::','cardmem::','pager::','modules::dstorage::','shadow::host_ram_floor','ownedslab::','overlay::','population::','gameinput::tests::')
     & cargo @testArgs
     if ($LASTEXITCODE -ne 0) { throw 'RAM Assist runtime checks failed.' }
     if ($Stress) {

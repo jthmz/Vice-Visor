@@ -1,10 +1,12 @@
 //! Create a resident on the live game view. Only the optional portrait
 //! workbench uses the illustrated full-width inspector.
 use super::*;
+use wardrobe::Section;
 
 pub(super) fn begin(s: &mut State) {
     jump(s, PageLife::Today, 0);
     let l = &mut s.menu.life;
+    l.custom_name = l.player().person.name.clone();
     l.draft = Some(l.player().person.clone());
     l.job = l.player().work;
     l.editor_tip = 0;
@@ -16,40 +18,163 @@ pub(super) fn handoff(s: &mut State) {
     close_with(s, CONFIRM | NEXT_PAGE | RIGHT);
 }
 
-// Every tip starts at Clothes, the one page our editor bridge can request.
-// Keep the guide on one row so moving between tips never edits the draft.
-pub(super) const TIPS: [&str; 6] = [
-    "Start here",
-    "Face & body",
-    "Hair",
-    "Makeup & nails",
-    "Clothes",
-    "Save your look",
+// Left from the default jumps straight to saving. An older editor may
+// accept just Clothes. Don't silently select a different tool for the user.
+pub(super) const TIPS: [Section; 10] = [
+    Section::Clothes, Section::Face, Section::Body, Section::Hair,
+    Section::Makeup, Section::Nails, Section::Accessories,
+    Section::Random, Section::Outfits, Section::Saved,
 ];
 
 pub(super) fn editor_help(device: prompts::Device, tip: usize) -> String {
-    let (prev, next, resume) = match device {
-        prompts::Device::Keyboard => ("Page Up", "Page Down", "press F10"),
-        prompts::Device::Xbox => ("LB", "RB", "hold Menu"),
-        prompts::Device::PlayStation => ("L1", "R1", "hold Options"),
+    let resume = match device {
+        prompts::Device::Keyboard => "press F10",
+        prompts::Device::Xbox => "hold Menu",
+        prompts::Device::PlayStation => "hold Options",
     };
-    match tip {
-        0 => format!(
-            "Press {{select}} to open Clothes. Left/Right here shows tips for hair, makeup, nails and saving. Close the editor with {{back}}, then {resume} to return."
+    match TIPS[tip] {
+        Section::Clothes => format!(
+            "Left/Right picks a section. {{select}} opens Clothes. Use {{editor_tabs}} to switch pages. Close with {{back}}, then {resume} to return here."
         ),
-        1 => "Open Clothes. Use {editor_tabs} to reach Face or Body. Pick a feature with Up/Down and adjust it with Left/Right. Your look changes in the world.".into(),
-        2 => format!(
-            "Open Clothes and tap {prev} three times for Hair and beard. Use Left/Right for Hairstyle or Hair colour. Browse with Up/Down and press {{select}} to wear."
+        Section::Face => "Open Face to sculpt your features. Up/Down picks a feature. Left/Right adjusts it on your character.".into(),
+        Section::Body => "Open Body and adjust your proportions. Try on your outfit again after changing your build.".into(),
+        Section::Hair => "Open Hair and beard. Left/Right picks style or color. Browse with Up/Down and press {select} to wear.".into(),
+        Section::Makeup => "Open Makeup and nails on Lucia. Browse makeup with Up/Down, then press {select} to apply. Availability depends on your character.".into(),
+        Section::Nails => "Go straight to nail designs on Lucia. Use Up/Down to browse and {select} to apply. Some characters have no nail options.".into(),
+        Section::Accessories => "Open Accessories. Switch categories with Left/Right. Check the fit with your current hair and clothes.".into(),
+        Section::Random => "Try a random outfit on the current character. Choose Keep this outfit to wear it or back out to discard the fitting.".into(),
+        Section::Outfits => "Open Outfits to save a set or wear a saved one. Your face, hair and body stay the same.".into(),
+        Section::Saved => format!(
+            "Open Saved characters and confirm Save current character to keep the whole look. Close the editor, then {resume} to finish your resident."
         ),
-        3 => format!(
-            "On Lucia, open Clothes and tap {prev} twice for Makeup and nails. Left/Right switches between Makeup and Nails. Browse with Up/Down and press {{select}} to apply."
-        ),
-        4 => format!(
-            "In Clothes, switch categories with Left/Right. Browse pieces with Up/Down and press {{select}} to wear. Tap {next} twice for Outfits to save the set."
-        ),
-        _ => format!(
-            "From Clothes, tap {next} four times for Saved characters. Choose Save current character. Close the editor, then {resume} to finish your Life profile."
-        ),
+    }
+}
+
+// Printable keys including F10 shortcuts like G are text while naming.
+#[derive(Default)]
+pub(super) struct Typing {
+    held: Vec<u8>,
+    started: bool,
+    end: bool,
+}
+
+impl Typing {
+    pub(super) fn ignore_held(&mut self, raw: &[u8]) {
+        self.held.clear();
+        self.held.extend_from_slice(raw);
+    }
+
+    pub(super) fn place_cursor(&mut self) {
+        self.started = true;
+        self.end = false;
+    }
+
+    pub(super) fn update(&mut self, raw: &[u8], name: &mut String, cursor: &mut usize) -> bool {
+        let shift = raw.iter().any(|k| matches!(*k, 0x10 | 0xa0 | 0xa1));
+        let modifier = raw.iter().any(|k| matches!(*k, 0x11 | 0x12 | 0x5b | 0x5c | 0xa2..=0xa5));
+        self.held.retain(|k| raw.contains(k));
+        let mut changed = false;
+        for &key in raw {
+            if self.held.contains(&key) {
+                continue;
+            }
+            let ch = match key {
+                b'A'..=b'Z' if !shift => key.to_ascii_lowercase(),
+                b'A'..=b'Z' | b'0'..=b'9' | b' ' | 8 => key,
+                0xbd | 0x6d => b'-',
+                0xde => b'\'',
+                _ => continue,
+            };
+            self.held.push(key);
+            if modifier {
+                continue;
+            }
+            if !self.started {
+                if ch == 8 {
+                    self.end = name.len() == 12;
+                    *cursor = name.len().min(11);
+                } else {
+                    name.clear();
+                    *cursor = 0;
+                }
+                self.started = true;
+            }
+            let pos = if self.end { 12 } else { *cursor };
+            if ch == 8 {
+                if pos > 0 {
+                    *cursor = pos - 1;
+                    if *cursor < name.len() {
+                        name.remove(*cursor);
+                    }
+                    self.end = false;
+                }
+            } else if pos < 12 {
+                while name.len() < pos {
+                    name.push(' ');
+                }
+                if pos < name.len() {
+                    name.remove(pos);
+                }
+                name.insert(pos, char::from(ch));
+                self.end = pos == 11;
+                *cursor = (pos + 1).min(11);
+            }
+            changed = true;
+        }
+        changed
+    }
+}
+
+// Short, controller-friendly alternatives. Arrowing back always brings
+// back the original custom name too. Nothing is written until Begin life.
+fn suggested_name(original: &str, current: &str, forward: bool) -> String {
+    const NAMES: [&str; 12] = [
+        "Rae Vega", "Luca Sol", "Nova Cruz", "Nico Vale", "Jade Luna", "Kai Rivers",
+        "Vera Hart", "Milo West", "Skye Reyes", "Rio Lane", "Cleo Knox", "Zion Grey",
+    ];
+    let mut choices = vec![original];
+    for candidate in NAMES {
+        if candidate != original {
+            choices.push(candidate);
+        }
+    }
+    let index = choices.iter().position(|&s| s == current).unwrap_or(0);
+    choices[step(index, choices.len(), forward)].to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_back_from_a_suggestion_restores_the_custom_name() {
+        for original in ["Jo Doe", "Rae Vega", "Maria-Jane"] {
+            let next = suggested_name(original, original, true);
+            assert_ne!(next, original);
+            assert_eq!(suggested_name(original, &next, false), original);
+        }
+    }
+
+    #[test]
+    fn keyboard_typing_uses_edges_and_respects_the_save_limit() {
+        let mut typing = Typing::default();
+        let mut name = String::from("Jordan");
+        let mut cursor = 0;
+        let mut type_keys = |keys: &[u8]| typing.update(keys, &mut name, &mut cursor);
+        assert!(!type_keys(&[0x11, b'V']));
+        assert!(!type_keys(&[b'V']));
+        assert!(type_keys(&[0x10, b'G']));
+        assert!(!type_keys(&[b'G']));
+        for key in b"IA RIVERS999" {
+            type_keys(&[]);
+            type_keys(&[*key]);
+        }
+        assert_eq!(name, "Gia rivers99");
+        assert_eq!(cursor, 11);
+        assert!(typing.update(&[8], &mut name, &mut cursor));
+        assert_eq!(name, "Gia rivers9");
+        typing.update(&[b'X'], &mut name, &mut cursor);
+        assert_eq!(name, "Gia rivers9x");
     }
 }
 
@@ -69,7 +194,12 @@ pub(super) fn input(s: &mut State, a: u32) {
             0 if a & CONFIRM != 0 => {
                 if !has_editor {
                     studio::open(s)
-                } else if manual || wardrobe::request_clothes() {
+                } else if manual {
+                    // A second press accepts the legacy shortcut. If even
+                    // Clothes is absent the old F5 shortcut remains usable.
+                    let _ = wardrobe::request_clothes();
+                    handoff(s)
+                } else if TIPS[l.editor_tip].open() {
                     handoff(s)
                 } else {
                     // Older editors listen to their own shortcut only. Let
@@ -77,14 +207,16 @@ pub(super) fn input(s: &mut State, a: u32) {
                     l.manual_editor = true;
                     let select = s.menu.prompts.help("{select}");
                     let shortcut = wardrobe::shortcut(s.menu.prompts);
-                    s.menu.note = Some(format!("Press {select} to pause this draft. {shortcut}."));
+                    s.menu.note = Some(format!("{select} to close. If Clothes stays closed, {shortcut}."));
                 }
             }
             0 if has_editor => l.editor_tip = step(l.editor_tip, TIPS.len(), next),
             1 if a & CONFIRM != 0 => {
                 l.old_name = draft.name.clone();
+                l.typing = Typing::default();
                 l.letter = Some(0);
             }
+            1 => draft.name = suggested_name(&l.custom_name, &draft.name, next),
             2 => draft.look[10] = step(draft.look[10], STYLES[10].1.len(), next),
             3 => {
                 if l.player().start.is_some() {
@@ -112,7 +244,7 @@ pub(super) fn input(s: &mut State, a: u32) {
                     } else if new_story && player.cash < HOMES[0].1 {
                         "Two market runs can buy your first place."
                     } else {
-                        "Walk into a house to make it yours."
+                        "Open Homes to try a doorway."
                     }
                 );
                 match l.commit(&s.path, book) {
@@ -192,12 +324,7 @@ pub(super) fn show(s: &State, d: &Character) {
         (
             "3D appearance".into(),
             if l.has_editor() {
-                format!(
-                    "< {}/{} {} >",
-                    l.editor_tip + 1,
-                    TIPS.len(),
-                    TIPS[l.editor_tip]
-                )
+                format!("< {} >", TIPS[l.editor_tip].label())
             } else {
                 "Mandy outfits".into()
             },
@@ -236,13 +363,10 @@ pub(super) fn show(s: &State, d: &Character) {
             "Try nine outfits on Mandy as Lucia. In Player, select Mandy and Her own outfit first. Kept looks save separately."
         }
         1 if l.letter.is_some() => {
-            "Left and Right move the cursor. Up and Down change a letter. Choose a space to erase a letter."
-        }
-        1 if l.life_story => {
-            "Choose the name for your Life profile. Save your 3D look separately in the editor under Saved characters."
+            "Type a name or move with Left/Right and change letters with Up/Down. Up to 12 characters. {select} keeps it. {back} restores the previous name."
         }
         1 => {
-            "Pick a name for this resident. Your Life profile and wallet live alongside the current story character."
+            "Left/Right suggests a name. Press {select} to spell your own. Your saved 3D character has a separate name."
         }
         2 => [
             "Keep moving. Each work shift costs 18 energy instead of 25.",
@@ -260,7 +384,7 @@ pub(super) fn show(s: &State, d: &Character) {
             "Start with $450. Your first place costs $1,200. Work a shift, help Kiki at the market or join the underground driving crew."
         }
         _ if first => {
-            "Start your first shift or head straight to an open house. Walk inside to buy a place from Homes."
+            "Start a shift or visit Homes. Walk in, out and back through the same door before you buy."
         }
         _ => {
             "Keep your new name, trait, career and portrait. Your home, wallet and progress stay with you."

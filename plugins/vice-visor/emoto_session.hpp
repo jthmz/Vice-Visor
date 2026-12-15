@@ -1,0 +1,510 @@
+#pragma once
+
+// Include after spawn.hpp, emoto.hpp and the SDK in plugin.cpp. Session is
+// owned by the story fiber. Only the spawn and its visibility wait can yield.
+#if defined(_MSC_VER)
+#pragma comment(lib, "user32.lib")
+#endif
+namespace emoto {
+using Publish = uint32_t (*)(uint32_t command, uint32_t bike_id, uint32_t generation,
+                             const Sample* sample, uint32_t size);
+
+struct Session {
+    Publish publish = nullptr;
+    void bind(Publish v1, Publish v2, Publish v3 = nullptr, Publish v4 = nullptr) {
+        publish = v4 ? v4 : (v3 ? v3 : (v2 ? v2 : v1));
+        moving_contact_ = v4 != nullptr;
+        contact_ = moving_contact_ || v3 != nullptr;
+        extended_ = contact_ || v2 != nullptr;
+    }
+    bool active() const { return generation_ != 0; }
+
+    int apply(const Request& r, Ped p) {
+        if (!r.id || r.reserved) return 5;
+        if (r.op == 54) {
+            if (r.flags || r.value) return 5;
+            // An explicit restore remains available during a player change.
+            if (restore_attempts_ == max_restore_attempts) restore_attempts_ = 0;
+            return stop() ? 1 : 39;
+        }
+        if (r.op != 53 || (r.flags != 1 && r.flags != 2) ||
+            r.value != (r.flags == 1 ? visor::StreetTires::sanchez : visor::StreetTires::manchez))
+            return 5;
+        if (active()) return 40;
+        if (!publish || !available()) return 38;
+        if (!p.valid() || ::local_player() != p || !focused()) return 7;
+        if (publish(0, r.flags, r.id, nullptr, 0) != 1) return 38;
+
+        Vehicle created{};
+        const int result = ::create(Request{r.id, 1, r.value, 0, 0}, p, &created);
+        if (result != 1) return result;
+        // Creation can stream for several frames. Leave the donor exactly
+        // as created on every failure, including a new driver or lost focus.
+        // The native may return a script handle before the first visible
+        // frame. Only wait on that flag, never force it or change vehicles.
+        for (unsigned wait = 0; ; ++wait) {
+            if (created == p || !matches(created, r.value))
+                return rejected("model or handle changed");
+            if ((ENTITY::IS_ENTITY_DEAD(created) & 0xff)) return rejected("dead vehicle");
+            if (::local_player() != p || !(PED::IS_PED_ON_FOOT(p) & 0xff) || !focused())
+                return rejected("player moved or focus lost");
+            if (!empty(created, VEHICLE::GET_PED_IN_VEHICLE_SEAT(created, -1)))
+                return rejected("seat unavailable");
+            const unsigned flag = ENTITY::IS_ENTITY_VISIBLE(created) & 0xff;
+            const unsigned script = nativeExists(0x1880CDE50DEC38DBull)
+                ? ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(created) & 0xff : 0;
+            // On a live Sanchez the generic flag stayed zero even in clear
+            // view. Choose one signal once, and use it for hide AND restore.
+            if (flag || script) {
+                use_script_flag_ = !flag;
+                logLine(use_script_flag_ ? "Vice Visor / E-Moto / script visibility" : "Vice Visor / E-Moto / entity visibility");
+                break;
+            }
+            if (wait == 12) return rejected("donor visibility unavailable");
+            scriptWait(0);
+        }
+        if (publish(1, r.flags, r.id, nullptr, 0) != 1) {
+            publish(5, r.flags, r.id, nullptr, 0);
+            return rejected("renderer declined binding");
+        }
+        owner_ = p;
+        car_ = created;
+        model_ = r.value;
+        generation_ = r.id;
+        bike_ = r.flags;
+        return 1;
+    }
+
+    // These requests finish in this tick. Keep the driver's render active
+    // through a wash, repair or tune, even while the previous bike recovers.
+    // Streaming operations (including nitrous) still need a clean handoff.
+    bool before_request(uint32_t op) {
+        if ((op >= 10 && op <= 21) || op == 23 || (op >= 30 && op <= 36) ||
+            op == 40 || op == 54) return true;
+        return suspend();
+    }
+
+    bool suspend() {
+        if (!active()) return true;
+        if (ending_ || !publish || !matches(car_, model_) || !pause_renderer()) return stop();
+        return restore();
+    }
+
+    void tick(Ped p, uint64_t now_ms) {
+        if (!active()) return;
+        if (ending_ || !publish || !matches(car_, model_) || !p.valid() || p != owner_ ||
+            (ENTITY::IS_ENTITY_DEAD(car_) & 0xff)) {
+            stop();
+            return;
+        }
+        if (restore_attempts_ || !focused() || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) {
+            suspend();
+            return;
+        }
+        const auto driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1);
+        const bool mounted = driver == p;
+        const bool on_foot = (PED::IS_PED_ON_FOOT(p) & 0xff) == 1;
+        if (mounted ? (on_foot || PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car_ ||
+                       VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0)
+                    : (!on_foot || !empty(car_, driver))) {
+            suspend();
+            return;
+        }
+        // A vehicle visibility switch can hide the rider with it. Return the
+        // parked vehicle to normal before a mounted sample (and vice versa).
+        if ((mounted ? hidden_ : faded_) && !restore()) {
+            if (!pause_renderer()) stop();
+            return;
+        }
+        // Never claim another mod's invisibility as our own.
+        if (!hidden_ && !visible(car_)) {
+            suspend();
+            return;
+        }
+        SampleV3 road{};
+        auto& sample = road.v2;
+        if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, !hidden_ && !faded_)) {
+            if (++missed_ == 30) {
+                char msg[120]{};
+                std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / no pose: %s", tracker_.reason());
+                logLine(msg);
+            }
+            suspend();
+            return;
+        }
+        missed_ = 0;
+        if (!submitted_) {
+            submitted_ = true;
+            logLine("Vice Visor / E-Moto / first valid camera and bike pose");
+        }
+        suspended_ = false;
+        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr);
+        const auto response = publish(mounted ? 3u : 2u, bike_, generation_, &sample.pose,
+                                      contact_ ? sizeof(road) : extended_ ? sizeof(sample) : sizeof(sample.pose));
+        if (response == 1) {
+            // Includes manual preview before the player has approved riding.
+            if (!restore() && !pause_renderer()) stop();
+            return;
+        }
+        if (response != 2 || !matches(car_, model_)) {
+            stop();
+            return;
+        }
+        if (!focused()) {
+            suspend();
+            return;
+        }
+        if (mounted) {
+            // Never turn the entire vehicle off while it has a driver.
+            // Leave the local player, seat, collision and controls alone.
+            if (!fade_chassis()) {
+                logLine("Vice Visor / E-Moto / rider check failed, returning original");
+                stop();
+            }
+            return;
+        }
+        const bool showing = visible(car_);
+        if (hidden_) {
+            if (!showing) return;
+            // The engine or another effect exposed the parked bike again.
+            // Don't fight it by hiding the vehicle on every tick.
+            hidden_ = false;
+            logLine("Vice Visor / E-Moto / parked visibility changed, keeping original");
+            stop();
+            return;
+        }
+        if (!showing) {
+            suspend();
+            return;
+        }
+        // Only a fresh renderer acknowledgement can suppress this one
+        // donor. No collision, physics, seat or ownership changes.
+        ENTITY::SET_ENTITY_VISIBLE(car_, FALSE);
+        hidden_ = true;
+        // Do not flash two models on alternating frames if the engine
+        // refuses the change or exposes only deferred visibility updates.
+        if (visible(car_)) {
+            logLine("Vice Visor / E-Moto / donor hide was not acknowledged");
+            stop();
+        } else if (!logged_hide_) {
+            logged_hide_ = true;
+            logLine("Vice Visor / E-Moto / original hidden after GPU confirmation");
+        }
+    }
+
+private:
+    bool extended_ = false, contact_ = false, moving_contact_ = false;
+    uint64_t next_floor_ms_ = 0;
+    unsigned parked_reports_ = 0;
+
+    // At most one line per outcome per bike. A missing upright calibration
+    // by itself says nothing about the stand or the parked surface sample.
+    void parked_report(unsigned bit, const char* reason, const Sample& s, const SampleV3& road) {
+        if (parked_reports_ & bit) return;
+        parked_reports_ |= bit;
+        char msg[180]{};
+        std::snprintf(msg, sizeof(msg),
+            "Vice Visor / E-Moto / parked %s / up %.3f pitch %.3f speed %.2f floor %.3f slope %.3f",
+            reason, s.up[2], s.forward[2], s.speed_mps, road.v2.floor_m, road.slope);
+        logLine(msg);
+    }
+
+    // V4 uses the same packet as V3. Measure near each axle in this
+    // chassis pose. Compression at the back and extension at the front
+    // can move in opposite directions when the throttle opens.
+    static bool axle_plane(const Sample& s, float& height_out, float& slope_out) {
+        constexpr float span = .63f; // half the measured 1255 / 1270 mm wheelbases
+        const Vector3 up{s.up[0], s.up[1], s.up[2]};
+        auto query = [&](float offset, float& local, Vector3& n) {
+            const Vector3 at{s.bike[0] + offset * s.forward[0],
+                             s.bike[1] + offset * s.forward[1],
+                             s.bike[2] + offset * s.forward[2]};
+            alignas(16) float h[4]{}, normal[4]{};
+            const auto hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+                at, reinterpret_cast<Any>(h), reinterpret_cast<Any>(normal));
+            n = {normal[0], normal[1], normal[2]};
+            if (!(hit & 0xff) || !std::isfinite(h[0]) || !detail::finite(n) ||
+                std::abs(detail::dot(n,n) - 1.f) > .01f || n.z < .965f) return false;
+            const float projection = detail::dot(n, up);
+            // A rider banking through a flat turn leans relative to the
+            // pavement. Keep the world-normal/curb checks above and below.
+            if (!(projection > .82f)) return false;
+            local = (h[0] - at.z) * n.z / projection;
+            return local >= -.64f && local <= -.23f;
+        };
+        float front = 0, rear = 0;
+        Vector3 nf{}, nr{};
+        if (!query(span, front, nf) || !query(-span, rear, nr) ||
+            detail::dot(nf,nr) < .97f) return false;
+        const float slope = (front - rear) / (2.f * span);
+        const float center = .5f * (front + rear);
+        if (std::abs(slope) > .12f || center < -.62f || center > -.28f) return false;
+        // A curb can give two flat normals at different heights. Reject
+        // steps that disagree with both local surface tangents.
+        const Vector3 f{s.forward[0], s.forward[1], s.forward[2]};
+        const float grade = -.5f * (detail::dot(nf,f) / detail::dot(nf,up) +
+                                     detail::dot(nr,f) / detail::dot(nr,up));
+        if (std::abs(grade - slope) > .06f) return false;
+        height_out = center;
+        slope_out = slope;
+        return true;
+    }
+
+    void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road) {
+        const Sample& s = out.pose;
+        out.rear_travel_m = s.travel_m;
+        if (mounted && nativeExists(0x03F9F3B7C0AFD657ull) &&
+            (VEHICLE::IS_VEHICLE_IN_BURNOUT(car_) & 0xff)) {
+            // Visual estimate only. Never turn on a burnout, alter speed or
+            // spin the front tire. No catch-up across a jump or lost sample.
+            const float dt = tracker_.motion_dt();
+            const float spin_m = 14.f * (dt < .05f ? dt : .05f);
+            if (spin_m > out.rear_travel_m) out.rear_travel_m = spin_m;
+            out.burnout = 1.f;
+            if (!road) return;
+        }
+
+        // V2 calibrates only at rest. V3 also reports current wheel contact
+        // so neither a jump nor a wheelie inherits the previous road plane.
+        if (!road && (now_ms < next_floor_ms_ || s.speed_mps > .10f || s.up[2] < .98f ||
+            std::abs(s.forward[2]) > .08f || std::abs(s.travel_m) > .01f)) return;
+        if (!road) next_floor_ms_ = now_ms + 250;
+        if (!nativeExists(0x9CE61954D5D63565ull) || // ground Z and normal
+            !nativeExists(0x53BB98DC221A3EDAull) || // in water
+            !nativeExists(0xB68DFF497791C813ull) || // airborne
+            !nativeExists(0xD69AB11FF2A2EE6Aull) || // on all wheels
+            !nativeExists(0xA89B909E4BE89767ull) || // interior
+            (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff) ||
+            (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff)) return;
+        const bool parked = road && moving_contact_ && !mounted && s.speed_mps <= .10f &&
+                            std::abs(s.travel_m) <= .01f;
+        if (!(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car_) & 0xff)) {
+            if (parked) parked_report(1, "wheel contact unavailable", s, *road);
+            return;
+        }
+        if (INTERIOR::GET_INTERIOR_FROM_ENTITY(car_) != 0) return;
+
+        if (road) {
+            const bool riding = moving_contact_ && mounted && s.speed_mps > .5f;
+            if (s.up[2] < (riding || parked ? .85f : .95f) || std::abs(s.forward[2]) > .20f) {
+                if (parked) parked_report(2, "tilt rejected", s, *road);
+                return;
+            }
+            road->grounded = 1.f;
+            if (moving_contact_) {
+                if (now_ms < next_floor_ms_) return;
+                next_floor_ms_ = now_ms + (mounted ? 33 : 125);
+                // A partial pair cannot authorize a wheel position.
+                const bool measured = axle_plane(s, out.floor_m, road->slope);
+                if (parked) {
+                    if (!measured) road->grounded = 0.f;
+                    parked_report(measured ? 4 : 8, measured ? "pair accepted" : "pair rejected", s, *road);
+                }
+                return;
+            }
+            // At walking speed measure the road under the frame. Limit
+            // ground probes to 8 Hz. Never chase terrain at riding speed.
+            if (now_ms < next_floor_ms_ || s.speed_mps > 4.f) return;
+            next_floor_ms_ = now_ms + 125;
+        }
+        const Vector3 at{s.bike[0], s.bike[1], s.bike[2]};
+        alignas(16) float height[4]{}, normal[4]{};
+        const auto hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+            at, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal));
+        const Vector3 n{normal[0], normal[1], normal[2]};
+        if (!(hit & 0xff) || !std::isfinite(height[0]) || !detail::finite(n) ||
+            std::abs(detail::dot(n, n) - 1.f) > .01f || n.z < (road ? .975f : .99f)) return;
+        // Intersect the chassis up axis with the measured plane under it.
+        const float projection = detail::dot(n, {s.up[0], s.up[1], s.up[2]});
+        if (projection < .97f) return;
+        const float floor = (height[0] - at.z) * n.z / projection;
+        if (floor < -.62f || floor > -.28f) return;
+        if (road) {
+            // dh/dz along the chassis, rather than the world's slope.
+            const float slope = -detail::dot(n, {s.forward[0], s.forward[1], s.forward[2]}) / projection;
+            if (!std::isfinite(slope) || std::abs(slope) > .12f) return;
+            road->slope = slope;
+        }
+        out.floor_m = floor;
+    }
+
+    bool faded_ = false, logged_fade_ = false, refaded_ = false;
+    int original_alpha_ = 0, applied_alpha_ = 0;
+
+    bool fade_chassis() {
+        if (!nativeExists(0x1880CDE50DEC38DBull) ||
+            !nativeExists(0xB050D415E44AFE9Dull) ||
+            !nativeExists(0xE2618458F20896D4ull) ||
+            !nativeExists(0xB88626548BB4610Bull)) return false;
+        const auto rider_visible = [&] {
+            return (ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(owner_) & 0xff) != 0;
+        };
+        if (!rider_visible() || !visible(car_)) return false;
+        const int current = ENTITY::GET_ENTITY_ALPHA(car_);
+        if (faded_ && (current == applied_alpha_ || current == 1)) {
+            applied_alpha_ = current;
+            return true;
+        }
+        // An impact or repair can restore the chassis while the driver
+        // stays mounted. Retry once on this same GPU-confirmed ride. Never
+        // overwrite a partial fade from a different effect.
+        if (current != 0 && current != 255) return false;
+        if (faded_) {
+            if (refaded_) return false;
+            refaded_ = true;
+            logLine("Vice Visor / E-Moto / chassis opacity changed, retrying once");
+        } else {
+            original_alpha_ = current;
+            refaded_ = false;
+        }
+        // Keep the vehicle renderable so attachment visibility is independent.
+        // Some renderers quantize the smallest nonzero opacity down to zero.
+        ENTITY::SET_ENTITY_ALPHA(car_, 1, FALSE);
+        faded_ = true;
+        applied_alpha_ = ENTITY::GET_ENTITY_ALPHA(car_);
+        const bool driver = rider_visible();
+        if (!logged_fade_) {
+            logged_fade_ = true;
+            char line[124]{};
+            std::snprintf(line, sizeof(line),
+                         "Vice Visor / E-Moto / chassis opacity %d -> %d, rider script visibility %d",
+                         original_alpha_, applied_alpha_, int(driver));
+            logLine(line);
+        }
+        return driver && visible(car_) && (applied_alpha_ == 0 || applied_alpha_ == 1);
+    }
+
+    bool use_script_flag_ = false;
+    bool logged_hide_ = false;
+    static int rejected(const char* why) {
+        char msg[128]{};
+        std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / handoff: %s", why);
+        logLine(msg);
+        return 39;
+    }
+    unsigned missed_ = 0;
+    bool submitted_ = false;
+    Tracker tracker_{};
+    Ped owner_{};
+    Vehicle car_{};
+    uint64_t model_ = 0;
+    uint32_t generation_ = 0, bike_ = 0;
+    bool hidden_ = false, suspended_ = false, ending_ = false;
+    static constexpr unsigned max_restore_attempts = 4;
+    unsigned restore_attempts_ = 0;
+
+    static bool available() {
+        return detail::supported() &&
+            nativeExists(0x6DEF2C9A2589560Cull) && // GET_ENTITY_MODEL, full key through PaintReport
+            nativeExists(0x7B9BA9DBEBFE7717ull) && // IS_ENTITY_OCCLUDED
+            nativeExists(0x805BFB3500369134ull) && // IS_ENTITY_VISIBLE
+            nativeExists(0x37B27ED0E86B4B03ull) && // SET_ENTITY_VISIBLE
+            nativeExists(0x8F49AC9944BF22DDull) && // GET_PED_IN_VEHICLE_SEAT
+            nativeExists(0x355B131B1FAD3E4Eull) && // IS_VEHICLE_SEAT_FREE
+            nativeExists(0x8832864DA60C0E9Aull) && // GET_VEHICLE_NUMBER_OF_PASSENGERS
+            nativeExists(0xE5D157829F6B52FEull) && // GET_VEHICLE_PED_IS_USING
+            nativeExists(0x4C80A64DFE011982ull) && // IS_PED_ON_FOOT
+            nativeExists(0x7736AFC7CCE82124ull);   // IS_PED_DEAD_OR_DYING
+    }
+    static bool focused() {
+        DWORD process = 0;
+        const auto window = GetForegroundWindow();
+        return window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId();
+    }
+    static bool matches(Vehicle car, uint64_t model) {
+        return car.valid() && (ENTITY::DOES_ENTITY_EXIST(car) & 0xff) == 1 &&
+               (ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) == 1 &&
+               visor::PaintReport::model_key(car) == model;
+    }
+    static bool empty(Vehicle car, Ped driver) {
+        return !driver.valid() &&
+               (VEHICLE::IS_VEHICLE_SEAT_FREE(car, -1) & 0xff) == 1 &&
+               VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car) == 0;
+    }
+    // As in the wildlife path, only the low byte is meaningful. The SDK's
+    // BOOL can carry a set bit other than bit zero.
+    bool visible(Vehicle car) const {
+        if (use_script_flag_) return (ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(car) & 0xff) != 0;
+        return (ENTITY::IS_ENTITY_VISIBLE(car) & 0xff) != 0;
+    }
+
+    bool pause_renderer() {
+        tracker_.interrupt();
+        if (suspended_) return true;
+        suspended_ = true;
+        return publish && publish(4, bike_, generation_, nullptr, 0) == 1;
+    }
+
+    bool restore() {
+        if (!hidden_ && !faded_) return true;
+        if (!matches(car_, model_)) return false;
+        const bool retry = restore_attempts_ < max_restore_attempts;
+        int alpha = -1;
+        if (faded_) {
+            alpha = ENTITY::GET_ENTITY_ALPHA(car_);
+            if (alpha > 1 && alpha < 255) {
+                // A different effect took over. Its override is not ours.
+                logLine("Vice Visor / E-Moto / external opacity, releasing chassis");
+                faded_ = false;
+            } else {
+                const auto restored = [&] { return alpha == original_alpha_ || alpha == 255; };
+                if (retry && alpha >= 0 && alpha <= 255 && (!restore_attempts_ || !restored())) {
+                    // Some stock bikes report 0 when the override is absent,
+                    // others 255. Prefer reset, then explicitly restore full
+                    // opacity only if our 0/1 fade still appears stuck.
+                    if (restore_attempts_ >= 2 && (alpha == 0 || alpha == 1))
+                        ENTITY::SET_ENTITY_ALPHA(car_, 255, FALSE);
+                    else
+                        ENTITY::RESET_ENTITY_ALPHA(car_);
+                    alpha = ENTITY::GET_ENTITY_ALPHA(car_);
+                }
+                faded_ = !restored();
+            }
+        } else {
+            // Undo even a deferred hide, but allow delayed acknowledgements.
+            if (retry && (!restore_attempts_ || !visible(car_)))
+                ENTITY::SET_ENTITY_VISIBLE(car_, TRUE);
+            hidden_ = !visible(car_);
+        }
+        if (!hidden_ && !faded_) {
+            if (restore_attempts_) logLine("Vice Visor / E-Moto / original confirmed after retry");
+            restore_attempts_ = 0;
+            return true;
+        }
+        // After the final attempt only observe the same handle. No repeated
+        // writes while the game owns a fade or while the camera is paused.
+        if (retry) {
+            ++restore_attempts_;
+            if (restore_attempts_ == max_restore_attempts) ending_ = true;
+            if (restore_attempts_ == 1 || restore_attempts_ == max_restore_attempts) {
+                char line[148]{};
+                std::snprintf(line, sizeof(line),
+                    "Vice Visor / E-Moto / restore %s: %s, alpha %d, original %d, attempt %u",
+                    restore_attempts_ == max_restore_attempts ? "waiting for Restore original" : "pending",
+                    faded_ ? "opacity" : "visibility", alpha, original_alpha_, restore_attempts_);
+                logLine(line);
+            }
+        }
+        return false;
+    }
+    bool stop() {
+        if (!active()) return true;
+        // Drop every rendered sample now. Keep the inactive binding available
+        // for the menu's Restore original until cleanup is confirmed.
+        pause_renderer();
+        ending_ = true;
+        if (!restore() && matches(car_, model_)) return false;
+        if (publish) publish(5, bike_, generation_, nullptr, 0);
+        const auto callback = publish;
+        const bool extended = extended_;
+        const bool contact = contact_;
+        const bool moving = moving_contact_;
+        *this = Session{};
+        publish = callback;
+        extended_ = extended;
+        contact_ = contact;
+        moving_contact_ = moving;
+        return true;
+    }
+};
+} // namespace emoto

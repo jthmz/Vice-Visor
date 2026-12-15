@@ -204,6 +204,7 @@ pub(super) const MODELS: &[Model] = &[
 
     model(1, "Bicycles & scooters", "Aphid", "aphid", 0x64C0_0B97_DCD6_5192),
     model(1, "Bicycles & scooters", "BMX", "bmx", 0x70D5_4E4D_4361_6BCB),
+    model(1, "Bicycles & scooters", "Boomazoom scooter", "mobilityscooter", 0x3CBD_42C5_0F14_6E14),
     model(1, "Bicycles & scooters", "Cruiser", "cruiser", 0xC90B_5928_E300_DA7F),
     model(1, "Bicycles & scooters", "Crusher", "crusher", 0x4750_05FA_8339_4E3E),
     model(1, "Bicycles & scooters", "Erode", "erode", 0x80E3_E11F_E143_AFD4),
@@ -379,7 +380,7 @@ mod tests {
                 previous = Some(group);
             }
         }
-        assert_eq!(counts, [205, 36, 12, 32]);
+        assert_eq!(counts, [206, 36, 12, 32]);
     }
 
     #[test]

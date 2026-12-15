@@ -1,6 +1,6 @@
 # Vice Visor spawn catalog
 
-Open **F10 → Spawn** in offline story mode. The development preview includes **285 models** across 205 vehicles, 32 animals, 36 civilian NPCs and 12 props. The 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
+Open **F10 → Spawn** in offline story mode. The development preview includes **286 models** across 206 vehicles, 32 animals, 36 civilian NPCs and 12 props. The 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
 
 ## Find a motorcycle
 
@@ -25,7 +25,7 @@ The 17 motorcycles are Alvino V1, Avarus, Carbon RS, Cliffhanger (1972), Double-
 | Luxury & coupes | 14 | Paragon, Penumbra FF, Vectre |
 | SUVs | 18 | Granger, Toros, Landstalker XL |
 | Pickups | 23 | Bison, Rebel, Yosemite 1500 |
-| Bicycles & scooters | 10 | BMX, Cruiser, Scorcher |
+| Bicycles & scooters | 11 | Boomazoom scooter, BMX, Scorcher |
 | Vans | 15 | Burrito (1998), Speedo, Taco Van |
 | Trucks & utility | 18 | Hauler, Mule, Caddy |
 

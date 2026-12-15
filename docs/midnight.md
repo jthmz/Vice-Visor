@@ -6,7 +6,7 @@
 
 ![Midnight Customs showing Violet Hour](midnight/midnight.png)
 
-1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 14 designs. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
+1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 15 designs. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
 2. Try **Finish kits**. Use **Left / Right** to preview a new look. **Enter / A** accepts it into your draft. **Esc / B** puts the previous colors back. On motorcycles, kits and remixes keep the bike's fittings.
 3. Choose **Remix this build** for a fresh color combination. Roll again with the arrows. The acceleration and headlight settings stay put.
 4. Choose **Add to Garage** to keep a build in a regular slot. **Send to Dream Garage** saves an independent copy in the left, center or right display bay. These are separate saves. Editing one leaves the other alone.
@@ -15,9 +15,26 @@
 
 The F10 drawings use vehicle silhouettes, paint samples and stylized reflections. The game decides which surfaces actually take paint and which parts fit. There are no imported body kits or decals. The S and A grades mean **Quick 5x** and **Sport 2x** acceleration. They describe the tune. Use **F9** in the driver's seat to see actual speed. [Compare acceleration settings](garage.md#how-to-check-your-acceleration-with-f9).
 
+## Aisle 5 / NOS
+
+Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS** in the next build. Look for the violet and gold Boomazoom with the blue bottle in the Garage illustration. On an existing scooter, **Vehicle → Nitrous → NOS Burst 5x** selects the same tune.
+
+| To do this | Use the accelerator (RT on Xbox, R2 on PlayStation) |
+| --- | --- |
+| Build speed | Close the menu and get rolling on a clear, straight road. Hold full throttle. The assist targets **55 mph**. |
+| Hit NOS | Let go, tap the gas, release and press again within 0.4 seconds. Hold the second press. The three-second burst targets **80 mph**. |
+| Carry speed | Stay on the gas through the six-second recharge. On a straight, the assist tries to maintain the speed you actually reached. |
+| Slow down | Release the gas or brake. Select **Normal 1x** to switch the tune off. |
+
+In one live Windows test the Boomazoom held **55.0 mph** on the gas alone. With a rolling start at **47.5 mph**, NOS reached **80.0 mph**. One second into recharge we measured **79.8 mph**. Starting speed and road conditions matter. Bumps, hard turns and collisions can interrupt the assist.
+
+**F9** shows measured speed and a six-segment gauge that drains during boost and refills during recharge. The tune never drives for you. The scooter has no compatible shop kit, so the bottle is Garage artwork. Changing **Acceleration** to a different power setting replaces the entire scooter tune.
+
+For a factory scooter, use **Spawn → Vehicles → Bicycles & scooters → Boomazoom scooter**. Press **V** or **RT / R2** on its row to build your own version.
+
 ## Build a supermoto pair
 
-At the bottom of **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic.
+In **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic.
 
 Road rubber is part of the look. For a real-world reference, [Suzuki’s DR-Z4SM](https://suzukicycles.com/SuperMoto/2026/DR-Z4SM) has 17-inch wheels and sport tires. In this source preview, both presets start at **Sport 2×** and request **Street tires (test)**. The game keeps the original wheel dimensions and positions. Existing saves keep their settings.
 

@@ -1,0 +1,622 @@
+//! Opt-in offline bike lab. Private resources are loaded once, before the
+//! story plugin starts. Renderer and script never call each other under lock.
+pub(crate) mod draw;
+mod fitting;
+mod motor;
+mod pack;
+mod pose;
+
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum Bike { Light = 1, Ultra = 2 }
+
+impl Bike {
+    pub fn from_id(id: u32) -> Option<Self> {
+        match id {
+            1 => Some(Self::Light),
+            2 => Some(Self::Ultra),
+            _ => None,
+        }
+    }
+    pub fn model(self) -> u64 {
+        match self {
+            Self::Light => 0x10D3_23D5_55AC_74DB,
+            Self::Ultra => 0x5021_84DC_CEAD_EC47,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Light => "Light Bee X",
+            Self::Ultra => "Ultra Bee",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode { Parked, Aligned, Manual }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Vertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub rgba: [u8; 4],
+}
+const _: () = assert!(size_of::<Vertex>() == 28);
+
+pub(crate) struct Part {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u16>,
+}
+
+pub(crate) struct Asset {
+    pub parts: [Part; 4],
+    rig: pose::Rig,
+    fit: [f32; 16],
+    mode: Mode,
+}
+
+type Pack = Result<Arc<Asset>, &'static str>;
+static PACKS: OnceLock<[Pack; 2]> = OnceLock::new();
+static LIVE: Mutex<Option<Session>> = Mutex::new(None);
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+const FRESH: Duration = Duration::from_millis(120);
+
+pub fn load_lab() {
+    if std::env::var_os("VICE_VISOR_BIKE_LAB").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(parent) = exe.parent() else { return };
+    let root = parent.join("e-moto");
+    PACKS.get_or_init(|| [Bike::Light, Bike::Ultra].map(|bike| {
+        let result = pack::load(&root, bike);
+        match &result {
+            Ok(asset) => tracing::info!(?bike, mode=?asset.mode, "E-Moto model ready"),
+            Err(why) => tracing::warn!(?bike, reason=*why, "E-Moto model unavailable"),
+        }
+        result
+    }));
+}
+
+pub fn enabled() -> bool { PACKS.get().is_some() }
+
+fn asset(bike: Bike) -> Pack {
+    PACKS.get().ok_or("Bike lab is off")?[bike as usize - 1].clone()
+}
+
+pub fn mode(bike: Bike) -> Result<Mode, &'static str> {
+    asset(bike).map(|a| a.mode)
+}
+
+// The script holds the actual entity reference. This is a copy of numeric
+// values only, in right-handed world coordinates, metres, radians and degrees.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Sample {
+    pub bike: [f32; 3],
+    pub right: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    pub camera: [f32; 3],
+    pub camera_right: [f32; 3],
+    pub camera_forward: [f32; 3],
+    pub camera_up: [f32; 3],
+    pub fov_deg: f32,
+    pub steer_rad: f32,
+    pub travel_m: f32,
+    pub speed_mps: f32,
+}
+const _: () = assert!(size_of::<Sample>() == 112);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SampleV2 {
+    pub pose: Sample,
+    pub rear_travel_m: f32,
+    pub floor_m: f32,
+    pub burnout: f32,
+}
+const _: () = assert!(size_of::<SampleV2>() == 124);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SampleV3 {
+    pub v2: SampleV2,
+    pub grounded: f32,
+    pub slope: f32,
+}
+const _: () = assert!(size_of::<SampleV3>() == 132);
+
+#[derive(Clone, Copy)]
+struct RoadPlane {
+    measured: Instant,
+    height: f32,
+    slope: f32,
+    pitch: f32,
+}
+
+impl From<Sample> for SampleV2 {
+    fn from(pose: Sample) -> Self {
+        Self { pose, rear_travel_m: pose.travel_m, floor_m: 0., burnout: 0. }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Frame {
+    pub bike: Bike,
+    pub contact: bool,
+    pub front_in: u8,
+    pub rear_in: u8,
+    pub style: u8,
+    burnout: bool,
+    pub generation: u32,
+    mounted: bool,
+    speed_mps: f32,
+    travel_m: f32,
+    pub sequence: u64,
+    pub taken: Instant,
+    pub asset: Arc<Asset>,
+    pub transforms: [[f32; 16]; 4],
+    pub camera: [f32; 3],
+    pub camera_right: [f32; 3],
+    pub camera_forward: [f32; 3],
+    pub camera_up: [f32; 3],
+    pub fov_deg: f32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Adjustment {
+    Forward, Height, Scale, Reset, Compare, Trial,
+    FrontRim, RearRim, Ground, MotorSound, Livery,
+}
+
+#[derive(Clone, Copy)]
+pub struct Status {
+    pub front_in: u8,
+    pub rear_in: u8,
+    pub ground_cm: i32,
+    pub motor_sound: bool,
+    pub style: u8,
+    pub forward_cm: i32,
+    pub height_cm: i32,
+    pub percent: i32,
+    pub wheelbase_mm: u32,
+    pub stock: bool,
+    pub trial: bool,
+    pub observed: bool,
+    pub drawing: bool,
+    pub occluded: bool,
+    pub waiting: &'static str,
+    pub stationary: bool,
+}
+
+impl Status {
+    fn new(bike: Bike, asset: &Asset) -> Self {
+        let mode = asset.mode;
+        // Match the manual Ultra Bee rig we rode, including its different
+        // wheel radii. Repaints keep the fit. A new rig needs a fresh check.
+        let parts = &asset.rig.parts;
+        let mm = |pivot: [f32; 3]| pivot.map(|m| (m * 1000.).round() as i32);
+        let tested_ultra = bike == Bike::Ultra && mode == Mode::Manual
+            && mm(parts.front.pivot) == [0, 321, 690]
+            && mm(parts.rear.pivot) == [0, 327, -690]
+            && mm(parts.steering.pivot) == [0, 949, 373];
+        let tested_light = bike == Bike::Light && mode == Mode::Manual
+            && mm(parts.front.pivot) == [0, 311, 628]
+            && mm(parts.rear.pivot) == [0, 311, -628]
+            && mm(parts.steering.pivot) == [0, 872, 312];
+        // These are the fitting bay presets. Both source rigs still have
+        // a 19-inch bead. Leave other rigs and fixed packages untouched.
+        let (front_in, rear_in) = if tested_ultra {
+            (21, 17)
+        } else if tested_light {
+            (19, 16)
+        } else {
+            (0, 0)
+        };
+        let (percent, height_cm) = match mode {
+            Mode::Aligned => (100, 0),
+            Mode::Manual if tested_ultra => (92, -46),
+            _ => (100, -32),
+        };
+        Self {
+            front_in,
+            rear_in,
+            ground_cm: 0,
+            motor_sound: false,
+            style: 0,
+            forward_cm: 0,
+            height_cm,
+            percent,
+            wheelbase_mm: 0,
+            stock: false,
+            trial: mode == Mode::Aligned,
+            observed: false,
+            drawing: false,
+            occluded: false,
+            waiting: WAIT_FOR_GUIDES,
+            stationary: false,
+        }
+    }
+}
+
+const WAIT_FOR_GUIDES: &str = "Waiting for depth and camera. Use DLSS, FSR or XeSS.";
+
+struct Session {
+    floor_m: Option<f32>,
+    road: Option<RoadPlane>,
+    reported: u8,
+    bike: Bike,
+    generation: u32,
+    asset: Arc<Asset>,
+    fit: Status,
+    roll: pose::Roll,
+    frame: Option<Frame>,
+    sequence: u64,
+    revision: u64,
+    last_sample: Option<Instant>,
+    acknowledged: Option<(u64, Instant)>,
+}
+
+const ORIGIN: pose::Placement = pose::Placement {
+    origin: [0.; 3], right: [-1.,0.,0.], forward: [0.,0.,1.], up: [0.,1.,0.], scale: 1.,
+};
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0]*b[0] + a[1]*b[1] + a[2]*b[2]
+}
+
+impl Session {
+    fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
+        Self {
+            bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
+            roll: pose::Roll::default(), sequence: 0, revision: 0,
+            frame: None, last_sample: None, acknowledged: None,
+        }
+    }
+    fn invalidate(&mut self) {
+        self.road = None;
+        self.frame = None;
+        self.acknowledged = None;
+        self.fit.occluded = false;
+        self.fit.waiting = WAIT_FOR_GUIDES;
+        self.revision = self.sequence;
+    }
+    fn status(&self, now: Instant) -> Status {
+        let mut state = self.fit;
+        let axles = &self.asset.rig.parts;
+        let delta = |i: usize| axles.front.pivot[i] - axles.rear.pivot[i];
+        let m = &self.asset.fit;
+        let length = m[2] * delta(0) + m[6] * delta(1) + m[10] * delta(2);
+        state.wheelbase_mm = (length * state.percent as f32 * 10.).round() as u32;
+        state.observed = self.last_sample.is_some_and(|t| now.saturating_duration_since(t) <= FRESH);
+        state.stationary &= state.observed;
+        state.drawing = state.observed && self.acknowledged.is_some_and(|(_, t)| {
+            now.saturating_duration_since(t) <= FRESH
+        });
+        if draw::unavailable() {
+            state.drawing = false;
+            state.occluded = false;
+            state.waiting = "Bike renderer stopped. Restore original and check the log.";
+        }
+        state
+    }
+    fn edit(&mut self, what: Adjustment, step: i32, now: Instant) -> Result<(), &'static str> {
+        let current = self.status(now);
+        if what == Adjustment::Compare {
+            self.fit.stock = !self.fit.stock;
+        } else if what == Adjustment::Trial && self.asset.mode == Mode::Manual && current.trial {
+            self.fit.trial = false;
+        } else {
+            if self.asset.mode != Mode::Manual {
+                return Err("This package has a fixed fit.");
+            }
+            if !current.stationary {
+                return Err("Stand beside this parked bike with it in view.");
+            }
+            if current.trial {
+                return Err("End the ride trial before changing the fit.");
+            }
+            let d = step.signum();
+            if current.front_in == 0 && matches!(what, Adjustment::FrontRim | Adjustment::RearRim |
+                Adjustment::Ground | Adjustment::Livery) {
+                return Err("This pack has no matching wheel and body measurements.");
+            }
+            match what {
+                Adjustment::FrontRim => self.fit.front_in = fitting::cycle(current.front_in, &[19, 21], d),
+                Adjustment::RearRim => self.fit.rear_in = fitting::cycle(current.rear_in, &[16, 17], d),
+                Adjustment::Ground => self.fit.ground_cm = (current.ground_cm + d).clamp(-8, 8),
+                Adjustment::MotorSound => self.fit.motor_sound = !current.motor_sound,
+                Adjustment::Livery => self.fit.style = current.style ^ 1,
+                Adjustment::Forward => self.fit.forward_cm = (current.forward_cm+d).clamp(-60,60),
+                Adjustment::Height => self.fit.height_cm = (current.height_cm+d).clamp(-100,50),
+                Adjustment::Scale => self.fit.percent = (current.percent+d).clamp(80,120),
+                Adjustment::Reset => self.fit = Status::new(self.bike, &self.asset),
+                Adjustment::Trial if current.drawing && !current.stock => {
+                    self.fit.trial = true;
+                    // Recheck riding after a refit on the same spawn. Keep the
+                    // parked acknowledgement so menu adjustments don't spam logs.
+                    self.reported &= 1;
+                }
+                Adjustment::Trial => return Err("Show the custom model and wait for a live fit first."),
+                Adjustment::Compare => unreachable!(),
+            }
+        }
+        self.invalidate();
+        Ok(())
+    }
+    #[cfg(test)]
+    fn update(&mut self, s: Sample, mounted: bool, now: Instant) -> Option<Frame> {
+        self.update_pose(s.into(), mounted, now)
+    }
+    #[cfg(test)]
+    fn update_pose(&mut self, sample: SampleV2, mounted: bool, now: Instant) -> Option<Frame> {
+        self.update_road(sample, None, mounted, now)
+    }
+    fn update_road(&mut self, sample: SampleV2, road: Option<(f32, f32)>, mounted: bool, now: Instant) -> Option<Frame> {
+        let s = sample.pose;
+        let (grounded, slope) = road.unwrap_or_default();
+        if !(grounded == 0. || grounded == 1.) || !(-0.12..=0.12).contains(&slope)
+            || (sample.floor_m == 0. && slope != 0.)
+            || (road.is_some() && sample.floor_m != 0. && grounded != 1.)
+        { return None; }
+        let burnout = sample.burnout == 1.;
+        if !(sample.burnout == 0. || (mounted && burnout))
+            || !(-25.0..=25.0).contains(&sample.rear_travel_m)
+            || (!burnout && sample.rear_travel_m != s.travel_m)
+            || (burnout && !(0.0..=0.701).contains(&sample.rear_travel_m) && sample.rear_travel_m != s.travel_m)
+            || (sample.floor_m != 0. && !(-0.62..=-0.28).contains(&sample.floor_m))
+        { return None; }
+        let camera = pose::Placement {
+            origin: s.camera, right: s.camera_right, forward: s.camera_forward,
+            up: s.camera_up, scale: 1.,
+        };
+        let mut bike = pose::Placement {
+            origin: s.bike, right: s.right, forward: s.forward, up: s.up, scale: 1.,
+        };
+        if !camera.valid() || !bike.valid() || !(5.0..=150.).contains(&s.fov_deg)
+            || !(0.0..=220.).contains(&s.speed_mps) || s.steer_rad.abs() > 1.35
+            || !s.steer_rad.is_finite() || !s.travel_m.is_finite() || s.travel_m.abs() > 25.
+            || s.bike.into_iter().chain(s.camera).any(|x| x.abs() > 100_000.)
+        {
+            return None;
+        }
+        self.fit.stationary = !mounted && s.speed_mps < 0.3;
+        self.last_sample = Some(now);
+        // The road in suspension space changes as soon as the nose rises.
+        // Do not fall back to the parked fit just because we passed 4 m/s.
+        let moving = mounted && s.speed_mps > 0.5;
+        // On the stand the frame can lean more than 18 degrees. Only
+        // accept that angle at rest with a recently measured road plane.
+        // The V4 plugin still checks both wheels, pitch and both normals.
+        let resting = !mounted && s.speed_mps <= 0.10 && s.travel_m.abs() <= 0.01;
+        let min_up = if moving || resting { 0.85 } else { 0.95 };
+        let contact = grounded == 1. && self.fit.front_in != 0 && s.up[2] >= min_up
+            && s.forward[2].abs() <= 0.20;
+        let ttl = Duration::from_millis(if moving { 85 } else { 240 });
+        if !contact || self.road.is_some_and(|p| now.saturating_duration_since(p.measured) > ttl) {
+            self.road = None;
+        }
+        if contact && sample.floor_m != 0. {
+            // Take the fresh pair without a low-pass delay while rolling.
+            // Only the parked estimate smooths small idle oscillations.
+            let (height, slope) = self.road.filter(|_| !moving).map_or((sample.floor_m, slope), |prev| (
+                prev.height + (sample.floor_m - prev.height).clamp(-0.035, 0.035) * 0.70,
+                prev.slope + (slope - prev.slope).clamp(-0.05, 0.05) * 0.70,
+            ));
+            if self.road.is_none() {
+                tracing::debug!(bike=?self.bike, height, slope, "E-Moto wheel contact plane");
+            }
+            if moving && s.speed_mps > 4. && self.reported & 16 == 0 {
+                self.reported |= 16;
+                tracing::info!(bike=?self.bike, speed_mps=s.speed_mps, height, slope,
+                    pitch=s.forward[2], "E-Moto moving road sample");
+            }
+            if resting && self.reported & 32 == 0 {
+                self.reported |= 32;
+                tracing::info!(bike=?self.bike, height, slope, up=s.up[2], pitch=s.forward[2],
+                    "E-Moto parked road sample");
+            }
+            self.road = Some(RoadPlane { measured: now, height, slope, pitch: s.forward[2] });
+        } else if moving && let Some(p) = &mut self.road {
+            // Between probes retain local grade through pitch changes.
+            // Small-angle adjustment only. Never extend a sample's lifetime.
+            p.slope = (p.slope + p.pitch - s.forward[2]).clamp(-0.12, 0.12);
+            p.pitch = s.forward[2];
+        }
+        let contact = contact && (!resting || self.road.is_some());
+        if self.fit.front_in != 0 && sample.floor_m != 0. && !burnout
+            && s.speed_mps <= 0.10 && s.up[2] >= 0.98 && s.forward[2].abs() <= 0.08
+            && s.travel_m.abs() <= 0.01 {
+            if self.floor_m.is_none() {
+                tracing::info!(bike=?self.bike, floor_m=sample.floor_m, "E-Moto floor calibrated");
+            }
+            self.floor_m = Some(self.floor_m.map_or(sample.floor_m, |prev| {
+                prev + (sample.floor_m - prev).clamp(-0.025, 0.025) * 0.4
+            }));
+        }
+        if self.fit.stock || (!self.fit.trial && !self.fit.stationary) {
+            return None;
+        }
+        let shift = self.fit;
+        bike.origin = bike.point([0., shift.height_cm as f32 * 0.01, shift.forward_cm as f32 * 0.01]);
+        bike.scale = shift.percent as f32 * 0.01;
+        let base = bike.calibrated(self.asset.fit)?;
+        let rig = &self.asset.rig;
+        // The front wheel travels a longer arc through a bend. Use the
+        // inferred steering deflection with a conservative steering limit.
+        let front_m = s.travel_m / s.steer_rad.clamp(-0.6, 0.6).cos();
+        let wheel_scale = if shift.front_in == 0 { base.scale } else { 1. };
+        let roll = rig.advance(self.roll, front_m, sample.rear_travel_m, wheel_scale)?;
+        let transforms = fitting::place(self, base, roll, -s.steer_rad, contact)?;
+        self.roll = roll;
+        self.sequence = self.sequence.checked_add(1)?;
+        Some(Frame {
+            bike: self.bike, front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
+            mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
+            generation: self.generation, sequence: self.sequence, taken: now,
+            asset: Arc::clone(&self.asset), transforms,
+            camera: s.camera, camera_forward: s.camera_forward, camera_right: s.camera_right,
+            camera_up: s.camera_up, fov_deg: s.fov_deg,
+        })
+    }
+    fn accepts(&self, f: &Frame, now: Instant) -> bool {
+        f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
+            && f.sequence > self.revision && f.sequence <= self.sequence
+            && now.saturating_duration_since(f.taken) <= FRESH
+    }
+    fn acknowledge(&mut self, f: &Frame, now: Instant) {
+        if self.accepts(f, now)
+            && self.acknowledged.is_none_or(|(prev, _)| f.sequence > prev)
+        {
+            self.acknowledged = Some((f.sequence, f.taken));
+            // Once parked per spawn, then mounted and moving per trial.
+            // Use the submitted sample paired with a positive GPU result,
+            // never a later driver tick.
+            let moving = f.mounted && f.speed_mps > 0.5 && f.travel_m.abs() > 0.002;
+            let phase = if f.burnout { 8 } else if moving { 4 } else if f.mounted { 2 } else { 1 };
+            if self.reported & phase == 0 {
+                self.reported |= phase;
+                tracing::info!(bike=?self.bike, generation=f.generation,
+                    mounted=f.mounted, moving, speed_mps=f.speed_mps,
+                    scale=self.fit.percent, forward_cm=self.fit.forward_cm,
+                    height_cm=self.fit.height_cm, burnout=f.burnout, front_in=f.front_in, rear_in=f.rear_in,
+                    ground_cm=self.fit.ground_cm, style=f.style, "E-Moto visible samples confirmed");
+            }
+            self.fit.occluded = false;
+            self.fit.waiting = WAIT_FOR_GUIDES;
+        }
+    }
+    fn missed(&mut self, f: &Frame, now: Instant) {
+        // Completion order of separate allocator slots is not necessarily
+        // their submission order. A late zero must not cancel a newer draw.
+        if self.accepts(f, now)
+            && self.acknowledged.is_none_or(|(prev, _)| f.sequence >= prev)
+        {
+            self.acknowledged = None;
+            self.revision = f.sequence;
+            self.fit.occluded = true;
+        }
+    }
+    fn skipped(&mut self, f: &Frame, hint: &'static str) {
+        // A missing guide or busy frame isn't evidence of occlusion. Revoke
+        // the last positive result, without rejecting newer in-flight work.
+        if self.generation != f.generation || !Arc::ptr_eq(&self.asset, &f.asset)
+            || f.sequence <= self.revision || f.sequence > self.sequence
+            || self.acknowledged.is_some_and(|(seq, _)| seq > f.sequence)
+        { return; }
+        self.fit.waiting = hint;
+        self.fit.occluded = false;
+        if let Some((seq, _)) = self.acknowledged {
+            self.acknowledged = None;
+            self.revision = self.revision.max(seq);
+        }
+    }
+}
+
+// Do not keep stale frames when an earlier dispatch finishes after a new
+// selection. No lock held across driver work, I/O, or SDK callbacks.
+pub(crate) fn active() -> bool {
+    ACTIVE.load(Ordering::Acquire)
+}
+pub(crate) fn frame() -> Option<Frame> {
+    if !active() {
+        return None;
+    }
+    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = guard.as_ref()?.frame.as_ref()?;
+    (f.taken.elapsed() <= FRESH).then(|| f.clone())
+}
+pub(crate) fn rendered(f: &Frame) {
+    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        live.acknowledge(f, Instant::now());
+    }
+}
+pub(crate) fn missed(f: &Frame) {
+    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        live.missed(f, Instant::now());
+    }
+}
+fn skipped(f: &Frame, hint: &'static str) {
+    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        live.skipped(f, hint);
+    }
+}
+fn current(f: &Frame) -> bool {
+    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().is_some_and(|s| s.frame.is_some() && s.accepts(f, Instant::now()))
+}
+pub fn status(bike: Bike) -> Option<Status> {
+    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().filter(|s| s.bike == bike).map(|s| s.status(Instant::now()))
+}
+pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str> {
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_mut().filter(|s| s.bike == bike)
+        .ok_or("Spawn this bike first.")?.edit(what, step, Instant::now())
+}
+
+/// Commands 0,1 validate the package and bind an explicit spawn, respectively.
+/// 2,3 publish unoccupied or rider samples. 4 suspends, 5 releases the binding.
+/// Only return 2 on a fresh, previously drawn replacement for this exact bike.
+pub fn publish(command: u32, bike: Bike, generation: u32, sample: Option<SampleV2>) -> u32 {
+    publish_inner(command, bike, generation, sample, None)
+}
+
+pub fn publish_road(command: u32, bike: Bike, generation: u32, sample: SampleV3) -> u32 {
+    if !matches!(command, 2 | 3) { return 0; }
+    publish_inner(command, bike, generation, Some(sample.v2), Some((sample.grounded, sample.slope)))
+}
+
+fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<SampleV2>, road: Option<(f32, f32)>) -> u32 {
+    if generation == 0 || !enabled() {
+        return 0;
+    }
+    if command <= 1 {
+        if draw::unavailable() { return 0; }
+        let Ok(model) = asset(bike) else { return 0 };
+        if command == 1 {
+            motor::drive(None);
+            *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Session::new(bike, generation, model));
+            ACTIVE.store(true, Ordering::Release);
+        }
+        return 1;
+    }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(session) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation) else {
+        return 0;
+    };
+    if command == 5 {
+        motor::drive(None);
+        *guard = None;
+        ACTIVE.store(false, Ordering::Release);
+        return 1;
+    }
+    let now = Instant::now();
+    session.last_sample = None;
+    if matches!(command, 2 | 3)
+        && let Some(next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
+    {
+        let sound = (next.mounted && session.fit.motor_sound).then_some((bike, next.speed_mps, next.burnout));
+        session.frame = Some(next);
+        // Static geometry studies never suppress the original bike, even
+        // while stationary. The manual fitting pass can compare either view.
+        if session.asset.mode != Mode::Parked && draw::accepting() && session.status(now).drawing {
+            drop(guard);
+            motor::drive(sound);
+            return 2;
+        }
+    } else {
+        session.invalidate();
+    }
+    drop(guard);
+    motor::drive(None);
+    1
+}
+
+#[cfg(test)]
+mod tests;

@@ -13,12 +13,17 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas, s: Style) {
             .map(|a| a.text.as_str())
     };
     let (title, stage) = match field(128) {
-        Some("outside") => ("Outside", 1),
+        Some("outside") => ("Start outside", 1),
         Some("marked") => ("Door marked", 2),
-        Some("inside") => ("Inside", 3),
-        Some("review") => ("Final review", 3),
+        Some("inside") => ("Start inside", 1),
+        Some("enter") => ("Walk inside", 1),
+        Some("return" | "leave") => ("Step outside", 2),
+        Some("reenter") => ("Go back in", 3),
+        Some("walked") => ("Door checked", 4),
+        Some("retry") => ("Try another door", 0),
+        Some("review") => ("Final review", 4),
         Some("waiting") => ("Finding location", 0),
-        Some("owned") => ("Keys in hand", 4),
+        Some("owned") => ("Keys in hand", 5),
         Some("driving") => ("Step out first", 0),
         _ => return,
     };
@@ -36,9 +41,10 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas, s: Style) {
     c.text(budget, 279, 448, 306, 33, size, 600, bright, RIGHT);
     c.rect(108, 484, 477, 1, p.border_strong);
     for (step, x, label) in [
-        (1, 108, "Mark door"),
-        (2, 278, "Walk inside"),
-        (3, 461, "Confirm"),
+        (1, 108, "Enter"),
+        (2, 229, "Exit"),
+        (3, 350, "Re-enter"),
+        (4, 480, "Review"),
     ] {
         let active = step == stage;
         let done = step < stage;
@@ -69,15 +75,15 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas, s: Style) {
             label,
             x + 32,
             493,
-            100,
+            76,
             31,
             16,
             600,
             if active { p.fg } else { color },
             LEFT,
         );
-        if step < 3 {
-            let arrow = x + 137;
+        if step < 4 {
+            let arrow = x + 106;
             c.stroke((arrow, 505), (arrow + 4, 509), 2, p.fg_muted);
             c.stroke((arrow + 4, 509), (arrow, 513), 2, p.fg_muted);
         }

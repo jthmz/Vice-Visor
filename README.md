@@ -158,8 +158,10 @@ The Lucia, Jason and Mandy profiles track separate progress. Choosing a profile 
 | :---: | :---: |
 | ![F10 Homes with Sunset Courts, Marina Lofts and Palma House price tiers](docs/art/vice-life-homes.png) | ![Vice Life menu with work and home activities](docs/art/vice-life-today.png) |
 
-1. **Pick a door.** Find a house or motel room you can enter on foot. Outside, choose **F10 → Life → Homes → Sunset Courts**. Close F10, walk inside and select the same listing within five minutes. You can also start from inside the room.
-2. **Check the price.** When the menu says **Inside**, review the $1,200 purchase and confirm in the same room. That leaves $250 in your Life wallet. The three listings are price tiers for the place you found. Locked doors stay locked, and story ownership stays the same.
+The next development build adds a [guided walk](docs/vice-life.md#find-your-place) and [ten in-game appearance shortcuts](docs/vice-life-wardrobe.md). These changes haven't been released or verified in play.
+
+1. **Pick a door.** Outside, choose **F10 → Life → Homes → Sunset Courts**. In the guided version the menu closes for you. Walk in, back out and in again through the same door within five minutes. Follow the small guide at the top right. On earlier builds, close F10 yourself and look for **Inside** when you reopen it.
+2. **Check the price.** Once the guide says **Door checked**, reopen the same listing inside the room. Review the $1,200 purchase and confirm. That leaves $250 in classic Studio or $75 after two market deliveries in dedicated Vice Life. The listings set the price tier for the place you found. A purchase leaves locked doors and story ownership unchanged.
 3. **Take a shift.** Choose **Career → Foot courier** and **Start shift** on foot. Walk at least 100 m away, then reopen **Life → Finish shift** on foot. The game measures the distance between your two check-ins. A lap back to the front door pays nothing.
 
 [Tour rules and moving](docs/vice-life.md#find-your-place) · [Careers and home upgrades](docs/vice-life.md#your-first-afternoon) · [Back up your progress](docs/vice-life.md#your-progress)
@@ -280,9 +282,11 @@ Vice Visor 0.4.0 marks its new vehicles as player-owned, clears the stolen flag 
 | :---: | :---: |
 | ![Silver Rush with a 5x power setting, race wheels, blue glow and speed, acceleration and handling bars](docs/art/vehicle-stats.png) | ![Dream Garage preview with three display bays and an open showroom option](docs/midnight/dream-neon.png) |
 
-The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acceleration and handling by vehicle class for all 205 choices. Try **Remix this build** on one of 14 **Midnight Customs** designs, then send it to a **Dream Garage** bay.
+The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acceleration and handling by vehicle class for all 206 choices. Try **Remix this build** on one of 15 **Midnight Customs** designs. Try the [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos) or send a road car to a **Dream Garage** bay.
 
 - **F10 → Spawn → Movie bikes** starts with the Manchez, Sanchez and Enduro supermotos. All three use Sport 2x and request **Street tires (test)**. The game may keep the original tires. In earlier previews, find the [Manchez and Sanchez in Midnight Customs](docs/midnight.md#build-a-supermoto-pair).
+- **[Bike CVT](docs/garage.md#bike-cvt)** gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
+- **[Surron fitting bay](docs/e-moto.md)** is an experimental Garage feature. We've ridden the Light Bee X and Ultra Bee in a separate Windows lab with private models. The latest drive and parked fit still need a live check. The public download includes no Surron models.
 - **F10 → Vehicle → [Inspect this ride](docs/garage.md#power-nitrous-and-shop-parts)** reads fitted parts. Check it before and after a shop visit. **Acceleration** now goes up to an experimental **10×**. That number describes requested power. **F9** measures actual mph and km/h.
 - **Vehicle → Nitrous → NOS Burst 5x** gives you a short boost. Tap the gas, release and hold the second press. Watch the three-second countdown and six-second recharge on F9. The same menu offers a separate game kit on 29 catalog-listed rides.
 - **[Smooth 2-1x](docs/garage.md#when-a-bike-sounds-stuck-in-gear)** is optional for any vehicle. Choose **F10 → Vehicle → Acceleration** and watch the gold multiplier on **F9**. Boost eases from 2× to 1× between 22 and 56 mph (36–90 km/h). The gears stay the same.
@@ -326,7 +330,7 @@ Use **S**, **G**, **V** and **R** while browsing F10. Hold a controller button f
 
 [All controller shortcuts](docs/vice-visor.md#controller-shortcuts) · [Plugin setup and troubleshooting](docs/spawn.md#install-the-story-plugin) · [Leonida road trips](docs/spawn.md#leonida-road-trips)
 
-**Try a wildlife shoot.** The [spawn catalog](docs/catalog.md) has 285 choices, including 32 animals. In a clearing, open **F10 → Spawn → Wildlife**. Press **Up** from the first group to find **Animal Storm**. Among the [seven new one-press presets](docs/animal-storm.md#start-a-preset-in-one-press), **Aftershock** packs three predator rounds into 60 seconds. It opens with **Apex Hour**, swaps in the reptiles of **Swamp Break**, then finishes with the big cats of **Midnight Prowl**. Leave 8 m clear in every direction. **Stop & clear** cancels the whole sequence. If visibility is unconfirmed, [check the area first](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
+**Try a wildlife shoot.** The [spawn catalog](docs/catalog.md) has 286 choices, including 32 animals. In a clearing, open **F10 → Spawn → Wildlife**. Press **Up** from the first group to find **Animal Storm**. Among the [seven new one-press presets](docs/animal-storm.md#start-a-preset-in-one-press), **Aftershock** packs three predator rounds into 60 seconds. It opens with **Apex Hour**, swaps in the reptiles of **Swamp Break**, then finishes with the big cats of **Midnight Prowl**. Leave 8 m clear in every direction. **Stop & clear** cancels the whole sequence. If visibility is unconfirmed, [check the area first](docs/spawn.md#what-if-i-hear-the-animal-but-cant-see-it).
 
 **[Photo Mode](docs/mods-manager.md#photo-mode-in-the-source-preview)** saves each successful shot as a dated PNG on your PC. Press **Win + R** and paste `%LOCALAPPDATA%\ViceVisor\Photos` to open the folder. In the [outfit gallery](docs/mods-manager.md#three-photo-albums), **Choose file** opens that folder once it exists.
 

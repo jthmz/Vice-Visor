@@ -196,6 +196,7 @@ pub(super) struct Menu {
     routes: routes::Routes,
     spawn: spawn::Browser,
     life: life::Life,
+    walk_display: Option<&'static str>,
     last_tick: Option<Instant>,
     sweep: Option<Instant>,
     frame: u8,
@@ -272,6 +273,14 @@ pub(crate) fn input_with_pad_ids(
     };
     let stats = s.menu.open && pad & !s.menu.held & PAD_STATS != 0;
     let taken = poll_devices(s, keys, pad, ps, anything, raw_vks, ids);
+    // F10 owns the detailed tour when open. While walking, give the player
+    // just the next step without capturing their controller or touching F9.
+    let room = super::visor::scout_room(!s.menu.open && s.menu.life.looking_for_door());
+    let instruction = if s.menu.open { None } else { room.or_else(|| s.menu.life.walk_hint()) };
+    if instruction != s.menu.walk_display {
+        overlay::home_walk(instruction);
+        s.menu.walk_display = instruction;
+    }
     let closing = s.menu.swallow.as_ref().map_or(0, |hold| hold.sources);
     if stats && s.menu.open {
         drop(guard);
@@ -283,6 +292,7 @@ pub(crate) fn input_with_pad_ids(
 fn poll_devices(
     s: &mut State, keys: u32, pad: u32, ps: bool, anything: bool, raw_vks: &[u8], ids: [u64; BACK_PADS],
 ) -> bool {
+    s.menu.life.track_walk();
     // Retire a replaced connection permanently, even if it returns during grace.
     // Leave the navigation mask alone so uninterrupted B is still one Back edge.
     if let Some(hold) = &mut s.menu.swallow {
@@ -326,6 +336,10 @@ fn poll_devices(
         return true;
     }
     if s.menu.open && life::appearance_key(s, raw_vks) {
+        return true;
+    }
+    if s.menu.open && life::type_name(s, raw_vks) && pressed & (BACK | CONFIRM) == 0 {
+        show(s);
         return true;
     }
     if s.menu.open && pressed & PAD_STATS != 0 {
@@ -428,6 +442,10 @@ fn poll_devices(
     if act != 0 {
         let prior = (s.menu.page,s.menu.cursor[s.menu.page]);
         act_on(s, act);
+        if act & CONFIRM != 0 {
+            // The key held while entering the name field isn't new text.
+            life::ignore_held_name_keys(s, raw_vks);
+        }
         if prior != (s.menu.page,s.menu.cursor[s.menu.page]) {
             s.menu.sweep = Some(now);
             s.menu.frame = 0;

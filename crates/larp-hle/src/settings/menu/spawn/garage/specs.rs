@@ -15,6 +15,7 @@ pub(super) fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
         }
         "hermes" | "hustler" | "slamvan" => ("Classic", [2, 2, 2]),
         "manchez" | "sanchez" | "enduro" => ("Dirt bike", [3, 4, 5]),
+        "mobilityscooter" => ("Mobility scooter", [1, 1, 4]),
         _ => match model.group {
             "Sports & supercars" => ("Sports", [4, 4, 5]),
             "Sports classics" => ("Sports classic", [4, 3, 3]),
@@ -80,6 +81,8 @@ pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, s
                 SIDE[side].to_lowercase()
             )
         }
+    } else if build.scooter_nos() {
+        "Drive + NOS  /  3s boost  /  6s recharge".into()
     } else if build.style & NITROUS != 0 {
         format!("Nitrous kit  /  {}", build.finish())
     } else if build.street_tires() {
@@ -184,7 +187,7 @@ mod tests {
                 assert_eq!(selected(&s, "1x"), class_guide(m).unwrap().1, "{}", m.code);
             }
         }
-        assert_eq!(seen.len(), 205);
+        assert_eq!(seen.len(), 206);
         for &m in MODELS {
             assert_eq!(seen.contains(&m.key), m.kind == 1);
             assert_eq!(class_guide(m).is_some(), m.kind == 1);
@@ -242,7 +245,11 @@ mod tests {
                 s.menu.cursor[GARAGE] = at;
                 let car = preset.build().unwrap();
                 let street = class_guide(car.model).unwrap().0 == "Dirt bike";
-                let boost = if street { "2x" } else { "5x" };
+                let boost = match car.model.code {
+                    "mobilityscooter" => "Burst",
+                    _ if street => "2x",
+                    _ => "5x",
+                };
                 assert_eq!(selected(&s, boost), class_guide(car.model).unwrap().1);
                 assert_eq!(
                     field(&metadata(car, false), 98).contains("Street tires (test)"),

@@ -106,10 +106,11 @@ enum Place {
     Middle = 0,
     Corner = 1,
     Top = 2,
+    Tour = 3,
 }
 
 // Keep every F10 action visible if both panels overlap on small outputs.
-const PLACES: [Place; 3] = [Place::Corner, Place::Top, Place::Middle];
+const PLACES: [Place; 4] = [Place::Corner, Place::Tour, Place::Top, Place::Middle];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -118,7 +119,7 @@ struct Slot {
     panel: Mutex<Option<(u64, Panel)>>,
 }
 
-static SLOTS: [Slot; 3] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; 3];
+static SLOTS: [Slot; PLACES.len()] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; PLACES.len()];
 /// Whether any panel shows: the one thing the present reads while none does.
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// Held while a place's flag and [`SHOWN`] change together, so that one
@@ -162,6 +163,25 @@ pub fn show(panel: Panel) {
 /// Shows no panel in the middle from the next present on.
 pub fn hide() {
     take_away(Place::Middle);
+}
+
+/// A non-interactive instruction during an on-foot tour. Give it a slot
+/// separate from F9, F10 and shader progress. Update only on a stage change.
+pub fn home_walk(hint: Option<&str>) {
+    let Some(hint) = hint else {
+        take_away(Place::Tour);
+        return;
+    };
+    let line = |band, text: &str, tone| Row {
+        band, spans: vec![Span { column: 1, text: text.into(), tone }],
+    };
+    put(Place::Tour, Panel {
+        columns: (hint.chars().count() + 2).clamp(30, 68) as u16,
+        rows: vec![
+            line(Band::Title, "VICE LIFE   /   HOME TOUR", Tone::Heading),
+            line(Band::Plain, hint, Tone::Value),
+        ],
+    });
 }
 
 /// Shows `panel` in the top left corner from the next present on, in place
@@ -912,6 +932,7 @@ mod copy {
         Right(u32),
         Corner(u32),
         Top(u32),
+        TopRight(u32),
     }
 
     impl Anchor {
@@ -923,6 +944,7 @@ mod copy {
                 Self::Right(inset) => Some((dx.saturating_sub(inset), dy / 2)),
                 Self::Corner(inset) if dx >= inset && dy >= inset => Some((inset, inset)),
                 Self::Top(inset) if dx >= inset && dy >= inset => Some((dx / 2, inset)),
+                Self::TopRight(inset) if dx >= inset && dy >= inset => Some((dx - inset, inset)),
                 _ => None,
             }
         }
@@ -942,7 +964,7 @@ mod copy {
         ((dpi as f32 / 96.0 * AT_96_DPI * stretch * asked * steps).round() / steps).clamp(0.5, 4.0)
     }
 
-    static DRAWN: [Mutex<Option<Drawn>>; 3] = [const { Mutex::new(None) }; 3];
+    static DRAWN: [Mutex<Option<Drawn>>; PLACES.len()] = [const { Mutex::new(None) }; PLACES.len()];
 
     fn texel(format: DXGI_FORMAT) -> Option<Texel> {
         Some(match format {
@@ -1073,7 +1095,7 @@ mod copy {
                 let s = scale(panel, width, height);
                 (s > 0).then(|| Look::menu(s))
             }
-            Place::Corner | Place::Top => corner_look(panel, output),
+            Place::Corner | Place::Top | Place::Tour => corner_look(panel, output),
         };
         if let Some((number, panel)) = changed_panel(place, d.number) {
             // An unrenderable replacement must not freeze the old panel.
@@ -1088,6 +1110,7 @@ mod copy {
                 Place::Middle => Anchor::Center,
                 Place::Corner => Anchor::Corner(inset),
                 Place::Top => Anchor::Top(inset),
+                Place::Tour => Anchor::TopRight(inset),
             };
             d.panel = Some(prepare(host, &picture, format, texel, anchor)?);
             d.number = number;
@@ -1138,6 +1161,8 @@ mod copy {
             assert_eq!(Anchor::Center.at(1920, 1080, 952, 637), Some((484, 221)));
             assert_eq!(Anchor::Corner(16).at(1280, 720, 380, 594), Some((16, 16)));
             assert_eq!(Anchor::Top(16).at(1280, 720, 380, 594), Some((450, 16)));
+            assert_eq!(Anchor::TopRight(16).at(1280, 720, 380, 70), Some((884, 16)));
+            assert_eq!(Anchor::TopRight(16).at(390, 720, 380, 70), None);
         }
 
         #[test]

@@ -23,6 +23,7 @@ struct Entity {
 };
 using Ped = Entity;
 using Vehicle = Entity;
+struct Vector3 { float x = 0, y = 0, z = 0, _w = 0; };
 
 namespace fake {
 constexpr Ped joe{1, 1}, other{1, 2};
@@ -35,7 +36,14 @@ struct Scene {
     int calls = 0, hour = -1, lights = -1;
     bool fixed = false, washed = false;
     float body = 0, engine = 0, tank = 0, speed = 0;
-    float throttle = 0, brake = 0;
+    float throttle = 0, brake = 0, handbrake = 0, exit_control = 0;
+    bool dismount = false, ragdoll = false;
+    Vector3 position{}, forward{0, 1, 0};
+    uint32_t game_ms = 0;
+    uint64_t missing_native = 0;
+    bool air = false, water = false, collision = false, wheels = true, burnout = false;
+    bool gameplay = true, faded = false, dying = false, dead = false;
+    std::vector<float> nudges;
     unsigned cleaned = 0;
     int count = 0;
     uint32_t part = 0;
@@ -76,21 +84,40 @@ void scriptWait(unsigned ms) {
 }
 namespace PAD {
 float GET_CONTROL_NORMAL(int index, uint32_t key) {
-    CHECK(index == 0 && (key == 0x5B9FD4E2u || key == 0x6E1F639Bu));
+    CHECK(index == 0 && scene.missing_native != 0xACD84A9C13C36472ull);
+    if (key == 0x65D24C98u) return scene.handbrake;
+    if (key == 0xFEFAB9B4u) return scene.exit_control;
+    CHECK(key == 0x5B9FD4E2u || key == 0x6E1F639Bu);
     return key == 0x5B9FD4E2u ? scene.throttle : scene.brake;
 }
 }
 
 namespace ENTITY {
-float GET_ENTITY_SPEED(Entity e) { scene.check_car(e); return scene.speed; }
+float GET_ENTITY_SPEED(Entity e) {
+    CHECK(scene.missing_native != 0x5ACC207E04945AEFull);
+    scene.check_car(e);
+    return scene.speed;
+}
+Vector3 GET_ENTITY_COORDS(Entity e, bool flag) { scene.check_car(e); CHECK(!flag); return scene.position; }
+Vector3 GET_ENTITY_FORWARD_VECTOR(Entity e) { scene.check_car(e); return scene.forward; }
+int IS_ENTITY_DEAD(Entity e) { scene.check_car(e); return scene.dead; }
+int IS_ENTITY_IN_AIR(Entity e) { scene.check_car(e); return scene.air ? 0x180 : 0x100; }
+int IS_ENTITY_IN_WATER(Entity e) { scene.check_car(e); return scene.water; }
+int HAS_ENTITY_COLLIDED_WITH_ANYTHING(Entity e) { scene.check_car(e); return scene.collision; }
 int DOES_ENTITY_EXIST(Entity e) { ++scene.calls; return e.valid() && e != scene.deleted; }
 int IS_ENTITY_A_VEHICLE(Entity e) { ++scene.calls; return scene.is_vehicle && e.valid() && e != scene.deleted; }
 }
+namespace CAM {
+int IS_GAMEPLAY_CAM_RENDERING() { return scene.gameplay; }
+int IS_SCREEN_FADED_IN() { return !scene.faded; }
+}
 namespace PED {
+int IS_PED_DEAD_OR_DYING(Ped p, bool flag) { scene.check_player(p); CHECK(!flag); return scene.dying; }
 Vehicle GET_VEHICLE_PED_IS_USING(Ped p, bool last) {
     scene.check_player(p); CHECK(!last); return scene.ride;
 }
-bool IS_PED_ON_FOOT(Ped p) { scene.check_player(p); return !scene.ride.valid(); }
+int IS_PED_ON_FOOT(Ped p) { scene.check_player(p); return !scene.ride.valid() || scene.dismount; }
+int IS_PED_RAGDOLL(Ped p) { scene.check_player(p); return scene.ragdoll ? 0x101 : 0x100; }
 void SET_PED_MOVE_RATE_OVERRIDE(Ped p, float rate) {
     scene.check_player(p); scene.rates.push_back({p, rate});
 }
@@ -99,6 +126,25 @@ void CLEAR_PED_WETNESS(Ped p) { scene.check_player(p); scene.cleaned |= 2; }
 void CLEAR_PED_BLOOD_DAMAGE(Ped p) { scene.check_player(p); scene.cleaned |= 4; }
 }
 namespace VEHICLE {
+int IS_VEHICLE_ON_ALL_WHEELS(Vehicle v) { scene.check_car(v); return scene.wheels ? 0x101 : 0x100; }
+int IS_VEHICLE_IN_BURNOUT(Vehicle v) { scene.check_car(v); return scene.burnout; }
+void SET_VEHICLE_FORWARD_SPEED(Vehicle v, float speed, bool flag) {
+    scene.check_car(v);
+    CHECK(!flag && !scene.missing_native && scene.gameplay && !scene.faded);
+    if (scene.model == 0x3CBD42C50F146E14ull) {
+        CHECK(scene.speed >= .75f && speed > scene.speed && speed <= 80.f * .44704f);
+        CHECK(speed <= scene.speed + .75001f);
+    } else {
+        CHECK(scene.model == 0x10D323D555AC74DBull || scene.model == 0x502184DCCEADEC47ull ||
+              scene.model == 0x736D06980A834213ull);
+        CHECK(scene.speed > 2.f && speed > scene.speed && speed <= 120.f * .44704f);
+        CHECK(speed <= scene.speed + .45001f);
+        CHECK(scene.handbrake <= .05f && scene.exit_control <= .05f && !scene.ragdoll && !scene.dismount);
+    }
+    CHECK(scene.throttle >= .75f && scene.brake <= .05f && scene.wheels && !scene.burnout);
+    CHECK(!scene.air && !scene.water && !scene.collision && !scene.dead && !scene.dying);
+    scene.nudges.push_back(speed);
+}
 Ped GET_PED_IN_VEHICLE_SEAT(Vehicle v, int seat) {
     ++scene.calls; CHECK(seat == -1 && v == scene.ride); return scene.driver;
 }
@@ -111,7 +157,11 @@ void SET_VEHICLE_DIRT_LEVEL(Vehicle v, float d) {
     else scene.check_car(v);
     scene.washed = (d == 0);
 }
-void SET_VEHICLE_LIGHTS(Vehicle v, int state) { scene.check_car(v); scene.lights = state; }
+void SET_VEHICLE_LIGHTS(Vehicle v, int state) {
+    if (v == scene.parked) CHECK(v.valid() && v != scene.deleted && scene.is_vehicle);
+    else scene.check_car(v);
+    scene.lights = state;
+}
 void SET_VEHICLE_CHEAT_POWER_INCREASE(Vehicle v, float rate) {
     // Returning the previous car to normal after exiting is allowed.
     if (rate == 1.0f) { ++scene.calls; CHECK(v.valid() && v != scene.deleted); }
@@ -149,6 +199,16 @@ int getVehicleParts(Vehicle v, uint32_t* out, int cap) {
 }
 void logLine(const char* text) { scene.logs.emplace_back(text); }
 bool nativeExists(uint64_t hash) {
+    if (hash == scene.missing_native) return false;
+    switch (hash) {
+    case 0xACD84A9C13C36472ull: case 0x4C80A64DFE011982ull: case 0xA7E3A4AAB81B1688ull: return true;
+    case 0x5ACC207E04945AEFull: case 0x60ED09180606D50Bull: case 0x582C0998B0981713ull:
+    case 0x6C660BB25792A0F9ull: case 0xA44F6468DBED263Full: case 0x18AFB44582A4E077ull:
+    case 0xB68DFF497791C813ull: case 0x53BB98DC221A3EDAull: case 0x38B06F0020E78AE1ull:
+    case 0xD69AB11FF2A2EE6Aull: case 0x03F9F3B7C0AFD657ull: case 0x7736AFC7CCE82124ull:
+    case 0xB7CB1BED799F158Eull: case 0x0430B50DC8065BD9ull: return true;
+    default: break;
+    }
     if (hash == 0xAC7E989CA0303B7Aull) return scene.can_read_slots;
     if (hash == 0xCC9674C536710C5Cull) return scene.can_read_rgb;
     CHECK(hash == 0x6DEF2C9A2589560Cull);
@@ -189,6 +249,7 @@ void SET_CLOCK_TIME(int hour, int minute, int second, bool flag) {
 }
 }
 namespace MISC {
+int GET_GAME_TIMER() { return static_cast<int>(scene.game_ms); }
 void CLEAR_WEATHER_TYPE_PERSIST() { ++scene.calls; scene.weather = 0; }
 void SET_WEATHER_TYPE(Hash key, bool a, bool b, bool c, float duration, bool d, bool e) {
     ++scene.calls; CHECK(a && !b && c && duration == 0 && !d && !e); scene.weather = key;
@@ -208,7 +269,7 @@ void reject_bad_commands() {
     CHECK(!c.active() && c.apply(20, 7, Ped{}) == 2);
     CHECK(c.apply(999, 0, joe) == 2);
     constexpr struct { uint32_t op, count; } cases[] = {
-        {10, 1}, {11, 1}, {12, 9}, {13, 7}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
+        {10, 1}, {11, 1}, {12, 9}, {13, 8}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
         {20, 24}, {21, 7}, {22, 3}, {30, 3}, {31, 4}
     };
     for (auto entry : cases) {
@@ -688,6 +749,495 @@ void nitrous() {
     CHECK(!Gas::fit(van, elegy) && !scene.waits);
 }
 
+void boomazoom() {
+    // Same packed style as Midnight Customs / Aisle 5. The scooter's
+    // catalog has no 0x587B20F4 part. Slot 5 alone selects throttle burst.
+    constexpr uint64_t model = 0x3CBD42C50F146E14ull;
+    static_assert(Controls::mobility_scooter == model);
+    constexpr uint32_t preset = 0x32500007u;
+    constexpr Vehicle scooter{5, 31}, replacement{5, 32};
+    Controls c;
+    scene = {};
+    scene.model = model;
+    scene.parked = scooter;
+    CHECK(Controls::valid_style(preset, model) && !visor::Nitrous::supports(model));
+    for (auto flag : {visor::Nitrous::flag, visor::StreetTires::flag, Controls::body_kit}) {
+        CHECK(!Controls::valid_style(preset | flag, model));
+        CHECK(c.restore(joe, scooter, preset | flag, 1, model) == Fit::Partial);
+    }
+    scene.model ^= 1ull << 32;
+    CHECK(c.restore(joe, scooter, 5u << 20, 1, model) == Fit::Partial);
+    scene.model = model;
+    scene.can_read_model = false;
+    CHECK(c.restore(joe, scooter, preset, 1, model) == Fit::Partial);
+    CHECK(!c.armed_count() && scene.rates.empty() && scene.parts.empty());
+    scene.can_read_model = true;
+    CHECK(c.restore(joe, scooter, preset, 1, model) == Fit::Accepted);
+    CHECK(scene.lights == 3 && scene.parts.size() == 2);
+    CHECK(scene.parts[0] == 0x157F8FF3 && scene.parts[1] == 0xA999392E);
+    c.tick(joe);
+    CHECK(c.armed_count() == 1 && !c.active() && scene.rates.empty());
+    scene.parked = {};
+    scene.ride = scooter;
+    scene.driver = other;
+    c.tick(joe);
+    CHECK(c.apply(13, 6, joe) == 6 && scene.rates.empty());
+    scene.driver = joe;
+    c.tick(joe);
+    CHECK(c.power_sample() == 201 && c.selected_tune(joe, scooter) == 5);
+    CHECK(c.apply(22, 0, joe) == 33 && c.apply(22, 2, joe) == 33);
+    for (float throttle : {1.f, 0.f, 1.f}) {
+        scene.now += 100;
+        scene.throttle = throttle;
+        c.tick(joe);
+    }
+    CHECK(c.power_sample() == 204);
+    scene.last_rate(scooter, 5.f);
+    Vehicle car{};
+    uint32_t saved = 0;
+    CHECK(c.capture(joe, car, saved) == 1 && car == scooter && saved == preset);
+    scene.brake = 1.f;
+    scene.now += 100;
+    c.tick(joe);
+    CHECK(c.power_sample() == 210);
+    scene.last_rate(scooter, 1.f);
+    scene.brake = 0.f;
+    CHECK(c.apply(13, 6, joe) == 1 && c.power_sample() == 10);
+    scene.last_rate(scooter, 10.f);
+    CHECK(c.capture(joe, car, saved) == 1 && saved == 0x32700007u);
+    scene.ride = {};
+    c.tick(joe);
+    scene.last_rate(scooter, 1.f);
+    scene.ride = replacement;
+    c.tick(joe);
+    CHECK(!c.active() && c.selected_tune(joe, replacement) == 1);
+    scene.ride = scooter;
+    c.tick(joe);
+    scene.last_rate(scooter, 10.f);
+    CHECK(c.apply(13, 0, joe) == 1 && !c.armed_count() && !c.active());
+    CHECK(scene.parts.size() == 2 && scene.removed.empty() && !scene.waits);
+}
+
+void scooter_frame(Controls& c, float gas, float move = .2f, unsigned ms = 50) {
+    scene.now += ms;
+    scene.game_ms += ms;
+    scene.throttle = gas;
+    scene.position.y += move;
+    c.tick(joe);
+}
+
+void scooter_setup(Controls& c, uint64_t model = Controls::mobility_scooter, float gas = 0.f) {
+    scene = {};
+    scene.ride = coupe;
+    scene.model = model;
+    scene.speed = 4.f;
+    scene.throttle = gas;
+    CHECK(c.apply(13, 4, joe) == 1 && c.power_sample() == 201);
+}
+
+// Synthetic drive with a loss of 1 m/s per second. A speed write is a
+// request. Only the next measured value may establish a held speed.
+void scooter_drive(Controls& c, float gas = 1.f) {
+    const auto count = scene.nudges.size();
+    scooter_frame(c, gas, scene.speed * .05f);
+    if (scene.nudges.size() != count) scene.speed = scene.nudges.back();
+    scene.speed -= .05f;
+}
+
+void scooter_hold() {
+    Controls c;
+    scooter_setup(c);
+    for (int i = 0; i < 160; ++i) {
+        scooter_drive(c, .75f);
+        CHECK(c.power_sample() == 201 && c.power_multiplier() == 1.f);
+        if (i > 80) CHECK(std::abs(scene.speed - 55.f * .44704f) < .1f);
+    }
+    CHECK(scene.logs.size() == 1 && scene.logs[0].find("held for 1 s / target 55.0 mph") != std::string::npos);
+    const auto count = scene.nudges.size();
+    scooter_drive(c, .74f);
+    scooter_drive(c, 0.f);
+    CHECK(scene.nudges.size() == count && scene.logs.back().find("partial throttle") != std::string::npos);
+    // A low-word match and a different scooter must never get assistance.
+    const uint64_t models[] = {Controls::mobility_scooter ^ (1ull << 32),
+                               0xA4E829B7E368EF47ull};
+    for (auto model : models) {
+        Controls other_ride;
+        scooter_setup(other_ride, model);
+        for (int i = 0; i < 20; ++i) scooter_frame(other_ride, 1.f);
+        CHECK(other_ride.power_sample() == 201 && scene.nudges.empty() && scene.logs.empty());
+    }
+    // If the game ignores every request, do not mistake the requested
+    // speed for real progress or emit one message per failed frame.
+    Controls blocked;
+    scooter_setup(blocked);
+    for (int i = 0; i < 125; ++i) scooter_frame(blocked, 1.f);
+    CHECK(scene.logs.size() == 1 && scene.logs[0].find("not settled after 5 s") != std::string::npos);
+    CHECK(scene.logs[0].find("measured 8.9 mph") != std::string::npos);
+    CHECK(!scene.nudges.empty() && scene.nudges.back() <= 4.50001f);
+    // The first five seconds are a diagnostic, not the end of the pull.
+    for (int i = 0; i < 140; ++i) scooter_drive(blocked);
+    CHECK(scene.logs.size() == 2 && scene.logs[1].find("held for 1 s / target 55.0 mph") != std::string::npos);
+}
+
+void scooter_double_tap(Controls& c, uint64_t missing = 0) {
+    scooter_setup(c);
+    scene.missing_native = missing;
+    scooter_frame(c, 1.f);
+    scooter_frame(c, 0.f);
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 204 && scene.nudges.empty());
+    CHECK(scene.logs.size() == 1 && scene.logs[0].find("double tap") != std::string::npos);
+}
+
+void scooter_after_nos() {
+    Controls c;
+    scooter_double_tap(c);
+    // Stay on the pedal through NOS, recharge and another two seconds.
+    // A new NOS cycle still requires a deliberate double tap.
+    for (unsigned ms = 50; ms <= 11000; ms += 50) {
+        scooter_drive(c);
+        const unsigned state = ms < 3000 ? 204 - ms / 1000 :
+            ms < 9000 ? 210 - (ms - 3000) / 1000 : 201;
+        CHECK(c.power_sample() == state && c.power_multiplier() == (ms < 3000 ? 5.f : 1.f));
+        if (ms >= 3000) CHECK(std::abs(scene.speed - 80.f * .44704f) < .15f);
+    }
+    CHECK(scene.logs.size() == 3 && scene.logs[1].find("NOS ended / timer / 3000 ms") != std::string::npos);
+    CHECK(scene.logs[2].find("held for 1 s") != std::string::npos);
+    const auto count = scene.nudges.size();
+    scooter_drive(c, 0.f);
+    for (int i = 0; i < 12; ++i) scooter_drive(c);
+    CHECK(scene.nudges.size() == count && c.power_sample() == 201); // no latch, no downward clamp
+    CHECK(c.apply(13, 6, joe) == 1 && scene.logs.back().find("tune changed") != std::string::npos);
+
+    // Simulate an engine reaching only 29 m/s. Never chase the unachieved
+    // 80 mph target after the three-second window. A hazard drops the hold.
+    for (int event = 0; event < 4; ++event) {
+        Controls limited;
+        scooter_double_tap(limited);
+        for (int i = 0; i < 60; ++i) {
+            scooter_drive(limited);
+            if (scene.speed > 29.f) scene.speed = 29.f;
+        }
+        const auto before = scene.nudges.size();
+        for (int i = 0; i < 15; ++i) {
+            scooter_drive(limited);
+            CHECK(scene.speed >= 28.9f && scene.speed <= 29.f && scene.nudges.back() <= 29.f);
+        }
+        CHECK(scene.nudges.size() > before);
+        const auto held = scene.nudges.size();
+        if (event == 0) scene.air = true;
+        if (event == 1) scene.collision = true;
+        if (event == 2) scene.brake = 1.f;
+        if (event == 3) scene.position.x += 20.f;
+        scooter_drive(limited);
+        scene.air = scene.collision = false;
+        scene.brake = 0.f;
+        for (int i = 0; i < 8; ++i) scooter_drive(limited);
+        CHECK(scene.nudges.size() == held);
+    }
+}
+
+void scooter_motion() {
+    for (auto missing : {0x60ED09180606D50Bull, 0xA44F6468DBED263Full,
+                         0x5ACC207E04945AEFull, 0xD69AB11FF2A2EE6Aull}) {
+        Controls c;
+        scooter_double_tap(c, missing);
+        scooter_frame(c, 1.f);
+        scooter_frame(c, 1.f);
+        CHECK(c.power_sample() == 204 && scene.nudges.empty());
+    }
+    // Reject unknown state, stale frames, skids, reverse, impacts, walls,
+    // ramps and jumps. None of these may bank a later catch-up impulse.
+    for (int event = 0; event < 21; ++event) {
+        Controls c;
+        scooter_double_tap(c);
+        float travel = .2f;
+        unsigned ms = 50;
+        switch (event) {
+        case 0: travel = 0.f; break;
+        case 1: travel = -.2f; break;
+        case 2: scene.position.x += .1f; break;
+        case 3: travel = 50.f; break;
+        case 4: scene.forward.z = .5f; break;
+        case 5: scene.air = true; break;
+        case 6: scene.wheels = false; break;
+        case 7: scene.water = true; break;
+        case 8: scene.burnout = true; break;
+        case 9: scene.collision = true; break;
+        case 10: scene.speed = 0.f; break;
+        case 11: scene.speed = 38.f; travel = 1.05f; break;
+        case 12: scene.speed = std::numeric_limits<float>::quiet_NaN(); break;
+        case 13: scene.position.z = std::numeric_limits<float>::infinity(); break;
+        case 14: scene.forward = {}; break;
+        case 15: scene.game_ms -= 50; break; // Paused simulation.
+        case 16: ms = 150; travel = .6f; break;
+        case 17: scene.gameplay = false; break;
+        case 18: scene.faded = true; break;
+        case 19: scene.dying = true; break;
+        case 20: scene.dead = true; break;
+        }
+        scooter_frame(c, 1.f, travel, ms);
+        CHECK(scene.nudges.empty());
+    }
+    Controls c;
+    scooter_double_tap(c);
+    scooter_frame(c, 1.f, .08f, 20);
+    CHECK(scene.nudges.size() == 1 && std::abs(scene.nudges.back() - 4.0192f) < .0001f);
+    scooter_frame(c, 1.f, 12.f);
+    scooter_frame(c, 1.f);
+    CHECK(scene.nudges.size() == 1);
+    scooter_frame(c, 1.f);
+    CHECK(scene.nudges.size() == 2 && std::abs(scene.nudges.back() - 4.12f) < .0001f);
+    scooter_frame(c, 0.f);
+    CHECK(scene.logs.back().find("measured peak 4.00 m/s") != std::string::npos);
+}
+
+void scooter_interruptions() {
+    const char* reasons[] = {"released", "brake", "invalid input", "stale input", "driver", "ride",
+                             "model changed", "partial throttle"};
+    for (int event = 0; event < 8; ++event) {
+        Controls c;
+        scooter_double_tap(c);
+        scooter_frame(c, 1.f);
+        CHECK(scene.nudges.size() == 1);
+        float gas = 1.f;
+        unsigned ms = 50;
+        if (event == 0) gas = 0.f;
+        if (event == 1) scene.brake = .1f;
+        if (event == 2) gas = std::numeric_limits<float>::quiet_NaN();
+        if (event == 3) ms = 251;
+        if (event == 4) scene.driver = other;
+        if (event == 5) scene.ride = van;
+        if (event == 6) scene.model ^= 1ull << 32;
+        if (event == 7) gas = .74f;
+        scooter_frame(c, gas, .2f, ms);
+        CHECK(c.power_multiplier() == 1.f && scene.nudges.size() == 1 && scene.logs.size() == 2);
+        CHECK(scene.logs.back().find(reasons[event]) != std::string::npos);
+    }
+}
+
+constexpr uint64_t carbon = 0x736D06980A834213ull;
+void cvt_setup(Controls& c, uint64_t model = visor::StreetTires::sanchez, float speed = 20.f) {
+    scene = {};
+    scene.ride = coupe;
+    scene.model = model;
+    scene.speed = speed;
+    CHECK(c.apply(13, 7, joe) == 1 && c.power_sample() == 211 && c.active());
+    CHECK(c.armed_count() == 0 && c.power_multiplier() == 1.f);
+}
+
+void cvt_gate() {
+    static_assert(Controls::live_cvt == 7 && Controls::sizes[5] == 7);
+    Controls c;
+    scene = {};
+    CHECK(c.apply(13, 7, joe) == 3);
+    scene.ride = coupe;
+    scene.driver = other;
+    CHECK(c.apply(13, 7, joe) == 6);
+    scene.driver = joe;
+    for (const uint64_t key : {0x3CBD42C50F146E14ull, 0xA4E829B7E368EF47ull, // scooters
+                               0x70D54E4D43616BCBull, 0xD3A19CECE719C563ull, // BMX, car
+                               0x0000000055AC74DBull, 0x502184DDCEADEC47ull}) { // truncated, forged
+        scene.model = key;
+        CHECK(c.apply(13, 7, joe) == 41 && !c.active());
+    }
+    CHECK(c.apply(13, 7, joe) == 41 && scene.rates.empty() && scene.nudges.empty());
+    scene.model = carbon;
+    scene.dismount = true;
+    CHECK(c.apply(13, 7, joe) == 6);
+    scene.dismount = false;
+    CHECK(c.apply(13, 2, joe) == 1);
+    // Unavailable feedback leaves the previous mode completely intact.
+    for (const auto id : {0x6DEF2C9A2589560Cull, 0xACD84A9C13C36472ull, 0x4C80A64DFE011982ull,
+                         0x5ACC207E04945AEFull, 0x60ED09180606D50Bull, 0x582C0998B0981713ull,
+                         0xD69AB11FF2A2EE6Aull, 0x38B06F0020E78AE1ull, 0xA7E3A4AAB81B1688ull}) {
+        scene.missing_native = id;
+        CHECK(c.apply(13, 7, joe) == 42 && c.power_sample() == 5);
+    }
+    scene.missing_native = 0;
+    CHECK(c.apply(13, 7, joe) == 1 && c.power_sample() == 211);
+    CHECK(c.armed_count() == 0 && c.selected_tune(joe, coupe) == 1);
+    scene.last_rate(coupe, 1.f);
+    Vehicle car{};
+    uint32_t style = UINT32_MAX;
+    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0);
+    CHECK(!Controls::valid_style(8u << 20, carbon)); // never encode CVT as Nitrous
+    CHECK(c.apply(13, 0, joe) == 1 && !c.active() && c.power_sample() == 1);
+    CHECK(scene.nudges.empty() && !scene.waits);
+}
+
+void cvt_safety() {
+    for (int event = 0; event < 26; ++event) {
+        Controls c;
+        cvt_setup(c);
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.empty() && c.power_sample() == 211);
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.size() == 1 && c.power_sample() == (212u | (100u << 8)));
+        auto gas = 1.f, move = 1.f;
+        unsigned ms = 50;
+        switch (event) {
+        case 0: gas = .74f; break;
+        case 1: scene.brake = .06f; break;
+        case 2: scene.handbrake = 1.f; break;
+        case 3: scene.exit_control = 1.f; break;
+        case 4: scene.ragdoll = true; break;
+        case 5: scene.water = true; break;
+        case 6: scene.collision = true; break;
+        case 7: scene.air = true; break;
+        case 8: scene.wheels = false; break;
+        case 9: scene.dead = true; break;
+        case 10: scene.dying = true; break;
+        case 11: scene.gameplay = false; break;
+        case 12: scene.faded = true; break;
+        case 13: scene.burnout = true; break;
+        case 14: gas = std::numeric_limits<float>::quiet_NaN(); break;
+        case 15: scene.speed = std::numeric_limits<float>::infinity(); break;
+        case 16: scene.position.z = std::numeric_limits<float>::quiet_NaN(); break;
+        case 17: move = 0.f; break; // obstructed
+        case 18: move = -1.f; break; // reversing
+        case 19: scene.position.x += .15f; break; // sliding
+        case 20: move = 10.f; break; // teleport
+        case 21: scene.speed = 18.f; break; // abrupt deceleration
+        case 22: scene.forward = {0.f, .98f, .2f}; break; // steep ramp
+        case 23: scene.game_ms -= ms; break; // simulation paused
+        case 24: ms = 130; move = 2.6f; break;
+        case 25: scene.now -= 100; break; // reversed wall clock
+        }
+        scooter_frame(c, gas, move, ms);
+        CHECK(c.power_sample() == 211 && scene.nudges.size() == 1);
+    }
+    Controls c;
+    cvt_setup(c, carbon);
+    for (int i = 0; i < 4; ++i) scooter_frame(c, 1.f, 1.f);
+    CHECK(scene.nudges.size() == 3);
+    scooter_frame(c, 0.f, 1.f);
+    scooter_frame(c, .75f, 1.f);
+    CHECK(scene.nudges.size() == 3 && c.power_sample() == 211);
+    scooter_frame(c, .75f, 1.f);
+    CHECK(scene.nudges.size() == 4 && std::abs(scene.nudges.back() - 20.06f) < .0001f);
+    // A game ignoring requests must not turn them into stored acceleration.
+    for (int i = 0; i < 40; ++i) scooter_frame(c, 1.f, 1.f);
+    CHECK(scene.nudges.back() <= 20.45001f && scene.logs.size() == 1);
+    for (const auto speed : {0.f, 1.f, 2.f, 120.f * .44704f, 62.f}) {
+        Controls coast;
+        cvt_setup(coast, carbon, speed);
+        for (int i = 0; i < 10; ++i) scooter_frame(coast, 1.f, speed * .05f);
+        CHECK(scene.nudges.empty() && coast.power_sample() == 211);
+    }
+}
+
+void cvt_lifetime() {
+    for (int event = 0; event < 9; ++event) {
+        Controls c;
+        cvt_setup(c, visor::StreetTires::manchez);
+        scooter_frame(c, 1.f, 1.f);
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(c.power_sample() == (212u | (100u << 8)));
+        auto next = joe;
+        switch (event) {
+        case 0: scene.driver = other; break;
+        case 1: scene.ride = {}; break;
+        case 2: scene.ride = van; break; // same low handle, different generation
+        case 3: scene.deleted = coupe; break;
+        case 4: scene.model = visor::StreetTires::sanchez; break; // still a valid bike
+        case 5: scene.can_read_model = false; break;
+        case 6: next = {}; break;
+        case 7: next = scene.player = scene.driver = other; break;
+        case 8: scene.dismount = true; break;
+        }
+        c.tick(next);
+        CHECK(!c.active() && c.power_sample() == 1);
+        CHECK(scene.logs.size() == 2 && scene.logs.back().find("measured peak") != std::string::npos);
+        scene.driver = scene.player = joe;
+        scene.ride = coupe;
+        scene.deleted = {};
+        scene.model = visor::StreetTires::manchez;
+        scene.can_read_model = true;
+        scene.dismount = false;
+        for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.size() == 1 && scene.rates.empty() && !c.active());
+    }
+    for (unsigned idx = 0; idx < 7; ++idx) {
+        Controls c;
+        cvt_setup(c);
+        CHECK(c.apply(13, idx, joe) == 1 && c.selected_tune(joe, coupe) == idx + 1);
+        for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.empty() && c.power_sample() < 211);
+    }
+}
+
+void cvt_variator() {
+    visor::BikeVariator drive;
+    CHECK(drive.ratio() == 10.f && drive.drive(5.f, .025f) == 1.f);
+    // Even a large speed change cannot move the ratio in a single jump.
+    drive.drive(50.f, .025f);
+    CHECK(std::abs(drive.ratio() - 9.925f) < .0001f);
+    for (int i = 0; i < 100; ++i) {
+        const float previous = drive.ratio();
+        const float torque = drive.drive(50.f, .025f);
+        CHECK(drive.ratio() <= previous && previous - drive.ratio() < .07501f);
+        CHECK(torque >= .45f && torque <= 1.f);
+    }
+    CHECK(drive.ratio() == 4.5f);
+    drive.drive(20.f, .025f);
+    CHECK(std::abs(drive.ratio() - 4.6f) < .0001f);
+    for (int i = 0; i < 100; ++i) drive.drive(20.f, .025f);
+    CHECK(drive.ratio() == 10.f);
+    // A gradual roll through the stock wall stays in the rotor band.
+    for (float speed = 22.f; speed <= 48.f; speed += .125f) {
+        drive.drive(speed, .05f);
+        if (speed >= 23.f) CHECK(std::abs(speed * 30.f * drive.ratio() - 6500.f) < .01f);
+    }
+    drive.disengage();
+    CHECK(drive.ratio() == 10.f);
+    CHECK(drive.drive(51.f, .025f) == .45f); // rolling restart matches wheel speed
+}
+
+// A synthetic single-track bench. The mock donor provides a launch and
+// runs out of drive at 25 m/s. Quadratic resistance persists above that.
+// Each tick consumes the previous request, then measures motion *after*
+// drag. These values are test inputs, not real vehicle specifications.
+void cvt_trace() {
+    for (unsigned ms : {10u, 25u, 50u}) {
+        Controls c;
+        cvt_setup(c, ms == 25 ? visor::StreetTires::sanchez : visor::StreetTires::manchez, 0.f);
+        const float dt = ms * .001f;
+        float velocity = 0.f, previous = 0.f;
+        std::printf("Bike CVT synthetic bench (%u ms, measured mph):", ms);
+        for (unsigned t = ms; t <= 20000; t += ms) {
+            const float drag = .35f + .0008f * velocity * velocity;
+            const float drive = velocity < 25.f ? 5.f * (1.f - velocity * velocity / 625.f) : 0.f;
+            scene.speed = velocity + (drive - drag) * dt;
+            CHECK(scene.speed >= previous - .0001f && scene.speed <= previous + 12.f * dt);
+            const auto count = scene.nudges.size();
+            scooter_frame(c, 1.f, (previous + scene.speed) * .5f * dt, ms);
+            previous = scene.speed;
+            velocity = count == scene.nudges.size() ? scene.speed : scene.nudges.back();
+            CHECK(velocity >= scene.speed && velocity <= scene.speed + 9.001f * dt);
+            const float mph = scene.speed / .44704f;
+            if (t % 2000 == 0) std::printf(" %us %.1f", t / 1000, mph);
+            if (t == 2000) CHECK(mph > 30.f && mph < 35.f);
+            if (velocity > scene.speed) {
+                const auto ratio = c.power_sample() >> 8;
+                CHECK((c.power_sample() & 255u) == 212u && ratio >= 45u && ratio <= 100u);
+                if (t == 2000) CHECK(ratio == 100u);
+                if (t == 6000) CHECK(ratio >= 60u && ratio <= 62u);
+                if (t >= 16000) CHECK(ratio == 45u);
+            } else {
+                CHECK(c.power_sample() == 211u);
+            }
+            if (t == 4000) CHECK(mph > 59.f && mph < 62.f);
+            if (t == 10000) CHECK(mph > 106.f && mph < 109.f);
+            if (t >= 16000) CHECK(mph > 117.f && mph < 118.f);
+        }
+        std::puts("");
+        const auto count = scene.nudges.size();
+        scooter_frame(c, 0.f, scene.speed * dt, ms);
+        CHECK(c.power_sample() == 211 && scene.nudges.size() == count);
+    }
+}
+
 void high_power() {
     constexpr uint64_t elegy = 0xD3A19CECE719C563ull;
     for (unsigned choice : {5u, 6u}) {
@@ -1085,6 +1635,16 @@ int main() {
     paint_readback();
     factory_wheel_positions();
     nitrous();
+    boomazoom();
+    scooter_hold();
+    scooter_after_nos();
+    scooter_motion();
+    scooter_interruptions();
+    cvt_gate();
+    cvt_safety();
+    cvt_lifetime();
+    cvt_variator();
+    cvt_trace();
     high_power();
     burst_power();
     smooth_power();
@@ -1094,5 +1654,5 @@ int main() {
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 16 groups passed, including Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
+    std::puts("Vice Visor offline controls: 26 groups passed, including Bike CVT, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

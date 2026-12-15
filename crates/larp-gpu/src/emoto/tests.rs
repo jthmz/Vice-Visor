@@ -1,0 +1,532 @@
+use super::*;
+
+fn session(bike: Bike, mode: Mode) -> Session {
+    Session::new(bike, 7, Arc::new(pack::tests::fixture(bike, mode)))
+}
+
+fn parked() -> Sample {
+    Sample {
+        bike: [5., 10., 1.],
+        right: [1.,0.,0.], forward: [0.,1.,0.], up: [0.,0.,1.],
+        camera: [5.,5.,2.], camera_right: [1.,0.,0.],
+        camera_forward: [0.,1.,0.], camera_up: [0.,0.,1.],
+        fov_deg: 65., steer_rad: 0., travel_m: 0., speed_mps: 0.,
+    }
+}
+
+#[test]
+fn both_manual_bikes_require_a_parked_render_and_current_confirmation() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        assert!(s.update(parked(), true, now).is_none());
+        let first = s.update(parked(), false, now).unwrap();
+        assert!(s.edit(Adjustment::Trial, 0, now).is_err());
+        s.acknowledge(&first, now);
+        assert!(s.status(now).drawing);
+        s.edit(Adjustment::Height, 1, now).unwrap();
+        s.edit(Adjustment::Forward, -1, now).unwrap();
+        s.edit(Adjustment::Scale, 1, now).unwrap();
+        assert_eq!(s.status(now).wheelbase_mm, 1313);
+        let adjusted = s.update(parked(), false, now).unwrap();
+        assert!((adjusted.transforms[0][14] - 0.69).abs() < 0.0001);
+        assert!((adjusted.transforms[0][13] - 9.99).abs() < 0.0001);
+        assert!((adjusted.transforms[0][0] + 1.01).abs() < 0.0001);
+        // In-flight commands from before the edit may not authorize a ride.
+        s.acknowledge(&first, now);
+        assert!(!s.status(now).drawing);
+        s.acknowledge(&adjusted, now);
+        s.edit(Adjustment::Trial, 0, now).unwrap();
+        assert!(s.fit.trial);
+        assert!(!s.status(now).drawing);
+        let riding = Sample { speed_mps: 4., travel_m: 0.1, steer_rad: 0.2, ..parked() };
+        let f = s.update(riding, true, now).unwrap();
+        assert!(s.roll.front > s.roll.rear); // equal-radius fixture in a bend
+        assert_eq!(f.transforms[0], adjusted.transforms[0]);
+        for i in 1..=3 {
+            assert_ne!(f.transforms[i], adjusted.transforms[i]);
+        }
+        assert!(s.edit(Adjustment::Forward, 1, now).is_err());
+        s.edit(Adjustment::Trial, 0, now).unwrap();
+        assert!(s.update(riding, true, now).is_none());
+        assert!(!s.status(now).drawing);
+    }
+}
+
+#[test]
+fn ultra_fit_is_specific_to_the_tested_manual_rig_and_survives_reset() {
+    let now = Instant::now();
+    let mut asset = ultra_rig();
+    let fit = |bike, asset: &Asset| {
+        let s = Status::new(bike, asset);
+        (s.percent, s.height_cm)
+    };
+    assert_eq!(fit(Bike::Light, &asset), (100, -32));
+    asset.mode = Mode::Aligned;
+    assert_eq!(fit(Bike::Ultra, &asset), (100, 0));
+    asset.mode = Mode::Parked;
+    assert_eq!(fit(Bike::Ultra, &asset), (100, -32));
+    asset.mode = Mode::Manual;
+    asset.rig.parts.steering.pivot[1] = 0.91;
+    assert_eq!(fit(Bike::Ultra, &asset), (100, -32));
+    let mut s = Session::new(Bike::Ultra, 7, Arc::new(ultra_rig()));
+    let check = |session: &Session| {
+        let v = session.status(now);
+        assert_eq!((v.percent, v.forward_cm, v.height_cm, v.wheelbase_mm), (92, 0, -46, 1270));
+        assert_eq!((v.front_in, v.rear_in, v.ground_cm, v.style), (21, 17, 0, 0));
+        assert!(!v.trial && !v.drawing && !v.motor_sound);
+    };
+    check(&s);
+    s.update(parked(), false, now).unwrap();
+    for setting in [Adjustment::Scale, Adjustment::Height, Adjustment::MotorSound,
+        Adjustment::FrontRim, Adjustment::RearRim, Adjustment::Ground, Adjustment::Livery] {
+        s.edit(setting, 1, now).unwrap();
+    }
+    assert!(s.fit.motor_sound);
+    assert_eq!(s.fit.style, 1);
+    s.edit(Adjustment::Reset, 0, now).unwrap();
+    check(&s);
+}
+
+fn ultra_rig() -> Asset {
+    let mut asset = pack::tests::fixture(Bike::Ultra, Mode::Manual);
+    let parts = &mut asset.rig.parts;
+    parts.front.pivot = [0., 0.3213, 0.69];
+    parts.front.radius = Some(0.3213);
+    parts.rear.pivot = [0., 0.3273, -0.69];
+    parts.rear.radius = Some(0.3273);
+    parts.steering.pivot = [0., 0.94878, 0.3734105];
+    asset
+}
+
+#[test]
+fn measured_bikes_cycle_four_independent_rim_pairs_and_reset_to_their_own_fit() {
+    let mut light = pack::tests::fixture(Bike::Light, Mode::Manual);
+    let parts = &mut light.rig.parts;
+    parts.front.pivot = [0., 0.3113, 0.628];
+    parts.rear.pivot = [0., 0.3113, -0.628];
+    parts.front.radius = Some(0.3113);
+    parts.rear.radius = Some(0.3113);
+    parts.steering.pivot = [0., 0.872, 0.312];
+    let now = Instant::now();
+    for (bike, mut asset, start, other) in [
+        (Bike::Light, light, (19, 16), (21, 17)),
+        (Bike::Ultra, ultra_rig(), (21, 17), (19, 16)),
+    ] {
+        for mode in [Mode::Aligned, Mode::Parked] {
+            asset.mode = mode;
+            let fixed = Status::new(bike, &asset);
+            assert_eq!((fixed.front_in, fixed.rear_in), (0, 0));
+        }
+        asset.mode = Mode::Manual;
+        let asset = Arc::new(asset);
+        for step in [-1, 1] {
+            let mut s = Session::new(bike, 1, Arc::clone(&asset));
+            let first = s.update(parked(), false, now).unwrap();
+            assert_eq!((first.front_in, first.rear_in), start);
+            for (action, expected) in [
+                (Adjustment::RearRim, (start.0, other.1)),
+                (Adjustment::FrontRim, other),
+                (Adjustment::RearRim, (other.0, start.1)),
+                (Adjustment::FrontRim, start),
+                (Adjustment::FrontRim, (other.0, start.1)),
+                (Adjustment::RearRim, other),
+                (Adjustment::Reset, start),
+            ] {
+                s.edit(action, step, now).unwrap();
+                let frame = s.update(parked(), false, now).unwrap();
+                assert_eq!((frame.front_in, frame.rear_in), expected);
+                assert_eq!(frame.transforms, first.transforms);
+            }
+        }
+    }
+}
+
+#[test]
+fn changing_rims_and_ground_keeps_tires_and_saddle_on_their_own_datums() {
+    let mut s = Session::new(Bike::Ultra, 9, Arc::new(ultra_rig()));
+    let now = Instant::now();
+    let floor = SampleV2 { floor_m: -0.45, ..parked().into() };
+    let first = s.update_pose(floor, false, now).unwrap();
+    let z = |m: [f32;16], y: f32, fwd: f32| m[14] + y*m[6] + fwd*m[10];
+    let seat = |f: &Frame| z(f.transforms[0], 0.910077, -0.16);
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.00001, "{a} vs {b}");
+    for front in [21, 19] {
+        for rear in [17, 16] {
+            let f = s.update(parked(), false, now).unwrap();
+            assert_eq!((f.front_in, f.rear_in), (front, rear));
+            near(f.transforms[2][14] - 0.3213, 0.55);
+            near(f.transforms[3][14] - 0.3273, 0.55);
+            near(z(f.transforms[0], 0.3273, -0.69), f.transforms[3][14]);
+            near(z(f.transforms[1], 0.3213-0.94878, 0.69-0.3734105), f.transforms[2][14]);
+            near(seat(&f), seat(&first));
+            s.edit(Adjustment::RearRim, 1, now).unwrap();
+        }
+        s.edit(Adjustment::FrontRim, 1, now).unwrap();
+    }
+    s.edit(Adjustment::Ground, -1, now).unwrap();
+    let lower = s.update(parked(), false, now).unwrap();
+    near(lower.transforms[3][14] - 0.3273, 0.54);
+    near(seat(&lower), seat(&first));
+    s.edit(Adjustment::Height, 1, now).unwrap();
+    let raised = s.update(parked(), false, now).unwrap();
+    near(raised.transforms[2][14] - 0.3213, 0.54);
+    near(seat(&raised), seat(&first) + 0.01);
+    s.acknowledge(&raised, now);
+    s.edit(Adjustment::Trial, 0, now).unwrap();
+    let moving = SampleV2 { floor_m: -0.60, pose: Sample { speed_mps: 9., ..parked() }, ..floor };
+    s.update_pose(moving, true, now).unwrap();
+    assert_eq!(s.floor_m, Some(-0.45));
+    assert!(s.edit(Adjustment::Ground, -1, now).is_err());
+}
+
+#[test]
+fn grade_reaches_both_ultra_wheels_without_moving_the_rider_or_following_a_jump() {
+    let now = Instant::now();
+    for slope in [0.06_f32, 0., -0.06] {
+        let mut s = Session::new(Bike::Ultra, 10, Arc::new(ultra_rig()));
+        let sample = SampleV2 { floor_m: -0.47183526, ..parked().into() };
+        let baseline = s.update_pose(sample, false, now).unwrap();
+        assert!(!baseline.contact);
+        let frame = s.update_road(sample, Some((1., slope)), false, now).unwrap();
+        assert!(frame.contact);
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.00001, "{a} vs {b}");
+        let saddle = |f: &Frame| {
+            let m = f.transforms[0];
+            m[14] + m[6] * 0.910077 - m[10] * 0.16
+        };
+        near(saddle(&frame), saddle(&baseline));
+        for (part, radius) in [(2, 0.3213), (3, 0.3273)] {
+            let m = frame.transforms[part];
+            let pavement = 1. + sample.floor_m + slope * (m[13] - 10.);
+            near(m[14] - radius * (1. + slope*slope).sqrt(), pavement - 0.008);
+        }
+        let step = |ms| now + Duration::from_millis(ms);
+        let same = s.update_road(parked().into(), Some((1., 0.)), false, step(100)).unwrap();
+        assert_eq!(same.transforms, frame.transforms);
+        let airborne = s.update_road(parked().into(), Some((0., 0.)), false, step(120)).unwrap();
+        assert!(!airborne.contact && s.road.is_none());
+        assert_eq!(airborne.transforms, baseline.transforms);
+        s.update_road(sample, Some((1., slope)), false, step(140)).unwrap();
+        s.update_road(parked().into(), Some((1., 0.)), false, step(400)).unwrap();
+        assert!(s.road.is_none());
+    }
+}
+
+#[test]
+fn extending_a_moving_front_fork_follows_pavement_without_pinning_a_wheelie() {
+    let now = Instant::now();
+    let mut s = Session::new(Bike::Ultra, 11, Arc::new(ultra_rig()));
+    s.fit.trial = true;
+    let at = |ms| now + Duration::from_millis(ms);
+    for (ms, speed, pitch) in [(0, 3.9, 0_f32), (40, 4.1, 0.05), (80, 18., 0.088), (120, 26., -0.048)] {
+        let (sin, cos) = pitch.sin_cos();
+        let pose = Sample { forward: [0.,cos,sin], up: [0.,-sin,cos],
+            speed_mps: speed, travel_m: speed * 0.04, ..parked() };
+        let motion = SampleV2 { floor_m: -0.44 / cos, ..pose.into() };
+        let f = s.update_road(motion, Some((1., -sin/cos)), true, at(ms)).unwrap();
+        for (i,r) in [(2,0.3213), (3,0.3273)] {
+            let gap = f.transforms[i][14] - r - 0.56;
+            assert!((gap + 0.008).abs() < 0.001, "wheel {i} speed {speed} gap {gap}");
+        }
+        assert!(f.contact);
+        assert!(s.floor_m.is_none(), "riding must not change parked calibration");
+    }
+    let rolling = Sample { speed_mps: 18., travel_m: 0.3, ..parked() };
+    s.update_road(rolling.into(), Some((1., 0.)), true, at(137)).unwrap();
+    assert!(s.road.unwrap().slope.abs() < 0.001);
+    s.update_road(rolling.into(), Some((1., 0.)), true, at(211)).unwrap();
+    assert!(s.road.is_none());
+    let airborne = s.update_road(rolling.into(), Some((0., 0.)), true, at(215)).unwrap();
+    assert!(!airborne.contact && s.road.is_none());
+}
+
+#[test]
+fn rolling_lean_follows_the_road_until_the_bike_loses_contact() {
+    let mut s = Session::new(Bike::Ultra, 12, Arc::new(ultra_rig()));
+    s.fit.trial = true;
+    let now = Instant::now();
+    for degrees in [-30_f32, 30., 38.] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let pose = Sample { right: [cos, 0., -sin], up: [sin, 0., cos],
+            speed_mps: 12., travel_m: 0.3, ..parked() };
+        let motion = SampleV2 { floor_m: -0.44 / cos, ..pose.into() };
+        let f = s.update_road(motion, Some((1., 0.)), true, now).unwrap();
+        if degrees == 38. {
+            assert!(!f.contact && s.road.is_none());
+            continue;
+        }
+        assert!(f.contact);
+        for (i, r) in [(2, 0.3213), (3, 0.3273)] {
+            let gap = f.transforms[i][14] - r * cos - 0.56;
+            assert!((gap + 0.008 * cos).abs() < 0.001, "wheel {i}, lean {degrees}, gap {gap}");
+        }
+        let air = s.update_road(pose.into(), Some((0., 0.)), true, now).unwrap();
+        assert!(!air.contact && s.road.is_none());
+    }
+}
+
+#[test]
+fn side_stand_requires_a_recent_pair_and_never_changes_upright_calibration() {
+    let now = Instant::now();
+    for lean in [-25_f32, 25., 38.] {
+        let mut s = Session::new(Bike::Ultra, 23, Arc::new(ultra_rig()));
+        let (sin, cos) = lean.to_radians().sin_cos();
+        let pose = Sample { right: [cos, 0., -sin], up: [sin, 0., cos], ..parked() };
+        let pair = SampleV2 { floor_m: -0.40 / cos, ..pose.into() };
+        let at = |ms| now + Duration::from_millis(ms);
+        let grounded = Some((1., 0.));
+        assert!(!s.update_road(pose.into(), grounded, false, now).unwrap().contact);
+        let f = s.update_road(pair, grounded, false, at(10)).unwrap();
+        if lean == 38. {
+            assert!(!f.contact && s.road.is_none());
+            continue;
+        }
+        assert!(f.contact && s.floor_m.is_none());
+        assert!(s.update_road(pose.into(), grounded, false, at(130)).unwrap().contact);
+        assert!(!s.update_road(pose.into(), grounded, false, at(251)).unwrap().contact);
+        assert!(s.update_road(pair, grounded, false, at(270)).unwrap().contact);
+        assert!(!s.update_road(pose.into(), Some((0., 0.)), false, at(280)).unwrap().contact);
+        assert!(s.road.is_none() && s.floor_m.is_none());
+    }
+}
+
+#[test]
+fn steering_during_acceleration_keeps_both_treads_on_the_road() {
+    let dir = std::env::var_os("VICE_VISOR_BIKE_CHECK_DIR").map(std::path::PathBuf::from);
+    let now = Instant::now();
+    for bike in [Bike::Ultra, Bike::Light] {
+        let asset = match &dir {
+            Some(root) => pack::load(root, bike).unwrap(),
+            None if bike == Bike::Ultra => Arc::new(ultra_rig()),
+            None => continue,
+        };
+        let mut s = Session::new(bike, 19, asset);
+        if s.fit.front_in == 0 { continue; }
+        s.fit.trial = true;
+        let clearance = if bike == Bike::Ultra { 0.44 } else { 0.39 };
+        let mut low = f32::INFINITY;
+        let mut high = f32::NEG_INFINITY;
+        for lean in [-25_f32, 0., 25.] {
+            let (sl, cl) = lean.to_radians().sin_cos();
+            for pitch in [-0.06_f32, 0., 0.07] {
+                let (sp, cp) = pitch.sin_cos();
+                for steer_rad in [-0.30, 0., 0.30] {
+                    let pose = Sample {
+                        right: [cl, sl*sp, -sl*cp], forward: [0., cp, sp], up: [sl, -cl*sp, cl*cp],
+                        speed_mps: 15., travel_m: 0.25, steer_rad, ..parked()
+                    };
+                    let motion = SampleV2 { floor_m: -clearance / pose.up[2], ..pose.into() };
+                    let f = s.update_road(motion, Some((1., -sp / pose.up[2])), true, now).unwrap();
+                    assert!(f.contact);
+                    for (i, wheel) in [(2, s.asset.rig.parts.front), (3, s.asset.rig.parts.rear)] {
+                        let m = f.transforms[i];
+                        let road = 1. - clearance;
+                        let gap = if dir.is_some() {
+                            // Check the rendered tread, including the knobs and the wheel spin.
+                            f.asset.parts[i].vertices.iter().map(|v| {
+                                let [x,y,z] = v.position;
+                                m[2]*x + m[6]*y + m[10]*z + m[14] - road
+                            }).fold(f32::INFINITY, f32::min)
+                        } else {
+                            m[14] - wheel.radius.unwrap() * (1. - m[2]*m[2]).sqrt() - road
+                        };
+                        low = low.min(gap);
+                        high = high.max(gap);
+                        assert!((-0.035..=0.002).contains(&gap),
+                            "{bike:?} wheel {i}, lean {lean}, pitch {pitch}, steer {steer_rad}, gap {gap}");
+                    }
+                }
+            }
+        }
+        eprintln!("{bike:?} tread clearance over 54 samples: {:.1} to {:.1} mm", low*1000., high*1000.);
+    }
+}
+
+#[test]
+fn invalid_v3_contact_is_rejected_and_fixed_packages_cannot_claim_shadows() {
+    let mut s = session(Bike::Light, Mode::Aligned);
+    let now = Instant::now();
+    let sample = SampleV2 { floor_m: -0.4, ..parked().into() };
+    for road in [(0.,0.), (1.,0.13), (1.,f32::NAN), (f32::NAN,0.), (2.,0.)] {
+        assert!(s.update_road(sample, Some(road), true, now).is_none());
+    }
+    assert!(s.update_road(parked().into(), Some((1.,0.05)), true, now).is_none());
+    let f = s.update_road(sample, Some((1.,0.01)), true, now).unwrap();
+    assert!(!f.contact && s.road.is_none());
+}
+
+#[test]
+fn burnout_turns_only_rear_and_rejects_invalid_extended_inputs() {
+    let mut s = session(Bike::Light, Mode::Aligned);
+    let now = Instant::now();
+    let before = s.update(parked(), true, now).unwrap();
+    let spin = SampleV2 { pose: parked(), rear_travel_m: 0.23, floor_m: 0., burnout: 1. };
+    let after = s.update_pose(spin, true, now).unwrap();
+    assert_eq!(after.transforms[..3], before.transforms[..3]);
+    assert_ne!(after.transforms[3], before.transforms[3]);
+    assert!(after.burnout);
+    let stopped = s.update(parked(), true, now).unwrap();
+    assert_eq!(stopped.transforms, after.transforms);
+    assert!(!stopped.burnout);
+    assert!(s.update_pose(spin, false, now).is_none());
+    for bad in [
+        SampleV2 { rear_travel_m: f32::NAN, ..spin },
+        SampleV2 { floor_m: -15., ..spin },
+        SampleV2 { burnout: 0., ..spin },
+        SampleV2 { burnout: f32::INFINITY, ..spin },
+        SampleV2 { rear_travel_m: 9., ..spin },
+    ] {
+        assert!(s.update_pose(bad, true, now).is_none());
+    }
+}
+
+#[test]
+fn another_trial_can_confirm_the_new_fit_without_respawning() {
+    let now = Instant::now();
+    let mut s = session(Bike::Ultra, Mode::Manual);
+    for _ in 0..2 {
+        let parked_frame = s.update(parked(), false, now).unwrap();
+        s.acknowledge(&parked_frame, now);
+        s.edit(Adjustment::Trial, 0, now).unwrap();
+        assert_eq!(s.reported, 1);
+        let riding = Sample { speed_mps: 4., travel_m: 0.1, ..parked() };
+        let f = s.update(riding, true, now).unwrap();
+        s.acknowledge(&f, now);
+        assert_eq!(s.reported, 1 | 4);
+        s.edit(Adjustment::Trial, 0, now).unwrap();
+        s.update(parked(), false, now).unwrap();
+        s.edit(Adjustment::Height, -1, now).unwrap();
+        s.acknowledge(&f, now);
+        assert!(!s.status(now).drawing);
+    }
+}
+
+#[test]
+fn parked_and_aligned_packages_have_distinct_mount_behavior() {
+    let now = Instant::now();
+    let mut p = session(Bike::Light, Mode::Parked);
+    let f = p.update(parked(), false, now).unwrap();
+    p.acknowledge(&f, now);
+    assert!(p.edit(Adjustment::Trial, 0, now).is_err());
+    assert!(p.update(parked(), true, now).is_none());
+    assert!(p.update(Sample { speed_mps: 1., ..parked() }, false, now).is_none());
+    let mut a = session(Bike::Ultra, Mode::Aligned);
+    assert!(a.update(parked(), true, now).is_some());
+    assert!(a.edit(Adjustment::Reset, 0, now).is_err());
+    a.edit(Adjustment::Compare, 0, now).unwrap();
+    assert!(a.update(parked(), true, now).is_none());
+    assert!(a.fit.stock);
+}
+
+#[test]
+fn delayed_render_cannot_hide_the_wrong_bike_or_renew_a_stale_frame() {
+    let now = Instant::now();
+    let late = now + FRESH + Duration::from_millis(1);
+    let mut s = session(Bike::Light, Mode::Manual);
+    let f = s.update(parked(), false, now).unwrap();
+    let mut wrong = f.clone();
+    wrong.generation = 6;
+    s.acknowledge(&wrong, now);
+    let mut other = session(Bike::Ultra, Mode::Manual);
+    other.update(parked(), false, now).unwrap();
+    other.acknowledge(&f, now);
+    assert!(!other.status(now).drawing && !s.status(now).drawing);
+    s.acknowledge(&f, late);
+    assert!(!s.status(late).drawing);
+    assert!(s.edit(Adjustment::Trial, 0, late).is_err());
+    s.invalidate();
+    assert!(!s.accepts(&f, now));
+}
+
+#[test]
+fn ride_pair_exercises_park_mount_lean_turn_reverse_and_restore() {
+    // A bench run can opt into the exact private packs the runner will
+    // read. Public CI always exercises the same logic on synthetic meshes.
+    let dir = std::env::var_os("VICE_VISOR_BIKE_CHECK_DIR").map(std::path::PathBuf::from);
+    let now = Instant::now();
+    for (index, bike) in [Bike::Light, Bike::Ultra].into_iter().enumerate() {
+        let model = match dir.as_ref() {
+            Some(root) => pack::load(root, bike)
+                .unwrap_or_else(|why| panic!("{} cannot load: {why}", bike.label())),
+            None => Arc::new(pack::tests::fixture(bike, Mode::Manual)),
+        };
+        let mode = model.mode;
+        assert_ne!(mode, Mode::Parked, "parked-only packs cannot be used in a ride trial");
+        let mut s = Session::new(bike, index as u32 + 1, model);
+        let still = s.update(parked(), false, now).unwrap();
+        s.acknowledge(&still, now);
+        assert_eq!(s.reported, 1);
+        let length = s.status(now).wheelbase_mm;
+        assert!((500..=2800).contains(&length));
+        if mode == Mode::Manual {
+            s.edit(Adjustment::Trial, 0, now).unwrap();
+        }
+        let mut last = still;
+        for (i, d) in [0.15, 0.25, -0.25, -0.15].into_iter().enumerate() {
+            let t = now + Duration::from_millis(16 * (i as u64 + 1));
+            let sample = Sample {
+                right: [0.8,0.,-0.6], up: [0.6,0.,0.8], speed_mps: 12.,
+                steer_rad: 0.25, travel_m: d, ..parked()
+            };
+            let draw = s.update(sample, true, t).unwrap();
+            assert!(draw.transforms.iter().flatten().all(|n| n.is_finite()));
+            assert_ne!(last.transforms[2], draw.transforms[2]);
+            assert_ne!(last.transforms[3], draw.transforms[3]);
+            s.acknowledge(&draw, t);
+            assert!(s.status(t).drawing);
+            last = draw;
+        }
+        assert_eq!(s.reported, 1 | 4);
+        s.edit(Adjustment::Compare, 0, last.taken).unwrap();
+        s.acknowledge(&last, last.taken);
+        assert!(!s.status(last.taken).drawing && s.status(last.taken).stock);
+        assert!(s.update(parked(), true, last.taken).is_none());
+        println!("{} / {mode:?} / {length} mm / four transforms checked", bike.label());
+    }
+}
+
+#[test]
+fn skipped_frames_revoke_visibility_without_starving_newer_work() {
+    let now = Instant::now();
+    let mut s = session(Bike::Ultra, Mode::Aligned);
+    let first = s.update(parked(), true, now).unwrap();
+    let next = s.update(parked(), true, now).unwrap();
+    s.acknowledge(&first, now);
+    let mut other = first.clone();
+    other.generation += 1;
+    s.skipped(&other, "wrong generation");
+    assert!(s.status(now).drawing);
+    s.skipped(&next, "busy");
+    assert_eq!(s.status(now).waiting, "busy");
+    s.acknowledge(&first, now);
+    assert!(!s.status(now).drawing && !s.status(now).occluded);
+    s.acknowledge(&next, now);
+    s.missed(&first, now);
+    s.skipped(&first, "stale");
+    assert!(s.status(now).drawing);
+    s.missed(&next, now);
+    s.acknowledge(&next, now);
+    assert!(!s.status(now).drawing && s.status(now).occluded);
+    let newer = s.update(parked(), true, now).unwrap();
+    s.acknowledge(&newer, now);
+    assert!(s.status(now).drawing && !s.status(now).occluded);
+}
+
+#[test]
+fn bad_pose_never_poisons_last_wheel_angle() {
+    let mut s = session(Bike::Ultra, Mode::Aligned);
+    let now = Instant::now();
+    for sample in [
+        Sample { camera_up:[0.;3], ..parked() },
+        Sample { forward:[0.,-1.,0.], ..parked() },
+        Sample { travel_m: f32::NAN, ..parked() },
+        Sample { fov_deg: 180., ..parked() },
+        Sample { steer_rad: f32::INFINITY, ..parked() },
+        Sample { bike:[1e10,0.,0.], ..parked() },
+    ] {
+        assert!(s.update(sample, true, now).is_none());
+    }
+    assert_eq!(s.roll.front, 0.);
+    assert_eq!(s.sequence, 0);
+}

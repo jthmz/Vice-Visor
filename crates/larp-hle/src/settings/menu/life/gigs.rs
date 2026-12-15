@@ -306,7 +306,7 @@ impl Resident {
             );
         }
         rows.push(Line("Homes", self.gig_goal(), "browse",
-            "Your own place starts at $1,200. Find a room you can revisit. Open Homes at the door and walk inside to confirm the address.".into(), Pick::Go(PageLife::Homes)));
+            "Your own place starts at $1,200. Select a price tier and try the door both ways on foot before you pay.".into(), Pick::Go(PageLife::Homes)));
         rows
     }
 }

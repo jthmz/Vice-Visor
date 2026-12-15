@@ -16,7 +16,7 @@ The development plugin fits the trim first, then applies paint and cleans the ne
 
 ## Read the performance bars
 
-The preview runner shows a **Class Guide** for each of the 205 vehicle choices. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
+The preview runner shows a **Class Guide** for each of the 206 vehicle choices. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
 
 | Movie build | Stock motorcycle |
 | --- | --- |
@@ -40,6 +40,8 @@ The first number to check is **Vice Visor power**. This is the engine-power sett
 | Overdrive 7× and Max 10× | Experimental. Traction, handling and gearing can limit the benefit. Existing builds keep their chosen settings. |
 
 **Try a burst.** Choose **Vehicle → Nitrous → NOS Burst 5x**. Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge. Each tune replaces the last one, so selecting Burst on a 10× build gives you 1× between bursts. Choose **Reset power 1x** to turn it off.
+
+**Boomazoom exception in the next build.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
 
 **The game also has a nitrous part.** In **Vehicle → Nitrous**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
 
@@ -73,6 +75,19 @@ The source preview adds **Smooth 2-1x**. It gives you Sport power off the line, 
 | 56 mph (90 km/h) and up | 1.00× |
 
 The bike can keep accelerating past 56 mph under its own power. Smooth leaves the gearbox, engine audio and speed limit alone. Slowing down brings the boost back. **Normal 1x** switches it off completely.
+
+## Bike CVT
+
+**Source build · matched runner and plugin.** If the speed on **F9** stops climbing while you're still on the gas, try the virtual continuously variable transmission. It works on all 17 motorcycles in the catalog, including the Sanchez, Manchez and both [Surron lab rides](e-moto.md). A regular motorcycle needs no model pack.
+
+1. Get on as the driver. Open **F10 → Vehicle → Bike CVT → On / virtual CVT**. This replaces the current power tune for that bike.
+2. Close the menu. Roll away normally and hold **RT / R2** at least three-quarters down on a straight stretch. Keyboard players can hold their normal accelerator.
+3. Watch **F9**. **CVT ARMED** means the option is on and waiting. **CVT PULL** means the plugin is asking for more speed. The mph readout shows what the game actually delivered. Let off the gas or brake to stop the pull. Jumps, burnouts and hard slides interrupt it too.
+4. Pick **Off / reset to 1x** to go back to normal power. Changing the acceleration tune or getting off also ends the assist. Garage saves never store it. If you started with Sport or another tune, select it again to restore it.
+
+Watch **Virtual drive** on F9. At **10.0:1** the virtual motor turns ten times for each turn of the wheel, giving a strong pull. As you gain speed, the number drops gradually toward **4.5:1** without a pause for shifts. The bike can keep gaining speed when its original engine runs out of pull. The assistance eases out by **120 mph (193 km/h)**. You can coast or go faster under the bike's own power. Actual speed depends on the donor bike, the road and how the game handles the request.
+
+The plugin models a ratio from 10:1 to 4.5:1 around a virtual 6,500 rpm band. It leaves the game's gearbox, limiter settings and engine recording intact. You may still hear the donor hit its limiter. Compare the **mph readout** on the same road at **Normal 1x** and **Bike CVT**. For a gentler launch that can be saved, try **Smooth 2-1x** above.
 
 ## Give it your own finish
 

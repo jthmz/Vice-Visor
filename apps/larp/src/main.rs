@@ -68,6 +68,110 @@ pub extern "C" fn ViceVisorLifeV2(x: f32, y: f32, z: f32, mode: u32, site: u32) 
     larp_hle::settings::visor::publish_life_site(x, y, z, mode, site);
 }
 
+/// Optional, advisory only. Zero queries interest. No coordinates or handles.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorRoomHintV1(value: u32) -> u32 {
+    larp_hle::settings::visor::room_hint(value)
+}
+
+/// Copy one ephemeral, fixed-size pose. No entity handle, path or mesh data
+/// crosses the plugin boundary.
+///
+/// # Safety
+/// For operations 2 and 3 the caller must provide a readable Sample for the
+/// duration of this call. Other operations must pass null and zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorBikeV1(
+    command: u32, id: u32, generation: u32,
+    data: *const larp_gpu::emoto::Sample, bytes: u32,
+) -> u32 {
+    use larp_gpu::emoto::{self, Bike, Sample};
+    let Some(bike) = Bike::from_id(id) else { return 0 };
+    if !emoto::enabled() || command > 5 || generation == 0
+        || (command <= 1 && !larp_hle::settings::visor::bike_requested(generation, bike))
+    {
+        return 0;
+    }
+    let sample = if matches!(command, 2 | 3) {
+        if data.is_null() || bytes as usize != size_of::<Sample>() {
+            return 0;
+        }
+        // SAFETY: matching Vice Visor plugin keeps the 112-byte sample on its
+        // stack until return. All fields are plain f32, copied exactly once.
+        Some(unsafe { data.read_unaligned() })
+    } else if data.is_null() && bytes == 0 {
+        None
+    } else {
+        return 0;
+    };
+    emoto::publish(command, bike, generation, sample.map(Into::into))
+}
+
+/// Optional wheel travel and road calibration for the private bike lab.
+///
+/// # Safety
+/// Commands 2 and 3 require a readable 124-byte V2 pose, including the
+/// original 112-byte prefix. All other commands require null and zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorBikeV2(
+    command: u32, id: u32, generation: u32,
+    data: *const larp_gpu::emoto::SampleV2, bytes: u32,
+) -> u32 {
+    use larp_gpu::emoto::{self, Bike, SampleV2};
+    if !matches!(command, 2 | 3) {
+        if !data.is_null() || bytes != 0 { return 0; }
+        // SAFETY: V1 has identical control operations, with no payload.
+        return unsafe { ViceVisorBikeV1(command, id, generation, std::ptr::null(), 0) };
+    }
+    let Some(bike) = Bike::from_id(id) else { return 0 };
+    if !emoto::enabled() || generation == 0 || data.is_null() || bytes as usize != size_of::<SampleV2>() {
+        return 0;
+    }
+    // SAFETY: the V2 caller supplies a plain f32 record valid through return.
+    let sample = unsafe { data.read_unaligned() };
+    emoto::publish(command, bike, generation, Some(sample))
+}
+
+/// Optional contact and road slope for the private bike lab.
+///
+/// # Safety
+/// Operations 2 and 3 need a readable 132-byte V3 sample for this call.
+/// All other operations require null and zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorBikeV3(
+    command: u32, id: u32, generation: u32,
+    data: *const larp_gpu::emoto::SampleV3, bytes: u32,
+) -> u32 {
+    use larp_gpu::emoto::{self, Bike, SampleV3};
+    if !matches!(command, 2 | 3) {
+        if !data.is_null() || bytes != 0 { return 0; }
+        // SAFETY: V1 has identical control operations and no payload.
+        return unsafe { ViceVisorBikeV1(command, id, generation, std::ptr::null(), 0) };
+    }
+    let Some(bike) = Bike::from_id(id) else { return 0 };
+    if !emoto::enabled() || generation == 0 || data.is_null() || bytes as usize != size_of::<SampleV3>() {
+        return 0;
+    }
+    // SAFETY: only plain floats. The plugin keeps its stack record alive through return.
+    let sample = unsafe { data.read_unaligned() };
+    emoto::publish_road(command, bike, generation, sample)
+}
+
+/// V4 accepts paired road samples while riding. The structure is unchanged.
+/// The distinct entry point stops a new plugin from sending fast samples
+/// to an older V3 runner that would reject the whole pose above 4 m/s.
+///
+/// # Safety
+/// Same payload and lifetime requirements as ViceVisorBikeV3.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorBikeV4(
+    command: u32, id: u32, generation: u32,
+    data: *const larp_gpu::emoto::SampleV3, bytes: u32,
+) -> u32 {
+    // SAFETY: V4 uses the V3 layout without retaining any pointers.
+    unsafe { ViceVisorBikeV3(command, id, generation, data, bytes) }
+}
+
 /// Version 1 of the optional renderer refresh contract used by Modmee.
 /// The editor owns the edit. Only the renderer can refresh its cached copies.
 #[unsafe(no_mangle)]
@@ -397,6 +501,7 @@ fn main() -> Result<()> {
         } => {
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
+                larp_gpu::emoto::load_lab();
                 mods::start_ultrawide(exe.parent());
                 mods::load_mods();
             }

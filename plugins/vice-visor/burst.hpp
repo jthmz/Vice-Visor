@@ -10,6 +10,8 @@ class Burst {
     enum class Phase { Release, Ready, Tap, Again, Active, Cooling };
     Phase phase_ = Phase::Release;
     uint64_t since_ = 0, last_ = 0;
+    bool driving_ = false;
+    const char* reason_ = "released";
 
     static constexpr uint64_t tap_ms = 350, again_ms = 400, gap_ms = 250;
     static constexpr uint64_t duration_ms = 3000, cooldown_ms = 6000;
@@ -21,6 +23,8 @@ class Burst {
 
 public:
     void reset() { *this = Burst{}; }
+    bool driving() const { return driving_; }
+    const char* end_reason() const { return reason_; }
 
     // F9's one-byte power field. Codes 202..204 encode 1..3 seconds of
     // boost, 205..210 encode 1..6 seconds of recharge. 201 means ready.
@@ -30,7 +34,7 @@ public:
         return 201u;
     }
 
-    float step(uint64_t now_ms, float throttle, float brake) {
+    float step(uint64_t now_ms, float throttle, float brake, bool scooter = false) {
         const bool reversed = now_ms < last_;
         const bool gap = reversed || now_ms - last_ > gap_ms;
         last_ = now_ms;
@@ -40,16 +44,21 @@ public:
         }
 
         // Ordered comparisons reject nonfinite or out-of-range native reads.
-        const bool clear = throttle >= 0.f && throttle <= 1.f && brake >= 0.f && brake <= .05f;
+        const bool valid = throttle >= 0.f && throttle <= 1.f && brake >= 0.f && brake <= 1.f;
+        const bool clear = valid && brake <= .05f;
         const bool released = throttle <= .25f;
         const bool pressed = throttle >= .75f;
+        // Scooter drive demand is independent of the NOS timer. Check it
+        // even on cooling ticks. Never latch the last good pedal sample.
+        driving_ = !gap && clear && pressed;
+        if (!driving_) reason_ = reversed ? "clock reversed" : gap ? "stale input" :
+            !valid ? "invalid input" : !clear ? "brake" : released ? "released" : "partial throttle";
         if (phase_ == Phase::Active) {
-            if (now_ms - since_ >= duration_ms)
+            if (now_ms - since_ >= duration_ms) {
                 begin(Phase::Cooling, since_ + duration_ms);
-            else if (gap || !clear || released)
+            } else if (gap || !clear || (scooter ? !pressed : released)) {
                 begin(Phase::Cooling, now_ms);
-            else
-                return 5.f;
+            } else return 5.f;
         }
         if (phase_ == Phase::Cooling) {
             if (now_ms - since_ < cooldown_ms) return 1.f;

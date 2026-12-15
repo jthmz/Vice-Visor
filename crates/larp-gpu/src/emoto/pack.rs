@@ -1,0 +1,160 @@
+//! Parser for the bounded VVBK0001 interchange in Vice-Visor-EMoto/rig-lab.
+//! No external references, scripts, URIs, importer DLLs or runtime model conversion.
+use super::{Asset, Bike, Mode, Part, Vertex, pose};
+use std::{fs::File, io::Read, path::Path, sync::Arc};
+
+#[path = "ambient.rs"]
+mod ambient;
+
+const VERTICES: usize = 65_535;
+const INDICES: usize = 144_000;
+const CAP: usize = 256 + 28 * VERTICES + 2 * INDICES;
+#[cfg(test)]
+#[path = "pack_tests.rs"]
+pub(super) mod tests;
+const IDENTITY: [f32; 16] = [
+    1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+];
+
+fn read(file: &Path, limit: usize) -> Option<Vec<u8>> {
+    let reader = File::open(file).ok()?;
+    if !reader.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut data = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut data).ok()?;
+    (data.len() <= limit).then_some(data)
+}
+
+pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
+    let name = match bike {
+        Bike::Light => "light-bee-x.vvbike",
+        Bike::Ultra => "ultra-bee.vvbike",
+    };
+    let data = read(&dir.join(name), CAP).ok_or("Missing or oversized model")?;
+    let hash = read(&dir.join(format!("{name}.sha256")), 70).ok_or("Missing checksum")?;
+    let sum = crate::dlss::nr::sha256(data.as_slice()).ok_or("Checksum unavailable")?;
+    if !std::str::from_utf8(&hash).is_ok_and(|text| sum.eq_ignore_ascii_case(text.trim())) {
+        return Err("Checksum mismatch");
+    }
+    let mut asset = parse(&data, bike).ok_or("Invalid bike or fit")?;
+    // Only validated, opaque data reaches the in-memory shading pass.
+    // Keep the decoder and the authenticated file byte-for-byte faithful.
+    ambient::bake(&mut asset, bike);
+    Ok(Arc::new(asset))
+}
+
+struct Cursor<'a>(&'a [u8]);
+impl Cursor<'_> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (bytes, rest) = self.0.split_first_chunk::<N>()?;
+        self.0 = rest;
+        Some(*bytes)
+    }
+    fn count(&mut self) -> Option<usize> {
+        Some(u32::from_le_bytes(self.take()?) as usize)
+    }
+    fn real(&mut self) -> Option<f32> {
+        let n = f32::from_le_bytes(self.take()?);
+        (n.is_finite() && n.abs() <= 5.).then_some(n)
+    }
+    fn vector(&mut self) -> Option<[f32; 3]> {
+        Some([self.real()?, self.real()?, self.real()?])
+    }
+    fn normal(&mut self) -> Option<[f32; 3]> {
+        let v = self.vector()?;
+        ((super::dot(v,v) - 1.).abs() < 0.001).then_some(v)
+    }
+}
+
+fn parse(data: &[u8], bike: Bike) -> Option<Asset> {
+    let mut c = Cursor(data);
+    if data.len() > CAP || c.take::<8>()? != *b"VVBK0001" || c.count()? != data.len()
+        || c.count()? != bike as usize || u64::from_le_bytes(c.take()?) != bike.model()
+    {
+        return None;
+    }
+    let (nv, ni) = (c.count()?, c.count()?);
+    if !(12..=VERTICES).contains(&nv) || !(12..=INDICES).contains(&ni)
+        || data.len() != 256 + nv * 28 + ni * 2
+    {
+        return None;
+    }
+    let donor = c.take::<32>()?;
+    let source = c.take::<32>()?;
+    if source == [0; 32] || donor == source {
+        return None;
+    }
+    let mut fit = [0.; 16];
+    for number in &mut fit {
+        *number = c.real()?;
+    }
+    let steering_axis = c.normal()?;
+    if steering_axis[1] <= 0. {
+        return None;
+    }
+    let mode = match (c.count()?, donor == [0; 32], fit == IDENTITY) {
+        (0, true, true) => Mode::Parked,
+        (1, false, _) => Mode::Aligned,
+        (2, true, true) => Mode::Manual,
+        _ => return None,
+    };
+    let mut desc = [([0.; 3], 0, 0); 4];
+    let (mut verts, mut indices) = (0, 0);
+    for entry in &mut desc {
+        let (v,n,i) = (c.vector()?, c.count()?, c.count()?);
+        if n < 3 || n > nv - verts || i < 3 || i > ni - indices || i % 3 != 0 {
+            return None;
+        }
+        *entry = (v,n,i);
+        verts += n;
+        indices += i;
+    }
+    if verts != nv || indices != ni || desc[0].0 != [0.; 3]
+        || !(0.5..=2.5).contains(&(desc[2].0[2] - desc[3].0[2]))
+        || (desc[2].0[0]-desc[3].0[0]).abs() > 0.002
+    {
+        return None;
+    }
+    let mount = |n: usize| pose::Part {
+        pivot: desc[n].0,
+        #[cfg(test)]
+        grounded_offset: [0.; 3],
+        radius: (n >= 2).then_some(desc[n].0[1]),
+    };
+    let rig = pose::Rig {
+        schema: 1,
+        steering_axis,
+        parts: pose::Parts { frame: mount(0), steering: mount(1), front: mount(2), rear: mount(3) },
+    };
+    let basis = super::ORIGIN.calibrated(fit)?;
+    if !(0.89..=1.11).contains(&basis.scale) || fit[10] <= 0. || fit[5] <= 0. {
+        return None;
+    }
+    rig.advance(pose::Roll::default(), 0., 0., basis.scale)?;
+    rig.pose(basis, 0., pose::Roll::default(), pose::ImportOrigin::Pivot)?;
+    let mut parts = Vec::with_capacity(4);
+    for (_,n,i) in desc {
+        let mut vertices = Vec::with_capacity(n);
+        for _ in 0..n {
+            let v = Vertex { position: c.vector()?, normal: c.normal()?, rgba: c.take()? };
+            if v.rgba[3] != 255 {
+                return None;
+            }
+            vertices.push(v);
+        }
+        let mut indices = Vec::with_capacity(i);
+        for _ in 0..i {
+            let index = u16::from_le_bytes(c.take()?);
+            if index as usize >= n {
+                return None;
+            }
+            indices.push(index);
+        }
+        parts.push(Part { vertices, indices });
+    }
+    if !c.0.is_empty() {
+        return None;
+    }
+    Some(Asset { parts: parts.try_into().ok()?, rig, fit, mode })
+}

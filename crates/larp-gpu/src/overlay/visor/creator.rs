@@ -1,10 +1,13 @@
 //! Keep the player in the scene while editing their Vice Life profile.
 use super::{
     CENTER, Canvas, Color, Dock, LEFT, Menu, RIGHT, Row, Style, WRAP, art, blend, first, fitting,
-    selected, tone,
+    icons::{self, Icon}, selected, tone,
 };
 
 pub(super) const SIZE: (u32, u32) = (428, 646);
+const GLYPHS: [Icon; 6] = [
+    Icon::Paint, Icon::Person, Icon::Star, Icon::Bolt, Icon::Film, Icon::Check,
+];
 
 fn field(row: &Row, col: u16) -> &str {
     row.spans
@@ -78,7 +81,7 @@ fn header(c: &mut Canvas, s: Style, title: &str) {
     art::beam(c, 0, 86, 428, s.wordmark(), s.dusk);
 }
 
-fn paragraph(c: &mut Canvas, text: &str, y: i32, h: i32, color: Color) {
+pub(super) fn paragraph(c: &mut Canvas, text: &str, y: i32, h: i32, color: Color) {
     if text.is_empty() {
         return;
     }
@@ -126,17 +129,8 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
         let fg = if active { p.bg } else { p.fg };
         let key = if active { p.bg } else { accent };
         c.tile(26, y + 8, 27, 26, 6, p.bg);
-        c.text(
-            &format!("{:02}", i + 1),
-            26,
-            y + 7,
-            27,
-            27,
-            14,
-            700,
-            accent,
-            CENTER,
-        );
+        let icon = GLYPHS.get(i).copied().unwrap_or(Icon::Dial);
+        icons::draw(c, icon, 39, y + 21, 1, if active { accent } else { p.fg_muted }, p.bg);
         c.text(label, 64, y, 142, 42, 17, 700, fg, LEFT);
         let size = (13..=17)
             .rev()
@@ -154,7 +148,20 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    paragraph(c, &lines(0, 3), 392, 88, p.fg);
+    let counter = field(menu.intro, 130);
+    if !counter.is_empty() && menu.rows.first().is_some_and(selected) {
+        // Show both neighbours, especially the one-step path back to Save look.
+        let left = format!("<  {}", field(menu.intro, 131));
+        let right = format!("{}  >", field(menu.intro, 132));
+        c.tile(14, 392, 400, 30, 8, blend(p.bg_elevated, accent, 0.07));
+        c.tile(174, 395, 80, 24, 6, p.bg);
+        c.text(&left, 25, 392, 142, 30, 15, 600, p.fg, LEFT);
+        c.text(counter, 174, 392, 80, 30, 14, 700, accent, CENTER);
+        c.text(&right, 261, 392, 142, 30, 15, 600, p.fg, RIGHT);
+        paragraph(c, &lines(0, 3), 426, 55, p.fg);
+    } else {
+        paragraph(c, &lines(0, 3), 392, 88, p.fg);
+    }
     let status = lines(3, 2);
     if !status.is_empty() {
         let color = menu

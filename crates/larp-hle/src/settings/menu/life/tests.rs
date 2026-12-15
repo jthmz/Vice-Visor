@@ -221,7 +221,7 @@ fn life_savings_estimate_uses_earned_raises_and_ignores_social_bonus() {
     life.book.people[0].cash = 2650;
     assert!(life.listings(None)[1].3.contains("1 shift to earn $950"));
     life.book.people[0].cash = 3600;
-    assert_eq!(life.listings(foot(0.))[1].1, "$3,600 / buy here");
+    assert_eq!(life.listings(foot(0.))[1].1, "$3,600 / test exit");
 }
 #[test]
 fn life_save_roundtrip_and_invalid_input() {
@@ -245,6 +245,32 @@ fn life_save_roundtrip_and_invalid_input() {
         assert!(Book::decode(&t).is_none());
     }
 }
+#[test]
+fn naming_swallows_shortcuts_and_ignores_keys_held_on_entry() {
+    let root = std::env::temp_dir().join(format!("vv-life-typing-{}", std::process::id()));
+    let mut s = state_for(&root.join("settings.ini"));
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    creator::begin(&mut s);
+    s.menu.cursor[LIFE] = 1;
+    let input = |s: &mut State, key: u32, raw: &[u8]| {
+        poll_devices(s, key, 0, false, !raw.is_empty(), raw, [0; BACK_PADS]);
+    };
+    let original = s.menu.life.draft.clone();
+    input(&mut s, CONFIRM, &[0x0d, b'W']);
+    input(&mut s, 0, &[b'W']);
+    assert_eq!(s.menu.life.draft, original);
+    for (key, vk) in [(GARAGE_KEY, b'G'), (0, b' '), (SPAWN_KEY, b'S')] {
+        input(&mut s, key, &[vk]);
+        input(&mut s, 0, &[]);
+    }
+    assert_eq!(s.menu.page, LIFE);
+    assert_eq!(s.menu.life.draft.as_ref().unwrap().name, "g s");
+    input(&mut s, BACK, &[0x1b]);
+    assert_eq!(s.menu.life.draft, original);
+    assert!(s.menu.life.letter.is_none());
+}
+
 #[test]
 fn life_editor_controls_and_independent_residents() {
     let root = std::env::temp_dir().join(format!("vv-life-editor-{}", std::process::id()));
@@ -292,6 +318,8 @@ fn life_editor_controls_and_independent_residents() {
     }
     assert_eq!(Life::load(&path).player().person.name, "Jason");
     let l = &mut s.menu.life;
+    l.review(0, exterior(75.)).unwrap();
+    walk_through(l, 75.);
     l.apply(&path, deed(0, 75.), foot(75.)).unwrap();
     assert_eq!(l.player().cash, 250);
     l.apply(&path, Action::Profile(0), None).unwrap();
@@ -397,6 +425,110 @@ fn exterior(x: f32) -> Location {
     Some(([x, 31., 8.], 1, Some(false)))
 }
 
+// One metre per new plugin report. The door is at y=31, the room at y=35.
+fn walk_through(life: &mut Life, x: f32) {
+    let tour = life.tour.as_mut().unwrap();
+    let mut now = Instant::now();
+    let inward = tour.stage == walk::Stage::Enter;
+    let mut advance = |y, indoor| {
+        now += Duration::from_millis(300);
+        tour.observe(now, Some((now, ([x, y, 8.], 1, Some(indoor)))));
+    };
+    if inward {
+        advance(32., true);
+        advance(33., true);
+    } else {
+        advance(34., true);
+        advance(33., true);
+    }
+    advance(32., false);
+    advance(31., false);
+    for y in [32., 33., 34., 35.] {
+        advance(y, true);
+    }
+    assert_eq!(tour.stage.label(), "walked");
+}
+
+#[test]
+fn first_day_budget_allows_a_free_tour_but_no_deed() {
+    let mut l = Life { life_story: true, page: PageLife::Homes, ..Life::default() };
+    l.book.people[0].cash = gigs::STARTING_CASH;
+    let before = l.book.clone();
+    assert!(l.listings(exterior(2.))[0].1.contains("tour free"));
+    assert!(l.walk_hint().is_none() && !l.looking_for_door());
+    l.review(0, exterior(2.)).unwrap();
+    assert!(l.walk_hint().is_some() && l.looking_for_door());
+    walk_through(&mut l, 2.);
+    assert!(!l.looking_for_door());
+    assert_eq!(l.listings(foot(2.))[0].2, "locked");
+    assert!(l.review(0, foot(2.)).is_err());
+    assert!(l.pending.is_none());
+    assert_eq!(l.book, before);
+}
+
+#[test]
+fn a_lost_walk_after_review_never_writes_a_deed() {
+    let root = std::env::temp_dir().join(format!("vv-lost-walk-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    jump(&mut s, PageLife::Homes, 0);
+    act_at(&mut s, CONFIRM, exterior(0.));
+    assert!(!s.menu.open);
+    assert!(!s.menu.life.busy());
+    walk_through(&mut s.menu.life, 0.);
+    s.menu.open = true;
+    act_at(&mut s, CONFIRM, foot(0.));
+    assert_eq!(s.menu.life.pending, Some(deed(0, 0.)));
+    assert!(!Life::path(&path).exists());
+    let t = s.menu.life.tour.as_mut().unwrap();
+    t.observe(Instant::now() + Duration::from_secs(300), None);
+    act_at(&mut s, CONFIRM, foot(0.));
+    assert_eq!(s.menu.life.book, Book::default());
+    assert!(s.menu.life.pending.is_none());
+    assert!(!Life::path(&path).exists());
+    assert_eq!(s.menu.life.sign(0, foot(0.)).0, "retry");
+    act_at(&mut s, CONFIRM, foot(0.));
+    assert_eq!(s.menu.life.sign(0, foot(0.)).0, "leave");
+    assert!(s.menu.life.pending.is_none());
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn moving_a_purchased_home_keeps_the_old_deed_until_the_last_confirm() {
+    let root = std::env::temp_dir().join(format!("vv-move-home-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("settings.ini");
+    let mut s = state_for(&path);
+    let p = &mut s.menu.life.book.people[0];
+    p.change(deed(0, -120.), foot(-120.)).unwrap();
+    p.change(Action::Upgrade, foot(-120.)).unwrap();
+    assert!(p.upgraded[0] && p.cash == 0);
+    let before = s.menu.life.book.clone();
+    s.menu.page = LIFE;
+    jump(&mut s, PageLife::Homes, 3);
+    act_at(&mut s, CONFIRM, exterior(10.));
+    walk_through(&mut s.menu.life, 10.);
+    s.menu.open = true;
+    act_at(&mut s, CONFIRM, foot(10.));
+    assert_eq!(s.menu.life.pending, Some(deed(0, 10.)));
+    act_at(&mut s, BACK, foot(10.));
+    assert_eq!(s.menu.life.book, before);
+    assert!(!Life::path(&path).exists());
+    act_at(&mut s, CONFIRM, foot(10.));
+    act_at(&mut s, CONFIRM, foot(10.));
+    let mut expected = before;
+    expected.people[0].homes[0] = Some([10., 35., 8.]);
+    expected.people[0].doors[0] = Some([10., 31., 8.]);
+    assert_eq!(s.menu.life.book, expected);
+    assert_eq!(Life::load(&path).book, expected);
+    fs::remove_file(Life::path(&path)).unwrap();
+    fs::remove_dir(root.join("ram-assist")).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
 #[test]
 fn a_real_room_is_required_at_review_confirmation_and_return() {
     let root = std::env::temp_dir().join(format!("vv-door-{}", std::process::id()));
@@ -430,6 +562,9 @@ fn a_real_room_is_required_at_review_confirmation_and_return() {
         check(&mut s, bad);
         assert!(s.menu.life.pending.is_none());
     }
+    check(&mut s, foot(0.));
+    assert!(s.menu.life.pending.is_none(), "indoor coordinates alone never qualify");
+    walk_through(&mut s.menu.life, 0.);
     for departed in [
         None,
         exterior(0.),
@@ -506,6 +641,7 @@ fn legacy_house_can_move_inside_for_free_without_resetting_any_other_progress() 
     let mut expected = l.book.clone();
     assert!(matches!(options(&l, foot(10.))[3].4, Pick::View(0)));
     assert!(l.review(0, exterior(10.)).is_ok());
+    walk_through(&mut l, 10.);
     assert!(l.review(0, foot(10.)).is_ok());
     let deed = l.pending.unwrap();
     let r = &mut l.book.people[0];
@@ -540,6 +676,10 @@ fn viewing_costs_nothing_and_f10_close_discards_a_pending_deed() {
     act_at(&mut s, UP, exterior(4.));
     act_at(&mut s, CONFIRM, exterior(4.));
     assert!(s.menu.life.tour.is_none());
+    act_at(&mut s, CONFIRM, foot(11.));
+    assert_eq!(s.menu.life.sign(0, foot(11.)).0, "leave");
+    assert!(!s.menu.life.busy());
+    walk_through(&mut s.menu.life, 11.);
     act_at(&mut s, CONFIRM, foot(11.));
     assert!(s.menu.life.busy());
     close_editor(&mut s);
@@ -678,9 +818,14 @@ fn life_price_card_and_all_steps() {
     assert_eq!(l.sign(0, None).0, "waiting");
     assert_eq!(l.sign(1, foot(0.)).1, "Need another $2,150");
     assert_eq!(l.sign(0, exterior(0.)).0, "outside");
+    l.review(1, exterior(0.)).unwrap();
+    assert_eq!(l.listing_slot(3), 1);
+    assert_eq!(l.sign(3, exterior(0.)), ("enter", "Cancel for free".into()));
     l.review(0, exterior(0.)).unwrap();
-    assert_eq!(l.sign(0, exterior(0.)).0, "marked");
-    assert_eq!(l.sign(0, foot(0.)).0, "inside");
+    assert_eq!(l.sign(0, exterior(0.)).0, "enter");
+    assert_eq!(l.sign(0, foot(0.)).0, "enter");
+    walk_through(&mut l, 0.);
+    assert_eq!(l.sign(0, foot(0.)).0, "walked");
     l.review(0, foot(0.)).unwrap();
     assert_eq!(
         l.sign(0, foot(0.)),
@@ -800,6 +945,11 @@ fn standalone_life_guides_a_new_resident_then_resumes_without_auto_spending() {
     assert!(options(&s.menu.life, None).last().unwrap().1.contains("Sunset Courts"));
     press(&mut s, CONFIRM, 250.);
     assert_eq!(selected(&s), "Sunset Courts");
+    press(&mut s, CONFIRM, 250.);
+    assert!(!s.menu.open && s.menu.life.pending.is_none());
+    assert_eq!(s.menu.life.player().cash, 1275);
+    walk_through(&mut s.menu.life, 250.);
+    s.menu.open = true;
     press(&mut s, CONFIRM, 250.);
     press(&mut s, CONFIRM, 250.);
     let loaded = Life::load_in(&path, visor::EditorMode::Studio, true);
@@ -1189,6 +1339,56 @@ fn story_random_outfit_signals_once_per_press_without_changing_the_profile() {
     assert!(!wardrobe::request_random_outfit());
     assert_eq!(s.menu.life.book, before);
     assert!(!Life::path(&path).exists());
+}
+
+#[test]
+fn bike_lab_wardrobe_explains_the_separate_save_without_redirecting() {
+    let path = std::env::temp_dir()
+        .join(format!("vv-bike-wardrobe-{}", std::process::id()))
+        .join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.page = LIFE;
+    s.menu.open = true;
+    s.menu.life = Life { bike_lab: true, ..Default::default() };
+    let before = s.menu.life.book.clone();
+    let rows = options(&s.menu.life, None);
+    assert_eq!((rows[0].0, rows[0].1.as_str()), ("Change clothes", "Off in bike lab"));
+    assert!(rows[0].3.contains("Play Vice Life") && rows[0].3.contains("own save"));
+    assert!(wrap(&rows[0].3, 74).len() <= 3);
+    assert_eq!(rows.iter().filter(|r| r.4 == Pick::Do(Action::Wardrobe)).count(), 1);
+    assert!(!rows.iter().any(|r| r.4 == Pick::Do(Action::RandomOutfit)));
+    for (keys, pad, ps) in [(CONFIRM, 0, false), (0, CONFIRM, false), (0, CONFIRM, true)] {
+        poll_devices(&mut s, keys, pad, ps, true, &[], [0; BACK_PADS]);
+        assert!(s.menu.open && !s.menu.life.busy() && !s.menu.life.has_editor());
+        assert_eq!((s.menu.page, s.menu.cursor[LIFE]), (LIFE, 0));
+        let note = s.menu.note.as_deref().unwrap();
+        assert!(note.contains("Play Vice Life") && note.contains("Life > Change clothes"));
+        assert!(note.len() <= 74);
+        poll_devices(&mut s, 0, 0, ps, false, &[], [0; BACK_PADS]);
+    }
+    act_on(&mut s, DOWN);
+    assert_eq!(rows[s.menu.cursor[LIFE]].0, "Create a character");
+    act_on(&mut s, CONFIRM);
+    assert!(s.menu.life.draft.is_some());
+    act_on(&mut s, BACK);
+    assert_eq!(s.menu.cursor[LIFE], 1);
+    assert_eq!(s.menu.life.book, before);
+    assert!(!Life::path(&path).exists());
+}
+
+#[test]
+fn bike_lab_help_never_replaces_a_registered_editor() {
+    for story_editor in [true, false] {
+        let life = Life {
+            bike_lab: true,
+            studio_mode: !story_editor,
+            story_editor,
+            ..Default::default()
+        };
+        let rows = options(&life, None);
+        assert_eq!((rows[0].0, rows[0].1.as_str()), ("Change clothes", "Live wardrobe"));
+        assert_eq!(rows.iter().filter(|r| r.4 == Pick::Do(Action::Wardrobe)).count(), 1);
+    }
 }
 
 #[test]

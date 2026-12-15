@@ -1,0 +1,1062 @@
+// Standalone C++17. No SDK, window or game. All operations use this mock.
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+#include <limits>
+#include <type_traits>
+
+#define CHECK(x) do { if (!(x)) { \
+    std::fprintf(stderr, "emoto_test.cpp line %d: %s\n", __LINE__, #x); \
+    std::exit(EXIT_FAILURE); \
+} } while (false)
+
+namespace {
+constexpr int FALSE = 0, TRUE = 1;
+using Any = uint64_t;
+struct Vehicle {
+    uint64_t a = 0, b = 0;
+    bool valid() const { return a || b; }
+    bool operator==(Vehicle other) const { return a == other.a && b == other.b; }
+    bool operator!=(Vehicle other) const { return a != other.a || b != other.b; }
+};
+using Ped = Vehicle;
+struct Vector3 { float x = 0, y = 0, z = 0, _w = 0; };
+constexpr Vehicle ride{13, 42}, different{13, 43};
+constexpr uint64_t light = 0x10D323D555AC74DBull, ultra = 0x502184DCCEADEC47ull;
+constexpr float half_pi = 1.570796327f;
+constexpr float nan_value = std::numeric_limits<float>::quiet_NaN();
+struct World {
+    uint64_t model = light, missing = 0;
+    int exists = 0x101, vehicle = 0x101, dead = 0x100;
+    int gameplay = 0x101, faded_in = 0x101, first_aim = 0x100, occluded = 0x100;
+    int occlusion_queries = 0, model_queries = 0;
+    int burnout = 0x100, water = 0x100, air = 0x100, wheels = 0x101, interior = 0;
+    int hit = 0x101, ground_queries = 0, spin_queries = 0;
+    float ground = 4.52f;
+    bool paired = false, miss_front = false;
+    float step_front = 0.f;
+    Vector3 normal{0, 0, 1};
+    uint32_t ms = 100;
+    float frame = .02f, speed = 10.f, fov = 65.f;
+    Vector3 bike{10, 20, 5}, right{1, 0, 0}, forward{0, 1, 0}, up{0, 0, 1};
+    Vector3 camera{10, 15, 6}, rot{};
+} world;
+bool nativeExists(uint64_t id) { return id != world.missing; }
+namespace visor {
+struct StreetTires { static constexpr uint64_t sanchez = light, manchez = ultra; };
+struct PaintReport {
+    static uint64_t model_key(Vehicle) { ++world.model_queries; return world.model; }
+};
+}
+namespace ENTITY {
+int DOES_ENTITY_EXIST(Vehicle) { return world.exists; }
+int IS_ENTITY_A_VEHICLE(Vehicle) { return world.vehicle; }
+int IS_ENTITY_DEAD(Vehicle) { return world.dead; }
+int IS_ENTITY_OCCLUDED(Vehicle) { ++world.occlusion_queries; return world.occluded; }
+int IS_ENTITY_IN_WATER(Vehicle v) { CHECK(v == ride); return world.water; }
+int IS_ENTITY_IN_AIR(Vehicle v) { CHECK(v == ride); return world.air; }
+float GET_ENTITY_SPEED(Vehicle) { return world.speed; }
+Vector3 GET_ENTITY_COORDS(Vehicle, int flag) { CHECK(flag == FALSE); return world.bike; }
+Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Vehicle, Vector3 local) {
+    auto p = world.bike;
+    auto add = [&](Vector3 axis, float distance) {
+        p.x += axis.x * distance;
+        p.y += axis.y * distance;
+        p.z += axis.z * distance;
+    };
+    add(world.right, local.x);
+    add(world.forward, local.y);
+    add(world.up, local.z);
+    return p;
+}
+}
+namespace CAM {
+int IS_GAMEPLAY_CAM_RENDERING() { return world.gameplay; }
+int IS_SCREEN_FADED_IN() { return world.faded_in; }
+int IS_FIRST_PERSON_AIM_CAM_ACTIVE() { return world.first_aim; }
+Vector3 GET_FINAL_RENDERED_CAM_COORD() { return world.camera; }
+Vector3 GET_FINAL_RENDERED_CAM_ROT(int order) { CHECK(order == 2); return world.rot; }
+float GET_FINAL_RENDERED_CAM_FOV() { return world.fov; }
+}
+namespace MISC {
+float GET_FRAME_TIME() { return world.frame; }
+int GET_GAME_TIMER() { return static_cast<int>(world.ms); }
+int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
+    if (world.paired) {
+        const float offset = p.y > world.bike.y ? .63f : -.63f;
+        CHECK(p.x == world.bike.x && std::abs(p.y - world.bike.y - world.forward.y * offset) < .00001f &&
+              std::abs(p.z - world.bike.z - world.forward.z * offset) < .00001f);
+    } else CHECK(p.x == world.bike.x && p.y == world.bike.y && p.z == world.bike.z);
+    CHECK(height && normal && (height % 16) == 0 && (normal % 16) == 0);
+    ++world.ground_queries;
+    if (world.miss_front && p.y > world.bike.y) return 0;
+    *reinterpret_cast<float*>(height) = world.ground + (p.y > world.bike.y ? world.step_front : 0.f);
+    auto* n = reinterpret_cast<float*>(normal);
+    n[0] = world.normal.x;
+    n[1] = world.normal.y;
+    n[2] = world.normal.z;
+    return world.hit;
+}
+}
+namespace INTERIOR {
+int GET_INTERIOR_FROM_ENTITY(Vehicle v) { CHECK(v == ride); return world.interior; }
+}
+
+#include "../emoto.hpp"
+
+// Session-only mocks, deliberately unavailable to the tracker above.
+constexpr Ped player{52, 1}, stranger{52, 2};
+struct Request {
+    uint32_t id, op;
+    uint64_t value;
+    uint32_t flags, reserved;
+};
+constexpr Request spawn{7, 53, light, 1, 0}, stock{8, 54, 0, 0, 0};
+struct Lab {
+    Ped actor = player, driver{};
+    Vehicle result = ride, mounted{};
+    bool foot = true, dying = false, seat_free = true, focused = true;
+    bool switch_on_create = false, visible = true, allow_restore = true, allow_hide = true;
+    int creates = 0, passengers = 0, create_code = 1, hides = 0, restores = 0;
+    bool script_only = false;
+    bool rider_visible = true, hide_with_alpha = false, opacity_accepted = true;
+    bool reset_accepted = true;
+    int alpha = 0, normal_alpha = 0, fades = 0, resets = 0, full_opacity = 0;
+    unsigned calls[6]{};
+    uint32_t answers[6]{1, 1, 1, 1, 1, 1};
+    uint32_t expected_bike = 1;
+    float travelled = 0.f;
+    emoto::SampleV2 sample{};
+    emoto::SampleV3 road{};
+    unsigned extended_samples = 0;
+} lab;
+int wait_count = 0, visible_after = -1, driver_after = -1;
+void logLine(const char* s) { CHECK(s && *s); }
+void scriptWait(int ms) {
+    CHECK(ms == 0 && ++wait_count <= 12);
+    if (wait_count == visible_after) lab.visible = true;
+    if (wait_count == driver_after) lab.driver = stranger;
+}
+using DWORD = uint32_t;
+int GetForegroundWindow() { return 1; }
+DWORD GetCurrentProcessId() { return 111; }
+DWORD GetWindowThreadProcessId(int window, DWORD* result) {
+    CHECK(window == 1);
+    *result = lab.focused ? GetCurrentProcessId() : 112;
+    return 1;
+}
+Ped local_player() { return lab.actor; }
+int create(const Request& r, Ped p, Vehicle* out) {
+    CHECK(lab.calls[0] && r.id == 7 && r.op == 1 && r.value == world.model);
+    CHECK(!r.flags && !r.reserved && p == player);
+    ++lab.creates;
+    *out = lab.result;
+    if (lab.switch_on_create) lab.actor = stranger;
+    return lab.create_code;
+}
+namespace ENTITY {
+int IS_ENTITY_VISIBLE(Vehicle v) {
+    CHECK(v == ride);
+    return lab.visible && !lab.script_only ? 0x180 : 0x100;
+}
+int IS_ENTITY_VISIBLE_TO_SCRIPT(Vehicle v) {
+    if (v == player) return lab.rider_visible;
+    CHECK(v == ride);
+    return lab.script_only && lab.visible;
+}
+int GET_ENTITY_ALPHA(Vehicle v) { CHECK(v == ride); return lab.alpha; }
+void SET_ENTITY_ALPHA(Vehicle v, int n, int skin) {
+    CHECK(v == ride && world.model == (lab.expected_bike == 1 ? light : ultra) && skin == FALSE);
+    if (n == 255) {
+        CHECK(lab.fades && lab.resets && (lab.alpha == 0 || lab.alpha == 1));
+        ++lab.full_opacity;
+        if (lab.allow_restore) lab.alpha = 255;
+        return;
+    }
+    CHECK(n == 1 && lab.driver == player && lab.visible && lab.answers[3] == 2);
+    ++lab.fades;
+    if (lab.opacity_accepted) lab.alpha = n;
+    if (lab.hide_with_alpha) lab.rider_visible = false;
+}
+void RESET_ENTITY_ALPHA(Vehicle v) {
+    CHECK(v == ride && lab.fades > 0 && world.model == (lab.expected_bike == 1 ? light : ultra));
+    ++lab.resets;
+    if (lab.allow_restore && lab.reset_accepted) {
+        lab.alpha = lab.normal_alpha;
+        if (lab.hide_with_alpha) lab.rider_visible = true;
+    }
+}
+void SET_ENTITY_VISIBLE(Vehicle v, int state) {
+    CHECK(v == ride && world.exists == 0x101 && world.vehicle == 0x101);
+    CHECK(world.model == (lab.expected_bike == 1 ? light : ultra));
+    if (state == TRUE) {
+        CHECK(lab.hides > 0);
+        ++lab.restores;
+        if (lab.allow_restore) lab.visible = true;
+    } else {
+        CHECK(state == FALSE && lab.visible);
+        ++lab.hides;
+        if (lab.allow_hide) lab.visible = false;
+    }
+}
+}
+namespace PED {
+int IS_PED_ON_FOOT(Ped p) { CHECK(p == player); return lab.foot ? 0x101 : 0x100; }
+int IS_PED_DEAD_OR_DYING(Ped p, int) { CHECK(p == player); return lab.dying ? 0x101 : 0x100; }
+Vehicle GET_VEHICLE_PED_IS_USING(Ped p, int) { CHECK(p == player); return lab.mounted; }
+}
+namespace VEHICLE {
+int IS_VEHICLE_IN_BURNOUT(Vehicle v) {
+    CHECK(v == ride && lab.driver == player);
+    ++world.spin_queries;
+    return world.burnout;
+}
+int IS_VEHICLE_ON_ALL_WHEELS(Vehicle v) { CHECK(v == ride); return world.wheels; }
+Ped GET_PED_IN_VEHICLE_SEAT(Vehicle v, int seat) {
+    CHECK(v == ride && seat == -1);
+    return lab.driver;
+}
+int IS_VEHICLE_SEAT_FREE(Vehicle v, int seat) {
+    CHECK(v == ride && seat == -1);
+    return lab.seat_free ? 0x101 : 0x100;
+}
+int GET_VEHICLE_NUMBER_OF_PASSENGERS(Vehicle v) { CHECK(v == ride); return lab.passengers; }
+}
+
+#include "../emoto_session.hpp"
+
+uint32_t publish(uint32_t command, uint32_t bike, uint32_t generation,
+                 const emoto::Sample* s, uint32_t size) {
+    CHECK(command < 6 && bike == lab.expected_bike && generation == 7);
+    if (command == 2 || command == 3) {
+        CHECK(s && size == 112 && s->fov_deg == world.fov);
+        CHECK(command == (lab.driver == player ? 3u : 2u));
+        lab.travelled = s->travel_m;
+    } else {
+        CHECK(!s && size == 0);
+    }
+    ++lab.calls[command];
+    return lab.answers[command];
+}
+
+void step(emoto::Session& session) {
+    world.ms += 20;
+    session.tick(lab.actor, world.ms);
+}
+
+uint32_t publish_v2(uint32_t command, uint32_t bike, uint32_t generation,
+                    const emoto::Sample* s, uint32_t size) {
+    if (command == 2 || command == 3) {
+        CHECK(s && size == 124);
+        lab.sample = *reinterpret_cast<const emoto::SampleV2*>(s);
+        ++lab.extended_samples;
+        return publish(command, bike, generation, s, sizeof(*s));
+    }
+    return publish(command, bike, generation, s, size);
+}
+
+uint32_t publish_v3(uint32_t command, uint32_t bike, uint32_t generation,
+                    const emoto::Sample* s, uint32_t size) {
+    if (command == 2 || command == 3) {
+        CHECK(s && size == 132);
+        lab.road = *reinterpret_cast<const emoto::SampleV3*>(s);
+        return publish_v2(command, bike, generation, s, sizeof(emoto::SampleV2));
+    }
+    return publish(command, bike, generation, s, size);
+}
+
+void binding() {
+    world = {};
+    lab = {};
+    emoto::Session session;
+    CHECK(session.apply(spawn, player) == 38);
+    session.publish = publish;
+    CHECK(session.apply({7, 53, ultra, 1, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 2, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 3, 0}, player) == 5);
+    CHECK(session.apply({0, 53, light, 1, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 1, 1}, player) == 5);
+    CHECK(session.apply({7, 54, light, 0, 0}, player) == 5);
+    CHECK(session.apply(spawn, {}) == 7);
+    world.missing = 0x37B27ED0E86B4B03ull;
+    CHECK(session.apply(spawn, player) == 38 && lab.calls[0] == 0);
+    world.missing = 0;
+    lab.answers[0] = 0;
+    CHECK(session.apply(spawn, player) == 38 && lab.creates == 0);
+    lab.answers[0] = 1;
+    lab.create_code = 4;
+    CHECK(session.apply(spawn, player) == 4);
+    lab.create_code = 1;
+    lab.switch_on_create = true;
+    CHECK(session.apply(spawn, player) == 39 && !session.active());
+    lab = {};
+    lab.driver = stranger;
+    CHECK(session.apply(spawn, player) == 39);
+    lab.driver = {};
+    lab.visible = false;
+    CHECK(session.apply(spawn, player) == 39 && lab.calls[1] == 0);
+    CHECK(wait_count == 12 && !lab.hides);
+    wait_count = 0;
+    visible_after = driver_after = 3;
+    CHECK(session.apply(spawn, player) == 39 && lab.calls[1] == 0 && wait_count == 3);
+    lab = {};
+    lab.visible = false;
+    wait_count = 0;
+    driver_after = -1;
+    CHECK(session.apply(spawn, player) == 1 && wait_count == 3 && !lab.hides);
+    CHECK(session.apply(stock, {}) == 1);
+    visible_after = -1;
+    lab = {};
+    lab.visible = true;
+    lab.answers[1] = 0;
+    CHECK(session.apply(spawn, player) == 39 && !session.active());
+    CHECK(lab.calls[5] == 1 && lab.hides == 0 && lab.restores == 0);
+    lab = {};
+    world.model = ultra;
+    lab.expected_bike = 2;
+    CHECK(session.apply({7, 53, ultra, 2, 0}, player) == 1 && session.active());
+    CHECK(session.apply(spawn, player) == 40 && lab.creates == 1);
+    CHECK(session.apply(stock, {}) == 1 && !session.active());
+    CHECK(lab.calls[5] == 1 && lab.hides == 0 && lab.restores == 0);
+}
+
+void visibility_methods() {
+    world = {};
+    lab = {};
+    emoto::Session session;
+    session.publish = publish;
+    lab.script_only = true;
+    CHECK(session.apply(spawn, player) == 1);
+    lab.answers[2] = 2;
+    step(session);
+    CHECK(!lab.visible && session.active());
+    CHECK(session.apply(stock, player) == 1 && lab.visible);
+    lab = {};
+    lab.script_only = true;
+    world.missing = 0x1880CDE50DEC38DBull;
+    wait_count = 0;
+    CHECK(session.apply(spawn, player) == 39 && lab.hides == 0);
+}
+
+void session_ride() {
+    world = {};
+    lab = {};
+    emoto::Session session;
+    session.publish = publish;
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.calls[2] == 1 && lab.hides == 0 && lab.visible);
+    lab.answers[2] = 2;
+    step(session);
+    CHECK(!lab.visible && lab.hides == 1 && lab.restores == 0);
+    world.occluded = 0x101; // hidden donor does not gate a valid depth-tested frame
+    step(session);
+    CHECK(lab.calls[2] == 3 && lab.hides == 1 && world.occlusion_queries == 2);
+    world.occluded = 0x100;
+    lab.driver = player;
+    lab.foot = false;
+    lab.mounted = ride;
+    step(session);
+    CHECK(lab.calls[3] == 1 && lab.visible && lab.restores == 1); // no trial yet
+    lab.answers[3] = 2;
+    step(session);
+    CHECK(lab.visible && lab.rider_visible && lab.alpha == 1 && lab.fades == 1 && lab.hides == 1);
+    lab.driver = stranger;
+    step(session);
+    CHECK(lab.visible && lab.alpha == 0 && lab.calls[4] == 1 && session.active());
+    lab.driver = player;
+    lab.mounted = different;
+    step(session);
+    CHECK(lab.visible && lab.calls[3] == 2);
+    lab.mounted = ride;
+    lab.passengers = 1;
+    step(session);
+    CHECK(lab.visible && lab.calls[3] == 2);
+    lab.passengers = 0;
+    step(session);
+    CHECK(lab.visible && lab.alpha == 1 && lab.travelled == 0);
+    lab.allow_restore = false;
+    CHECK(!session.suspend() && lab.alpha == 1);
+    lab.allow_restore = true;
+    CHECK(session.suspend());
+    CHECK(lab.visible && lab.alpha == 0 && session.active());
+    world.bike.y += .15f;
+    step(session);
+    CHECK(lab.visible && lab.alpha == 1 && lab.travelled == 0);
+    lab.focused = false;
+    step(session);
+    CHECK(lab.visible && lab.alpha == 0);
+    lab.focused = true;
+    step(session);
+    CHECK(lab.visible && lab.alpha == 1);
+    session.tick(player, world.ms + 10); // simulation paused
+    CHECK(lab.visible && lab.alpha == 0 && session.active());
+    step(session);
+    CHECK(lab.visible && lab.alpha == 1);
+    lab.answers[3] = 0; // stale renderer binding
+    step(session);
+    CHECK(!session.active() && lab.visible && lab.alpha == 0 && lab.calls[5] == 1);
+}
+
+void rider_visibility() {
+    for (int failure = 0; failure < 7; ++failure) {
+        world = {};
+        lab = {};
+        lab.script_only = true;
+        emoto::Session session;
+        session.publish = publish;
+        CHECK(session.apply(spawn, player) == 1);
+        lab.answers[3] = 2;
+        lab.driver = player;
+        lab.foot = false;
+        lab.mounted = ride;
+        lab.alpha = lab.normal_alpha = failure == 1 ? 127 : 255;
+        if (failure == 0) world.missing = 0xB88626548BB4610Bull;
+        if (failure == 2) lab.rider_visible = false;
+        if (failure == 3) lab.hide_with_alpha = true;
+        if (failure == 4) lab.opacity_accepted = false;
+        step(session);
+        CHECK(lab.hides == 0 && lab.visible);
+        if (failure <= 4) {
+            CHECK(!session.active() && lab.alpha == lab.normal_alpha);
+            CHECK(lab.fades == (failure > 2 ? 1 : 0));
+            CHECK(lab.rider_visible == (failure != 2));
+            continue;
+        }
+        step(session);
+        CHECK(session.active() && lab.alpha == 1 && lab.fades == 1 && lab.rider_visible);
+        if (failure == 5) {
+            lab.driver = lab.mounted = {};
+            lab.foot = true;
+            step(session);
+            CHECK(lab.resets == 1 && lab.alpha == 255 && lab.visible);
+        } else {
+            world.model = ultra;
+            step(session);
+            CHECK(!session.active() && !lab.resets);
+        }
+    }
+}
+
+void parked_to_riding() {
+    // A driver can move directly from a hidden parked donor into an
+    // acknowledged trial. No intermediate stock frame can be assumed.
+    for (unsigned bike = 1; bike <= 2; ++bike) {
+        world = {};
+        lab = {};
+        lab.script_only = true;
+        lab.expected_bike = bike;
+        world.model = bike == 1 ? light : ultra;
+        lab.alpha = lab.normal_alpha = bike == 1 ? 0 : 255;
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.publish = publish;
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        step(session);
+        CHECK(!lab.visible && lab.hides == 1);
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        step(session);
+        CHECK(lab.visible && lab.restores == 1 && lab.alpha == 1 && lab.rider_visible);
+        lab.foot = true;
+        lab.driver = lab.mounted = {};
+        step(session);
+        CHECK(!lab.visible && lab.hides == 2 && lab.resets == 1 && lab.alpha == lab.normal_alpha);
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        step(session);
+        CHECK(lab.visible && lab.fades == 2 && lab.alpha == 1);
+        CHECK(session.apply(stock, player) == 1 && !session.active());
+        CHECK(lab.visible && lab.rider_visible && lab.resets == 2 && lab.alpha == lab.normal_alpha);
+    }
+}
+
+void impact_and_refit() {
+    for (int scenario = 0; scenario < 6; ++scenario) {
+        world = {};
+        lab = {};
+        lab.script_only = true;
+        lab.expected_bike = 2;
+        world.model = ultra;
+        lab.alpha = lab.normal_alpha = 255;
+        emoto::Session session;
+        session.bind(publish, publish_v2);
+        CHECK(session.apply({7, 53, ultra, 2, 0}, player) == 1);
+        lab.driver = player;
+        lab.foot = false;
+        lab.mounted = ride;
+        lab.answers[3] = 2;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.fades == 1);
+        for (auto op : {10u, 11u, 13u, 20u, 23u, 40u}) CHECK(session.before_request(op));
+        CHECK(!lab.calls[4] && !lab.resets);
+        if (scenario == 0) {
+            // A repair restored stock opacity without a seat change.
+            lab.alpha = 255;
+            step(session);
+            CHECK(lab.alpha == 1 && lab.fades == 2 && lab.rider_visible);
+            step(session);
+            CHECK(lab.fades == 2);
+            lab.alpha = 255;
+            step(session);
+            CHECK(!session.active() && lab.alpha == 255 && lab.fades == 2);
+        } else if (scenario == 1) {
+            lab.alpha = 127;
+            step(session);
+            CHECK(!session.active() && lab.alpha == 127 && !lab.resets && !lab.full_opacity);
+        } else {
+            // Ejected. No valid rider or settled on-foot sample yet.
+            lab.driver = lab.mounted = {};
+            // A reset can either do nothing or report 0 after a 255 baseline.
+            lab.reset_accepted = scenario == 5;
+            if (scenario == 5) lab.normal_alpha = 0;
+            step(session);
+            CHECK(lab.calls[4] == 1 && lab.resets == 1 && lab.alpha == (scenario == 5 ? 0 : 1));
+            CHECK(session.before_request(10) && session.before_request(11) && session.before_request(13));
+            CHECK(!session.before_request(1));
+            CHECK(lab.resets == 2 && !lab.full_opacity);
+            if (scenario == 2 || scenario == 5) {
+                step(session);
+                CHECK(lab.full_opacity == 1 && lab.alpha == 255 && lab.visible);
+                lab.foot = true;
+                step(session);
+                CHECK(lab.calls[2] == 1 && lab.travelled == 0 && lab.rider_visible);
+                CHECK(session.apply(stock, player) == 1);
+            } else if (scenario == 3) {
+                // The game eventually completed the reset between ticks.
+                lab.alpha = 255;
+                step(session);
+                CHECK(lab.resets == 2 && !lab.full_opacity);
+                CHECK(session.apply(stock, player) == 1);
+            } else {
+                world.model = light;
+                step(session);
+                CHECK(!session.active() && !lab.full_opacity && lab.resets == 2);
+            }
+        }
+        CHECK(lab.calls[5] == 1 && lab.visible && lab.rider_visible && !lab.hides);
+    }
+}
+
+void bounded_cleanup() {
+    for (int scenario = 0; scenario < 3; ++scenario) {
+        world = {};
+        lab = {};
+        emoto::Session session;
+        session.publish = publish;
+        CHECK(session.apply(spawn, player) == 1);
+        if (scenario == 0) {
+            lab.answers[2] = 2;
+        } else {
+            lab.driver = player;
+            lab.foot = false;
+            lab.mounted = ride;
+            lab.alpha = lab.normal_alpha = 255;
+            lab.answers[3] = 2;
+        }
+        step(session);
+        lab.allow_restore = false;
+        CHECK(session.before_request(54));
+        CHECK(session.apply(stock, player) == 39);
+        for (int i = 0; i < 120; ++i) step(session);
+        CHECK(session.active() && lab.calls[4] == 1 && !lab.calls[5]);
+        CHECK(lab.restores + lab.resets + lab.full_opacity == 4);
+        CHECK(lab.calls[2] + lab.calls[3] == 1);
+        CHECK(session.before_request(13) && !session.before_request(53));
+        CHECK(lab.restores + lab.resets + lab.full_opacity == 4);
+        if (scenario == 1) {
+            lab.alpha = 255;
+            step(session);
+            CHECK(lab.restores + lab.resets + lab.full_opacity == 4);
+        } else {
+            lab.allow_restore = lab.reset_accepted = true;
+            CHECK(session.apply(stock, player) == 1);
+        }
+        CHECK(!session.active() && lab.visible && lab.rider_visible && lab.calls[5] == 1);
+        if (scenario) CHECK(lab.alpha == 255);
+    }
+}
+
+void restoration() {
+    world = {};
+    lab = {};
+    emoto::Session session;
+    session.publish = publish;
+    lab.answers[2] = 2;
+    CHECK(session.apply(spawn, player) == 1);
+    lab.visible = false; // another component hid this bike
+    step(session);
+    CHECK(!lab.hides && !lab.restores && !lab.calls[2]);
+    lab.visible = true;
+    lab.allow_hide = false;
+    step(session);
+    CHECK(!session.active() && lab.visible && lab.hides == 1 && lab.restores == 1);
+    CHECK(lab.calls[5] == 1);
+    step(session);
+    CHECK(lab.hides == 1 && lab.restores == 1); // do not fight the engine each frame
+    lab = {};
+    lab.answers[2] = 2;
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(!lab.visible);
+    lab.allow_restore = false;
+    CHECK(session.apply(stock, {}) == 39 && session.active());
+    CHECK(session.apply(spawn, player) == 40);
+    step(session);
+    CHECK(!lab.visible && session.active());
+    lab.allow_restore = true;
+    step(session);
+    CHECK(lab.visible && !session.active() && lab.calls[5] == 1);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(!lab.visible);
+    lab.actor = stranger;
+    step(session);
+    CHECK(!session.active() && lab.visible);
+    lab.actor = player;
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(!lab.visible);
+    const auto restored = lab.restores;
+    world.model ^= (1ull << 48); // a different entity must never receive the restore
+    step(session);
+    CHECK(!session.active() && lab.restores == restored);
+}
+
+bool close_to(float x, float y) { return std::abs(x - y) < .0001f; }
+
+void versions_and_spin() {
+    world = {};
+    lab = {};
+    world.speed = 0;
+    world.burnout = 0x180;
+    emoto::Session session;
+    session.bind(publish, nullptr);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    lab.driver = player;
+    lab.foot = false;
+    lab.mounted = ride;
+    step(session);
+    CHECK(lab.calls[2] == 1 && lab.calls[3] == 1 && !lab.extended_samples);
+    CHECK(!world.ground_queries && !world.spin_queries);
+    CHECK(session.apply(stock, player) == 1);
+
+    lab = {};
+    session.bind(publish, publish_v2);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.extended_samples == 1 && lab.calls[2] == 1 && !world.spin_queries);
+    CHECK(lab.sample.burnout == 0 && close_to(lab.sample.floor_m, -.48f));
+    lab.foot = false;
+    lab.driver = player;
+    lab.mounted = ride;
+    step(session);
+    CHECK(lab.calls[3] == 1 && world.spin_queries == 1);
+    CHECK(lab.travelled == 0 && lab.sample.burnout == 1 && close_to(lab.sample.rear_travel_m, .28f));
+    CHECK(lab.sample.floor_m == 0);
+    world.ms += 80;
+    step(session); // 100 ms game tick, spin is capped at 50 ms
+    CHECK(close_to(lab.sample.rear_travel_m, .70f) && lab.travelled == 0);
+    world.ms += 200;
+    step(session); // discontinuity
+    CHECK(lab.sample.burnout == 1 && lab.sample.rear_travel_m == 0);
+    CHECK(world.ground_queries == 1);
+    world.speed = 5.f;
+    world.bike.y += .1f;
+    step(session);
+    CHECK(close_to(lab.travelled, .1f) && close_to(lab.sample.rear_travel_m, .28f));
+    world.burnout = 0x100;
+    world.bike.y -= .1f;
+    step(session);
+    CHECK(lab.sample.burnout == 0 && close_to(lab.travelled, -.1f));
+    CHECK(lab.travelled == lab.sample.rear_travel_m);
+    const int queries = world.spin_queries;
+    world.missing = 0x03F9F3B7C0AFD657ull;
+    world.burnout = 1;
+    world.bike.y += .1f;
+    step(session);
+    CHECK(lab.sample.burnout == 0 && world.spin_queries == queries);
+    CHECK(close_to(lab.sample.rear_travel_m, .1f));
+    CHECK(session.apply(stock, player) == 1);
+
+    // Stop resets the tracker and probe timer, but keeps the selected ABI.
+    lab = {};
+    world.speed = 0;
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.extended_samples == 1 && close_to(lab.sample.floor_m, -.48f));
+    CHECK(session.apply(stock, player) == 1);
+}
+
+void wheel_contact() {
+    world = {};
+    lab = {};
+    emoto::Session session;
+    session.bind(publish, publish_v2, publish_v3);
+    world.speed = 0;
+    world.normal = {0.f, -.06f, std::sqrt(1.f - .06f*.06f)};
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.road.grounded == 1 && close_to(lab.road.slope, .06f / world.normal.z));
+    CHECK(close_to(lab.road.v2.floor_m, -.48f) && world.ground_queries == 1);
+    step(session);
+    CHECK(lab.road.grounded == 1 && lab.road.slope == 0 && lab.road.v2.floor_m == 0);
+    world.air = 0x101;
+    step(session);
+    CHECK(!lab.road.grounded);
+    world.air = 0x100;
+    world.wheels = 0x100;
+    step(session);
+    CHECK(!lab.road.grounded);
+    world.wheels = 0x101;
+    world.water = 0x101;
+    step(session);
+    CHECK(!lab.road.grounded);
+    world.water = 0x100;
+    world.speed = 2;
+    world.ms += 140;
+    step(session);
+    CHECK(lab.road.grounded == 1 && lab.road.slope > 0 && world.ground_queries == 2);
+    world.speed = 10;
+    world.ms += 140;
+    step(session);
+    CHECK(lab.road.grounded == 1 && lab.road.slope == 0 && world.ground_queries == 2);
+    CHECK(session.apply(stock, player) == 1);
+    lab = {};
+    world = {};
+    world.speed = 0;
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.road.grounded == 1 && lab.extended_samples == 1);
+    CHECK(session.apply(stock, player) == 1);
+}
+
+void rolling_contact() {
+    for (unsigned bike : {1u, 2u}) {
+        world = {};
+        lab = {};
+        world.paired = true;
+        world.model = bike == 1 ? light : ultra;
+        lab.expected_bike = bike;
+        lab.answers[3] = 2;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        world.speed = 16.f;
+        const float sin = .07f, cos = std::sqrt(1.f - sin*sin);
+        world.forward = {0.f, cos, sin};
+        world.up = {0.f, -sin, cos};
+        step(session);
+        CHECK(world.ground_queries == 2 && lab.road.grounded == 1);
+        CHECK(close_to(lab.road.slope, -sin/cos));
+        CHECK(close_to(lab.road.v2.floor_m, -.48f/cos));
+        step(session);
+        CHECK(world.ground_queries == 2 && lab.road.v2.floor_m == 0);
+        world.step_front = .12f;
+        step(session);
+        CHECK(world.ground_queries == 4 && lab.road.v2.floor_m == 0);
+        world.step_front = 0.f;
+        world.miss_front = true;
+        world.ms += 35;
+        step(session);
+        CHECK(world.ground_queries == 5 && lab.road.v2.floor_m == 0);
+        world.miss_front = false;
+        world.wheels = 0x100;
+        world.ms += 35;
+        step(session);
+        CHECK(!lab.road.grounded && world.ground_queries == 5);
+        world.wheels = 0x101;
+        step(session);
+        CHECK(lab.road.grounded && world.ground_queries == 7 && lab.road.slope < 0.f);
+        // At 30 degrees of lean, measure along the chassis up axis.
+        world.forward = {0, 1, 0};
+        world.up = {.5f, 0, std::sqrt(.75f)};
+        world.right = {world.up.z, 0, -.5f};
+        world.ms += 35;
+        step(session);
+        CHECK(lab.road.grounded && world.ground_queries == 9);
+        CHECK(close_to(lab.road.v2.floor_m, -.48f / world.up.z));
+        world.right = {.8f, 0, -.6f};
+        world.up = {.6f, 0, .8f};
+        world.ms += 35;
+        step(session);
+        CHECK(!lab.road.grounded && world.ground_queries == 9);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
+void parked_lean_contact() {
+    world = {};
+    lab = {};
+    world.paired = true;
+    world.speed = 0;
+    world.up = {.5f, 0, std::sqrt(.75f)};
+    world.right = {world.up.z, 0, -.5f};
+    emoto::Session session;
+    session.bind(publish, publish_v2, publish_v3, publish_v3);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(lab.road.grounded && close_to(lab.road.v2.floor_m, -.48f / world.up.z));
+    CHECK(world.ground_queries == 2);
+    step(session);
+    CHECK(lab.road.grounded && !lab.road.v2.floor_m && world.ground_queries == 2);
+    world.ms += 130;
+    world.miss_front = true;
+    step(session);
+    CHECK(!lab.road.grounded && !lab.road.v2.floor_m && world.ground_queries == 3);
+    world.ms += 130;
+    world.miss_front = false;
+    world.wheels = 0x100;
+    step(session);
+    CHECK(!lab.road.grounded && world.ground_queries == 3);
+    world.wheels = 0x101;
+    world.speed = .3f;
+    step(session);
+    CHECK(!lab.road.grounded && world.ground_queries == 3);
+    world.speed = 0;
+    world.right = {.8f, 0, -.6f};
+    world.up = {.6f, 0, .8f};
+    step(session);
+    CHECK(!lab.road.grounded && world.ground_queries == 3);
+    CHECK(session.apply(stock, player) == 1);
+}
+
+void floor_readings() {
+    world = {};
+    lab = {};
+    world.speed = 0;
+    emoto::Session session;
+    session.bind(nullptr, publish_v2);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(world.ground_queries == 1 && close_to(lab.sample.floor_m, -.48f));
+    for (int i = 0; i < 12; ++i) {
+        step(session);
+        CHECK(world.ground_queries == 1 && lab.sample.floor_m == 0);
+    }
+    // The floor is measured along the chassis up direction rather than Z.
+    world.up = {.1f, 0, std::sqrt(.99f)};
+    world.right = {world.up.z, 0, -.1f};
+    step(session);
+    CHECK(world.ground_queries == 2 && close_to(lab.sample.floor_m, -.48f / world.up.z));
+    CHECK(session.apply(stock, player) == 1);
+
+    auto reject = [&](auto invalidate, int expected_queries) {
+        lab = {};
+        world = {};
+        world.speed = 0;
+        CHECK(session.apply(spawn, player) == 1);
+        invalidate();
+        step(session);
+        CHECK(lab.sample.floor_m == 0);
+        step(session);
+        CHECK(lab.extended_samples == 2 && world.ground_queries == expected_queries);
+        CHECK(lab.sample.floor_m == 0 && session.active());
+        CHECK(session.apply(stock, player) == 1);
+    };
+    reject([] { world.speed = .2f; }, 0);
+    reject([] { world.up = {.6f,0,.8f}; world.right = {.8f,0,-.6f}; }, 0);
+    reject([] { world.up = {0,-.6f,.8f}; world.forward = {0,.8f,.6f}; }, 0);
+    reject([] { world.water = 0x101; }, 0);
+    reject([] { world.air = 0x101; }, 0);
+    reject([] { world.interior = 4; }, 0);
+    reject([] { world.wheels = 0x100; }, 0);
+    reject([] { world.missing = 0x9CE61954D5D63565ull; }, 0);
+    reject([] { world.missing = 0x53BB98DC221A3EDAull; }, 0);
+    reject([] { world.hit = 0x100; }, 1);
+    reject([] { world.ground = 4.3f; }, 1);
+    reject([] { world.ground = 4.8f; }, 1);
+    reject([] { world.ground = nan_value; }, 1);
+    reject([] { world.normal = {0, .6f, .8f}; }, 1);
+    reject([] { world.normal = {0, 0, 2}; }, 1);
+    reject([] { world.normal = {0, nan_value, 1}; }, 1);
+}
+
+void identity() {
+    world = {};
+    emoto::Tracker t;
+    emoto::Sample s;
+    CHECK(!t.sample({}, light, 7, 10, s));
+    CHECK(!t.sample(ride, light, 0, 10, s));
+    CHECK(!t.sample(ride, 1234, 7, 10, s));
+    CHECK(world.model_queries == 0);
+    CHECK(t.sample(ride, light, 7, 10, s));
+    CHECK(!t.sample(different, light, 7, 30, s));
+    CHECK(!t.sample(ride, ultra, 7, 30, s));
+    CHECK(s.fov_deg == 0 && s.bike[0] == 0 && s.speed_mps == 0);
+    CHECK(world.model_queries == 1);
+    world.model = light ^ (1ull << 50); // same low 32 bits, wrong key
+    CHECK(!t.sample(ride, light, 7, 30, s));
+    world.model = light;
+    world.ms += 20;
+    CHECK(!t.sample(ride, light, 7, 50, s)); // retired
+    CHECK(t.sample(different, light, 8, 50, s));
+    world.exists = 0x100;
+    CHECK(!t.sample(different, light, 8, 70, s));
+    world.exists = 1;
+    CHECK(!t.sample(different, light, 8, 90, s));
+    t.reset();
+    CHECK(t.sample(different, light, 8, 90, s));
+    world.vehicle = 0;
+    CHECK(!t.sample(different, light, 8, 110, s));
+    world.vehicle = 1;
+    world.dead = 0x101;
+    CHECK(!t.sample(different, light, 9, 130, s));
+    world.dead = 0;
+    world.missing = 0x4F1ED7B7E7660CD7ull;
+    CHECK(!t.sample(different, light, 10, 150, s));
+}
+
+void orientation() {
+    world = {};
+    emoto::Tracker t;
+    emoto::Sample s;
+    world.right = {.8f, 0, -.6f};
+    world.up = {.6f, 0, .8f};
+    CHECK(t.sample(ride, light, 101, 1, s));
+    CHECK(s.fov_deg == 65 && s.speed_mps == 10 && s.camera[1] == 15 && s.bike[1] == 20);
+    CHECK(close_to(s.right[2], -.6f) && close_to(s.up[0], .6f) && close_to(s.forward[1], 1));
+    CHECK(s.camera_right[0] == 1 && s.camera_forward[1] == 1 && s.camera_up[2] == 1);
+    world.camera = {15, 20, 6};
+    world.rot = {-.2f, .3f, half_pi};
+    world.ms += 20;
+    CHECK(t.sample(ride, light, 101, 21, s));
+    CHECK(close_to(s.camera_forward[0], -std::cos(.2f)) && close_to(s.camera_forward[2], -std::sin(.2f)));
+    CHECK(close_to(s.camera_right[1], std::cos(.3f)) && close_to(s.camera_up[1], std::sin(.3f)));
+    world.right = {1, 0, 0};
+    world.forward = {0, .6f, .8f};
+    world.up = {0, -.8f, .6f};
+    world.ms += 20;
+    CHECK(t.sample(ride, light, 101, 41, s));
+    CHECK(close_to(s.forward[2], .8f) && close_to(s.up[1], -.8f));
+}
+
+void visibility() {
+    emoto::Tracker t;
+    emoto::Sample s;
+    auto reject = [&](auto invalidate) {
+        world = {};
+        t.reset();
+        CHECK(t.sample(ride, light, 1, 10, s));
+        world.ms += 20;
+        invalidate();
+        CHECK(!t.sample(ride, light, 1, 30, s));
+        CHECK(s.fov_deg == 0 && s.travel_m == 0 && s.speed_mps == 0);
+    };
+    reject([] { world.rot.x = nan_value; });
+    reject([] { world.rot.z = 90; });
+    reject([] { world.fov = 0; });
+    reject([] { world.fov = nan_value; });
+    reject([] { world.camera.y = 25; }); // behind
+    reject([] { world.camera = {10, 19, 5.5f}; }); // near cockpit
+    reject([] { world.first_aim = 0x101; });
+    reject([] { world.gameplay = 0x100; });
+    reject([] { world.faded_in = 0; });
+    reject([] { world.bike.z = nan_value; });
+    reject([] { world.forward = world.up; });
+    reject([] { world.right.x = -1; }); // mirrored
+    reject([] { world.up.z = .75f; });
+    reject([] { world.speed = nan_value; });
+    reject([] { world.speed = 221.f; });
+    reject([] { world.camera.x = 100001.f; });
+    reject([] { world.frame = 0; });
+    reject([] { world.missing = 0x7B9BA9DBEBFE7717ull; });
+    reject([] { world.occluded = 0x101; });
+    const auto queried = world.occlusion_queries;
+    world.ms += 20;
+    CHECK(t.sample(ride, light, 1, 50, s, false)); // donor already suppressed
+    CHECK(queried == world.occlusion_queries && s.travel_m == 0);
+}
+
+void motion() {
+    world = {};
+    emoto::Tracker t;
+    emoto::Sample s;
+    auto tick = [&](uint64_t wall) {
+        world.ms += 20;
+        return t.sample(ride, light, 1, wall, s);
+    };
+    CHECK(tick(1000) && s.travel_m == 0);
+    world.bike.y += .2f;
+    CHECK(tick(1020) && close_to(s.travel_m, .2f));
+    world.bike.y -= .2f;
+    CHECK(tick(1040) && close_to(s.travel_m, -.2f));
+    world.bike.x += .2f;
+    CHECK(tick(1060) && s.travel_m == 0);
+    CHECK(!t.sample(ride, light, 1, 1080, s)); // paused game clock
+    CHECK(!t.sample(ride, light, 1, 1100, s));
+    world.bike.y += .2f;
+    CHECK(tick(1120) && s.travel_m == 0);
+    world.bike.y += 12.f;
+    CHECK(tick(1140) && s.travel_m == 0);
+    world.bike.y += .2f;
+    CHECK(tick(1700) && s.travel_m == 0); // script stalled
+    world.bike.y += .2f;
+    CHECK(tick(1720) && close_to(s.travel_m, .2f));
+    world.ms += 20;
+    world.bike.y += .2f;
+    CHECK(t.sample(ride, light, 2, 1740, s) && s.travel_m == 0 && s.steer_rad == 0);
+    t.reset();
+    world.ms = UINT32_MAX - 25;
+    CHECK(tick(1800) && s.travel_m == 0);
+    world.bike.y += .2f;
+    CHECK(tick(1820) && close_to(s.travel_m, .2f)); // timer rollover
+    world.bike.y += .2f;
+    CHECK(tick(1820) && close_to(s.travel_m, .2f)); // same coarse wall tick
+    world.bike.y += 25.5f;
+    world.ms += 120;
+    world.speed = 220.f;
+    CHECK(t.sample(ride, light, 1, 1940, s) && s.travel_m == 0); // renderer's hard travel limit
+}
+
+float corner(uint64_t model, float angle, float travel) {
+    world = {};
+    world.model = model;
+    emoto::Tracker t;
+    emoto::Sample s;
+    CHECK(t.sample(ride, model, 1, 1000, s));
+    world.ms += 20;
+    world.right = {std::cos(angle), -std::sin(angle), 0};
+    world.forward = {std::sin(angle), std::cos(angle), 0};
+    world.bike.x += travel * std::sin(angle * .5f);
+    world.bike.y += travel * std::cos(angle * .5f);
+    CHECK(t.sample(ride, model, 1, 1020, s));
+    CHECK(close_to(s.travel_m, travel) && std::abs(s.steer_rad) <= .6f);
+    return s.steer_rad;
+}
+}
+
+int main() {
+    identity();
+    orientation();
+    visibility();
+    motion();
+    binding();
+    visibility_methods();
+    session_ride();
+    rider_visibility();
+    parked_to_riding();
+    impact_and_refit();
+    bounded_cleanup();
+    versions_and_spin();
+    wheel_contact();
+    rolling_contact();
+    parked_lean_contact();
+    floor_readings();
+    restoration();
+    const float right = corner(light, .04f, .2f);
+    CHECK(right > 0 && corner(ultra, .04f, .2f) > right);
+    CHECK(close_to(corner(light, -.04f, .2f), -right));
+    CHECK(close_to(corner(light, -.04f, -.2f), right));
+    CHECK(corner(light, .04f, 0.f) == 0.f);
+    std::puts("E-moto V1/V2/V3/V4, slope, lean, floor, burnout, binding, visibility and restore checks passed.");
+}

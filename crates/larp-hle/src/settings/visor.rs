@@ -1,6 +1,6 @@
 //! The plugin calls poll on its script thread. The F10 input thread never
 //! calls game functions, waits for a spawn or holds a lock across game work.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,9 @@ const LIMIT: Duration = Duration::from_secs(20);
 // A second tap can arrive just after a fast model is acknowledged.
 // Keep deliberate changes (paint, position, model) responsive.
 const REPEAT_GUARD: Duration = Duration::from_millis(600);
+// Live acceleration choice only. Garage's three-bit tune remains 0..=7
+// (factory, then seven one-based choices). Bit 23 belongs to shop nitrous.
+pub(super) const BIKE_CVT_TUNE: u64 = 7;
 
 fn same_ride(a: Request, b: Request) -> bool {
     a.op == 1 && b.op == 1 && (a.value, a.flags, a.reserved) == (b.value, b.flags, b.reserved)
@@ -56,7 +59,7 @@ pub(crate) fn editor_active() -> bool {
 }
 
 // Coordinates, travel mode, and the same sample's optional indoor signal.
-type LifeSite = ([f32; 3], u32, Option<bool>);
+pub(super) type LifeSite = ([f32; 3], u32, Option<bool>);
 
 struct Pending {
     request: Request,
@@ -82,6 +85,7 @@ pub(super) struct Inspection {
 #[derive(Default)]
 struct Link {
     last: Option<Instant>,
+    last_bike: Option<Instant>,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -166,6 +170,11 @@ impl Link {
         now: Instant,
     ) -> Result<(), &'static str> {
         self.expire(now);
+        if r.op == 53
+            && self.last_bike.is_some_and(|t| now.saturating_duration_since(t) < REPEAT_GUARD)
+        {
+            return Err("Wait for the previous bike request.");
+        }
         if let Some(p) = &self.work {
             return if same_ride(r, p.request) {
                 Ok(())
@@ -173,7 +182,11 @@ impl Link {
                 Err("Wait for the current action to finish.")
             };
         }
-        if let Some(reason) = self.unavailable(now) {
+        // Restore only touches our bound entity. A live story plugin may
+        // release it while the player is changing, never while disconnected.
+        let restoring = r.op == 54 && self.state == 3
+            && self.last.is_some_and(|t| now.saturating_duration_since(t) <= FRESH);
+        if !restoring && let Some(reason) = self.unavailable(now) {
             return Err(reason);
         }
         if r.op == 1
@@ -234,6 +247,9 @@ impl Link {
                 p.since = now;
                 p.sent = false;
             } else {
+                if p.request.op == 53 {
+                    self.last_bike = Some(now);
+                }
                 if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning) {
                     self.recent = Some((p.request, now));
                 }
@@ -244,11 +260,21 @@ impl Link {
                     self.inspected = p.inspection.take();
                 }
                 self.message = match result {
+                    1 if p.request.op == 53 => format!("{} parked. Check the fit before riding.", p.label),
+                    1 if p.request.op == 54 => "Original bike restored. Session fit cleared.".into(),
+                    38 if p.request.op == 53 => "Model or rendering support unavailable.".into(),
+                    39 if matches!(p.request.op, 53 | 54) =>
+                        "Bike handoff incomplete. Check the original before retrying.".into(),
+                    39 => "Waiting for the original bike to return. Try again.".into(),
+                    40 if p.request.op == 53 => "Restore the current bike before spawning another.".into(),
+                    30 if p.request.op == 53 => "Move to open ground and try the bike again.".into(),
+                    2 | 5 | 26 if matches!(p.request.op, 53 | 54) =>
+                        "Check the matching Vice Visor bike plugin and game build.".into(),
                     1 if p.request.op == 23 && self.inspected.is_some() =>
                         "Scan complete. Refresh after changing vehicles or parts.".into(),
                     1 if p.request.op == 23 => "No scan returned. Check the story plugin.".into(),
                     1 if p.request.op == 22 => "Nitrous kit confirmed on this vehicle.".into(),
-                    33 if p.request.op == 22 => "No matching nitrous kit. Try NOS Burst on this ride.".into(),
+                    33 if p.request.op == 22 => "Kit incompatible. NOS Burst works separately.".into(),
                     34 if p.request.op == 22 => "Another boost part occupies this slot. Kept it.".into(),
                     35 if p.request.op == 22 => "Change unconfirmed. Use Check kit to read it again.".into(),
                     36 if p.request.op == 22 => "No nitrous kit detected on this vehicle.".into(),
@@ -256,7 +282,17 @@ impl Link {
                     7 if p.request.op == 22 => "Driver or vehicle changed. Check the original ride.".into(),
                     2 if matches!(p.request.op, 22 | 23) => "Update ViceVisor.asi to match this build.".into(),
                     1 if p.request.op == 13 && p.request.value == 4 =>
-                        "NOS Burst ready. Tap gas, release, then hold. F9 shows recharge.".into(),
+                        "NOS Burst selected. Tap gas, release, then hold. F9 shows recharge.".into(),
+                    1 if p.request.op == 13 && p.request.value == 6 =>
+                        "10x power selected. NOS Burst is off.".into(),
+                    1 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                        "Bike CVT armed. Watch F9 for CVT PULL. Dismount or change tune to end.".into(),
+                    41 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                        "Bike CVT needs a motorcycle from the catalog or a fitted Surron.".into(),
+                    42 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                        "Bike CVT unavailable on this game build.".into(),
+                    2 | 5 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                        "Update ViceVisor.asi to use Bike CVT.".into(),
                     1 if p.request.op == 40 && p.sample.is_some() => "Vehicle scan complete.".into(),
                     1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
                     _ if p.request.op == 41 && p.tires_skipped && can_continue =>
@@ -322,7 +358,7 @@ impl Link {
         if let Some(p) = self.work.as_mut()
             && !p.sent
         {
-            if state != 1 {
+            if state != 1 && !(state == 3 && p.request.op == 54) {
                 self.work = None;
                 self.message = "Player unavailable. Request cancelled.".into();
             } else {
@@ -336,6 +372,22 @@ impl Link {
 
 static LINK: LazyLock<Mutex<Link>> = LazyLock::new(|| Mutex::new(Link::default()));
 static STATUS_CHANGED: AtomicBool = AtomicBool::new(false);
+
+impl Link {
+    fn bike_requested(&self, id: u32, bike: larp_gpu::emoto::Bike, now: Instant) -> bool {
+        self.work.as_ref().is_some_and(|p| {
+            let r = p.request;
+            p.sent && now.saturating_duration_since(p.since) <= LIMIT && r.op == 53
+                && r.id == id && r.value == bike.model() && r.flags == bike as u32 && r.reserved == 0
+        })
+    }
+}
+
+/// Only the outstanding F10 request can start a new visual binding.
+/// Do not keep this lock across a draw, native call, or GPU resource upload.
+pub fn bike_requested(id: u32, bike: larp_gpu::emoto::Bike) -> bool {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).bike_requested(id, bike, Instant::now())
+}
 
 /// Wake an open panel on delivery or completion instead of waiting for the
 /// next 250 ms refresh. Only the menu thread touches the panel itself.
@@ -379,9 +431,64 @@ pub fn publish_life_site(x: f32, y: f32, z: f32, mode: u32, site: u32) {
 }
 
 pub(super) fn life_site() -> Option<LifeSite> {
-    LINK.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .life_site(Instant::now())
+    life_observation().map(|(_, site)| site)
+}
+
+// This channel can only suggest a compass direction. Never let a reading
+// across a wall stand in for the player's actual position or indoor signal.
+static ROOM: AtomicU32 = AtomicU32::new(0);
+const HINTS: [&str; 8] = [
+    "Possible room N   /   Look for an open door",
+    "Possible room NE   /   Look for an open door",
+    "Possible room E   /   Look for an open door",
+    "Possible room SE   /   Look for an open door",
+    "Possible room S   /   Look for an open door",
+    "Possible room SW   /   Look for an open door",
+    "Possible room W   /   Look for an open door",
+    "Possible room NW   /   Look for an open door",
+];
+
+fn room_signal(cell: &AtomicU32, value: u32) -> u32 {
+    if (1..=9).contains(&value) {
+        // A late report must never re-enable scouting after a tour ends.
+        let _ = cell.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
+            (old != 0).then_some(value)
+        });
+    }
+    cell.load(Ordering::Relaxed)
+}
+
+pub fn room_hint(value: u32) -> u32 {
+    room_signal(&ROOM, value)
+}
+
+pub(super) fn scout_room(active: bool) -> Option<&'static str> {
+    let old = ROOM.load(Ordering::Relaxed);
+    if active != (old != 0) {
+        ROOM.store(u32::from(active), Ordering::Relaxed);
+        return None;
+    }
+    HINTS.get(old.checked_sub(2)? as usize).copied()
+}
+
+#[test]
+fn room_advice_cannot_start_a_tour_or_accept_bad_directions() {
+    let cell = AtomicU32::new(0);
+    assert_eq!(room_signal(&cell, 6), 0);
+    cell.store(1, Ordering::Relaxed);
+    assert_eq!(room_signal(&cell, 2), 2);
+    assert_eq!(room_signal(&cell, 0), 2);
+    assert_eq!(room_signal(&cell, 10), 2);
+    assert_eq!(room_signal(&cell, 9), 9);
+    assert_eq!(room_signal(&cell, 1), 1);
+}
+
+// Repeated input polls can see the same location. A doorway crossing needs
+// distinct reports from the game, not multiple reads of one cached sample.
+pub(super) fn life_observation() -> Option<(Instant, LifeSite)> {
+    let link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    let site = link.life_site(Instant::now())?;
+    Some((link.life?.0, site))
 }
 
 pub(super) fn scene() -> Option<(u32, u32, u32)> {
@@ -777,6 +884,31 @@ mod tests {
     }
 
     #[test]
+    fn bike_cvt_waits_for_story_and_never_retries_an_unsupported_tune() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        let request = Request { op: 13, value: BIKE_CVT_TUNE, ..Request::default() };
+        assert!(link.submit(request, None, "Bike CVT", now).is_err());
+        assert_eq!(link.exchange(1, 0, 0, now).id, 0);
+        for (result, message) in [
+            (5, "Update ViceVisor.asi"),
+            (2, "Update ViceVisor.asi"),
+            (41, "motorcycle"),
+            (42, "unavailable"),
+            (6, "driver"),
+            (1, "Bike CVT armed"),
+        ] {
+            link.submit(request, None, "Bike CVT", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_ne!(sent.id, 0);
+            assert_eq!((sent.op, sent.value, sent.flags, sent.reserved), (13, 7, 0, 0));
+            assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
+            assert!(link.message.contains(message), "{}", link.message);
+            assert!(link.work.is_none() && link.captured.is_none());
+        }
+    }
+
+    #[test]
     fn inspection_is_bounded_acknowledged_and_never_a_garage_save() {
         let now = Instant::now();
         let mut link = Link::default();
@@ -912,6 +1044,39 @@ mod tests {
             assert!(link.work.is_none());
             assert_eq!(link.exchange(1, 0, 0, later).id, 0);
         }
+    }
+
+    #[test]
+    fn bike_binding_is_specific_to_one_outstanding_spawn_and_restore_requires_a_live_plugin() {
+        use larp_gpu::emoto::Bike;
+        let now = Instant::now();
+        let mut l = Link::default();
+        let spawn = Request {
+            op: 53, flags: Bike::Light as u32, value: Bike::Light.model(), ..Request::default()
+        };
+        let release = Request { op: 54, ..Request::default() };
+        l.exchange(1, 0, 0, now);
+        l.submit(spawn, None, "Light Bee X", now).unwrap();
+        assert!(!l.bike_requested(l.next, Bike::Light, now));
+        let id = l.exchange(1, 0, 0, now).id;
+        assert!(l.bike_requested(id, Bike::Light, now));
+        assert!(!l.bike_requested(id + 1, Bike::Light, now));
+        assert!(!l.bike_requested(id, Bike::Ultra, now));
+        assert!(!l.bike_requested(id, Bike::Light, now + LIMIT + Duration::from_millis(1)));
+        l.exchange(1, id, 1, now);
+        assert!(l.message.contains("Light Bee X parked"));
+        assert!(!l.bike_requested(id, Bike::Light, now));
+        assert!(l.submit(spawn, None, "Light Bee X", now).is_err());
+        l.exchange(3, 0, 0, now);
+        l.submit(release, None, "Restore", now).unwrap();
+        let sent = l.exchange(3, 0, 0, now);
+        assert_eq!(sent.op, 54);
+        l.exchange(3, sent.id, 1, now);
+        assert!(l.message.contains("restored"));
+        let later = now + FRESH + Duration::from_millis(1);
+        assert!(l.submit(release, None, "Restore", later).is_err());
+        l.exchange(2, 0, 0, later);
+        assert!(l.submit(release, None, "Restore", later).is_err());
     }
 
     #[test]
