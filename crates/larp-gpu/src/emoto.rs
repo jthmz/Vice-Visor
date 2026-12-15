@@ -567,7 +567,7 @@ impl Session {
             self.fit.waiting = WAIT_FOR_GUIDES;
         }
     }
-    fn missed(&mut self, f: &Frame, now: Instant) {
+    fn missed(&mut self, f: &Frame, now: Instant, hint: &'static str) {
         // Completion order of separate allocator slots is not necessarily
         // their submission order. A late zero must not cancel a newer draw.
         if self.accepts(f, now)
@@ -576,6 +576,7 @@ impl Session {
             self.acknowledged = None;
             self.revision = f.sequence;
             self.fit.occluded = true;
+            self.fit.waiting = hint;
         }
     }
     fn skipped(&mut self, f: &Frame, hint: &'static str) {
@@ -607,15 +608,23 @@ pub(crate) fn frame() -> Option<Frame> {
     let f = guard.as_ref()?.frame.as_ref()?;
     (f.taken.elapsed() <= FRESH).then(|| f.clone())
 }
-pub(crate) fn rendered(f: &Frame) {
-    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        live.acknowledge(f, Instant::now());
+// Only a contended post-present poll defers a result. Both paths recheck
+// generation, revision and the original pose age after GPU readback.
+fn complete(f: &Frame, visible: Result<(), &'static str>, opportunistic: bool) -> bool {
+    let mut guard = if opportunistic {
+        let Ok(guard) = LIVE.try_lock() else { return false; };
+        guard
+    } else {
+        LIVE.lock().unwrap_or_else(|e| e.into_inner())
+    };
+    if let Some(live) = guard.as_mut().filter(|s| s.frame.is_some()) {
+        let now = Instant::now();
+        match visible {
+            Ok(()) => live.acknowledge(f, now),
+            Err(hint) => live.missed(f, now, hint),
+        }
     }
-}
-pub(crate) fn missed(f: &Frame) {
-    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        live.missed(f, Instant::now());
-    }
+    true
 }
 fn skipped(f: &Frame, hint: &'static str) {
     if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -701,7 +710,8 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         if !accepting {
             session.report_interruption(0, "renderer unavailable");
         } else if session.fit.occluded {
-            session.report_interruption(1, "zero visible samples");
+            let hint = session.fit.waiting;
+            session.report_interruption(1, hint);
         } else if session.acknowledged.is_some() {
             session.report_interruption(2, "confirmation expired");
         } else {

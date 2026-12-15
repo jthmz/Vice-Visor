@@ -16216,7 +16216,9 @@ impl Host {
         let bike = crate::dlssfg::take_bike(size);
         let enhanced = crate::dlss::nr::present(self, shown, size, format);
         let scene = enhanced.as_deref().unwrap_or(shown);
-        let enhanced = crate::emoto::draw::present(self, scene, size, format, bike).or(enhanced);
+        let bike_scene = crate::emoto::draw::present(self, scene, size, format, bike);
+        let bike_submitted = bike_scene.is_some();
+        let enhanced = bike_scene.or(enhanced);
         let shown = enhanced.as_deref().unwrap_or(shown);
         let texture = &shown.texture;
         // Frame generation shows the frame itself, behind the frames it
@@ -16228,6 +16230,7 @@ impl Host {
         let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
         if dlssfg_presented {
+            if bike_submitted { crate::emoto::draw::after_present(); }
             p.meter.frame(p.hwnd);
             return Some(false);
         }
@@ -16391,6 +16394,7 @@ impl Host {
                     present_ahead(flown, air, called.elapsed());
                 }
             }
+            if bike_submitted { crate::emoto::draw::after_present(); }
             p.meter.frame(p.hwnd);
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));

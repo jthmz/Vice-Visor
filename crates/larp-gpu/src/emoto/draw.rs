@@ -870,7 +870,7 @@ impl Renderer {
         Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None })
     }
 
-    fn reap(&mut self) -> Result<bool> {
+    fn reap(&mut self, opportunistic: bool) -> Result<bool> {
         // SAFETY: only called while our mutex guards the list pool.
         let done = unsafe { self.fence.GetCompletedValue() };
         if done == u64::MAX { return Err(windows::core::Error::empty()); }
@@ -879,10 +879,15 @@ impl Renderer {
             let flight = &self.flights[index];
             if let Some(held) = &flight.hold {
                 let pose = &held.inputs.frame;
-                if super::current(pose) {
-                    match flight.visible_samples() {
-                        Some(n) if n > 0 => super::rendered(pose),
-                        _ => super::missed(pose),
+                if opportunistic || super::current(pose) {
+                    let visible = match flight.visible_samples() {
+                        Some(0) => Err("zero visible samples"),
+                        Some(_) => Ok(()),
+                        None => Err("visibility readback failed"),
+                    };
+                    if !super::complete(pose, visible, opportunistic) {
+                        // Script tick in progress. Leave the slot for the normal reap.
+                        return Ok(false);
                     }
                 }
             }
@@ -950,7 +955,7 @@ impl Renderer {
         }
         let Some((mesh, staging)) = self.mesh.as_mut() else { return Ok(None) };
         if !mesh.ranges.iter().zip(&parts).any(|(part, c)| in_frustum(part.bounds, c)) {
-            super::missed(&inputs.frame);
+            super::complete(&inputs.frame, Err("outside camera frustum"), false);
             return Ok(None);
         }
         let draw = Held {
@@ -982,6 +987,21 @@ pub(crate) fn accepting() -> bool {
     super::active() && !unavailable()
 }
 
+fn quarantine(error: windows::core::Error) {
+    DISABLED.store(true, Ordering::Release);
+    tracing::warn!(%error, "E-Moto renderer unavailable for this session. Keeping the original bike.");
+}
+
+// Present may retire our query before the next script tick. Never wait for
+// either mutex or the GPU here. Normal presentation still handles retirement.
+pub(crate) fn after_present() {
+    let Ok(mut guard) = STATE.try_lock() else { return; };
+    if unavailable() || !super::active() { return; }
+    if let Some(renderer) = guard.as_mut() && let Err(error) = renderer.reap(true) {
+        quarantine(error);
+    }
+}
+
 pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
     format: DXGI_FORMAT, inputs: Option<BikeInputs>) -> Option<Arc<HostTexture>> {
     if DISABLED.load(Ordering::Acquire) || (inputs.is_none() && !RESIDENT.load(Ordering::Acquire)) {
@@ -990,6 +1010,7 @@ pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
     let attempted = inputs.as_ref().map(|b| b.frame.clone()).or_else(super::frame);
     let mut hint = super::WAIT_FOR_GUIDES;
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if unavailable() { return None; }
     let result = (|| -> Result<Option<Arc<HostTexture>>> {
         if guard.is_none() {
             if inputs.is_none() { return Ok(None); }
@@ -997,7 +1018,7 @@ pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
             RESIDENT.store(true, Ordering::Release);
         }
         let Some(renderer) = guard.as_mut() else { return Ok(None) };
-        let idle = renderer.reap()?;
+        let idle = renderer.reap(false)?;
         if let Some(inputs) = inputs {
             return renderer.draw(host, scene, size, format, inputs, &mut hint);
         }
@@ -1014,8 +1035,7 @@ pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
     match result {
         Ok(color) => color,
         Err(error) => {
-            DISABLED.store(true, Ordering::Release);
-            tracing::warn!(%error, "E-Moto renderer unavailable for this session. Keeping the original bike.");
+            quarantine(error);
             None
         }
     }

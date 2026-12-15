@@ -523,6 +523,15 @@ fn ride_pair_exercises_park_mount_lean_turn_reverse_and_restore() {
 }
 
 #[test]
+fn post_present_poll_defers_while_the_script_owns_the_session() {
+    let mut s = session(Bike::Light, Mode::Aligned);
+    let f = s.update(parked(), true, Instant::now()).unwrap();
+    let _script = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(!complete(&f, Ok(()), true));
+    assert!(!complete(&f, Err("zero visible samples"), true));
+}
+
+#[test]
 fn skipped_frames_revoke_visibility_without_starving_newer_work() {
     let now = Instant::now();
     let mut s = session(Bike::Ultra, Mode::Aligned);
@@ -538,15 +547,18 @@ fn skipped_frames_revoke_visibility_without_starving_newer_work() {
     s.acknowledge(&first, now);
     assert!(!s.status(now).drawing && !s.status(now).occluded);
     s.acknowledge(&next, now);
-    s.missed(&first, now);
+    s.missed(&first, now, "zero visible samples");
     s.skipped(&first, "stale");
     assert!(s.status(now).drawing);
-    s.missed(&next, now);
+    s.missed(&next, now, "outside camera frustum");
+    s.skipped(&next, "busy");
     s.acknowledge(&next, now);
     assert!(!s.status(now).drawing && s.status(now).occluded);
+    assert_eq!(s.status(now).waiting, "outside camera frustum");
     let newer = s.update(parked(), true, now).unwrap();
     s.acknowledge(&newer, now);
     assert!(s.status(now).drawing && !s.status(now).occluded);
+    assert_eq!(s.status(now).waiting, WAIT_FOR_GUIDES);
 }
 
 #[test]
