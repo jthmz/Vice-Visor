@@ -152,8 +152,11 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
     // Right and left grips are 126 mm long. Move their centres forward
     // from the wrist toward the palm. The grip, cap and controls stay
     // together through steering. The shader still handles fork travel.
+    // The Light's bar ends sat under the palms in the front view. Shift
+    // the outer controls to the same grip span as the larger rig while
+    // keeping the original 126 mm grip length and crown location.
     let (inner, outer, reach) = match bike {
-        Bike::Light => (0.122, 0.255, [0., -0.014, 0.042]),
+        Bike::Light => (0.122, 0.255, [0.035, -0.014, 0.042]),
         Bike::Ultra => (0.146, 0.262, [0., 0.006, 0.012]),
     };
     for v in &mut asset.parts[1].vertices {
@@ -450,7 +453,7 @@ mod tests {
                     mounts.rear.pivot = [0., 0.3113, -0.6275];
                     mounts.steering.pivot = [0., 0.8715695, 0.3124035];
                     ([0.322,0.188,-0.084], 0.39, [0.076,0.830031,-0.0925],
-                     [0.164,0.3525,-0.1625], 0.082, [0.322,0.174,-0.042],
+                     [0.164,0.3525,-0.1625], 0.082, [0.357,0.174,-0.042],
                      0.071896, [0.184,0.3365,-0.1245])
                 }
                 Bike::Ultra => {
@@ -477,7 +480,8 @@ mod tests {
             let frame = &asset.parts[0].vertices;
             let bars = &asset.parts[1].vertices;
             near(bars[0].position, reach);
-            near(bars[1].position, [cap,reach[1],reach[2]]);
+            // The grip and end cap translate together, keeping the original span.
+            near(bars[1].position, [cap + (reach[0] - grip[0]),reach[1],reach[2]]);
             near(bars[2].position, clamp);
             near(bars[3].position, [-reach[0],reach[1],reach[2]]);
             near(frame[0].position, seat);
@@ -493,9 +497,9 @@ mod tests {
     #[test]
     fn inboard_bend_preserves_normals_and_skips_other_rigs() {
         let mut v = point([0.164,0.176,-0.056], [17,17,17,255]);
-        super::bend(&mut v, 0.122, 0.255, [0.,-0.014,0.042]);
+        super::bend(&mut v, 0.122, 0.255, [0.035,-0.014,0.042]);
         assert!((super::dot(v.normal, v.normal) - 1.).abs() < 1e-6);
-        assert!(super::dot(v.normal, [0.133,-0.014,0.042]).abs() < 1e-6);
+        assert!(super::dot(v.normal, [0.168,-0.014,0.042]).abs() < 1e-6);
         for mode in [Mode::Manual, Mode::Parked, Mode::Aligned] {
             let mut other = pack::tests::fixture(Bike::Light, mode);
             let grip = [0.322,0.188,-0.084];

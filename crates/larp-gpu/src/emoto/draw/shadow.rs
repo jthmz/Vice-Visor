@@ -109,7 +109,17 @@ pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: 
         let [a,b] = axes(&g, wheel[0], wheel[1]);
         let flat = a.hypot(b);
         if !(0.99..=1.01).contains(&(flat*flat + wheel[2]*wheel[2])) { return None; }
-        lighting[3+i] = [x,y,a/flat,b/flat];
+        // road() anchors the cast at the world-down point of each rim.
+        // For ambient contact only, project (0,grade,-1)
+        // into this wheel's plane. Resolve it along the old down vector
+        // and rolling direction (-b,a,0)/flat, scaling both by flat.
+        let roll = g.grade * a;
+        let down = flat*flat + g.grade*b*wheel[2];
+        let len = down.hypot(roll);
+        let turn = roll / len;
+        let bank = wheel[2] * (down / len - 1.);
+        let r = radii[i] / flat;
+        lighting[3+i] = [x + r*(a*bank - b*turn), y + r*(b*bank + a*turn), a/flat, b/flat];
     }
     let mut caster = *parts;
     for (words, m) in caster.iter_mut().zip(transforms) {
@@ -235,8 +245,33 @@ mod tests {
             };
             for i in [2,3] {
                 let [x,y] = footprint(i,-radius);
+                // The cast stays anchored at world down. Only contact
+                // lighting moves to the tire tangent on the measured grade.
                 let [fx,fy,_,_] = cast.lighting[i+1];
-                assert!((x-fx).abs() < 0.0001 && (y-fy).abs() < 0.0001);
+                let grade = cast.receiver[6][1];
+                let shift = radius * grade / grade.hypot(1.);
+                assert!((x-fx).abs() < 0.0001 && (y+shift-fy).abs() < 0.0001);
+            }
+            // At +5.66749% the Light's front tire needs about 17.6 mm of
+            // uphill shift. Reverse the hill, then turn only the front
+            // axle. The patch must stay on that wheel's rolling line.
+            for grade in [0., 0.0566749, -0.0566749] {
+                let mut angled = transforms;
+                angled[2][14] = radius + grade*half;
+                angled[3][14] = radius - grade*half;
+                angled[2][0] = 0.8;
+                angled[2][1] = 0.6;
+                angled[2][8] = -0.6;
+                angled[2][9] = 0.8;
+                let result = project(&parts,&angled,[radius;2],&view,lights).unwrap();
+                let g = result.receiver[6][1];
+                let shift = |slope: f32| radius * slope / slope.hypot(1.);
+                let [x,y,..] = result.lighting[3];
+                let [_,rear,..] = result.lighting[4];
+                let along = angled[2][13] - frame[13];
+                assert!((x + 0.6*shift(0.8*g)).abs() < 1e-5);
+                assert!((y - along - 0.8*shift(0.8*g)).abs() < 1e-5);
+                assert!((rear + along - shift(g)).abs() < 1e-5);
             }
             // A point 80 cm up must move 60 cm west with this sun.
             assert!((footprint(0,0.8)[0]+0.6).abs() < 1e-5);
