@@ -232,7 +232,8 @@ private:
     // V4 uses the same packet as V3. Measure near each axle in this
     // chassis pose. Compression at the back and extension at the front
     // can move in opposite directions when the throttle opens.
-    static bool axle_plane(const Sample& s, float& height_out, float& slope_out, bool parked_probe = false) {
+    static bool axle_plane(const Sample& s, float& height_out, float& slope_out,
+                           bool parked_probe = false, bool trace = false) {
         constexpr float span = .63f; // half the measured 1255 / 1270 mm wheelbases
         const Vector3 up{s.up[0], s.up[1], s.up[2]};
         auto query = [&](float offset, float& local, Vector3& n) {
@@ -243,6 +244,14 @@ private:
             const auto hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
                 at, reinterpret_cast<Any>(h), reinterpret_cast<Any>(normal));
             n = {normal[0], normal[1], normal[2]};
+            if (trace) {
+                char line[144]{};
+                std::snprintf(line, sizeof(line),
+                    "Vice Visor / E-Moto / parked %s hit %d drop %.3f normal %.3f",
+                    offset > 0 ? "front" : offset < 0 ? "rear" : "center",
+                    int(hit & 0xff), (hit & 0xff) ? at.z - h[0] : 0.f, n.z);
+                logLine(line);
+            }
             if (!(hit & 0xff) || !std::isfinite(h[0]) || !detail::finite(n) ||
                 std::abs(detail::dot(n,n) - 1.f) > .01f || n.z < .965f) return false;
             const float projection = detail::dot(n, up);
@@ -253,7 +262,7 @@ private:
             if (parked_probe) {
                 // The donor itself can be dry above a flooded ditch. Probe
                 // the supporting surface at both axles and the midpoint.
-                if (!(local >= -1.10f && local <= -.23f) || n.z < .99f) return false;
+                if (!(local >= -1.50f && local <= -.23f) || n.z < .98f) return false;
                 const Vector3 floor{at.x, at.y, h[0] + .1f};
                 if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(floor) & 0xff) ||
                     INTERIOR::GET_INTERIOR_AT_COORDS(floor) != 0 ||
@@ -266,7 +275,8 @@ private:
         };
         float front = 0, rear = 0;
         Vector3 nf{}, nr{};
-        if (!query(span, front, nf) || !query(-span, rear, nr) ||
+        const bool have_front = query(span, front, nf);
+        if ((!have_front && !trace) || !query(-span, rear, nr) || !have_front ||
             detail::dot(nf,nr) < .97f) return false;
         const float slope = (front - rear) / (2.f * span);
         const float center = .5f * (front + rear);
@@ -274,9 +284,12 @@ private:
         if (parked_probe) {
             float mid{};
             Vector3 nm{};
-            if (center < -1.05f || std::abs(slope) > .07f || !query(0, mid, nm) ||
-                std::abs(mid - center) > .025f || detail::dot(nm,nf) < .99f ||
-                detail::dot(nm,nr) < .99f) return false;
+            if (center < -1.36f || !query(0, mid, nm) ||
+                std::abs(mid - center) > .035f || detail::dot(nm,nf) < .98f ||
+                detail::dot(nm,nr) < .98f) return false;
+            // Beyond one metre, accept only a nearly flat, continuous patch.
+            if (center < -1.05f && (std::abs(slope) > .05f ||
+                std::abs(mid - center) > .02f || nm.z < .99f)) return false;
         } else if (center < -.62f) return false;
         // A curb can give two flat normals at different heights. Reject
         // steps that disagree with both local surface tangents.
@@ -308,7 +321,7 @@ private:
             float height{}, slope{};
             if (!nativeExists(0xEC63BA54940423B9ull) || !nativeExists(0xA3B96F8F322C9361ull) ||
                 !nativeExists(0xDE705969AFAB2E5Aull) || !nativeExists(0x5D9D3FC0230C96F5ull) ||
-                !axle_plane(s, height, slope, true)) {
+                !axle_plane(s, height, slope, true, !(parked_reports_ & (16u | 32u)) && !support_.matches)) {
                 support_ = {};
                 parked_report(16, "support rejected", s, road);
                 return;
@@ -324,10 +337,11 @@ private:
         }
         // At zero velocity the air flag can also describe a frozen spawn.
         // Require a third independent read and never infer this after a ride.
-        if (support_.matches < (air ? 3u : 2u)) return;
+        if (support_.matches < (air || support_.height < -1.05f ? 3u : 2u)) return;
         const float datum = bike_ == 2 ? -.44f : -.36f;
         const float excess = support_.height - datum;
-        const float shift = excess < -.55f ? -.55f : excess < 0.f ? excess : 0.f;
+        const float limit = support_.height < -1.05f ? -1.f : -.55f;
+        const float shift = excess < limit ? limit : excess < 0.f ? excess : 0.f;
         for (int i = 0; i < 3; ++i) s.bike[i] += s.up[i] * shift;
         road.grounded = 1.f;
         if (fresh) {

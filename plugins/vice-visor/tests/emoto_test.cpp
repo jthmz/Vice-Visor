@@ -923,6 +923,20 @@ void parked_spawn_support() {
     CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
     CHECK(frozen.apply(stock, player) == 1);
 
+    // A near-level verge below the road requires three confirmations.
+    emoto::Session verge;
+    start(verge, 2);
+    world.ground = 3.75f;
+    read(verge);
+    read(verge);
+    CHECK(!lab.road.grounded);
+    read(verge);
+    CHECK(lab.road.grounded && close_to(lab.sample.pose.bike[2], 4.19f));
+    world.ground = 3.3f;
+    for (int n = 0; n < 4; ++n) read(verge);
+    CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+    CHECK(verge.apply(stock, player) == 1);
+
     for (int fault = 0; fault < 13; ++fault) {
         emoto::Session session;
         start(session, 2);
