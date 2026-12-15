@@ -171,14 +171,36 @@ The previous game pair is under `%LOCALAPPDATA%\ViceVisor\previous`. One success
 These steps are for the maintainer. Players never need a private key. Sign from the original Windows signing profile. Its non-exportable private key stays in the Windows key container. Losing the profile or signing key requires a new trust pin and a manual launcher update for players. Keep the signing system protected.
 
 1. For a new dashboard, increase `AssemblyVersion` in [ViceVisor.cs](../launcher/desktop/ViceVisor.cs). Use four numeric components ending in zero. For example, `1.1.0.0` ships as launcher **1.1.0**. Each changed dashboard needs a higher version. Commit this change first.
-2. Build and test the runner, story plugin and any dashboard from the same clean commit. Run `.\scripts\Test-ViceVisorUpdates.ps1`, `.\scripts\Test-ViceVisorInstall.ps1` and `.\scripts\check-ram-assist.ps1`. Review the binaries and preserve the matching source and license information. The packager records the commit and checks file formats. It cannot prove which source produced a binary.
-3. In the repository root, choose a new **game release** version and a new output directory. To ship the dashboard too, build it, run the offline packaging checks and include `-LauncherPath`. That option writes an independent signed descriptor and verifies the embedded public key and assembly version.
+2. From a clean commit, run `.\scripts\Test-ViceVisorUpdates.ps1`, `.\scripts\Test-ViceVisorInstall.ps1`, `.\scripts\check-ram-assist.ps1` and `.\scripts\tests\vice-visor-build-id.ps1`. Stop on failure. Build the runner and story plugin together from the repository root. Use a fresh ID for every attempt, even when rebuilding the same commit.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$commit = git rev-parse --verify HEAD
+if ($LASTEXITCODE -or $commit -cnotmatch '\A[0-9a-f]{40}\z') { throw 'Expected a Git commit.' }
+$changes = git status --porcelain
+if ($LASTEXITCODE -or $changes) { throw 'Expected a clean checkout.' }
+$buildId = $commit.Substring(0,12) + '-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture)
+Write-Output "Building $buildId"
+$prior = $env:VODKA_BUILD_ID
+try {
+    $env:VODKA_BUILD_ID = $buildId
+    cargo build --locked --release -p larp --bin vodka --target-dir .\target
+    if ($LASTEXITCODE) { throw 'Runner build failed.' }
+} finally {
+    if ($null -eq $prior) { Remove-Item Env:VODKA_BUILD_ID -ErrorAction SilentlyContinue }
+    else { $env:VODKA_BUILD_ID = $prior }
+}
+.\scripts\build-vice-visor-plugin.ps1 -BuildId $buildId
+.\scripts\Assert-ViceVisorBuildId.ps1 -Path .\target\release\vodka.exe,.\target\vice-visor\ViceVisor.asi -ExpectedBuildId $buildId -Commit $commit
+```
+
+3. Review and test the binaries. In the same PowerShell session, choose a new **game release** version and a new output directory. Use `-ExpectedBuildId` to check both staged binaries against this build and the current commit before signing. If a build was interrupted, repeat step 2. The marker catches stale files but cannot authenticate their source. Existing external workflows can omit this check. To ship the dashboard too, build it, run the offline packaging checks and include `-LauncherPath`. That option writes an independent signed descriptor and verifies the embedded public key and assembly version.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 .\scripts\Install-ViceVisorShortcut.ps1 -BuildOnly
 .\scripts\Test-ViceVisorLauncherPackage.ps1
-.\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -LauncherPath .\target\vice-visor\desktop\ViceVisor-Launch.exe -OutputDirectory ..\vice-visor-v1.2.3
+.\scripts\New-ViceVisorRelease.ps1 -Version 1.2.3 -ExpectedBuildId $buildId -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -LauncherPath .\target\vice-visor\desktop\ViceVisor-Launch.exe -OutputDirectory ..\vice-visor-v1.2.3
 ```
 
 4. Create a [GitHub release](https://github.com/jthmz/Vice-Visor/releases/new) at the exact commit and tag printed by the packager, here **vice-visor-v1.2.3**. Attach **vice-visor.json**, **vodka.exe** and **ViceVisor.asi** from the same package. With `-LauncherPath`, also attach **launcher.json** and **ViceVisor-Launch.exe**. Keep these two assets together. Older game updaters ignore them. Keep ViceHook, third-party mods, private keys, user data and game files out of the release.

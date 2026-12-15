@@ -12,6 +12,9 @@ while the public key exists.
 Build both binaries from the clean commit being released. The output directory
 must be new. The script copies both binaries unchanged, signs their metadata
 and prints the intended tag. Tagging and publishing are separate operations.
+.PARAMETER ExpectedBuildId
+Check the staged runner and plugin for the same explicit build ID and verify
+its commit prefix against HEAD before signing. See docs/desktop-updates.md.
 .PARAMETER LauncherPath
 Also package ViceVisor-Launch.exe and a separately signed launcher.json for
 the same release tag. The desktop version comes from AssemblyVersion.
@@ -52,7 +55,10 @@ param(
     [ValidateNotNullOrEmpty()][string]$LauncherPath,
 
     [Parameter(ParameterSetName='Package')]
-    [ValidateNotNullOrEmpty()][string]$StudioEditorPath
+    [ValidateNotNullOrEmpty()][string]$StudioEditorPath,
+
+    [Parameter(ParameterSetName='Package')]
+    [ValidateNotNullOrEmpty()][string]$ExpectedBuildId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,6 +104,10 @@ function Get-ViceVisorCommit {
     }
     & git -C $root ls-files --error-unmatch -- launcher/ReleaseKey.xml scripts/New-ViceVisorRelease.ps1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Commit the public key and packaging script first.' }
+    if ($ExpectedBuildId) {
+        & git -C $root ls-files --error-unmatch -- scripts/Assert-ViceVisorBuildId.ps1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Commit the build ID checker first.' }
+    }
     if ($LauncherPath) {
         & git -C $root ls-files --error-unmatch -- launcher/desktop/ViceVisor.cs scripts/Get-ViceVisorLauncherMetadata.ps1 | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Commit the launcher and its metadata reader first.' }
@@ -259,6 +269,9 @@ try {
         $manifest = Join-Path $stage 'vice-visor.json'
         $runnerHash = Copy-ViceVisorBinary $RunnerPath $runner $false
         $pluginHash = Copy-ViceVisorBinary $PluginPath $plugin $true
+        if ($ExpectedBuildId) {
+            & "$PSScriptRoot\Assert-ViceVisorBuildId.ps1" -Path $runner,$plugin -ExpectedBuildId $ExpectedBuildId -Commit $commit
+        }
         $metadata = [ordered]@{
             schema = 1
             version = $Version

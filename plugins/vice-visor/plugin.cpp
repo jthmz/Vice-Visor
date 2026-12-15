@@ -156,6 +156,12 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
     return controls.apply(r.op, r.value, p);
 }
 
+#ifdef VV_BUILD_ID
+// Keep the same release marker in both binaries and in their startup logs.
+#define VV_STRING_LITERAL(x) #x
+#define VV_STRINGIFY(x) VV_STRING_LITERAL(x)
+#endif
+
 void story() {
     const bool supported = getHookVersion() == 0x000900 && getGameVersion() == 1794606036;
     visor::Controls controls;
@@ -164,6 +170,9 @@ void story() {
     ULONGLONG next_sample = 0, next_scene = 0;
     uint32_t done = 0;
     int result = 0;
+#ifdef VV_BUILD_ID
+    logLine("VODKA-BUILD-ID:" VV_STRINGIFY(VV_BUILD_ID) ";");
+#endif
     logLine(supported ? "Vice Visor / story controls connected" : "Vice Visor / unsupported runtime");
     for (;;) {
         if (!supported) {

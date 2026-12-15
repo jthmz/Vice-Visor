@@ -11,6 +11,9 @@ Build offline. Supply a local directory containing main.h, types.h,
 nativecaller.h, natives.h and ViceHook.lib. The SDK's inc/lib layout also works.
 .PARAMETER OutputDir
 Absolute directory for ViceVisor.asi. Defaults to target\vice-visor.
+.PARAMETER BuildId
+For a release, pass the same <commit12>-<yyyyMMddHHmmss> used as
+VODKA_BUILD_ID when building the runner.
 .EXAMPLE
 .\scripts\build-vice-visor-plugin.ps1
 .EXAMPLE
@@ -19,7 +22,8 @@ Absolute directory for ViceVisor.asi. Defaults to target\vice-visor.
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()][string]$SdkDir,
-    [ValidateNotNullOrEmpty()][string]$OutputDir
+    [ValidateNotNullOrEmpty()][string]$OutputDir,
+    [ValidateScript({ $_ -cmatch '\A[0-9a-f]{12}-[0-9]{14}\z' })][string]$BuildId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -123,7 +127,8 @@ $compiler.EnvironmentVariables['VV_SETUP'] = $setup
 $compiler.EnvironmentVariables['VV_INCLUDE'] = $include
 $compiler.EnvironmentVariables['VV_SOURCE'] = $source
 $compiler.EnvironmentVariables['VV_LIBRARY'] = $library
-$compiler.Arguments = '/d /v:off /c call "%VV_SETUP%" >nul && cl.exe /nologo /O2 /MT /EHsc /std:c++17 /LD /utf-8 /I"%VV_INCLUDE%" "%VV_SOURCE%" "%VV_LIBRARY%" /Fe:ViceVisor.asi /link /MACHINE:X64'
+$define = if ($BuildId) { "/DVV_BUILD_ID=$BuildId" } else { '' }
+$compiler.Arguments = '/d /v:off /c call "%VV_SETUP%" >nul && cl.exe /nologo /O2 /MT /EHsc /std:c++17 /LD /utf-8 {0} /I"%VV_INCLUDE%" "%VV_SOURCE%" "%VV_LIBRARY%" /Fe:ViceVisor.asi /link /MACHINE:X64' -f $define
 $process = [Diagnostics.Process]::Start($compiler)
 try {
     $process.WaitForExit()
