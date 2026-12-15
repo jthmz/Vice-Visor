@@ -102,7 +102,7 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
         {0,0}, {6,0}, {-6,0}, {0,6}, {0,-6}, {4.75f,4.75f}, {-4.75f,-4.75f},
         {4.75f,-4.75f}, {-4.75f,4.75f}, {3,0}, {-3,0}, {0,3}, {0,-3}
     };
-    const auto& delta = offsets[(attempt / 2) % 13];
+    const auto& delta = offsets[(attempt / 2) % (sizeof(offsets) / sizeof(offsets[0]))];
     nav = Vector3{target.x + delta[0], target.y + delta[1], origin_floor + 2.f};
     if (!valid(nav) || !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff))
         return "verge unloaded";
@@ -122,16 +122,20 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
     }
     return nullptr;
 }
+enum class Surface { Visited, Path, Shoulder };
 inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, float saved_floor,
-                                 Vector3 start, float origin_floor, int attempt, Vector3& spot) {
+                                 Vector3 start, float origin_floor, int attempt, Vector3& spot,
+                                 Surface& surface) {
     // A walkable roadside shoulder may have no pedestrian navmesh. A pin
     // records the floor where this exact player already stood. Revalidate
     // that surface instead of snapping to an unrelated path across the road.
     alignas(16) Vector3 nav = target;
+    surface = map ? Surface::Path : Surface::Visited;
     if (map) {
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
+            surface = Surface::Shoulder;
         }
         if (!valid(nav) || distance(target, nav) > 7.f) return "path outside target";
     }
@@ -195,6 +199,7 @@ struct Session {
         // Request streaming without relocating or freezing the character.
         // Require two consistent samples across a yield. Abort on any change.
         Vector3 last{};
+        Surface last_surface{};
         bool seen = false;
         const char* issue = nullptr;
         for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
@@ -205,12 +210,16 @@ struct Session {
             if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
                 return rejected(Changed, "waypoint changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
+            Surface surface{};
             issue = landing_issue(p, target, r.value == Waypoint, lift,
                                   r.value == Return ? previous_floor : pin_floor,
-                                  start, floor_z, i, spot);
+                                  start, floor_z, i, spot, surface);
             if (!issue) {
                 if (distance(start, spot) < 2.f) return AlreadyHere;
-                if (seen && distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f) {
+                // The pedestrian path can stream in and out. A path sample
+                // cannot replace the second footprint check on a shoulder.
+                if (seen && surface == last_surface && distance(last, spot) < .25f &&
+                    std::abs(last.z - spot.z) < .15f) {
                     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, spot, FALSE, FALSE, FALSE, 0.f);
                     scriptWait(0);
                     if (local_player() != p) return Unconfirmed;
@@ -221,9 +230,13 @@ struct Session {
                     previous_floor = floor_z;
                     owner = p;
                     returned = true;
+                    if (r.value == Waypoint)
+                        logLine(surface == Surface::Shoulder ? "Vice Visor / Teleport / arrived via roadside"
+                                                            : "Vice Visor / Teleport / arrived via path");
                     return Arrived;
                 }
                 seen = true;
+                last_surface = surface;
                 last = spot;
             } else {
                 seen = false;

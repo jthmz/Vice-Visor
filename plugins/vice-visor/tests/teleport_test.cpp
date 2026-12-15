@@ -90,7 +90,8 @@ int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
 }
 namespace PATHFIND {
 int IS_POINT_ON_ROAD(Vector3 at, Ped) {
-    return w.road || (w.edge && std::abs(at.x - 80.f) < 3.f);
+    // Only the east edge overlaps the lane. The center must look clear.
+    return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
 }
 int GET_SAFE_COORD_FOR_PED(Vector3 target, int, Any output, int) {
     target.z = 2.f;
@@ -225,8 +226,16 @@ int main() {
     w.road_height = 6.f;
     CHECK(run(Waypoint) == NoLanding && !w.writes);
     w.road_height = 2.f;
+    w.after_wait = +[]{ w.no_path = !w.no_path; };
+    CHECK(run(Waypoint) == NoLanding && !w.writes && !trip.returned);
+    w.after_wait = nullptr;
+    w.no_path = true;
     w.edge = true;
     CHECK(run(Waypoint) == Arrived && w.writes == 1 && w.position.x == 86);
+    CHECK(std::strstr(w.last, "arrived via roadside"));
     CHECK(run(Return) == Arrived && w.position.x == 20);
+    w.no_path = false;
+    CHECK(run(Waypoint) == Arrived && w.position.x == 80);
+    CHECK(std::strstr(w.last, "arrived via path"));
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
 }

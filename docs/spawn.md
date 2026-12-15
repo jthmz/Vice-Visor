@@ -95,14 +95,16 @@ The six scenes are also together under **World → Leonida scene**. To go back, 
 
 The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them independently with its own Windows plugin and landing checks.
 
-**Experimental Windows source build** · Requires a matching runner and Vice Visor plugin. Try it in offline free roam with a backed-up save. Stay out of missions. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting. This feature has not yet been verified in live play.
+**Experimental Windows source build** · Requires a matching runner and Vice Visor plugin. Try it in offline free roam with a backed-up save. Stay out of missions. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting.
 
 1. Stand still on foot outdoors on level ground. On the game map, set a waypoint on a nearby open street. Close the map.
 2. Open **F10 → World → Teleport → Map waypoint**. Press **Enter / A / Cross** to review, then press again to confirm. **Esc / B / Circle** cancels the review. Vehicles stay behind.
 3. Stay still while Vice Visor checks for a walkable spot within seven meters of the waypoint. A distant street may need more scenery than the game can load from your position. If the check fails, choose a closer street.
 4. Choose **Return** to go back. After another successful jump, Return points to the place you just left.
 
-**Mark this spot** replaces one temporary pin without moving you. **Go to my pin** takes you there even after you change the map waypoint. The pin and Return live in memory for this character. Changing characters, loading a save or closing the game can clear both.
+**Mark this spot** saves your position and the ground height under your feet. **Go to my pin** can bring you back to that spot even if the game has no pedestrian path there. You can change the map waypoint without losing the pin. Marking a new spot replaces the old pin. Changing characters, loading a save or closing the game can clear both the pin and Return.
+
+**Roadside stops** · When the game has no pedestrian path to a marker within 90 meters, Vice Visor looks for a dry, level patch off the road near your elevation. It checks the center and four edges of that patch and requires two matching readings before moving you. For a long trip, try shorter hops along an open street.
 
 The plugin checks the gameplay camera, visibility, movement, water, slope, collision, interiors and occupied space. Those checks cannot identify every mission or guarantee a clear landing. If arrival is unconfirmed, check your position before trying again.
 
