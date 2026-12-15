@@ -36,7 +36,7 @@ $out = Join-Path $root 'target\vice-visor\bike-checks'
 Push-Location -LiteralPath $root
 try {
     $env:VICE_VISOR_BIKE_CHECK_DIR = $privateDir
-    foreach ($suite in 'emoto', 'scenes', 'spawn', 'controls') {
+    foreach ($suite in 'emoto', 'scenes', 'spawn', 'controls', 'teleport') {
         $source = Join-Path $root "plugins\vice-visor\tests\$($suite)_test.cpp"
         $test = Join-Path $out "$suite.exe"
         $obj = Join-Path $out "$suite.obj"
@@ -50,7 +50,8 @@ try {
     $filters = @(
         'emoto::', 'settings::menu::spawn::garage::', 'settings::menu::spawn::catalog::',
         'settings::menu::spawn::shop::', 'settings::visor::', 'overlay::perf::sampler::drive::',
-        'settings::menu::spawn::tests::bike_cvt_', 'settings::menu::spawn::tests::offline_menu_to_plugin_and_back',
+        'settings::menu::spawn::tests::bike_cvt_', 'settings::menu::spawn::tests::live_power_stack_',
+        'settings::menu::spawn::tests::offline_menu_to_plugin_and_back', 'teleport', 'modules::gameinput::script::',
         'overlay::visor::tests::'
     )
     & cargo test --locked --lib -p larp-gpu -p larp-hle -- @filters --nocapture

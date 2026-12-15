@@ -164,7 +164,7 @@ fn instructions(row: usize, confirm: bool, mode: Result<Mode,&'static str>) -> &
         6 => "Choose a 19-inch or 21-inch front rim. Both fit either rear. Handling stays the same.",
         7 => "Choose a 16-inch or 17-inch rear rim. Both fit either front. Handling stays the same.",
         8 => "Check both tires from the side. Left lowers them if they float. Right lifts them if they sink. Range ±8 cm.",
-        9 => "{select} toggles a synthetic electric motor tone while riding. You will still hear the original engine.",
+        9 => "{select} cycles Off, Soft and Strong. Left from Off for race whine and a lower coast tone. Stock engine stays audible.",
         10 => "{select} switches between the original paint and Vice Visor’s 80s Signature colors.",
         11 => "Return to the starting fit, rims, paint and sound for this bike. Your saved garage stays unchanged.",
         _ => "Restore the original model and clear the temporary fit. The motorcycle stays in the world.",
@@ -184,6 +184,8 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
         };
         (label.into(),line,if manual && live.is_some_and(|v| v.stationary && !trial) { "adjust" } else { "fixed" })
     };
+    let mut motor = value("Motor sound", |s| s.motor_sound.label().into());
+    if manual && trial { motor.2 = "adjust"; }
     [
         if offer_ride(mode, live) {
             ("Ride this bike".into(), "Check fit".into(), "ride")
@@ -204,7 +206,7 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
         value("Front rim", |s| rim(s.front_in)),
         value("Rear rim", |s| rim(s.rear_in)),
         value("Ground", |s| format!("{:+} cm", s.ground_cm)),
-        value("Motor sound", |s| if s.motor_sound { "On" } else { "Off" }.into()),
+        motor,
         value("Livery", |s| if s.style == 1 { "Signature" } else { "Original" }.into()),
         ("Reset fit".into(), "Defaults".into(), "reset"),
         ("Restore original".into(), "Release bike".into(), "restore"),
@@ -239,7 +241,7 @@ pub(super) fn show(s: &State, bike: Bike) {
         (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Select here and confirm to keep this model when you mount. Closing the menu skips the trial.",
         (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
         (0, None) if other.is_some() => "Go up one row to Restore original, then return here to spawn the other bike.",
-        (1..=3 | 6..=11, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
+        (1..=3 | 6..=8 | 10..=11, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
             "Get off and choose Ride trial → End trial before changing the setup. Keep the parked bike in view.",
         _ => instructions(row, confirm, mode),
     };
@@ -254,7 +256,7 @@ mod tests {
     fn parked() -> Status {
         Status {
             forward_cm: 0, height_cm: -32, percent: 100, wheelbase_mm: 1255,
-            front_in: 19, rear_in: 16, ground_cm: 0, motor_sound: false, style: 0,
+            front_in: 19, rear_in: 16, ground_cm: 0, motor_sound: emoto::MotorMix::Off, style: 0,
             stock: false, trial: false, observed: true, drawing: true,
             occluded: false, waiting: "", stationary: true,
         }
@@ -300,30 +302,32 @@ mod tests {
     }
 
     #[test]
-    fn wheel_contact_sound_and_paint_use_separate_parked_controls() {
+    fn only_motor_sound_remains_adjustable_during_a_manual_ride() {
         let mode = Ok(Mode::Manual);
         let live = Status {
-            front_in: 21, rear_in: 17, ground_cm: -3, motor_sound: true, style: 1,
+            front_in: 21, rear_in: 17, ground_cm: -3, motor_sound: emoto::MotorMix::Strong, style: 1,
             ..parked()
         };
         let custom = rows(mode, Some(live), false);
-        let riding = rows(mode, Some(Status { trial: true, ..live }), false);
+        let riding = rows(mode, Some(Status { trial: true, stationary: false, ..live }), false);
         let fixed = rows(Ok(Mode::Aligned), Some(live), false);
         for (at, adjustment, value) in [
             (6, Adjustment::FrontRim, "21 in"),
             (7, Adjustment::RearRim, "17 in"),
             (8, Adjustment::Ground, "-3 cm"),
-            (9, Adjustment::MotorSound, "On"),
+            (9, Adjustment::MotorSound, "Strong"),
             (10, Adjustment::Livery, "Signature"),
         ] {
             assert_eq!(fit_control(at), Some(adjustment));
             assert_eq!(custom[at].1, value);
             assert_eq!(custom[at].2, "adjust");
-            assert_eq!(riding[at].2, "fixed");
+            assert_eq!(riding[at].2, if at == 9 { "adjust" } else { "fixed" });
             assert_eq!(fixed[at].1, "Fixed");
         }
         assert_eq!(rim(0), "Original");
         assert_eq!(rows(mode, Some(parked()), false)[9].1, "Off");
+        let soft = Status { motor_sound: emoto::MotorMix::Soft, ..live };
+        assert_eq!(rows(mode, Some(soft), false)[9].1, "Soft");
         assert_eq!(rows(mode, Some(parked()), false)[10].1, "Original");
         assert_eq!(riding[TRIAL].1, "End trial");
     }

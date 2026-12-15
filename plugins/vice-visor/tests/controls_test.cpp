@@ -36,7 +36,8 @@ struct Scene {
     int calls = 0, hour = -1, lights = -1;
     bool fixed = false, washed = false;
     float body = 0, engine = 0, tank = 0, speed = 0;
-    float throttle = 0, brake = 0, handbrake = 0, exit_control = 0;
+    float throttle = 0, brake = 0, handbrake = 0, exit_control = 0, steer = 0;
+    bool extended = false;
     bool dismount = false, ragdoll = false;
     Vector3 position{}, forward{0, 1, 0};
     uint32_t game_ms = 0;
@@ -87,6 +88,7 @@ float GET_CONTROL_NORMAL(int index, uint32_t key) {
     CHECK(index == 0 && scene.missing_native != 0xACD84A9C13C36472ull);
     if (key == 0x65D24C98u) return scene.handbrake;
     if (key == 0xFEFAB9B4u) return scene.exit_control;
+    if (key == 0xF1E2852Cu) return scene.steer;
     CHECK(key == 0x5B9FD4E2u || key == 0x6E1F639Bu);
     return key == 0x5B9FD4E2u ? scene.throttle : scene.brake;
 }
@@ -137,7 +139,8 @@ void SET_VEHICLE_FORWARD_SPEED(Vehicle v, float speed, bool flag) {
     } else {
         CHECK(scene.model == 0x10D323D555AC74DBull || scene.model == 0x502184DCCEADEC47ull ||
               scene.model == 0x736D06980A834213ull);
-        CHECK(scene.speed > 2.f && speed > scene.speed && speed <= 120.f * .44704f);
+        CHECK(scene.speed > 2.f && speed > scene.speed && speed <= (scene.extended ? 150.f : 120.f) * .44704f);
+        CHECK(std::abs(scene.steer) < .40f);
         CHECK(speed <= scene.speed + .45001f);
         CHECK(scene.handbrake <= .05f && scene.exit_control <= .05f && !scene.ragdoll && !scene.dismount);
     }
@@ -1055,19 +1058,20 @@ void cvt_gate() {
         CHECK(c.apply(13, 7, joe) == 42 && c.power_sample() == 5);
     }
     scene.missing_native = 0;
-    CHECK(c.apply(13, 7, joe) == 1 && c.power_sample() == 211);
-    CHECK(c.armed_count() == 0 && c.selected_tune(joe, coupe) == 1);
-    scene.last_rate(coupe, 1.f);
+    CHECK(c.apply(13, 7, joe) == 1 && c.power_sample() == (211u | (5u << 16)));
+    CHECK(c.armed_count() == 1 && c.selected_tune(joe, coupe) == 3);
+    scene.last_rate(coupe, 5.f);
     Vehicle car{};
     uint32_t style = UINT32_MAX;
-    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == 0);
+    CHECK(c.capture(joe, car, style) == 1 && car == coupe && style == (3u << 20));
     CHECK(!Controls::valid_style(8u << 20, carbon)); // never encode CVT as Nitrous
-    CHECK(c.apply(13, 0, joe) == 1 && !c.active() && c.power_sample() == 1);
+    CHECK(c.apply(13, 0, joe) == 1 && c.active() && c.power_sample() == 211);
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active() && c.power_sample() == 1);
     CHECK(scene.nudges.empty() && !scene.waits);
 }
 
 void cvt_safety() {
-    for (int event = 0; event < 26; ++event) {
+    for (int event = 0; event < 28; ++event) {
         Controls c;
         cvt_setup(c);
         scooter_frame(c, 1.f, 1.f);
@@ -1103,6 +1107,8 @@ void cvt_safety() {
         case 23: scene.game_ms -= ms; break; // simulation paused
         case 24: ms = 130; move = 2.6f; break;
         case 25: scene.now -= 100; break; // reversed wall clock
+        case 26: scene.steer = std::numeric_limits<float>::quiet_NaN(); break;
+        case 27: scene.steer = -1.01f; break;
         }
         scooter_frame(c, gas, move, ms);
         CHECK(c.power_sample() == 211 && scene.nudges.size() == 1);
@@ -1125,6 +1131,46 @@ void cvt_safety() {
         for (int i = 0; i < 10; ++i) scooter_frame(coast, 1.f, speed * .05f);
         CHECK(scene.nudges.empty() && coast.power_sample() == 211);
     }
+}
+
+void cvt_restore() {
+    static_assert(Controls::restore_cvt_tune == 0x100);
+    for (unsigned idx = 0; idx < Controls::sizes[5]; ++idx) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = visor::StreetTires::manchez;
+        scene.speed = 20.f;
+        CHECK(c.apply(12, 1, joe) == 1);
+        CHECK(c.apply(13, idx, joe) == 1);
+        const auto parts = scene.parts;
+        const auto sample = c.power_sample();
+        CHECK(c.apply(13, Controls::live_cvt, joe) == 1);
+        CHECK(c.apply(13, Controls::live_cvt, joe) == 1); // re-selecting keeps the original tune
+        CHECK(c.selected_tune(joe, coupe) == idx + 1);
+        CHECK(c.power_sample() == (211u | (idx == 0 ? 0u : sample << 16)));
+        scene.throttle = 1.f;
+        CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 1);
+        CHECK(c.power_sample() == sample && c.selected_tune(joe, coupe) == idx + 1);
+        CHECK(scene.parts == parts && scene.removed.empty() && scene.nudges.empty());
+        const auto writes = scene.rates.size();
+        CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 43);
+        CHECK(scene.rates.size() == writes && c.selected_tune(joe, coupe) == idx + 1);
+    }
+    Controls c;
+    cvt_setup(c);
+    CHECK(c.apply(13, 6, joe) == 1);
+    CHECK(c.apply(13, Controls::live_cvt, joe) == 1);
+    const auto writes = scene.rates.size();
+    scene.ride = van; // same model and low handle, different generation, before tick
+    CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 43);
+    scene.ride = coupe;
+    scene.model = visor::StreetTires::manchez;
+    CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 43);
+    CHECK(scene.rates.size() == writes);
+    c.tick(joe);
+    scene.model = visor::StreetTires::sanchez;
+    CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 43 && !c.active());
 }
 
 void cvt_lifetime() {
@@ -1155,6 +1201,7 @@ void cvt_lifetime() {
         scene.model = visor::StreetTires::manchez;
         scene.can_read_model = true;
         scene.dismount = false;
+        CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 43);
         for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, 1.f);
         CHECK(scene.nudges.size() == 1 && scene.rates.empty() && !c.active());
     }
@@ -1163,8 +1210,118 @@ void cvt_lifetime() {
         cvt_setup(c);
         CHECK(c.apply(13, idx, joe) == 1 && c.selected_tune(joe, coupe) == idx + 1);
         for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, 1.f);
-        CHECK(scene.nudges.empty() && c.power_sample() < 211);
+        CHECK(scene.nudges.size() == 2 && (c.power_sample() & 255u) == 212);
+        const auto stacked = (c.power_sample() >> 16) & 255u;
+        CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 1);
+        CHECK(c.power_sample() == (idx == 0 ? 1u : stacked));
     }
+}
+
+void cvt_cornering() {
+    for (const float side : {-1.f, 1.f}) {
+        Controls c;
+        cvt_setup(c);
+        CHECK(c.apply(13, 6, joe) == 1);
+        scooter_frame(c, 1.f, 1.f);
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.size() == 1);
+        scene.last_rate(coupe, 10.f);
+        for (const float lock : {side, -side, side * .5f}) {
+            scene.steer = lock;
+            scooter_frame(c, 1.f, 1.f);
+            scene.last_rate(coupe, 1.f);
+            CHECK(scene.nudges.size() == 1 && c.power_sample() == (211u | (10u << 16)));
+            scene.steer = 0.f;
+            scooter_frame(c, 1.f, 1.f);
+            scene.last_rate(coupe, 1.f);
+            CHECK(scene.nudges.size() == 1);
+        }
+        scooter_frame(c, 1.f, 1.f);
+        scene.last_rate(coupe, 1.f);
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.size() == 1 && std::abs(scene.rates.back().multiplier - 5.5f) < .001f);
+        // At 24% input after the lock recovery, the engine
+        // override and the first speed increment should both be halved.
+        scene.steer = side * .24f;
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(std::abs(scene.rates.back().multiplier - 5.5f) < .001f);
+        CHECK(scene.nudges.size() == 2 && std::abs(scene.nudges.back() - 20.03f) < .0001f);
+        // Even with zero mapped input a fast heading change hands the
+        // corner to the bike's own physics. The tune stays selected.
+        scene.steer = 0.f;
+        scene.forward = {side * .02f, .9998f, 0.f};
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.size() == 2 && c.selected_tune(joe, coupe) == 7);
+        scene.last_rate(coupe, 1.f);
+        scooter_frame(c, 1.f, 1.f);
+        CHECK(scene.nudges.size() == 3);
+        scene.last_rate(coupe, 10.f);
+    }
+}
+
+void cvt_extended() {
+    static_assert(Controls::reset_all_power == 0x101 && Controls::extended_cvt == 0x102);
+    for (const float mph : {120.f, 130.f, 149.f, 150.f, 160.f}) {
+        Controls c;
+        cvt_setup(c, visor::StreetTires::manchez, mph * .44704f);
+        const float move = scene.speed * .05f;
+        CHECK(c.apply(13, 1, joe) == 1);
+        for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, move);
+        CHECK(scene.nudges.empty());
+        CHECK(c.apply(13, Controls::extended_cvt, joe) == 1);
+        scene.extended = true;
+        const auto flags = (1u << 24) | (2u << 16);
+        CHECK(c.power_sample() == (211u | flags));
+        for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, move);
+        const auto count = scene.nudges.size();
+        CHECK(count == (mph < 150.f ? 2u : 0u));
+        CHECK(c.power_sample() == (flags | (count ? (212u | (45u << 8)) : 211u)));
+        CHECK(c.apply(13, Controls::live_cvt, joe) == 1);
+        scene.extended = false;
+        for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f, move);
+        CHECK(scene.nudges.size() == count && c.power_sample() == (211u | (2u << 16)));
+    }
+    Controls c;
+    cvt_setup(c);
+    CHECK(c.apply(13, 6, joe) == 1);
+    scene.driver = other;
+    for (const auto op : {Controls::extended_cvt, Controls::restore_cvt_tune, Controls::reset_all_power})
+        CHECK(c.apply(13, op, joe) == 6);
+    scene.driver = joe;
+    scene.dismount = true;
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 6);
+    c.tick(joe);
+    c.tick(joe);
+    scene.last_rate(coupe, 1.f);
+    CHECK(!c.active());
+    scene.dismount = false;
+    c.tick(joe);
+    CHECK(c.power_sample() == 10 && c.active()); // Parked tune, never a parked CVT.
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
+    CHECK(!c.armed_count() && c.power_sample() == 1);
+    scene.model = Controls::mobility_scooter;
+    CHECK(c.apply(13, Controls::extended_cvt, joe) == 41);
+    CHECK(c.apply(13, 2, joe) == 1);
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
+}
+
+void cvt_burst() {
+    Controls c;
+    cvt_setup(c);
+    CHECK(c.apply(13, 4, joe) == 1);
+    for (const float pedal : {1.f, 0.f, 1.f, 1.f}) scooter_frame(c, pedal, 1.f);
+    CHECK(scene.nudges.size() == 1);
+    CHECK(c.power_sample() == (212u | (100u << 8) | (204u << 16)));
+    scene.last_rate(coupe, 5.f);
+    CHECK(c.apply(13, Controls::restore_cvt_tune, joe) == 1 && c.power_sample() == 204);
+    CHECK(c.apply(13, Controls::extended_cvt, joe) == 1);
+    CHECK(c.power_sample() == (211u | (204u << 16) | (1u << 24)));
+    scene.extended = true;
+    for (int i = 0; i < 59; ++i) scooter_frame(c, 1.f, 1.f);
+    CHECK((c.power_sample() >> 16 & 255u) == 210); // 3 s from original tap, no new burst.
+    scene.last_rate(coupe, 1.f);
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 1);
+    CHECK(!c.active() && !c.armed_count() && c.power_sample() == 1);
 }
 
 void cvt_variator() {
@@ -1642,7 +1799,11 @@ int main() {
     scooter_interruptions();
     cvt_gate();
     cvt_safety();
+    cvt_restore();
     cvt_lifetime();
+    cvt_cornering();
+    cvt_extended();
+    cvt_burst();
     cvt_variator();
     cvt_trace();
     high_power();
@@ -1654,5 +1815,5 @@ int main() {
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 26 groups passed, including Bike CVT, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
+    std::puts("Vice Visor offline controls: 30 groups passed, including Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

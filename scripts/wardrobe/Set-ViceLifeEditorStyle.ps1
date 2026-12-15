@@ -119,6 +119,16 @@ function Set-ViceLifeEditorStyle {
     Set-EditorFragment '"WEAR", "Enter", wear_row >= 0' '"WEAR", su_pad(v) ? "" : "Enter", wear_row >= 0'
     Set-EditorFragment '"REDO", "Ctrl+Y", v.can_redo' '"REDO", su_pad(v) ? "" : "Ctrl+Y", v.can_redo'
     Set-EditorFragment '"UNDO", "Ctrl+Z", v.can_undo' '"UNDO", su_pad(v) ? "" : "Ctrl+Z", v.can_undo'
+    # Keep the angle shortcut beside the camera views without moving their hit boxes.
+    Set-EditorFragment '        vx -= tot;' @'
+        if (v.vv_angle && !v.load && !vv_naming) {
+            const char* angle = su_pad(v) ? "L3    NEXT ANGLE" : "CTRL+R    NEXT ANGLE";
+            const float aw = su_width(SF_SUBTAB, angle) + 24 * s;
+            d.round(vx - aw, vy - 46 * s, aw, vh, 6 * s, su_a(SU_INK, 0.8f));
+            d.text(SF_SUBTAB, angle, vx - aw, vy - 46 * s, aw, vh, SU_TEAL, 1);
+        }
+        vx -= tot;
+'@
     $panelText = $stage.Text
 
     # The panel's active input follows exactly the condition from cc_build.

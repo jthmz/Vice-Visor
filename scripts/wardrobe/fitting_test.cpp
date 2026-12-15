@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 constexpr int P_WD = -7, P_OUTFITS = -21, A_FREEZE_POSE = 907, A_SURPRISE_WD = 42;
@@ -13,6 +14,11 @@ constexpr uint32_t PERSCHAR_LUCIA = 1, PERSCHAR_JASON = 2;
 struct CcView { std::string label; bool on = false; };
 struct CcRow { int act = A_SURPRISE_WD, arg = 3; };
 struct { bool open=true, cmp=false; int page=P_WD-3; } g_cc;
+struct { bool held=true; float head=180.f; } g_ccam;
+void cc_cam_turn(float delta, float pitch) {
+    assert(pitch==0.f);
+    g_ccam.head = std::remainder(g_ccam.head + delta, 360.f);
+}
 struct { bool on=false; } g_pe, g_sul;
 struct { bool want=true; } g_doll;
 bool g_npc_browse=false, g_load_screen=false, ready=true, busy=false, trying=false;
@@ -50,6 +56,14 @@ namespace editor_pose {
 
 int main() {
     using namespace vv_fitting;
+    for (bool* gate : {&g_sul.on,&g_pe.on,&g_npc_browse,&g_load_screen,&g_cc.cmp}) {
+        *gate=true; snap_angle(); *gate=false;
+    }
+    g_cc.page=123; snap_angle();
+    g_cc.page=P_WD-3; g_ccam.held=false; snap_angle(); g_ccam.held=true;
+    assert(g_ccam.head==180.f);
+    g_ccam.head=std::numeric_limits<float>::quiet_NaN(); assert(!can_snap());
+    g_ccam.head=180.f;
     for (bool* gate : {&g_sul.on,&g_pe.on,&g_npc_browse,&g_load_screen,&g_cc.cmp,&busy}) {
         *gate=true; tick(); *gate=false;
     }
@@ -59,6 +73,14 @@ int main() {
     assert(editor_pose::starts==0);
     tick(); tick();
     assert(holds() && editor_pose::starts==1);
+    trying=true;
+    for (float angle : {90.f,0.f,-90.f,-180.f,90.f}) {
+        snap_angle();
+        assert(g_ccam.head==angle && holds() && trying && editor_pose::starts==1);
+    }
+    g_ccam.head=-38.f; snap_angle(); // recover the front from free orbit
+    assert(g_ccam.head==180.f);
+    trying=false;
     CcView v;
     control(v);
     assert(v.on && v.label=="Resume movement");
@@ -106,6 +128,8 @@ int main() {
     assert(holds());
     g_cc_who=PERSCHAR_JASON; current=200; tick();
     assert(holds() && editor_pose::actor==200);
+    g_cc.page=P_OUTFITS; snap_angle(); assert(g_ccam.head==90.f);
+    g_cc.page=P_WD-3;
     g_cc.open=false; tick(); assert(!editor_pose::active);
     g_cc.open=true;
     editor_pose::supported=false;
@@ -137,5 +161,5 @@ int main() {
     toggle(); tick(); assert(holds());
     g_now+=0.6; tick(); assert(visit.retries==0);
     close();
-    std::puts("PASS wardrobe pose, manual release, owner switch, loading, skeleton replacement, bounded retries and rapid rolls");
+    std::puts("PASS wardrobe angles, pose, manual release, owner switch, loading, skeleton replacement, bounded retries and rapid rolls");
 }

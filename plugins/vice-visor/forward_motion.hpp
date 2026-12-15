@@ -13,6 +13,8 @@ class ForwardMotion {
     uint32_t clock_ = 0;
     Vector3 last_{};
     float previous_speed_ = 0.f;
+    Vector3 heading_{};
+    float lateral_ = 0.f;
 
 public:
     // ViceHook 0.9.0 sdk/natives.h. Probe only when enabling assistance.
@@ -45,6 +47,10 @@ public:
         return v >= 0.f && v <= 220.f ? v : -1.f;
     }
 
+    // A successful motorcycle sample also measures turning demand. A bike
+    // can follow a bend with very little tire slip or stick deflection.
+    float lateral_acceleration() const { return lateral_; }
+
     // On success, elapsed is positive and the result is null. A gap can
     // seed the next sample, but can never be used as a catch-up impulse.
     const char* sample(Ped player, Vehicle car, uint64_t now, float speed, uint32_t& elapsed,
@@ -70,6 +76,8 @@ public:
         const float along = dx * f.x + dy * f.y + dz * f.z;
         const bool fresh = prior && elapsed && elapsed <= 120 && now >= wall_ && now - wall_ <= 120;
         const float mean = .5f * (speed + previous_speed_);
+        const auto previous = heading_;
+        heading_ = f;
         previous_speed_ = speed;
         last_ = at;
         clock_ = clock;
@@ -86,6 +94,11 @@ public:
             along * along < (motorcycle ? .99f : .94f) * travel2 || mean - speed > .18f + 3.f * dt) {
             linked_ = false;
             return "motion mismatch";
+        }
+        if (motorcycle) {
+            const float yaw = std::atan2(previous.x * f.y - previous.y * f.x,
+                                         previous.x * f.x + previous.y * f.y);
+            lateral_ = std::abs(yaw) * mean / dt;
         }
         return nullptr;
     }

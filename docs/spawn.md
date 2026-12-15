@@ -87,9 +87,24 @@ Leonida has six regions, and each one looks best in its own light. **Spawn → L
 | Ambrosia | Ambrosia haze | 14:00, Mixed | Contender, Deviant, Phoenix, Enduro and a delivery driver |
 | Mount Kalaga | Kalaga dawn | 07:00, Clear | Granger, Toros, Scorcher, BMX, a cyclist and a garden bench |
 
-**A trip never moves you.** There is no teleport. A scene dresses the street you are standing on, so drive to the region first, or enjoy a Port Gellhorn storm over Vice City. The pairings are my own picks from the existing catalog. No extra models are involved.
+**A trip never moves you.** A scene dresses the street you are standing on, so drive to the region first, or enjoy a Port Gellhorn storm over Vice City. The pairings are my own picks from the existing catalog. No extra models are involved.
 
 The six scenes are also together under **World → Leonida scene**. To go back, choose **World → Weather → Automatic**. The clock keeps running from the scene's hour. If the game refuses the clock, the weather is left alone and the status line shows the reason.
+
+## Teleport
+
+The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them independently with its own Windows plugin and landing checks.
+
+**Experimental Windows source build** · Requires a matching runner and Vice Visor plugin. Try it in offline free roam with a backed-up save. Stay out of missions. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting. This feature has not yet been verified in live play.
+
+1. Stand still on foot outdoors on level ground. On the game map, set a waypoint on a nearby open street. Close the map.
+2. Open **F10 → World → Teleport → Map waypoint**. Press **Enter / A / Cross** to review, then press again to confirm. **Esc / B / Circle** cancels the review. Vehicles stay behind.
+3. Stay still while Vice Visor checks for a walkable spot within seven meters of the waypoint. A distant street may need more scenery than the game can load from your position. If the check fails, choose a closer street.
+4. Choose **Return** to go back. After another successful jump, Return points to the place you just left.
+
+**Mark this spot** replaces one temporary pin without moving you. **Go to my pin** takes you there even after you change the map waypoint. The pin and Return live in memory for this character. Changing characters, loading a save or closing the game can clear both.
+
+The plugin checks the gameplay camera, visibility, movement, water, slope, collision, interiors and occupied space. Those checks cannot identify every mission or guarantee a clear landing. If arrival is unconfirmed, check your position before trying again.
 
 ## Vehicle customization, weather and player controls
 

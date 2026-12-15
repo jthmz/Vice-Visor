@@ -265,32 +265,43 @@ Update-WardrobeAnchor '    if ((f5 && front) || pad_toggle)
 # Preserve the editor's custom open combination. Only a fresh, unmodified
 # X (Square) press navigates. Ctrl+S uses the host's normal key latch.
 Update-WardrobeAnchor '    bool can_save = false, can_reset = false;' @'
-    bool vv_pad_save = false, vv_preview = false;
+    bool vv_pad_save = false, vv_preview = false, vv_angle = false;
     bool can_save = false, can_reset = false;
 '@
 Update-WardrobeAnchor '    for (int c : v.kind_count)' @'
     v.vv_pad_save = !(g_cpad.combo & cpad::X);
     v.vv_preview = g_sup.on;
+    v.vv_angle = vv_fitting::can_snap() && !g_ccm.st &&
+        (su_pad(v) ? !(g_cpad.combo & cpad::L3) : g_cfg.editor_vk != 'R');
     sig += v.vv_pad_save ? "x" : "-";
     sig += v.vv_preview ? "p" : "-";
+    sig += v.vv_angle ? "a" : "-";
     for (int c : v.kind_count)
 '@
 Update-WardrobeAnchor '    bool lr_fresh = false;' @'
-    bool save = false;
+    bool save = false, angle = false;
     bool lr_fresh = false;
 '@
 Update-WardrobeAnchor '    h.r3 = hit(cpad::R3, false);' @'
     h.r3 = hit(cpad::R3, false);
     h.save = b == cpad::X && !(c & cpad::X) && hit(cpad::X, false);
+    h.angle = b == cpad::L3 && !(c & cpad::L3) && hit(cpad::L3, false);
 '@
-Update-WardrobeAnchor 'h.rb || h.r3 || h.turn' 'h.rb || h.r3 || h.save || h.turn'
-Update-WardrobeAnchor 'khome, ktab;' 'khome, ktab, ksave;'
-Update-WardrobeAnchor '&khome, &ktab})' '&khome, &ktab, &ksave})'
+Update-WardrobeAnchor 'h.rb || h.r3 || h.turn' 'h.rb || h.r3 || h.save || h.angle || h.turn'
+Update-WardrobeAnchor 'khome, ktab;' 'khome, ktab, ksave, kangle;'
+Update-WardrobeAnchor '&khome, &ktab})' '&khome, &ktab, &ksave, &kangle})'
 Update-WardrobeAnchor '    static CcKey renameKey, copyKey, pasteKey;' @'
     const bool saveShortcut = cc_key('S', ksave, false) && GetAsyncKeyState(VK_CONTROL) < 0;
+    const bool angleShortcut = cc_key('R', kangle, false) && g_cfg.editor_vk != 'R' &&
+        GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_MENU) >= 0;
     static CcKey renameKey, copyKey, pasteKey;
 '@
-Update-WardrobeAnchor 'del || pu || pd || home || tab)' 'del || pu || pd || home || tab || saveShortcut)'
+Update-WardrobeAnchor 'del || pu || pd || home || tab)' 'del || pu || pd || home || tab || saveShortcut || angleShortcut)'
+Update-WardrobeAnchor '        if (ph.r3)  // R3: the views in turn' @'
+        if ((ph.angle || angleShortcut) && !bk && !ph.r3 && !g_slot_edit.n && !nameAction)
+            vv_fitting::snap_angle();
+        if (ph.r3)  // R3: the views in turn
+'@
 Update-WardrobeAnchor '    if (front && !g_ccm.st && !g_cc.cmp) {
         const int n = static_cast<int>(now.rows.size());' @'
     if (front && !g_ccm.st && !g_cc.cmp && !g_pe.on && !g_npc_browse && !bk &&

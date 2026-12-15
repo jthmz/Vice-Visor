@@ -5,12 +5,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 // Keep all fields in one word. The game callback never takes the sampler
 // lock, even when the player is cycling F9. No other state is synchronized.
-// High to low: 29 bits of uptime in ms, 7 of ratio in tenths, 20 of mm/s
-// and 8 of power. The clock wraps every 6.2 days, including during a ride.
+// High to low: 29 bits of uptime in ms, 1 of extended assist, 6 of CVT
+// state, 20 of mm/s and 8 of base tune. The clock wraps every 6.2 days.
 static DRIVE: AtomicU64 = AtomicU64::new(0);
 const SPEED_MASK: u64 = (1 << 20) - 1;
-const RATIO_SHIFT: u32 = 28;
-const TIME_SHIFT: u32 = RATIO_SHIFT + 7;
+const CVT_SHIFT: u32 = 28;
+const EXTENDED: u64 = 1 << (CVT_SHIFT + 6);
+const TIME_SHIFT: u32 = CVT_SHIFT + 7;
+// 0 = no CVT, 1 = armed, 2 = legacy pull without ratio, 3..=58 = 45..=100 tenths.
+const RATIO_BIAS: u64 = 45 - 3;
 const TIME_MASK: u64 = u64::MAX >> TIME_SHIFT;
 const STALE_MS: u64 = 2_000;
 const READY: [u8; 3] = [88, 245, 211];
@@ -24,17 +27,28 @@ fn now_ms() -> u64 {
 }
 
 fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
-    // Validate the entire high field before narrowing. Only an active CVT
-    // may report a ratio. Bare 212 remains a pull with no ratio available.
-    let mode = power & 255;
-    let tenths = power >> 8;
-    if !matches!((mode, tenths), (1 | 2 | 5 | 7 | 10 | 100..=212, 0) | (212, 45..=100))
-        || !(0.0..=1_000.0).contains(&speed_mps)
-    {
+    if !(0.0..=1_000.0).contains(&speed_mps) {
         return 0;
     }
     let speed = (speed_mps * 1_000.0).round() as u64;
-    (now << TIME_SHIFT) | (u64::from(tenths) << RATIO_SHIFT) | (speed << 8) | u64::from(mode)
+    let sample = (now << TIME_SHIFT) | (speed << 8);
+    // Validate the whole wire value. Non-CVT and legacy bare pulls
+    // cannot carry auxiliary data. Only a pulling CVT may send a ratio.
+    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210) {
+        return sample | u64::from(power);
+    }
+    let base = (power >> 16) & 255;
+    if power >> 25 != 0 || !matches!(base, 0 | 2 | 5 | 7 | 10 | 100..=210) {
+        return 0;
+    }
+    let state = match (power & 255, (power >> 8) & 255) {
+        (211, 0) => 1,
+        (212, 0) if power == 212 => 2,
+        (212, tenths @ 45..=100) => u64::from(tenths) - RATIO_BIAS,
+        _ => return 0,
+    };
+    let assist = if power & (1 << 24) != 0 { EXTENDED } else { 0 };
+    sample | assist | (state << CVT_SHIFT) | u64::from(base)
 }
 
 /// Publish the current driver's speed in meters per second and active power
@@ -42,26 +56,57 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
 /// Burst (201 ready, 202..=204 active, 205..=210 cooling down) or
 /// virtual bike CVT (211 armed, 212 pulling, optionally OR'd with the
 /// virtual drive ratio in tenths, 45..=100 shifted left by eight).
+/// CVT may include the base tune in bits 16..23 (zero for stock) and
+/// extended 150 mph assist in bit 24. All higher bits are reserved.
 /// Pass power 0 on foot or when the link closes.
 /// A stationary vehicle is still a valid reading.
 pub fn publish_drive(speed_mps: f32, power: u32) {
-    DRIVE.store(pack(speed_mps, power, now_ms()), Ordering::Relaxed);
+    let now = now_ms();
+    let sample = pack(speed_mps, power, now);
+    DRIVE.store(sample, Ordering::Relaxed);
+    static PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1")
+            && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
+    });
+    if *PROBE && sample != 0 {
+        tracing::info!(speed_mps, mode=power & 255, tenths=(power >> 8) & 255,
+            base=(power >> 16) & 255, extended=(power & (1 << 24)) != 0, "Ride test speed");
+    }
+}
+
+fn cvt_state(sample: u64) -> u64 {
+    (sample >> CVT_SHIFT) & 63
 }
 
 fn fresh_power(sample: u64, now: u64) -> Option<u64> {
     (sample != 0 && (now.wrapping_sub(sample >> TIME_SHIFT) & TIME_MASK) < STALE_MS)
-        .then_some(sample & 255)
+        .then_some(match cvt_state(sample) {
+            0 => sample & 255,
+            1 => 211,
+            _ => 212,
+        })
+}
+
+fn cvt_stack(sample: u64, now: u64) -> Option<(u32, bool)> {
+    matches!(fresh_power(sample, now), Some(211 | 212))
+        .then_some(((sample & 255) as u32, sample & EXTENDED != 0))
+}
+
+/// Live base tune (0 means stock) and extended 150 mph assist for F10.
+/// Both fields expire together on dismount or loss of the plugin feed.
+pub fn bike_cvt_stack() -> Option<(u32, bool)> {
+    let sample = DRIVE.load(Ordering::Relaxed);
+    cvt_stack(sample, now_ms())
 }
 
 /// The F10 indicator follows the driver's telemetry even when F9 is hidden.
 /// Never infer an active assist from a button press or saved vehicle.
 pub fn bike_cvt_enabled() -> bool {
-    let sample = DRIVE.load(Ordering::Relaxed);
-    matches!(fresh_power(sample, now_ms()), Some(211 | 212))
+    bike_cvt_stack().is_some()
 }
 
 fn cvt_ratio(sample: u64, now: u64) -> Option<f32> {
-    let tenths = (sample >> RATIO_SHIFT) & 127;
+    let tenths = cvt_state(sample) + RATIO_BIAS;
     (fresh_power(sample, now) == Some(212) && (45..=100).contains(&tenths))
         .then_some(tenths as f32 / 10.0)
 }
@@ -93,21 +138,27 @@ fn append(rows: &mut Vec<Row>, sample: u64, now: u64) {
         return;
     };
     rows.push(speed);
-    let power = sample & 255;
-    if matches!(power, 211 | 212) {
+    if let Some((base, extended)) = cvt_stack(sample, now) {
         // Keep the two rows together through throttle changes. Blend the
         // accent as the drive shifts. Show the same ratio the audio reads.
+        let label = match (base, extended) {
+            (0, false) => "Virtual drive".to_owned(),
+            (0, true) => "150 mph assist".to_owned(),
+            (_, false) => tune_label(u64::from(base), false),
+            (_, true) => format!("{} / 150 mph", tune_label(u64::from(base), false)),
+        };
         let drive = if let Some(ratio) = cvt_ratio(sample, now) {
             let color = blend(PULL, [255, 133, 193], (ratio - 4.5) / 5.5);
-            line("Virtual drive", format!("{ratio:.1}:1"), Tone::Rgb(cvt_ink(color)))
-        } else if power == 211 {
-            line("Virtual drive", "Ready", Tone::Rgb(cvt_ink(READY)))
+            line(&label, format!("{ratio:.1}:1"), Tone::Rgb(cvt_ink(color)))
+        } else if cvt_state(sample) == 1 {
+            line(&label, "Ready", Tone::Rgb(cvt_ink(READY)))
         } else {
-            line("Virtual drive", "Ratio n/a", Tone::Dim)
+            line(&label, "Ratio n/a", Tone::Dim)
         };
         rows.push(drive);
         return;
     }
+    let power = sample & 255;
     let (lit, start, end) = match power {
         201 => (6, [75, 182, 255], READY),
         202..=204 => (2 * (power - 201), [255, 94, 164], ACTIVE),
@@ -171,23 +222,10 @@ fn render(sample: u64, now: u64) -> Option<Row> {
         (mps / 0.44704).round(),
         (mps * 3.6).round()
     );
-    let label = match power {
-        100..=200 => {
-            if speed.len() >= 18 {
-                speed = speed.replace(" / ", "/");
-            }
-            let mode = if speed.len() >= 18 { "S" } else { "Smooth" };
-            format!("{mode} {}.{:02}x", power / 100, power % 100)
-        }
-        // Keep each label to nine columns, leaving a one-column gap even
-        // beside two four-digit speeds in the compact HUD.
-        201 => "NOS READY".to_owned(),
-        202..=204 => format!("NOS 5x {}s", power - 201),
-        205..=210 => format!("NOS in {}s", power - 204),
-        211 => "CVT ARMED".to_owned(),
-        212 => "CVT PULL".to_owned(),
-        _ => format!("Power {power}x"),
-    };
+    if matches!(power, 100..=200) && speed.len() >= 18 {
+        speed = speed.replace(" / ", "/");
+    }
+    let label = tune_label(power, speed.len() >= 18);
     let tone = if power >= 100 {
         Tone::Rgb(accent)
     } else {
@@ -197,6 +235,23 @@ fn render(sample: u64, now: u64) -> Option<Row> {
         band: Band::Section,
         spans: vec![span(0, speed, Tone::Rgb(accent)), right(label, tone)],
     })
+}
+
+// Keep each compact label to nine columns, leaving a one-column gap even
+// beside two four-digit speeds. The stacked row has room for full names.
+fn tune_label(power: u64, compact: bool) -> String {
+    match power {
+        100..=200 => {
+            let mode = if compact { "S" } else { "Smooth" };
+            format!("{mode} {}.{:02}x", power / 100, power % 100)
+        }
+        201 => "NOS READY".to_owned(),
+        202..=204 => format!("NOS 5x {}s", power - 201),
+        205..=210 => format!("NOS in {}s", power - 204),
+        211 => "CVT ARMED".to_owned(),
+        212 => "CVT PULL".to_owned(),
+        _ => format!("Power {power}x"),
+    }
 }
 
 #[cfg(test)]
@@ -280,12 +335,80 @@ mod tests {
                 assert_eq!(row.spans[1].text, "CVT PULL");
             }
         }
-        for bit in 15..32 {
+        for bit in [15].into_iter().chain(25..32) {
             assert_eq!(pack(10.0, (1 << bit) | (74 << 8) | 212, now), 0);
         }
         for power in [0, 1, 10, 201, 211, 212] {
             assert_eq!(cvt_ratio(pack(10.0, power, now), now), None);
         }
+    }
+
+    #[test]
+    fn cvt_base_and_assist_are_checked_before_packing_and_expire_with_the_ratio() {
+        let now = TIME_MASK - 10;
+        for base in 0..=255 {
+            for extended in [false, true] {
+                let extra = (base << 16) | (u32::from(extended) << 24);
+                for mode in [211, 212 | (45 << 8), 212 | (100 << 8)] {
+                    let sample = pack(1_000., mode | extra, now);
+                    if !matches!(base, 0 | 2 | 5 | 7 | 10 | 100..=210) {
+                        assert_eq!(sample, 0, "unexpected base tune {base}");
+                        continue;
+                    }
+                    assert_eq!(cvt_stack(sample, now + 1_999), Some((base, extended)));
+                    assert_eq!(fresh_power(sample, now), Some(u64::from(mode & 255)));
+                    assert_eq!(cvt_ratio(sample, now), (mode != 211).then_some((mode >> 8) as f32 / 10.));
+                    assert_eq!(cvt_stack(sample, now + 2_000), None);
+                    assert_eq!(cvt_stack(sample, now - 1), None);
+                    assert_eq!(cvt_ratio(sample, now + 2_000), None);
+                    let mut rows = Vec::new();
+                    append(&mut rows, sample, now + 20);
+                    assert_eq!(rows.len(), 2);
+                    for row in rows {
+                        assert!(row.spans[0].text.len() < usize::from(row.spans[1].column));
+                    }
+                }
+                if extra != 0 {
+                    for mode in [0, 1, 5, 100, 200, 204, 210, 212, 213, 211 | (74 << 8),
+                        212 | (44 << 8), 212 | (101 << 8), 212 | (200 << 8)] {
+                        assert_eq!(pack(25., mode | extra, now), 0);
+                    }
+                }
+            }
+        }
+        assert_eq!(cvt_stack(pack(10., 212, now), now), Some((0, false)));
+        for power in [0, 1, 10, 100, 201, 210] {
+            assert_eq!(cvt_stack(pack(10., power, now), now), None);
+        }
+    }
+
+    #[test]
+    fn stacked_tunes_share_the_ratio_row_and_keep_the_live_nos_timer() {
+        let mut preview = driving_preview();
+        for (base, extended, label) in [
+            (0, true, "150 mph assist"),
+            (10, false, "Power 10x"),
+            (10, true, "Power 10x / 150 mph"),
+            (175, true, "Smooth 1.75x / 150 mph"),
+            (201, false, "NOS READY"),
+            (203, true, "NOS 5x 2s / 150 mph"),
+            (210, true, "NOS in 6s / 150 mph"),
+        ] {
+            let extra = (base << 16) | (u32::from(extended) << 24);
+            for (mode, name, value) in [(211, "CVT ARMED", "Ready"), (212 | (74 << 8), "CVT PULL", "7.4:1")] {
+                let mut rows = Vec::new();
+                append(&mut rows, pack(30., mode | extra, 10), 10);
+                assert_eq!(rows.len(), 2);
+                assert_eq!(rows[0].spans[0].text, "67 mph / 108 km/h");
+                assert_eq!(rows[0].spans[1].text, name);
+                assert_eq!(rows[1].spans[0].text, label);
+                assert_eq!(rows[1].spans[1].text, value);
+                if mode != 211 && extended {
+                    preview.rows.append(&mut rows);
+                }
+            }
+        }
+        crate::overlay::preview(&preview, false, "f9-cvt-stack");
     }
 
     fn driving_preview() -> crate::overlay::Panel {

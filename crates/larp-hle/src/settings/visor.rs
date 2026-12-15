@@ -23,6 +23,9 @@ const REPEAT_GUARD: Duration = Duration::from_millis(600);
 // Live acceleration choice only. Garage's three-bit tune remains 0..=7
 // (factory, then seven one-based choices). Bit 23 belongs to shop nitrous.
 pub(super) const BIKE_CVT_TUNE: u64 = 7;
+pub(super) const RESTORE_CVT_TUNE: u64 = 0x100;
+pub(super) const RESET_CVT_TUNE: u64 = 0x101;
+pub(super) const EXTENDED_CVT_TUNE: u64 = 0x102;
 
 fn same_ride(a: Request, b: Request) -> bool {
     a.op == 1 && b.op == 1 && (a.value, a.flags, a.reserved) == (b.value, b.flags, b.reserved)
@@ -259,7 +262,21 @@ impl Link {
                 if p.request.op == 23 && state == 1 && result == 1 {
                     self.inspected = p.inspection.take();
                 }
+                let bike_cvt = p.request.op == 13 && matches!(p.request.value,
+                    BIKE_CVT_TUNE | RESTORE_CVT_TUNE | RESET_CVT_TUNE | EXTENDED_CVT_TUNE);
                 self.message = match result {
+                    1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
+                    2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
+                    39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),
+                    44 if p.request.op == 55 => "Stand still on foot, outside, on level ground in free roam.".into(),
+                    45 if p.request.op == 55 => "Set a map waypoint on an open street first.".into(),
+                    46 if p.request.op == 55 => "Return unlocks after your first successful jump.".into(),
+                    47 if p.request.op == 55 => "Choose Mark this spot first.".into(),
+                    48 if p.request.op == 55 => "No clear landing found. Try a closer open street.".into(),
+                    49 if p.request.op == 55 => "Character, position or waypoint changed. Jump cancelled.".into(),
+                    50 if p.request.op == 55 => "Spot marked for this session. Choose Go to my pin to revisit.".into(),
+                    51 if p.request.op == 55 => "Arrival unconfirmed. Check your position before trying again.".into(),
+                    52 if p.request.op == 55 => "Already here. Your return point is unchanged.".into(),
                     1 if p.request.op == 53 => format!("{} parked. Check the fit before riding.", p.label),
                     1 if p.request.op == 54 => "Original bike restored. Session fit cleared.".into(),
                     38 if p.request.op == 53 => "Model or rendering support unavailable.".into(),
@@ -286,12 +303,20 @@ impl Link {
                     1 if p.request.op == 13 && p.request.value == 6 =>
                         "10x power selected. NOS Burst is off.".into(),
                     1 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
-                        "Bike CVT armed. Watch F9 for CVT PULL. Dismount or change tune to end.".into(),
-                    41 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                        "Bike CVT armed. Assist to 120 mph. F9 shows power and pull.".into(),
+                    1 if p.request.op == 13 && p.request.value == EXTENDED_CVT_TUNE =>
+                        "Extended CVT armed. Assist to 150 mph. F9 shows power and pull.".into(),
+                    1 if p.request.op == 13 && p.request.value == RESET_CVT_TUNE =>
+                        "Bike CVT off. Engine power reset to 1x.".into(),
+                    1 if p.request.op == 13 && p.request.value == RESTORE_CVT_TUNE =>
+                        "Bike CVT off. Current power tune kept.".into(),
+                    43 if p.request.op == 13 && p.request.value == RESTORE_CVT_TUNE =>
+                        "No active CVT on this bike. Power unchanged.".into(),
+                    41 if bike_cvt =>
                         "Bike CVT needs a motorcycle from the catalog or a fitted Surron.".into(),
-                    42 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                    42 if bike_cvt =>
                         "Bike CVT unavailable on this game build.".into(),
-                    2 | 5 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
+                    2 | 5 if bike_cvt =>
                         "Update ViceVisor.asi to use Bike CVT.".into(),
                     1 if p.request.op == 40 && p.sample.is_some() => "Vehicle scan complete.".into(),
                     1 if p.request.op == 40 => "No vehicle data. Update the story plugin.".into(),
@@ -902,6 +927,22 @@ mod tests {
             let sent = link.exchange(1, 0, 0, now);
             assert_ne!(sent.id, 0);
             assert_eq!((sent.op, sent.value, sent.flags, sent.reserved), (13, 7, 0, 0));
+            assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
+            assert!(link.message.contains(message), "{}", link.message);
+            assert!(link.work.is_none() && link.captured.is_none());
+        }
+    }
+
+    #[test]
+    fn restore_cvt_never_falls_back_to_a_power_reset() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        let request = Request { op: 13, value: RESTORE_CVT_TUNE, ..Request::default() };
+        for (result, message) in [(5, "Update ViceVisor.asi"), (41, "motorcycle"), (43, "Power unchanged")] {
+            link.submit(request, None, "Off / keep tune", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_eq!((sent.op, sent.value), (13, 0x100));
             assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
             assert!(link.message.contains(message), "{}", link.message);
             assert!(link.work.is_none() && link.captured.is_none());

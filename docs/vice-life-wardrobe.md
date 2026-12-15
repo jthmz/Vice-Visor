@@ -46,6 +46,8 @@ If you use a custom editor shortcut that includes **X** or **Square**, use the *
 
 **Return to your resident.** Close the editor with **Esc**, **B** or **Circle**. The first press can clear a search or leave the name field. Open the menu again with **F10**, hold **Menu** on Xbox or hold **Options** on PlayStation. Your Life draft has its own **Begin life** or **Save changes** button. Saving a look and saving your resident are separate actions. Backing out of the draft does not undo changes already worn in the editor.
 
+**Check the back before you wear it.** In the next local wardrobe build, click **L3** (left stick) or press **Ctrl+R** for the next angle. From the front, two taps show the back. Two more take you through the other side and back to the front. The garment stays selected and the camera keeps its zoom. After a free turn with the right stick or mouse, the first tap faces front again. **R3** still changes the body area. If your custom editor shortcut uses L3 or R, use the other input.
+
 **Makeup and Nails** share one tab. Each shortcut opens its own category. With automatic framing on, Nails uses the same view as rings and bracelets. A pose can still hide the hands. Rotate the preview to check both sides. Available styles depend on the body and catalog. Makeup and nail designs made for Lucia may be missing or invisible on Jason.
 
 ## What changed

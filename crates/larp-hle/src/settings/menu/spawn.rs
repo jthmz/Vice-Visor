@@ -6,6 +6,7 @@ mod sets;
 pub(super) mod shop;
 mod shop_labels;
 mod storm;
+mod teleport;
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -41,6 +42,7 @@ pub(super) struct Browser {
     last_animal: Option<Model>,
     last_shot: Option<usize>,
     last_set: usize,
+    world_root: Option<usize>,
     storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
@@ -240,9 +242,11 @@ const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
 const BIKE_CVT: u32 = 700;
-const CVT_HELP: &str = "Surrons and motorcycles only. Simulates a steady pull past the usual gearing wall. Replaces your power tune until you dismount or pick another tune.";
-const CVT_ON: &str = "Get rolling, then hold at least 75% throttle on the ground. Either brake pauses the pull. Assist fades out at 120 mph. The bike keeps its own gears and engine sound.";
+const CVT_HELP: &str = "Bike only. Add CVT to one power tune in either order. Pick a 120 or 150 mph assist range. Get off to end CVT. F9 shows the live combination.";
+const CVT_ON: &str = "Keeps your power tune. Roll forward and hold at least 75% throttle. Braking pauses the pull. Assistance fades by 120 mph.";
+const CVT_LONG: &str = "Extends CVT assist to 150 mph. Keeps your tune and the original gearbox. The speed shown is an assist limit, not a guaranteed top speed.";
 const CVT_OFF: &str = "Reset the current vehicle to normal 1x power. This also clears NOS Burst or any other power tune. Fitted shop parts stay in place.";
+const CVT_RESTORE: &str = "Turn off CVT and keep the current acceleration tune. Paint, wheels and fitted parts stay in place.";
 const LEAD_MISSING: &str = "Check native mods, mandy-love.asi and protagonist-swap.ini.";
 const LEAD_CHANGED: &str = "Mandy Love settings changed. Reopen the choice to try again.";
 
@@ -355,6 +359,7 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 #[derive(Clone, Copy)]
 enum Action {
     Open(Shelf),
+    Teleport,
     Inspect,
     Life,
     Movies,
@@ -375,6 +380,31 @@ struct Item {
     value: String,
     help: &'static str,
     action: Action,
+}
+
+fn stacked_power_label(power: u32) -> &'static str {
+    match power {
+        2 => "2x + CVT",
+        5 => "5x + CVT",
+        7 => "7x + CVT",
+        10 => "10x + CVT",
+        100..=200 => "Smooth + CVT",
+        201..=210 => "Burst + CVT",
+        _ => "1x + CVT",
+    }
+}
+
+fn live_power_help(op: u32, index: usize, cvt: bool) -> String {
+    let (help, changes_power) = if op == 13 {
+        (garage::power_help(index + 1), true)
+    } else {
+        (shop::nitrous_help(index), shop::nitrous_choice(index).0 == 13)
+    };
+    if cvt && changes_power {
+        format!("CVT stays on. {help}")
+    } else {
+        help.into()
+    }
 }
 
 fn choice(
@@ -490,9 +520,15 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 help: "Scan your current vehicle from the driver's seat. See the parts the game reports without saving or changing anything.",
                 action: Action::Inspect,
             }];
+            let cvt = overlay::perf::bike_cvt_stack();
             for i in garage::ORDER {
                 let (name, op, options) = garage::FIELDS[i];
-                list.push(choice(name, op, options, garage::TIPS[i]));
+                let mut item = choice(name, op, options, garage::TIPS[i]);
+                if let (13, Some((base, _))) = (op, cvt) {
+                    item.value = stacked_power_label(base).into();
+                    item.help = "CVT stays on when changing power. Use 1x for CVT alone or pick a tune to stack with it. NOS Burst takes the place of a fixed multiplier.";
+                }
+                list.push(item);
                 if op == 13 {
                     list.push(choice(
                         "Nitrous", 22, &["NOS Burst 5x", "Install game kit", "Check game kit", "Remove game kit", "Reset power 1x"],
@@ -500,9 +536,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     ));
                     list.push(Item {
                         name: "Bike CVT",
-                        value: if overlay::perf::bike_cvt_enabled() { "On / this ride" } else { "This ride only" }.into(),
+                        value: match cvt {
+                            Some((_, true)) => "On / 150 mph",
+                            Some(_) => "On / 120 mph",
+                            None => "This ride only",
+                        }.into(),
                         help: CVT_HELP,
-                        action: Action::Option(BIKE_CVT, &["On / virtual CVT", "Off / reset to 1x"]),
+                        action: Action::Option(BIKE_CVT, &["On / 120 mph", "Extended / 150 mph", "Off / reset to 1x", "Off / keep tune"]),
                     });
                 }
             }
@@ -521,6 +561,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             list.push(drive);
             return list;
         }
+        WORLD if b.world_root.is_some() => return teleport::items(),
         WORLD => {
             let [director, wildcard, builder] = sets::rows();
             return vec![
@@ -546,6 +587,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 director,
                 wildcard,
                 builder,
+                teleport::entry(),
                 drive,
             ];
         }
@@ -794,7 +836,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
             let sent = match op {
                 BIKE_CVT => {
-                    let tune = if i == 0 { visor::BIKE_CVT_TUNE } else { 0 };
+                    let tune = match i {
+                        0 => visor::BIKE_CVT_TUNE,
+                        1 => visor::EXTENDED_CVT_TUNE,
+                        2 => visor::RESET_CVT_TUNE,
+                        _ => visor::RESTORE_CVT_TUNE,
+                    };
                     visor::submit(13, tune, 0, values[i])
                 }
                 22 => {
@@ -802,6 +849,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                     visor::submit(command, value, 0, values[i])
                 }
                 sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
+                teleport::OP => visor::submit(teleport::OP, at as u64, 0, row.name),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
                 SCENE.. => set_scene((op - SCENE) as usize + i),
@@ -823,6 +871,16 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     if a & BACK != 0 && page == SPAWN {
         back(s);
+        return;
+    }
+    if page == WORLD && a & (BACK | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0
+        && let Some(root) = b.world_root.take()
+    {
+        s.menu.cursor[WORLD] = root;
+        scroll(s);
+        if a & BACK == 0 {
+            navigate(s, a, list.len());
+        }
         return;
     }
     if a & STUDIO_KEY != 0
@@ -847,6 +905,11 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     let b = &mut s.menu.spawn;
     match row.action {
+        Action::Teleport => {
+            b.world_root = Some(at);
+            s.menu.cursor[WORLD] = 0;
+            scroll(s);
+        }
         Action::Open(shelf) => {
             if b.shelf == Shelf::Main {
                 b.root = at;
@@ -972,6 +1035,7 @@ pub(super) fn show(s: &State) {
     let at = s.menu.cursor[page];
     let title = match page {
         RIDE => "Vehicle / Live studio",
+        WORLD if b.world_root.is_some() => "World / Teleport   •   Outdoor free roam",
         WORLD => "World / time and streets",
         PLAYER => "Player / current character",
         _ => match b.shelf {
@@ -998,11 +1062,16 @@ pub(super) fn show(s: &State) {
             )
         }
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {
-        garage::power_help(i + 1).into()
+        live_power_help(13, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {
-        shop::nitrous_help(i).into()
+        live_power_help(22, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
-        if i == 0 { CVT_ON } else { CVT_OFF }.into()
+        match i {
+            0 => CVT_ON,
+            1 => CVT_LONG,
+            2 => CVT_OFF,
+            _ => CVT_RESTORE,
+        }.into()
     } else if page == SPAWN && b.shelf == Shelf::Storm {
         list.get(at)
             .map_or_else(String::new, |row| b.storm.help(row, b.choice))
@@ -1042,6 +1111,7 @@ pub(super) fn show(s: &State) {
                 Action::Option(storm::FIRST_PRESET..=storm::LAST_PRESET, _) => "start",
                 Action::Inspect => "scan",
                 Action::Option(storm::START, _) => "review",
+                Action::Option(teleport::OP, _) => "review",
                 Action::Option(..) => "choose",
                 Action::Unavailable => "off",
                 _ => "open",

@@ -174,12 +174,26 @@ pub enum Adjustment {
     FrontRim, RearRim, Ground, MotorSound, Livery,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MotorMix { Off, Soft, Strong }
+
+impl MotorMix {
+    pub fn label(self) -> &'static str {
+        match self { Self::Off => "Off", Self::Soft => "Soft", Self::Strong => "Strong" }
+    }
+
+    fn step(self, direction: i32) -> Self {
+        let choices = [Self::Off, Self::Soft, Self::Strong];
+        choices[(self as i32 + direction.signum()).rem_euclid(3) as usize]
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Status {
     pub front_in: u8,
     pub rear_in: u8,
     pub ground_cm: i32,
-    pub motor_sound: bool,
+    pub motor_sound: MotorMix,
     pub style: u8,
     pub forward_cm: i32,
     pub height_cm: i32,
@@ -227,7 +241,7 @@ impl Status {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: false,
+            motor_sound: MotorMix::Off,
             style: 0,
             forward_cm: 0,
             height_cm,
@@ -315,6 +329,12 @@ impl Session {
             if self.asset.mode != Mode::Manual {
                 return Err("This package has a fixed fit.");
             }
+            // The mix is local to this custom ride. A/B it without
+            // invalidating the last rendered pose or resetting the wheels.
+            if what == Adjustment::MotorSound && (current.trial || current.stationary) {
+                self.fit.motor_sound = current.motor_sound.step(step);
+                return Ok(());
+            }
             if !current.stationary {
                 return Err("Stand beside this parked bike with it in view.");
             }
@@ -330,7 +350,6 @@ impl Session {
                 Adjustment::FrontRim => self.fit.front_in = fitting::cycle(current.front_in, &[19, 21], d),
                 Adjustment::RearRim => self.fit.rear_in = fitting::cycle(current.rear_in, &[16, 17], d),
                 Adjustment::Ground => self.fit.ground_cm = (current.ground_cm + d).clamp(-8, 8),
-                Adjustment::MotorSound => self.fit.motor_sound = !current.motor_sound,
                 Adjustment::Livery => self.fit.style = current.style ^ 1,
                 Adjustment::Forward => self.fit.forward_cm = (current.forward_cm+d).clamp(-60,60),
                 Adjustment::Height => self.fit.height_cm = (current.height_cm+d).clamp(-100,50),
@@ -343,7 +362,7 @@ impl Session {
                     self.reported &= 1;
                 }
                 Adjustment::Trial => return Err("Show the custom model and wait for a live fit first."),
-                Adjustment::Compare => unreachable!(),
+                Adjustment::Compare | Adjustment::MotorSound => unreachable!(),
             }
         }
         self.invalidate();
@@ -429,6 +448,24 @@ impl Session {
             p.pitch = s.forward[2];
         }
         let contact = contact && (!resting || self.road.is_some());
+        static PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1")
+                && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
+        });
+        if *PROBE {
+            static CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+            if let Ok(mut last) = CHECK.try_lock()
+                && last.is_none_or(|t| now.saturating_duration_since(t) >= std::time::Duration::from_millis(200))
+            {
+                *last = Some(now);
+                tracing::info!(bike=?self.bike, mounted, contact, plane=self.road.is_some(),
+                    sound=self.fit.motor_sound != MotorMix::Off, speed_mps=s.speed_mps, pitch=s.forward[2],
+                    mix=?self.fit.motor_sound,
+                    up=s.up[2], steer=s.steer_rad, heading=s.forward[1].atan2(s.forward[0]).to_degrees(),
+                    road_m=self.road.map(|p|p.height), slope=self.road.map(|p|p.slope),
+                    "Ride test geometry");
+            }
+        }
         if self.fit.front_in != 0 && sample.floor_m != 0. && !burnout
             && s.speed_mps <= 0.10 && s.up[2] >= 0.98 && s.forward[2].abs() <= 0.08
             && s.travel_m.abs() <= 0.01 {
@@ -580,7 +617,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         if draw::unavailable() { return 0; }
         let Ok(model) = asset(bike) else { return 0 };
         if command == 1 {
-            motor::drive(None);
+            motor::stop();
             *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Session::new(bike, generation, model));
             ACTIVE.store(true, Ordering::Release);
         }
@@ -591,7 +628,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         return 0;
     };
     if command == 5 {
-        motor::drive(None);
+        motor::stop();
         *guard = None;
         ACTIVE.store(false, Ordering::Release);
         return 1;
@@ -601,20 +638,21 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     if matches!(command, 2 | 3)
         && let Some(next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
     {
-        let sound = (next.mounted && session.fit.motor_sound).then_some((bike, next.speed_mps, next.burnout));
+        let mix = if next.mounted { session.fit.motor_sound } else { MotorMix::Off };
+        let sound = (bike, next.speed_mps, next.burnout);
         session.frame = Some(next);
         // Static geometry studies never suppress the original bike, even
         // while stationary. The manual fitting pass can compare either view.
         if session.asset.mode != Mode::Parked && draw::accepting() && session.status(now).drawing {
             drop(guard);
-            motor::drive(sound);
+            motor::drive(sound, mix);
             return 2;
         }
     } else {
         session.invalidate();
     }
     drop(guard);
-    motor::drive(None);
+    motor::stop();
     1
 }
 

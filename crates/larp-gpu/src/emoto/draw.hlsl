@@ -222,7 +222,11 @@ float tireContact(float2 screen) {
     float core = saturate(1.0 - dot(inner, inner));
     float gap = 1.0 - smoothstep(.014, normalZ.z, abs(p.z));
     if (normalZ.w < -1.5) return normalZ.x * gap * feather * feather;
-    return normalZ.x * gap * (.45 * feather * feather + .55 * core * core);
+    // The opaque tread hides most of the core at chase-camera angles.
+    // Spread a little weight into the penumbra, preserving the center,
+    // a smooth zero at the edge, and the same depth and surface tests.
+    float soft = feather * feather * (2.0 - feather);
+    return normalZ.x * gap * (.56 * soft + .44 * core * core);
 }
 
 // Meter a broad patch of the original, pre-UI scene around the two hubs.

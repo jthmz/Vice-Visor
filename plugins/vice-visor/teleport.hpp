@@ -1,0 +1,162 @@
+#pragma once
+
+// Offline story thread only. The runner selects a command, never a coordinate.
+namespace travel {
+enum Command : uint64_t { Waypoint, Return, Mark, Visit };
+enum Result : int {
+    Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
+    NoReturn = 46, NoPin = 47, NoLanding = 48, Changed = 49, Saved = 50,
+    Unconfirmed = 51, AlreadyHere = 52
+};
+
+inline bool valid(Vector3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
+        std::abs(v.x) < 100000.f && std::abs(v.y) < 100000.f && std::abs(v.z) < 2000.f;
+}
+inline float distance(Vector3 a, Vector3 b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+inline bool supported(uint64_t command) {
+    constexpr uint64_t required[] = {
+        0x6F9A64F38E2B40A7ull, // loading
+        0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull, // gameplay camera, fade
+        0x787C014AF7A11514ull, // a game teleport is already active
+        0x7736AFC7CCE82124ull, 0x4C80A64DFE011982ull, 0xA8DDB87144F9D4D4ull,
+        0xA7E3A4AAB81B1688ull, 0xB68DFF497791C813ull, 0x53BB98DC221A3EDAull,
+        0x805BFB3500369134ull, 0x5ACC207E04945AEFull, 0x6C660BB25792A0F9ull,
+        0x9CE61954D5D63565ull, 0x5D9D3FC0230C96F5ull, // floor and water
+        0x9D5FCC36F5C8DF0Eull, 0xEC63BA54940423B9ull, // collision
+        0x75BE663549E37178ull, 0xBC7CEFEA7DA35C12ull, // pedestrian space
+        0xA3B96F8F322C9361ull, 0xDE705969AFAB2E5Aull, // interior
+        0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
+    };
+    for (auto key : required) if (!nativeExists(key)) return false;
+    return command != Waypoint ||
+        (nativeExists(0x3954A11BDFD4E440ull) && nativeExists(0x3C0878C4D64CF2F8ull));
+}
+inline bool stationary(Ped p, Vector3& at) {
+    if (!p.valid() || local_player() != p ||
+        (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
+        !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) || !(CAM::IS_SCREEN_FADED_IN() & 0xff) ||
+        (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) ||
+        !(PED::IS_PED_ON_FOOT(p) & 0xff) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ||
+        (PED::IS_PED_RAGDOLL(p) & 0xff) || (ENTITY::IS_ENTITY_IN_AIR(p) & 0xff) ||
+        (ENTITY::IS_ENTITY_IN_WATER(p) & 0xff) || !(ENTITY::IS_ENTITY_VISIBLE(p) & 0xff))
+        return false;
+    const float speed = ENTITY::GET_ENTITY_SPEED(p);
+    at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+    return speed >= 0 && speed < .35f && valid(at) && life::site(p, at) == life::Outside;
+}
+inline bool waypoint(Vector3& at) {
+    if (!(HUD::IS_WAYPOINT_ACTIVE() & 0xff)) return false;
+    at = MAP::_GET_WAYPOINT_COORDS();
+    return valid(at) && (at.x != 0 || at.y != 0);
+}
+
+// Probe the floor directly below a standing player or navigation point.
+// Never use a marker's altitude, or guess a root height for a different body.
+inline bool ground(Vector3 probe, float& floor_z) {
+    probe.z += .45f;
+    alignas(16) float height[4]{-5000.f}, normal[4]{}, water[4]{5000.f};
+    if (!(MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+        probe, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal)) & 0xff)) return false;
+    const float norm = normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2];
+    if (!std::isfinite(norm) || std::abs(norm - 1.f) > .03f || normal[2] < .9f ||
+        !std::isfinite(height[0]) || std::abs(height[0]) >= 2000.f) return false;
+    if ((WATER::GET_WATER_HEIGHT_NO_WAVES(probe, reinterpret_cast<Any>(water)) & 0xff) &&
+        (!std::isfinite(water[0]) || water[0] >= height[0] - .1f)) return false;
+    floor_z = height[0];
+    return true;
+}
+inline bool landing(Ped p, Vector3 target, bool map, float lift, Vector3& spot) {
+    alignas(16) Vector3 nav{100000.f, 100000.f, 5000.f};
+    if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff) ||
+        !valid(nav) || distance(target, nav) > (map ? 7.f : 2.f) ||
+        !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return false;
+    float floor_z;
+    if (!ground(nav, floor_z) || std::abs(floor_z - nav.z) > 1.5f) return false;
+    nav.z = floor_z + lift;
+    if ((!map && std::abs(nav.z - target.z) > 1.f) ||
+        INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
+        INTERIOR::GET_INTERIOR_FROM_COLLISION(nav) != 0 ||
+        (MISC::IS_POSITION_OCCUPIED(nav, 1.2f, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff))
+        return false;
+    spot = nav;
+    return true;
+}
+
+struct Session {
+    Ped owner{};
+    Vector3 pin{}, previous{};
+    bool marked = false, returned = false;
+
+    void observe(Ped p) {
+        if (owner.valid() && (p != owner || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff)))
+            *this = {};
+    }
+    int apply(const Request& r, Ped p) {
+        if (r.value > Visit || r.flags || r.reserved) return Invalid;
+        if (!supported(r.value)) return Unsupported;
+        observe(p);
+        Vector3 start{};
+        if (!stationary(p, start)) return NotReady;
+        float floor_z;
+        if (!ground(start, floor_z)) return NotReady;
+        const float lift = start.z - floor_z;
+        if (lift < -.05f || lift > 1.5f) return NotReady;
+        if (r.value == Mark) {
+            if (INTERIOR::GET_INTERIOR_AT_COORDS(start) != 0 ||
+                INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0) return NotReady;
+            pin = start;
+            owner = p;
+            marked = true;
+            return Saved;
+        }
+        Vector3 target{};
+        if (r.value == Waypoint) {
+            if (!waypoint(target)) return NoWaypoint;
+        } else if (r.value == Return) {
+            if (!returned) return NoReturn;
+            target = previous;
+        } else {
+            if (!marked) return NoPin;
+            target = pin;
+        }
+        if (distance(start, target) < 2.f) return AlreadyHere;
+        const auto began = GetTickCount64();
+        // Request streaming without relocating or freezing the character.
+        // Require two consistent samples across a yield. Abort on any change.
+        Vector3 last{};
+        bool seen = false;
+        for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
+            Vector3 now{}, check{}, spot{};
+            if (!stationary(p, now) || distance(start, now) > .35f || std::abs(start.z - now.z) > .35f)
+                return Changed;
+            if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
+                return Changed;
+            STREAMING::REQUEST_COLLISION_AT_COORD(target);
+            if (landing(p, target, r.value == Waypoint, lift, spot)) {
+                if (distance(start, spot) < 2.f) return AlreadyHere;
+                if (seen && distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f) {
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, spot, FALSE, FALSE, FALSE, 0.f);
+                    scriptWait(0);
+                    if (local_player() != p) return Unconfirmed;
+                    const auto at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+                    if (!valid(at) || distance(spot, at) > 1.5f || std::abs(spot.z - at.z) > 1.5f)
+                        return Unconfirmed;
+                    previous = start;
+                    owner = p;
+                    returned = true;
+                    return Arrived;
+                }
+                seen = true;
+                last = spot;
+            } else {
+                seen = false;
+            }
+            scriptWait(75);
+        }
+        return NoLanding;
+    }
+};
+} // namespace travel

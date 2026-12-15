@@ -39,12 +39,15 @@ public:
 // The Light Bee X and Ultra Bee still use Sanchez and Manchez underneath.
 class BikeCvt {
     static constexpr float mph = .44704f;
-    static constexpr float end = 120.f * mph; // end of help, never a speed cap
     ForwardMotion motion_{};
     BikeVariator variator_{};
     uint64_t model_ = 0;
+    bool extended_ = false;
+    float straight_ = 1.f;
     float acceleration_ = 0.f, requested_ = 0.f, peak_ = 0.f;
     unsigned pushes_ = 0;
+    unsigned left_cuts_ = 0, right_cuts_ = 0;
+    uint64_t last_lock_ = 0;
     const char* state_ = "armed";
 
     static float smooth(float t) {
@@ -95,21 +98,25 @@ public:
 
     bool armed() const { return model_ != 0; }
     uint64_t model() const { return model_; }
+    bool extended() const { return extended_; }
+    // Ease only the extra torque. A turn never takes away stock throttle.
+    float corner_rate(float rate) const { return 1.f + (rate - 1.f) * straight_; }
     // Retain the low-byte state. Only a pull carries the live reduction
     // (tenths) so the HUD and audio share the same slew-limited variator.
     uint32_t sample() const {
-        if (!(requested_ > 0.f)) return 211u;
+        const uint32_t mode = extended_ ? 1u << 24 : 0u;
+        if (!(requested_ > 0.f)) return 211u | mode;
         const auto tenths = static_cast<uint32_t>(variator_.ratio() * 10.f + .5f);
-        return 212u | (tenths << 8);
+        return 212u | (tenths << 8) | mode;
     }
-    void enable(uint64_t model) { model_ = model; }
+    void enable(uint64_t model, bool extended) { model_ = model; extended_ = extended; }
 
     void finish() {
         if (!armed()) return;
         char line[180]{};
         std::snprintf(line, sizeof(line),
-            "Vice Visor / Bike CVT / ended / %016llX / measured peak %.1f mph / %u requests / %s",
-            static_cast<unsigned long long>(model_), peak_ / mph, pushes_, state_);
+            "Vice Visor / Bike CVT / ended / %016llX / measured peak %.1f mph / %u requests / %s / steering cuts L%u R%u",
+            static_cast<unsigned long long>(model_), peak_ / mph, pushes_, state_, left_cuts_, right_cuts_);
         logLine(line);
         *this = BikeCvt{};
     }
@@ -121,6 +128,30 @@ public:
         const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
         const float hand = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u); // INPUT_VEH_HANDBRAKE
         const float exit = PAD::GET_CONTROL_NORMAL(0, 0xFEFAB9B4u); // INPUT_VEH_EXIT
+        // A forward-speed write can straighten a corner even if its speed
+        // delta is tiny. Give the rider full control before half lock.
+        const float axis = PAD::GET_CONTROL_NORMAL(0, 0xF1E2852Cu); // INPUT_VEH_MOVE_LR
+        const float steer = std::abs(axis);
+        straight_ = steer <= 1.f ? 1.f - smooth((steer - .08f) / .32f) : 0.f;
+        if (!(straight_ > 0.f)) {
+            // Count samples, never store the raw stick or a controller ID.
+            if (steer <= 1.f) ++(axis < 0.f ? left_cuts_ : right_cuts_);
+            last_lock_ = now;
+            motion_ = {};
+            return coast("steering");
+        }
+        // A lock-to-lock reversal passes through neutral. Keep both assists
+        // quiet for 100 ms, then feed power back in over another 100 ms.
+        if (last_lock_) {
+            const auto gap = now >= last_lock_ ? now - last_lock_ : 0;
+            if (now < last_lock_) last_lock_ = now;
+            if (gap <= 100) {
+                straight_ = 0.f;
+                return coast("changing direction");
+            }
+            if (gap < 200) straight_ *= smooth(float(gap - 100) * .01f);
+            else last_lock_ = 0;
+        }
         if (!(gas >= .75f && gas <= 1.f && brake >= 0.f && brake <= .05f &&
               hand >= 0.f && hand <= .05f && exit >= 0.f && exit <= .05f) ||
             (PED::IS_PED_RAGDOLL(rider) & 0xff)) {
@@ -132,6 +163,10 @@ public:
         if (const char* reason = motion_.sample(rider, bike, now, speed, elapsed, true))
             return coast(reason);
         if (speed > peak_) peak_ = speed;
+        const float bend = 1.f - smooth((motion_.lateral_acceleration() - 1.5f) / 4.f);
+        if (bend < straight_) straight_ = bend;
+        if (!(straight_ > 0.f)) return coast("cornering");
+        const float end = (extended_ ? 150.f : 120.f) * mph; // end of help, never a speed cap
         if (speed <= 2.f || speed >= end) return coast("outside assist range");
 
         // Ramp over several simulation steps. Taper at high wheel speed
@@ -149,7 +184,7 @@ public:
         // request. A stall, skid, impact or missing sample clears it.
         const float loss = requested_ > speed ? requested_ - speed : 0.f;
         const float drag = loss < 3.f * dt ? loss : 3.f * dt;
-        const float next = speed + (acceleration_ * dt + drag) * fade;
+        const float next = speed + (acceleration_ * dt + drag) * fade * straight_;
         requested_ = next < end ? next : end;
         if (!(requested_ > speed)) return coast("outside assist range");
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, requested_, FALSE);

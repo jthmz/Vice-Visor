@@ -80,12 +80,12 @@ The bike can keep accelerating past 56 mph under its own power. Smooth leaves th
 
 **Source build · matched runner and plugin.** If the speed on **F9** stops climbing while you're still on the gas, try the virtual continuously variable transmission. It works on all 17 motorcycles in the catalog, including the Sanchez, Manchez and both [Surron lab rides](e-moto.md). A regular motorcycle needs no model pack.
 
-1. Get on as the driver. Open **F10 → Vehicle → Bike CVT → On / virtual CVT**. This replaces the current power tune for that bike.
+1. Get on as the driver. Open **F10 → Vehicle → Bike CVT**. Choose **On / 120 mph** or **Extended / 150 mph**. You can also choose one **Acceleration** tune before or after switching CVT on. For example, try **Sport 2x** with the shorter range, then compare the same road with the longer range.
 2. Close the menu. Roll away normally and hold **RT / R2** at least three-quarters down on a straight stretch. Keyboard players can hold their normal accelerator.
 3. Watch **F9**. **CVT ARMED** means the option is on and waiting. **CVT PULL** means the plugin is asking for more speed. The mph readout shows what the game actually delivered. Let off the gas or brake to stop the pull. Jumps, burnouts and hard slides interrupt it too.
-4. Pick **Off / reset to 1x** to go back to normal power. Changing the acceleration tune or getting off also ends the assist. Garage saves never store it. If you started with Sport or another tune, select it again to restore it.
+4. Turn sharply and the assist backs off so the bike can follow the bars. Straighten up and accelerate to bring it back. Choose **Off / keep tune** to keep your latest power choice or **Off / reset to 1x** for normal power. Getting off ends CVT. Garage saves can store the underlying tune only.
 
-Watch **Virtual drive** on F9. At **10.0:1** the virtual motor turns ten times for each turn of the wheel, giving a strong pull. As you gain speed, the number drops gradually toward **4.5:1** without a pause for shifts. The bike can keep gaining speed when its original engine runs out of pull. The assistance eases out by **120 mph (193 km/h)**. You can coast or go faster under the bike's own power. Actual speed depends on the donor bike, the road and how the game handles the request.
+Watch **Virtual drive** on F9. At **10.0:1** the virtual motor turns ten times for each turn of the wheel, giving a strong pull. As you gain speed, the number drops gradually toward **4.5:1** without a pause for shifts. The assistance eases out by **120 mph (193 km/h)** or **150 mph (241 km/h)**. These numbers describe the range of assistance. Your measured speed depends on the bike and road. Choosing **5x** after **2x** replaces the 2x tune and keeps CVT active. **Smooth** and **NOS Burst** also each take one tune slot.
 
 The plugin models a ratio from 10:1 to 4.5:1 around a virtual 6,500 rpm band. It leaves the game's gearbox, limiter settings and engine recording intact. You may still hear the donor hit its limiter. Compare the **mph readout** on the same road at **Normal 1x** and **Bike CVT**. For a gentler launch that can be saved, try **Smooth 2-1x** above.
 

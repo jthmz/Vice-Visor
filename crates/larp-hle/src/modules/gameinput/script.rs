@@ -24,6 +24,7 @@
 
 use std::fmt;
 use std::time::{Duration, Instant};
+mod replay;
 
 use super::{
     A, B, DOWN, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER,
@@ -169,6 +170,7 @@ fn parse(text: &str) -> Result<Vec<Step>, (usize, String)> {
 
 /// The host's input with the script's pad on host slot 0.
 struct Scripted {
+    replay: Option<replay::Reader>,
     host: Box<dyn Source>,
     started: Instant,
     /// Steps still to happen, in file order.
@@ -185,6 +187,16 @@ impl Scripted {
     /// poll is seen down by at least one reading.
     fn advance(&mut self) {
         let now = Instant::now();
+        if let Some(reader) = self.replay.as_mut() {
+            if let Some(next) = reader.take(now) {
+                self.started = now;
+                self.pending = next;
+                self.buttons = 0;
+                self.releases.clear();
+                self.sticks = [None; 2];
+                self.triggers = [None; 2];
+            }
+        }
         let buttons = &mut self.buttons;
         self.releases.retain(|&(at, bit)| {
             let due = at <= now;
@@ -327,6 +339,7 @@ pub(super) fn wrap(host: Box<dyn Source>) -> Box<dyn Source> {
                 "input script: played on pad slot 0, which is connected from now on"
             );
             Box::new(Scripted {
+                replay: replay::Reader::start(&path),
                 host,
                 started,
                 pending: steps,

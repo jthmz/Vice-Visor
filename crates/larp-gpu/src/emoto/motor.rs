@@ -1,8 +1,8 @@
-//! Quiet synthesized winding, belt and coast tones for the private ride trial.
+//! Optional winding, belt and coast tones for the private ride trial.
 //! Inspired by the original E-Moto-Sounds motor.cjs voices. The donor engine
 //! remains audible. Nothing touches the game's mixer or Windows volume.
 
-use super::{Bike, FRESH};
+use super::{Bike, FRESH, MotorMix};
 use std::f32::consts::TAU;
 use std::sync::{OnceLock, atomic::{AtomicU64, Ordering}};
 use std::thread::{self, Thread};
@@ -22,16 +22,25 @@ const RELEASE: u32 = RATE / 200; // 5 ms
 const QUEUE: u32 = RATE / 40; // at most 25 ms ahead
 static WORKER: OnceLock<Option<(Instant, Thread)>> = OnceLock::new();
 static LATEST: AtomicU64 = AtomicU64::new(0);
+const STAMP: u32 = 19;
 
-// No queue to back up. One atomic slot holds elapsed milliseconds, two
-// flags and the speed in cm/s. Zero is a stop, even during device setup.
-pub(super) fn drive(input: Option<Input>) {
-    let Some((bike, speed, burnout)) = input.filter(|&(_, speed, spin)| {
-        speed.is_finite() && (0.0..=220.0).contains(&speed) && (spin || speed > 0.15)
-    }) else {
-        LATEST.store(0, Ordering::Relaxed);
-        return;
-    };
+pub(super) fn stop() {
+    LATEST.store(0, Ordering::Relaxed);
+}
+
+// Publish the mix with the note. A new ride cannot inherit a louder
+// setting from a second, independently updated control channel.
+fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
+    if mix == MotorMix::Off || !(0.0..=220.0).contains(&speed) || (!spin && speed <= 0.15) {
+        return None;
+    }
+    Some((u64::from(mix == MotorMix::Strong) << 18)
+        | (u64::from(bike == Bike::Ultra) << 17) | (u64::from(spin) << 16)
+        | (speed * 100.).round() as u64)
+}
+
+pub(super) fn drive(input: Input, mix: MotorMix) {
+    let Some(bits) = note_bits(input, mix) else { return stop() };
     if cfg!(test) { return; } // keep the module's unit tests off the device
     let Some((epoch, worker)) = WORKER.get_or_init(|| {
         let epoch = Instant::now();
@@ -43,9 +52,7 @@ pub(super) fn drive(input: Option<Input>) {
             }
         }
     }) else { return };
-    let flags = (u64::from(bike == Bike::Ultra) << 17) | (u64::from(burnout) << 16);
-    let stamp = (epoch.elapsed().as_millis() as u64 + 1) << 18;
-    let value = stamp | flags | (speed * 100.).round() as u64;
+    let value = ((epoch.elapsed().as_millis() as u64 + 1) << STAMP) | bits;
     if LATEST.swap(value, Ordering::Relaxed) == 0 {
         worker.unpark();
     }
@@ -53,18 +60,23 @@ pub(super) fn drive(input: Option<Input>) {
 
 // Return the input and remaining audible frames. Account for queued audio
 // and finish the release before the telemetry expires, even if it freezes.
-fn current(epoch: Instant) -> Option<(Input, u32)> {
-    let value = LATEST.load(Ordering::Relaxed);
+fn unpack(value: u64, ms: u64) -> Option<(Input, bool, u32)> {
     if value == 0 { return None; }
-    let age = (epoch.elapsed().as_millis() as u64 + 1).saturating_sub(value >> 18);
+    let age = (ms + 1).saturating_sub(value >> STAMP);
     let remaining = FRESH.as_millis().saturating_sub(age as u128) as u32 * (RATE / 1000);
-    if remaining == 0 {
+    let bike = if value & (1 << 17) != 0 { Bike::Ultra } else { Bike::Light };
+    let input = (bike, (value & 0xffff) as f32 * 0.01, value & (1 << 16) != 0);
+    (remaining > 0).then_some((input, value & (1 << 18) != 0, remaining))
+}
+
+fn current(epoch: Instant) -> Option<(Input, bool, u32)> {
+    let value = LATEST.load(Ordering::Relaxed);
+    let note = unpack(value, epoch.elapsed().as_millis() as u64);
+    if value != 0 && note.is_none() {
         // A concurrent fresh command must never be cleared by this timeout.
         let _ = LATEST.compare_exchange(value, 0, Ordering::Relaxed, Ordering::Relaxed);
-        return None;
     }
-    let bike = if value & (1 << 17) != 0 { Bike::Ultra } else { Bike::Light };
-    Some(((bike, (value & 0xffff) as f32 * 0.01, value & (1 << 16) != 0), remaining))
+    note
 }
 
 fn run(epoch: Instant) {
@@ -82,6 +94,31 @@ fn run(epoch: Instant) {
             tracing::warn!(%error, "E-Moto sound unavailable on default playback device");
             thread::sleep(Duration::from_secs(3));
         }
+    }
+}
+
+// Summarize only the synthesized samples successfully submitted to WASAPI.
+// These numbers do not describe the endpoint volume or other game sounds.
+#[derive(Debug, Default)]
+struct StreamMeter {
+    frames: u64,
+    strong_frames: u64,
+    peak: f32,
+    energy: f64,
+}
+
+impl StreamMeter {
+    fn record(&mut self, frames: &[[f32; 2]], strong: bool) {
+        self.frames += frames.len() as u64;
+        if strong { self.strong_frames += frames.len() as u64; }
+        for [l, r] in frames.iter().copied() {
+            self.peak = self.peak.max(l.abs()).max(r.abs());
+            self.energy += f64::from(l * l + r * r);
+        }
+    }
+
+    fn rms(&self) -> f64 {
+        (self.energy / (2. * self.frames.max(1) as f64)).sqrt()
     }
 }
 
@@ -104,6 +141,7 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
         let capacity = client.GetBufferSize()?.min(QUEUE);
         let render: IAudioRenderClient = client.GetService()?;
         let mut playing = false;
+        let mut meter = StreamMeter::default();
         loop {
             let queued = client.GetCurrentPadding()?;
             let input = current(epoch);
@@ -112,6 +150,8 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                     // Let the tail drain before releasing this stream.
                     thread::sleep(Duration::from_secs_f32(queued.min(QUEUE) as f32 / RATE as f32));
                     client.Stop()?;
+                    tracing::info!(frames=meter.frames, strong_frames=meter.strong_frames,
+                        peak=meter.peak, rms=meter.rms(), "E-Moto motor stream submitted");
                 }
                 return Ok(());
             }
@@ -122,9 +162,11 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                 // own, so changing the tune never needs an audio restart.
                 voice.cvt_ratio = crate::overlay::perf::bike_cvt_ratio();
                 voice.cvt = voice.cvt_ratio.is_some() || crate::overlay::perf::bike_cvt_enabled();
+                if let Some((_, strong, _)) = input { voice.strong = strong; }
+                let strong = voice.strong;
                 for (i, out) in frames[..count as usize].iter_mut().enumerate() {
-                    let note = input.filter(|&(_, left)| queued + i as u32 + RELEASE < left);
-                    *out = voice.tick(note.map(|(note, _)| note));
+                    let note = input.filter(|&(_, _, left)| queued + i as u32 + RELEASE < left);
+                    *out = voice.tick(note.map(|(note, _, _)| note));
                 }
                 // GetBuffer grants exactly count writable stereo frames.
                 // Copy as bytes with no assumption about endpoint alignment.
@@ -137,7 +179,9 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                 if !playing {
                     client.Start()?;
                     playing = true;
+                    tracing::info!(strong, "E-Moto motor stream started");
                 }
+                meter.record(&frames[..count as usize], strong);
             }
             thread::sleep(Duration::from_millis(4));
         }
@@ -148,6 +192,8 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
 struct Voice {
     shaft: f32, electric: f32, belt: f32,
     cvt: bool, cvt_ratio: Option<f32>, wheel_hz: f32,
+    strong: bool, mix: f32, pull: f32,
+    mesh: f32, held: f32,
     hz: f32, cruise: f32, load: f32, deep: f32, gain: f32,
     noise: u32, fast: f32, slow: f32,
 }
@@ -181,12 +227,19 @@ impl Voice {
             // Start on pitch if sound is enabled mid-ride. A rolling
             // average of the smoothed rotor speed estimates torque without
             // taking a noisy derivative of the game's uneven speed samples.
+            let mix = if self.strong { 1. } else { 0. };
             if self.gain == 0. {
+                self.mix = mix;
                 self.hz = if burnout { 0. } else { target };
                 self.wheel_hz = if burnout { 0. } else { wheel };
                 self.cruise = self.wheel_hz;
                 self.deep = depth;
             }
+            // Crossfade without restarting the rotor. A reported reduction
+            // means active pull even when the speed has stopped climbing.
+            let pulling = if self.cvt && self.cvt_ratio.is_some() && !burnout { 1. } else { 0. };
+            self.mix += 0.001 * (mix - self.mix);
+            self.pull += 0.00045 * (pulling - self.pull);
             self.hz += 0.00055 * (target - self.hz);
             self.wheel_hz += 0.00055 * (wheel - self.wheel_hz);
             // About 89 ms of lag at 48 kHz. Retain short changes in load,
@@ -212,6 +265,11 @@ impl Voice {
         let rotor = self.shaft.sin();
         let drive = self.load.max(0.);
         let coast = (-self.load).max(0.);
+        // Keep this oscillator running through a mix change. The final drive
+        // keeps climbing with the rear wheel even at steady CVT rotor rpm.
+        self.mesh = (self.mesh + (17. - 2. * self.deep) * belt_step) % TAU;
+        let thrust = drive.max(self.pull);
+        self.held = thrust.max(self.held * 0.999866); // ~155 ms torque memory
         // A little filtered tooth chatter breaks up the pure sine tones.
         // Both one-poles follow the same noise, so their difference rejects
         // DC. The seed and filter state are local to this voice.
@@ -230,16 +288,125 @@ impl Voice {
         let whine = (0.032 + 0.15 * drive) * (6. * e + 0.47 * rotor).sin();
         let teeth = (self.belt + 0.65 * rotor + 0.21 * grit).sin();
         let belt = (0.042 + 0.045 * drive) * teeth + (0.055 + 0.045 * drive) * grit;
-        let dry = (0.43 + 0.41 * self.load.abs()) * winding + treble * (whine + belt);
+        let mut dry = (0.43 + 0.41 * self.load.abs()) * winding + treble * (whine + belt);
         let side = 0.018 * treble * ((self.belt - self.shaft).sin() + grit);
-        let amp = 0.095 * self.gain * (self.hz / 16.).min(1.);
-        [amp * (dry + side), amp * (dry - side)]
+        if self.mix > 0.0001 {
+            // A bright loaded reduction gear and its upper partial give the
+            // race motor its edge. On lift, crossfade to the lower sideband
+            // before speed falls, then sustain it only during deceleration.
+            let drag = coast.max((2. * (self.held - thrust)).min(1.));
+            let mesh = self.mesh + (0.08 + 0.12 * thrust) * rotor + 0.07 * grit;
+            let gear = (0.025 + 0.11 * thrust) * (1. - 0.65 * drag)
+                * (mesh.sin() + 0.24 * treble * (2. * mesh + 0.13 * rotor).sin());
+            let overrun = 0.105 * drag * (mesh - 3. * self.shaft + 0.28 * rotor).sin();
+            let presence = self.mix * (0.24 + 0.36 * drive + 0.40 * self.pull) * (1. - 0.45 * coast);
+            dry += self.mix * (gear + overrun)
+                + presence * (0.07 * (3. * e + 0.17 * rotor).sin() + 0.045 * (4. * e - 0.28 * rotor).sin());
+        }
+        let amp = 0.095 * self.gain * (self.hz / 16.).min(1.) * (1. + 1.5 * self.mix);
+        let (l, r) = (amp * (dry + side), amp * (dry - side));
+        // Stereo-linked soft knee, asymptotic peak below 0.12 full scale.
+        let peak = l.abs().max(r.abs());
+        if self.mix > 0.0001 && peak > 0.085 {
+            let over = peak - 0.085;
+            let trim = (0.085 + 0.033 * over / (0.033 + over)) / peak;
+            return [l * trim, r * trim];
+        }
+        [l, r]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motor_notes_keep_their_mix_and_expire_together() {
+        let ms = 8192;
+        for bike in [Bike::Light, Bike::Ultra] {
+            assert!(note_bits((bike, 29., false), MotorMix::Off).is_none());
+            for speed in [f32::NAN, -1., 0., 0.15, 221.] {
+                assert!(note_bits((bike, speed, false), MotorMix::Strong).is_none());
+            }
+            for mix in [MotorMix::Soft, MotorMix::Strong] {
+                for input in [(bike, 0., true), (bike, 220., false)] {
+                    let value = ((ms + 1) << STAMP) | note_bits(input, mix).unwrap();
+                    let (note, strong, _) = unpack(value, ms).unwrap();
+                    assert_eq!(note, input);
+                    assert_eq!(strong, mix == MotorMix::Strong);
+                    assert!(unpack(value, ms + FRESH.as_millis() as u64).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn race_gear_sings_under_pull_then_drops_to_a_lower_order_on_lift() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut voice = Voice { strong: true, cvt: true, cvt_ratio: Some(9.), ..Default::default() };
+            let input = Some((bike, 24., false));
+            // Project the rendered signal onto both gear orders. Keep the
+            // wheel at the same speed to isolate the change in load.
+            let levels = |voice: &mut Voice| {
+                let mut driven = 0.;
+                let mut drag = 0.;
+                for _ in 0..4096 {
+                    let [l, r] = voice.tick(input);
+                    driven += (l + r) * voice.mesh.sin();
+                    drag += (l + r) * (voice.mesh - 3. * voice.shaft).sin();
+                }
+                (driven / 4096., drag / 4096.)
+            };
+            for _ in 0..24000 { voice.tick(input); }
+            let (drive, before) = levels(&mut voice);
+            voice.cvt_ratio = None;
+            for _ in 0..2400 { voice.tick(input); }
+            let (lifted, drag) = levels(&mut voice);
+            for _ in 0..48000 { voice.tick(input); }
+            let (_, settled) = levels(&mut voice);
+            assert!(drive > 0.015 && drive > lifted + 0.01);
+            assert!(drag > 0.01 && drag > before + 0.005 && drag > settled + 0.005);
+        }
+    }
+
+    #[test]
+    fn strong_sustains_the_cvt_pull_and_crossfades_without_changing_pitch() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut soft = Voice { cvt: true, cvt_ratio: Some(7.2), ..Default::default() };
+            let mut strong = Voice { strong: true, cvt: true, cvt_ratio: Some(7.2), ..Default::default() };
+            let mut a = StreamMeter::default();
+            let mut b = StreamMeter::default();
+            let cruise = Some((bike, 30., false));
+            for _ in 0..24000 {
+                a.record(&[soft.tick(cruise)], false);
+                b.record(&[strong.tick(cruise)], true);
+            }
+            assert_eq!((a.strong_frames, b.strong_frames, b.frames), (0, 24000, 24000));
+            assert!(a.rms() > 0. && b.rms() > 2. * a.rms() && b.peak < 0.12);
+            assert!(strong.pull > 0.95 && strong.load == 0.);
+            strong.strong = false;
+            strong.cvt_ratio = None;
+            soft.cvt_ratio = None;
+            strong.tick(cruise);
+            soft.tick(cruise);
+            assert!(strong.mix > 0.99);
+            for _ in 0..24000 {
+                strong.tick(cruise);
+                soft.tick(cruise);
+            }
+            assert!(strong.pull < 0.001 && strong.mix < 0.001);
+            assert_eq!(strong.shaft, soft.shaft);
+            assert_eq!(strong.tick(cruise), soft.tick(cruise));
+            strong.strong = true;
+            for input in [(bike, 0., true), (bike, 220., false), (bike, 1., false)] {
+                for _ in 0..9600 {
+                    assert!(strong.tick(Some(input)).iter().all(|v| v.abs() < 0.12));
+                }
+            }
+            for _ in 0..=RELEASE { strong.tick(None); }
+            assert_eq!(strong.tick(None), [0.; 2]);
+        }
+    }
 
     #[test]
     fn reported_reduction_drives_winding_without_changing_the_belt() {

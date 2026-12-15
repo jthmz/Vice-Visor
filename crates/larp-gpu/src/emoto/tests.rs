@@ -74,7 +74,8 @@ fn ultra_fit_is_specific_to_the_tested_manual_rig_and_survives_reset() {
         let v = session.status(now);
         assert_eq!((v.percent, v.forward_cm, v.height_cm, v.wheelbase_mm), (92, 0, -46, 1270));
         assert_eq!((v.front_in, v.rear_in, v.ground_cm, v.style), (21, 17, 0, 0));
-        assert!(!v.trial && !v.drawing && !v.motor_sound);
+        assert!(!v.trial && !v.drawing);
+        assert_eq!(v.motor_sound, MotorMix::Off);
     };
     check(&s);
     s.update(parked(), false, now).unwrap();
@@ -82,10 +83,29 @@ fn ultra_fit_is_specific_to_the_tested_manual_rig_and_survives_reset() {
         Adjustment::FrontRim, Adjustment::RearRim, Adjustment::Ground, Adjustment::Livery] {
         s.edit(setting, 1, now).unwrap();
     }
-    assert!(s.fit.motor_sound);
+    assert_eq!(s.fit.motor_sound, MotorMix::Soft);
     assert_eq!(s.fit.style, 1);
     s.edit(Adjustment::Reset, 0, now).unwrap();
     check(&s);
+}
+
+#[test]
+fn motor_mix_cycles_in_both_directions_without_invalidating_the_ride() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        s.fit.trial = true;
+        let f = s.update(Sample { speed_mps: 12., ..parked() }, true, now).unwrap();
+        s.acknowledge(&f, now);
+        for (direction, expected) in [
+            (-1, MotorMix::Strong), (1, MotorMix::Off), (1, MotorMix::Soft),
+            (1, MotorMix::Strong), (-1, MotorMix::Soft), (-1, MotorMix::Off),
+        ] {
+            s.edit(Adjustment::MotorSound, direction, now).unwrap();
+            assert_eq!(s.fit.motor_sound, expected);
+            assert!(s.fit.trial && s.status(now).drawing);
+        }
+    }
 }
 
 fn ultra_rig() -> Asset {

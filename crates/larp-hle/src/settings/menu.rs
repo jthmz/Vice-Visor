@@ -78,6 +78,10 @@ const PLAYER: usize = 9;
 const LIFE: usize = 10;
 const QUICK: usize = 11;
 const PAGE_COUNT: usize = 12;
+const PAGE_NAMES: [&str; PAGE_COUNT] = [
+    "Performance", "Labs", "Controls", "Drive", "Bench", "Spawn",
+    "Garage", "Vehicle", "World", "Player", "Life", "Favorites",
+];
 pub const GARAGE_KEY: u32 = 0x1_0000;
 pub const RECALL_KEY: u32 = 0x2_0000;
 pub const STUDIO_KEY: u32 = 0x4_0000;
@@ -172,6 +176,7 @@ struct CloseHold {
 #[derive(Default)]
 pub(super) struct Menu {
     open: bool,
+    replay_focus: Option<std::cell::RefCell<String>>,
     prompts: prompts::Device,
     page: usize,
     /// Per page: the option the cursor is on and the first one shown.
@@ -482,6 +487,10 @@ fn close(s: &mut State) {
 }
 
 fn close_with(s: &mut State, sources: u32) {
+    if let Some(last) = &mut s.menu.replay_focus {
+        last.get_mut().clear();
+        tracing::info!("Vice Visor / F10 replay / closed");
+    }
     spawn::shop::leave(s);
     s.menu.spawn.cancel();
     life::close_editor(s);
@@ -728,8 +737,36 @@ fn act_on_controls(s: &mut State, act: u32) {
 impl Menu {
     pub(super) fn for_title(path: &std::path::Path, opts: &[super::Opt]) -> Self {
         let mut menu = Self { page: SPAWN, spawn: spawn::Browser::load(path), life: life::Life::load(path), pins: quick::Pins::load(path, opts), ..Self::default() };
+        if std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1")
+            && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
+        {
+            menu.replay_focus = Some(Default::default());
+        }
         menu.routes.reload(path);
         menu
+    }
+
+    // Only fixed bike-navigation panels can contribute text. Never record
+    // saves, bindings, typed names, status messages, or arbitrary settings.
+    fn trace_focus(&self, intro: &str, label: &str, value: &str) {
+        let Some(last) = &self.replay_focus else { return };
+        let at = self.cursor[self.page];
+        let page = PAGE_NAMES[self.page];
+        let focus = match (self.page, intro) {
+            (GARAGE, "Light Bee X" | "Ultra Bee" | "Garage / Movie bikes")
+            | (RIDE, "Vehicle / Live studio") =>
+                format!("{intro} / row {} / {label} / {value}", at + 1),
+            (GARAGE, _) if intro.starts_with("Garage / ") && intro.ends_with(" saved") && at < 4 =>
+                format!("Garage / row {} / {label} / {value}", at + 1),
+            (SPAWN, "Spawn / offline story mode") if at < 6 =>
+                format!("Spawn / row {} / {label} / {value}", at + 1),
+            _ => format!("{page} / row {}", at + 1),
+        };
+        let mut last = last.borrow_mut();
+        if *last != focus {
+            tracing::info!("Vice Visor / F10 replay / {focus}");
+            *last = focus;
+        }
     }
 }
 
@@ -827,6 +864,9 @@ fn extra_panel(
             continue;
         };
         let selected = s.menu.top[page] + slot == at;
+        if selected && matches!(page, SPAWN | GARAGE | RIDE) {
+            s.menu.trace_focus(intro, &label, &value);
+        }
         rows.push(row(if selected { Band::Selected } else { Band::Plain }, vec![
             span(LABEL_AT, label, if selected { Tone::Heading } else { Tone::Text }),
             span(VALUE_AT, value.chars().take(25).collect::<String>(), Tone::Value),
@@ -1078,10 +1118,9 @@ fn when_text(when: When) -> (&'static str, Tone) {
 fn title_bar(page: usize) -> Row {
     let mut title = Vec::with_capacity(PAGE_COUNT);
     let mut column = 0;
-    let labels = ["Performance", "Labs", "Controls", "Drive", "Bench", "Spawn", "Garage", "Vehicle", "World", "Player", "Life", "Favorites"];
     for offset in 0..PAGE_COUNT {
         let i = (SPAWN + offset) % PAGE_COUNT;
-        let name = labels[i];
+        let name = PAGE_NAMES[i];
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         title.push(span(column, name, tone));
         column += name.len() as u16;
@@ -1278,6 +1317,9 @@ fn show_controls(s: &State) {
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
     let page = s.menu.page;
+    if !matches!(page, SPAWN | GARAGE | RIDE) {
+        s.menu.trace_focus("", "", "");
+    }
     let mut previous = s.menu.slider.take();
     if page == LIFE {
         life::show(s);

@@ -23,6 +23,7 @@ Ped local_player() {
 #include "loadouts.hpp"
 #include "scenes.hpp"
 #include "life.hpp"
+#include "teleport.hpp"
 #include "emoto.hpp"
 #include "emoto_session.hpp"
 
@@ -40,6 +41,7 @@ Drive drive = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
 life::Reporter life_report;
+travel::Session travel_session;
 emoto::Session bikes;
 
 // ViceHook's BOOL results are meaningful in the low byte. Never count a
@@ -117,6 +119,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
              scene::Scenes& scenes) {
     if (r.op == 53 || r.op == 54) return bikes.apply(r, p);
     if (!p.valid()) return 7;
+    if (r.op == 55) return travel_session.apply(r, p);
     if (r.op == 23) return inspect_vehicle(r, p, controls);
     if (r.op == 41 || r.op == 42 || (r.op >= 50 && r.op <= 52))
         return scenes.apply(r, p, controls);
@@ -190,6 +193,7 @@ void story() {
             continue;
         }
         const Ped p = local_player();
+        travel_session.observe(p);
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
         controls.tick(p);
@@ -201,14 +205,17 @@ void story() {
             next_sample = now + 50;
         }
         if (r.id) {
-            const bool ready = bikes.before_request(r.op);
+            // Reject a jump during a bike trial without disturbing its renderer.
+            const bool ready = r.op == 55 ? !bikes.active() : bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();
             result = ready ? dispatch(r, p, controls, vitals, scenes) : 39;
             if (r.op == 32 || r.op == 13) report(local_player(), controls, vitals);
             char status[100]{};
-            if (r.op == 13 && r.value == visor::Controls::live_cvt && result == 1)
-                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Bike CVT armed", r.id);
+            if (r.op == 13 && result == 1 &&
+                (r.value == visor::Controls::live_cvt || r.value == visor::Controls::extended_cvt))
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Bike CVT armed / %u mph assist",
+                              r.id, r.value == visor::Controls::extended_cvt ? 150u : 120u);
             else if (r.op == 13 && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());

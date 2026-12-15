@@ -54,7 +54,7 @@ fn all_positions_and_option_ranges_fit() {
                     13 => 7,
                     16 => 4,
                     22 => 5,
-                    BIKE_CVT => 2,
+                    BIKE_CVT => 3,
                     33..=37 | 39 => 1,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
@@ -64,6 +64,7 @@ fn all_positions_and_option_ranges_fit() {
                     21 => 7,
                     31 => 4,
                     NOW => 1,
+                    teleport::OP => 1,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
                     LEAD.. => [2, 9, 2, 9, 3][(op - LEAD) as usize],
@@ -92,8 +93,24 @@ fn bike_cvt_covers_the_motorcycle_shelf_and_stays_out_of_saved_tunes() {
         .map(|m| m.key).collect();
     assert_eq!(keys, motorcycles);
     assert_eq!(garage::FIELDS[5].2.len(), 7);
-    for help in [CVT_HELP, CVT_ON, CVT_OFF] {
+    for help in [CVT_HELP, CVT_ON, CVT_LONG, CVT_OFF, CVT_RESTORE] {
         assert!(wrap(help, 74).len() <= 3);
+    }
+}
+
+#[test]
+fn live_power_stack_help_matches_the_actual_request() {
+    for (base, label) in [(0, "1x"), (10, "10x"), (105, "Smooth"), (205, "Burst")] {
+        assert_eq!(stacked_power_label(base), format!("{label} + CVT"));
+    }
+    for (op, count) in [(13, 7), (22, 5)] {
+        for index in 0..count {
+            let idle = live_power_help(op, index, false);
+            let active = live_power_help(op, index, true);
+            assert_eq!(active.starts_with("CVT stays on."), op == 13 || matches!(index, 0 | 4));
+            assert!(active.ends_with(&idle));
+            assert!(wrap(&active, 74).len() <= 3);
+        }
     }
 }
 
@@ -372,9 +389,19 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((cvt.value, cvt.flags, cvt.reserved), (7, 0, 0));
     ack(cvt, 13);
     assert!(visor::status().contains("Bike CVT armed"));
+    keys(&[CONFIRM, LEFT, CONFIRM]); // wrap to Off / keep tune
+    let restore = poll();
+    assert_eq!((restore.value, restore.flags, restore.reserved), (0x100, 0, 0));
+    ack(restore, 13);
+    assert!(visor::status().contains("Current power tune kept"));
     keys(&[CONFIRM, RIGHT, CONFIRM]);
+    let extended = poll();
+    assert_eq!(extended.value, 0x102);
+    ack(extended, 13);
+    assert!(visor::status().contains("150 mph"));
+    keys(&[CONFIRM, RIGHT, RIGHT, CONFIRM]);
     let reset = poll();
-    assert_eq!(reset.value, 0);
+    assert_eq!(reset.value, 0x101);
     ack(reset, 13);
     press(UP);
     keys(&vec![UP; acceleration]);
@@ -418,6 +445,24 @@ fn offline_menu_to_plugin_and_back() {
     let r = visor::poll(1, f.id, 1);
     assert_eq!([l, f, r].map(|q| (q.op, q.flags)), [(3, 1), (3, 0), (3, 2)]);
     ack(r, 3);
+    keys(&[DOWN, CONFIRM]); // World -> Teleport
+    assert!(state().as_ref().unwrap().menu.spawn.world_root.is_some());
+    #[cfg(debug_assertions)]
+    preview("world-teleport");
+    for (i, (result, message)) in [
+        (45, "map waypoint"), (46, "Return unlocks"), (50, "Spot marked"), (48, "landing"),
+    ].into_iter().enumerate() {
+        if i != 0 { press(DOWN); }
+        keys(&[CONFIRM, BACK]); // Cancel review without submitting.
+        assert_eq!(poll().id, 0);
+        keys(&[CONFIRM, CONFIRM]);
+        let r = poll();
+        assert_eq!((r.op, r.value, r.flags, r.reserved), (55, i as u64, 0, 0));
+        assert_eq!(visor::poll(1, r.id, result).id, 0);
+        assert!(visor::status().contains(message));
+    }
+    press(BACK);
+    assert!(state().as_ref().unwrap().menu.spawn.world_root.is_none());
     keys(&[DOWN, DOWN]); // Back to Weather.
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);

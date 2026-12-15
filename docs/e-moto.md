@@ -28,17 +28,17 @@ A parked-only pack keeps the original visible and cannot start a ride. An aligne
 
 ### Try a continuous pull
 
-Once mounted, open **F10 → Vehicle → Bike CVT → On / virtual CVT**. Hold **RT / R2** at least three-quarters down as you ride straight. **F9** shows the measured speed and when the assist engages. **[Bike CVT](garage.md#bike-cvt)** ends on dismount. The optional **Motor sound** follows the virtual drive when it is on. Listen for the winding to settle as the belt pitch keeps rising. The original engine can still be heard.
+Once mounted, open **F10 → Vehicle → Bike CVT**. Start with **On / 120 mph**. **Extended / 150 mph** carries the assist farther. You can combine either range with one acceleration tune. Hold **RT / R2** at least three-quarters down as you ride straight. **F9** shows measured speed, the power tune and when the assist engages. **[Bike CVT](garage.md#bike-cvt)** backs off in sharp turns and ends on dismount. With **Motor sound** enabled, listen for the winding to settle as the gear pitch keeps rising. The original engine can still be heard.
 
 ## Wheels, paint and motor sound
 
-Scroll past **Ride trial** to see the extra rows. If you already rode the bike, get off and choose **Ride trial → End trial** first. These settings are temporary and affect the selected bike only.
+Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. These settings are temporary and affect the selected bike only.
 
 | Control | What to try |
 | --- | --- |
 | Front rim / Rear rim | Mix either front (19 or 21 inches) with either rear (16 or 17 inches). **Reset fit** restores **21/17** on the Ultra Bee and **19/16** on the Light Bee X. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
-| Motor sound | Turn this on while parked, then confirm the ride. The Light Bee X has a higher whine and the Ultra Bee has a deeper hum. Try accelerating, holding speed, then coasting. The electric layer plays through the Windows default playback device alongside the stock engine. It starts off and fades when ride updates stop. |
+| Motor sound | Select to cycle **Off → Soft → Strong**. Press Left once from Off to jump to Strong. Soft adds a higher whine on the Light Bee X and a deeper hum on the Ultra Bee. Strong adds a race motor sound. Listen for the gear whine climbing above the steady CVT winding, then a lower note as you lift off. Each new bike starts Off. The synthesized layer fades when ride updates stop. It plays alongside the original engine on the default Windows playback device and leaves game and system volume alone. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
 
 **For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.

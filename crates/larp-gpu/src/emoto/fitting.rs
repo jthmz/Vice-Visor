@@ -31,7 +31,15 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
     // Keep full-sized rolling circles even if the rider needs a shorter
     // frame. Fit within suspension travel and keep the axle positions in Z.
     let measured = contact && s.road.is_some();
-    let droop = if measured { -0.20 } else { -0.15 };
+    // The Light's floor datum sits 14 cm higher than the Ultra's. At a
+    // measured -50 cm with a 10% local grade the downhill axle needs about
+    // 25 cm of travel. Leave room for steering, but cap the extension even
+    // on a scaled-up rig. No extra reach from a parked fallback or in air.
+    let droop = match (measured, s.bike) {
+        (true, Bike::Light) => -0.28 / base.scale.max(1.),
+        (true, Bike::Ultra) => -0.20,
+        (false, _) => -0.15,
+    };
     let correction = |pivot: [f32; 3], radius: f32| {
         // Each axle sits over a different point on the measured plane.
         // Tread compresses slightly under load. The rider datum, handling
@@ -85,4 +93,92 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
         m[0][12+i] -= dy * intercept;
     }
     m.iter().flatten().all(|v| v.is_finite()).then_some(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::emoto::{Bike, Mode, Sample, SampleV2, Session, pack};
+    use std::{sync::Arc, time::{Duration, Instant}};
+
+    const RADIUS: f32 = 0.3113;
+
+    fn light() -> Session {
+        let mut asset = pack::tests::fixture(Bike::Light, Mode::Manual);
+        let parts = &mut asset.rig.parts;
+        parts.front.pivot = [0., RADIUS, 0.6275];
+        parts.rear.pivot = [0., RADIUS, -0.6275];
+        parts.front.radius = Some(RADIUS);
+        parts.rear.radius = Some(RADIUS);
+        parts.steering.pivot = [0., 0.8715695, 0.3124035];
+        asset.rig.steering_axis = [0., 0.8949353, -0.446196];
+        let mut session = Session::new(Bike::Light, 1, Arc::new(asset));
+        session.fit.trial = true;
+        session
+    }
+
+    fn riding(slope: f32, steer_rad: f32) -> Sample {
+        // Pitch the chassis over flat pavement to give the specified local grade.
+        let (sin, cos) = (-slope).atan().sin_cos();
+        Sample {
+            bike: [0., 0., 1.], right: [1., 0., 0.], forward: [0., cos, sin], up: [0., -sin, cos],
+            camera: [0., -5., 2.], camera_right: [1., 0., 0.],
+            camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],
+            fov_deg: 65., steer_rad, travel_m: 0.22, speed_mps: 7.,
+        }
+    }
+
+    #[test]
+    fn light_reaches_both_grades_even_while_steering() {
+        let mut s = light();
+        let now = Instant::now();
+        for (floor_m, slope) in [(-0.46725, -0.01718), (-0.50, -0.10), (-0.50, 0.10),
+                                 (-0.52, -0.12), (-0.52, 0.12)] {
+            for steer in [-0.30, 0., 0.30] {
+                let pose = riding(slope, steer);
+                let sample = SampleV2 { floor_m, ..pose.into() };
+                let frame = s.update_road(sample, Some((1., slope)), true, now).unwrap();
+                assert!(frame.contact);
+                let road = pose.bike[2] + floor_m * pose.up[2];
+                for m in &frame.transforms[2..] {
+                    let gap = m[14] - RADIUS * (1. - m[2] * m[2]).sqrt() - road;
+                    assert!((-0.009..=0.002).contains(&gap),
+                        "grade {slope}, steer {steer}, clearance {gap}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn light_extension_is_capped_and_requires_a_fresh_pair() {
+        let mut s = light();
+        let now = Instant::now();
+        let pose = riding(0., 0.);
+        let grounded = Some((1., 0.));
+        let sample = SampleV2 { floor_m: -0.62, ..pose.into() };
+        for percent in [120, 100] {
+            s.fit.percent = percent;
+            let capped = s.update_road(sample, grounded, true, now).unwrap();
+            let scale = percent as f32 * 0.01;
+            let hub = pose.bike[2] - 0.32 + RADIUS * scale;
+            for m in &capped.transforms[2..] {
+                assert!((m[14] - (hub - 0.28)).abs() < 1e-5);
+            }
+            // Extra swingarm reach may not move the rider's seat.
+            let body = capped.transforms[0];
+            let seat = body[14] + 0.830031 * body[6] - 0.0925 * body[10];
+            assert!((seat - (pose.bike[2] - 0.32 + 0.830031 * scale)).abs() < 1e-5);
+        }
+        let hub = pose.bike[2] - 0.32 + RADIUS;
+        s.floor_m = Some(-0.62);
+        let later = now + Duration::from_millis(100);
+        let stale = s.update_road(pose.into(), grounded, true, later).unwrap();
+        assert!(s.road.is_none());
+        let air = s.update_road(pose.into(), Some((0., 0.)), true, later).unwrap();
+        assert!(!air.contact);
+        for frame in [stale, air] {
+            for m in &frame.transforms[2..] {
+                assert!((m[14] - (hub - 0.15)).abs() < 1e-5);
+            }
+        }
+    }
 }

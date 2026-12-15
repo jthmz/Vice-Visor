@@ -23,9 +23,12 @@ struct Controls {
     static constexpr uint32_t options = body_kit | StreetTires::flag | Nitrous::flag;
     static constexpr uint32_t ops[] = {12, 15, 16, 17, 18, 13, 14, 19};
     static constexpr uint32_t sizes[] = {9, 6, 4, 8, 14, 7, 2, 9};
-    // Op 13 has one extra LIVE choice. Bit 23 of the packed style is
+    // Op 13 has extra LIVE commands. Bit 23 of the packed style is
     // nitrous, so CVT must never enter the saved acceleration nibble.
     static constexpr uint32_t live_cvt = 7;
+    static constexpr uint32_t restore_cvt_tune = 0x100; // Disable CVT, keep current acceleration.
+    static constexpr uint32_t reset_all_power = 0x101;
+    static constexpr uint32_t extended_cvt = 0x102;
     enum class Tune : unsigned { Normal = 1, Sport, Quick, Smooth, Burst, Seven, Ten };
     static constexpr uint32_t parts[8][14] = {
         {0x1E999670, 0xBD7415B9, 0x05F909B9, 0x61474F9A,
@@ -122,13 +125,14 @@ struct Controls {
     // Only a running override needs the script's per-frame wakeup.
     bool active() const { return rate_ > 1.f || smooth_ || burst_mode_ || cvt_.armed(); }
     float power_multiplier() const { return ride_.valid() ? rate_ : 1.f; }
-    // F9 accepts Smooth in hundredths, Burst codes 201..210, and CVT
-    // state 211 or 212 with the virtual ratio in the next byte on pull.
+    // CVT uses the first two bytes for mode and ratio, the third for an
+    // independent acceleration tune (zero for factory), and bit 24 for 150.
     uint32_t power_sample() const {
-        if (cvt_.armed()) return cvt_.sample();
-        if (burst_mode_) return burst_.sample();
-        return smooth_ ? static_cast<uint32_t>(rate_ * 100.f + .5f)
-                       : static_cast<uint32_t>(power_multiplier());
+        const uint32_t tune = burst_mode_ ? burst_.sample()
+            : smooth_ ? static_cast<uint32_t>(rate_ * 100.f + .5f)
+            : static_cast<uint32_t>(power_multiplier());
+        if (!cvt_.armed()) return tune;
+        return cvt_.sample() | (tune == 1u ? 0u : tune << 16);
     }
     unsigned armed_count() const { return count_; }
     // Read the selected tune, independent of a Burst timer, Smooth's
@@ -198,13 +202,18 @@ struct Controls {
         if (cvt_.armed()) {
             // CVT belongs to this one rider, generation and exact model.
             // It is never remembered as a parked tune or carried over.
-            if (car == player || !live_vehicle(car) || (PED::IS_PED_ON_FOOT(player) & 0xff) ||
-                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player ||
-                PaintReport::model_key(car) != cvt_.model()) {
-                forget();
+            if (car == player || !live_vehicle(car) || PaintReport::model_key(car) != cvt_.model()) {
+                discard_vehicle(car);
+                return;
+            }
+            if ((PED::IS_PED_ON_FOOT(player) & 0xff) ||
+                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) {
+                reset();
                 return;
             }
             cvt_.step(player, car, GetTickCount64());
+            const auto tune = power_for(car);
+            if (tune != Tune::Normal) apply_tune(player, car, tune);
             return;
         }
         const auto power = power_for(car);
@@ -216,7 +225,8 @@ struct Controls {
             discard_vehicle(car);
             return;
         }
-        if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) {
+        if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player ||
+            (PED::IS_PED_ON_FOOT(player) & 0xff)) {
             if (ride_ == car) reset();
             return;
         }
@@ -380,7 +390,7 @@ private:
     }
 
     void reset() {
-        if (cvt_.armed()) return forget(); // Nothing persisted on this entity.
+        if (cvt_.armed() && rate_ == 1.f) return forget();
         if (!ride_.valid() || live_vehicle(ride_)) write_rate(owner_, ride_, 1.0f);
         else discard_vehicle(ride_);
         forget();
@@ -433,10 +443,11 @@ private:
     void set_rate(Ped player, Vehicle ride, float rate, bool smooth = false, bool burst = false) {
         // A command may arrive before the next per-frame validation.
         if (active() && ride_ != ride) reset();
-        cvt_.finish();
         if (burst_mode_ && !burst) finish_burst("tune changed");
-        write_rate(player, ride, rate);
-        if (rate == 1.0f && !smooth && !burst) {
+        // Keep the requested setting for F9 and the Garage. Only the live
+        // engine override is eased while turning with CVT enabled.
+        write_rate(player, ride, cvt_.armed() ? cvt_.corner_rate(rate) : rate);
+        if (rate == 1.0f && !smooth && !burst && !cvt_.armed()) {
             forget();
             return;
         }
@@ -448,7 +459,8 @@ private:
 
     int vehicle_action(uint32_t op, uint64_t value, Ped player) {
         if (op < 10 || op > 19) return 5;
-        const bool cvt = op == 13 && value == live_cvt;
+        const bool cvt = op == 13 && (value == live_cvt || value == extended_cvt ||
+                                     value == restore_cvt_tune || value == reset_all_power);
         if (op == 10 || op == 11) {
             if (value != 0) return 5;
         } else if (!cvt) {
@@ -459,21 +471,39 @@ private:
         if (!car.valid() || car == player || !(ENTITY::DOES_ENTITY_EXIST(car) & 0xff)) return 3;
         if (!(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) ||
             VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) return 6;
+        if (op == 13) {
+            if (!nativeExists(0x4C80A64DFE011982ull)) return 42;
+            if (PED::IS_PED_ON_FOOT(player) & 0xff) return 6;
+        }
         if (cvt) {
+            if (value == reset_all_power) {
+                if (ride_ == car) cvt_.finish();
+                return apply_field(player, car, 5, 0) ? 1 : 2;
+            }
             const auto model = PaintReport::model_key(car);
             if (!model || model == UINT64_MAX) return 42;
             if (!BikeCvt::motorcycle(model)) return 41;
             if (!BikeCvt::supported()) return 42;
-            if (PED::IS_PED_ON_FOOT(player) & 0xff) return 6;
-            if (cvt_.armed() && ride_ == car && cvt_.model() == model) return 1;
-            // Validate before replacing a previous tune. Capture and garage
-            // inspection report factory power while this live overlay runs.
-            if (active()) reset();
-            remove_power(car);
+            const bool current = cvt_.armed() && ride_ == car && cvt_.model() == model;
+            if (value == restore_cvt_tune) {
+                if (!current) return 43;
+                cvt_.finish();
+                if (!active()) forget();
+                return 1;
+            }
+            const bool extended = value == extended_cvt;
+            if (current && cvt_.extended() == extended) return 1;
+            // Keep the independent tune (and any running NOS timer). Only
+            // the CVT session restarts when its assist ceiling changes.
+            if (active() && ride_ != car) reset();
+            if (cvt_.armed() && !current) discard_vehicle(car);
+            cvt_.finish();
             ride_ = car;
-            cvt_.enable(model);
+            cvt_.enable(model, extended);
             return 1;
         }
+        if (op == 13 && cvt_.armed() && ride_ == car && PaintReport::model_key(car) != cvt_.model())
+            discard_vehicle(car);
         switch (op) {
         case 10:
             VEHICLE::SET_VEHICLE_FIXED(car);

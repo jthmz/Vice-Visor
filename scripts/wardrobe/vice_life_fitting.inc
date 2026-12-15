@@ -22,6 +22,21 @@ bool wardrobe() {
         (g_cc_who == PERSCHAR_LUCIA || g_cc_who == PERSCHAR_JASON) &&
         ((g_cc.page <= P_WD && g_cc.page >= P_WD - 4) || g_cc.page == P_OUTFITS);
 }
+// Turn the editor camera in place. Moving to a separate row would abandon
+// the current try-on. Keep the framing, zoom, pitch and held pose unchanged.
+bool can_snap() {
+    return wardrobe() && !g_cc.cmp && !g_load_screen && !g_sul.on &&
+        g_ccam.held && std::isfinite(g_ccam.head);
+}
+void snap_angle() {
+    if (!can_snap()) return;
+    // The editor faces the character at +/-180 degrees. From a free orbit
+    // return to front first, then step through both profiles and the back.
+    const float heading = g_ccam.head;
+    const float nearest = 90.f * std::round(heading / 90.f);
+    const float next = std::abs(heading - nearest) < 0.5f ? nearest - 90.f : 180.f;
+    cc_cam_turn(next - heading, 0.f);
+}
 // Keep breathing, heels and brief skeleton changes out of the camera aim.
 // No writes to the scene. The normal orbit, zoom and deliberate reframing
 // still apply. Only sample a verified temporary actor once it has settled.

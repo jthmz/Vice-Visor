@@ -115,7 +115,11 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
         let fg = if active { p.bg } else { p.fg };
         c.tile(22,y+4,30,28,6,p.bg);
         if first(row) == "Motor sound" {
-            let ink = if field(row,34) == "On" { accent } else { blend(accent,p.bg,0.35) };
+            let ink = match field(row,34) {
+                "Strong" => accent,
+                "Soft" => blend(accent,p.bg,0.35),
+                _ => blend(accent,p.bg,0.7),
+            };
             for (j,half) in [3,7,10,5,8,3].into_iter().enumerate() {
                 c.rect(26+4*j as i32,y+18-half,2,2*half,ink);
             }
@@ -158,7 +162,7 @@ mod tests {
         panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2")]);
         for (i,(label,value)) in [
             ("Ride trial","Check fit"), ("Front rim","21 in"), ("Rear rim","16 in"),
-            ("Ground","-3 cm"), ("Motor sound","On"), ("Livery","Signature"),
+            ("Ground","-3 cm"), ("Motor sound","Strong"), ("Livery","Signature"),
             ("Reset fit","Defaults"), ("Restore original","Release bike"),
         ].into_iter().enumerate() {
             panel.rows[3+i] = Row {
