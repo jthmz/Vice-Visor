@@ -26,13 +26,14 @@ inline bool supported(uint64_t command) {
         0x805BFB3500369134ull, 0x5ACC207E04945AEFull, 0x6C660BB25792A0F9ull,
         0x9CE61954D5D63565ull, 0x5D9D3FC0230C96F5ull, // floor and water
         0x9D5FCC36F5C8DF0Eull, 0xEC63BA54940423B9ull, // collision
-        0x75BE663549E37178ull, 0xBC7CEFEA7DA35C12ull, // pedestrian space
+        0xBC7CEFEA7DA35C12ull, // occupied space
         0xA3B96F8F322C9361ull, 0xDE705969AFAB2E5Aull, // interior
         0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
     };
     for (auto key : required) if (!nativeExists(key)) return false;
     return command != Waypoint ||
-        (nativeExists(0x3954A11BDFD4E440ull) && nativeExists(0x3C0878C4D64CF2F8ull));
+        (nativeExists(0x3954A11BDFD4E440ull) && nativeExists(0x3C0878C4D64CF2F8ull) &&
+         nativeExists(0x75BE663549E37178ull)); // pedestrian path for an unvisited waypoint
 }
 // Report the failing guard once per request. Keep positions and handles private.
 inline int rejected(Result code, const char* reason) {
@@ -91,14 +92,21 @@ inline const char* ground_issue(Vector3 probe, float& floor_z) {
     floor_z = height[0];
     return nullptr;
 }
-inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, Vector3& spot) {
-    alignas(16) Vector3 nav{100000.f, 100000.f, 5000.f};
-    if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff))
-        return "no pedestrian path";
-    if (!valid(nav) || distance(target, nav) > (map ? 7.f : 2.f)) return "path outside target";
+inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, float saved_floor, Vector3& spot) {
+    // A walkable roadside shoulder may have no pedestrian navmesh. A pin
+    // records the floor where this exact player already stood. Revalidate
+    // that surface instead of snapping to an unrelated path across the road.
+    alignas(16) Vector3 nav = target;
+    if (map) {
+        nav = Vector3{100000.f, 100000.f, 5000.f};
+        if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff))
+            return "no pedestrian path";
+        if (!valid(nav) || distance(target, nav) > 7.f) return "path outside target";
+    }
     if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return "collision unloaded";
     float floor_z;
     if (const char* issue = ground_issue(nav, floor_z)) return issue;
+    if (!map && std::abs(floor_z - saved_floor) > .15f) return "saved floor changed";
     if (std::abs(floor_z - nav.z) > 1.5f) return "path height";
     nav.z = floor_z + lift;
     if (!map && std::abs(nav.z - target.z) > 1.f) return "different floor";
@@ -113,6 +121,7 @@ inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, Ve
 struct Session {
     Ped owner{};
     Vector3 pin{}, previous{};
+    float pin_floor = 0, previous_floor = 0;
     bool marked = false, returned = false;
 
     void observe(Ped p) {
@@ -134,6 +143,7 @@ struct Session {
                 INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0)
                 return rejected(NotReady, "pin overlaps interior");
             pin = start;
+            pin_floor = floor_z;
             owner = p;
             marked = true;
             return Saved;
@@ -163,7 +173,8 @@ struct Session {
             if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
                 return rejected(Changed, "waypoint changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
-            issue = landing_issue(p, target, r.value == Waypoint, lift, spot);
+            issue = landing_issue(p, target, r.value == Waypoint, lift,
+                                  r.value == Return ? previous_floor : pin_floor, spot);
             if (!issue) {
                 if (distance(start, spot) < 2.f) return AlreadyHere;
                 if (seen && distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f) {
@@ -174,6 +185,7 @@ struct Session {
                     if (!valid(at) || distance(spot, at) > 1.5f || std::abs(spot.z - at.z) > 1.5f)
                         return Unconfirmed;
                     previous = start;
+                    previous_floor = floor_z;
                     owner = p;
                     returned = true;
                     return Arrived;

@@ -29,6 +29,7 @@ struct World {
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
+    float road_height = 2.f;
     float speed = 0;
     unsigned logs = 0, script_checks = 0;
     char last[128]{};
@@ -103,7 +104,7 @@ int GET_WATER_HEIGHT_NO_WAVES(Vector3 at, Any z) {
 }
 namespace MISC {
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any z, Any n) {
-    *reinterpret_cast<float*>(z) = 2.f;
+    *reinterpret_cast<float*>(z) = at.x > 50 ? w.road_height : 2.f;
     reinterpret_cast<float*>(n)[2] = w.slope && at.x > 50 ? .65f : 1.f;
     return !(at.x > 50 ? w.no_floor : w.departure_no_floor);
 }
@@ -185,7 +186,19 @@ int main() {
     CHECK(run(Visit) == AlreadyHere && !w.writes);
     CHECK(run(Waypoint) == Arrived && w.writes == 1 && w.position.x == 100 && w.position.z == 2.95f);
     CHECK(run(Waypoint) == AlreadyHere);
+    w.no_path = true;
     CHECK(run(Return) == Arrived && w.position.x == 20);
+    const auto writes = w.writes;
+    CHECK(run(Waypoint) == NoLanding && w.writes == writes);
+    w.road_height = 2.3f;
+    CHECK(run(Return) == NoLanding && w.writes == writes);
+    CHECK(std::strstr(w.last, "saved floor changed"));
+    w.road_height = 2.f;
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.slope, &w.unloaded, &w.no_floor}) {
+        *flag = true;
+        CHECK(run(Return) == NoLanding && w.writes == writes);
+        *flag = false;
+    }
     CHECK(run(Return) == Arrived && w.position.x == 100);
     w.marker = false;
     CHECK(run(Visit) == Arrived && w.position.x == 20);
