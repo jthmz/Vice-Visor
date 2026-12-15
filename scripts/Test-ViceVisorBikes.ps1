@@ -51,6 +51,7 @@ try {
         'emoto::', 'settings::menu::spawn::garage::', 'settings::menu::spawn::catalog::',
         'settings::menu::spawn::shop::', 'settings::visor::', 'overlay::perf::sampler::drive::',
         'settings::menu::spawn::tests::bike_cvt_', 'settings::menu::spawn::tests::live_power_stack_',
+        'settings::menu::spawn::tests::all_positions_and_option_ranges_fit',
         'settings::menu::spawn::tests::offline_menu_to_plugin_and_back', 'teleport', 'modules::gameinput::script::',
         'overlay::visor::tests::'
     )

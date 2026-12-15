@@ -80,6 +80,7 @@ impl Pass {
             element(s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
             element(s!("NORMAL"), DXGI_FORMAT_R32G32B32_FLOAT, 12),
             element(s!("COLOR"), DXGI_FORMAT_R8G8B8A8_UNORM, 24),
+            element(s!("TRAVEL"), DXGI_FORMAT_R32_FLOAT, 28),
         ];
         let mut blend = D3D12_BLEND_DESC::default();
         // The mesh writes alpha 1 as before. Only the three contact
@@ -241,6 +242,15 @@ struct Region {
 // Conservative frustum check in homogeneous clip coordinates. Behind-camera
 // geometry alone must never acknowledge a replacement or hide the donor.
 fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
+    if c[5][3] < 0. && (c[6][3] == 1. || c[6][3] == 5.) {
+        // Match fitRider: include wider platforms, seat pocket and inverse
+        // frame stretch. The source fits inside |y - hinge - hub*w| < 1 m.
+        for (corner, side) in bounds.iter_mut().zip([-1., 1.]) {
+            corner[0] += side * 0.021;
+            corner[1] += side * c[4][3].abs();
+            corner[2] += side * 0.019;
+        }
+    }
     // Keep the entire grip adjustment in the conservative steering box.
     bounds[0][1] += c[9][3].min(0.);
     bounds[1][1] += c[9][3].max(0.);
@@ -260,6 +270,70 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
     inside.into_iter().all(|hit| hit)
 }
 
+// The private upload carries one extra scalar. On-disk VVBK vertices stay
+// unchanged. Negative means linear swingarm travel. Nonnegative is the
+// constant share of travel assigned to every vertex of a rigid part.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct DrawVertex {
+    source: Vertex,
+    travel: f32,
+}
+const _: () = assert!(size_of::<DrawVertex>() == 32);
+
+// A nonlinear bend inside the long, narrow swingarm faces can reverse
+// triangles. Classify whole connected components once instead, including
+// duplicates at hard normal seams. Only called after index validation.
+fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) {
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while i != parent[i] {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut parent: Vec<_> = (0..vertices.len()).collect();
+    let mut seams = std::collections::HashMap::with_capacity(vertices.len());
+    for (i, v) in vertices.iter().enumerate() {
+        let p = v.source.position.map(|n| (n * 1e6).round() as i32);
+        let [r,g,b,_] = v.source.rgba;
+        parent[i] = *seams.entry((p, [r,g,b])).or_insert(i);
+    }
+    for tri in indices.chunks_exact(3) {
+        let a = root(&mut parent, tri[0] as usize);
+        for &index in &tri[1..] {
+            let b = root(&mut parent, index as usize);
+            parent[b] = a;
+        }
+    }
+    let mut bounds = vec![[f32::MAX, f32::MIN, f32::MIN]; vertices.len()];
+    for (i, v) in vertices.iter().enumerate() {
+        let [_,y,z] = v.source.position;
+        let e = &mut bounds[root(&mut parent, i)];
+        e[0] = e[0].min(z);
+        e[1] = e[1].max(z);
+        e[2] = e[2].max(y);
+    }
+    let (drive, rear) = match bike {
+        super::Bike::Light => (-0.122, -0.6275),
+        super::Bike::Ultra => (-0.166, -0.690),
+    };
+    for (i, v) in vertices.iter_mut().enumerate() {
+        let [lo,hi,top] = bounds[root(&mut parent, i)];
+        // Chain links carry a constant weight per link, capped at the
+        // sprockets. Rear axle nuts and the caliper travel with the hub.
+        v.travel = if top > 0.565 {
+            0.
+        } else if matches!(v.source.rgba, [196,172,147,_]) && hi < -0.08 {
+            ((0.5 * (lo + hi) - drive) / (rear - drive)).clamp(0., 1.)
+        } else if hi < rear + 0.09 {
+            1.
+        } else if lo < -0.272 {
+            -1.
+        } else { 0. };
+    }
+}
+
 // A single immutable GPU-local buffer per model. The staging resource lives
 // only through the first flight, never streamed once per camera update.
 struct Mesh {
@@ -269,7 +343,8 @@ struct Mesh {
 }
 
 impl Mesh {
-    fn new(host: &Host, asset: &Arc<Asset>) -> Result<(Self, ID3D12Resource)> {
+    fn new(host: &Host, frame: &super::Frame) -> Result<(Self, ID3D12Resource)> {
+        let asset = &frame.asset;
         let mut ranges = [Region::default(); 4];
         let mut total = 0u64;
         for (range, part) in ranges.iter_mut().zip(&asset.parts) {
@@ -278,7 +353,7 @@ impl Mesh {
                 part.indices.len() % 3 != 0 || part.indices.iter().any(|&i| i as usize >= part.vertices.len()) {
                 return Err(windows::core::Error::empty());
             }
-            let v = size_of_val(part.vertices.as_slice()) as u32;
+            let v = (part.vertices.len() * size_of::<DrawVertex>()) as u32;
             let i = size_of_val(part.indices.as_slice()) as u32;
             range.bounds = [part.vertices[0].position; 2];
             for vertex in &part.vertices {
@@ -288,7 +363,7 @@ impl Mesh {
                 }
             }
             range.vertex = D3D12_VERTEX_BUFFER_VIEW {
-                BufferLocation: total, SizeInBytes: v, StrideInBytes: size_of::<Vertex>() as u32,
+                BufferLocation: total, SizeInBytes: v, StrideInBytes: size_of::<DrawVertex>() as u32,
             };
             total += u64::from(v);
             range.index = D3D12_INDEX_BUFFER_VIEW {
@@ -303,14 +378,19 @@ impl Mesh {
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             ..Default::default()
         }, D3D12_RESOURCE_STATE_COPY_DEST, Pool::Geometry)?;
+        let mut upload = asset.parts.each_ref().map(|part| part.vertices.iter().map(|&source|
+            DrawVertex { source, travel: 0. }).collect::<Vec<_>>());
+        if frame.front_in != 0 && frame.rear_in != 0 {
+            rear_joints(&mut upload[0], &asset.parts[0].indices, frame.bike);
+        }
         let (staging, mapped) = host.upload_buffer(Pool::Upload, total).ok_or_else(windows::core::Error::empty)?;
         // SAFETY: the exact byte spans of the validated slices above occupy
-        // disjoint ranges in the freshly mapped upload. Vertex is repr(C).
+        // disjoint ranges in the freshly mapped upload. DrawVertex is repr(C).
         unsafe {
             let base = buffer.GetGPUVirtualAddress();
-            for (r, part) in ranges.iter_mut().zip(&asset.parts) {
+            for ((r, part), data) in ranges.iter_mut().zip(&asset.parts).zip(&upload) {
                 let to = mapped.add(r.vertex.BufferLocation as usize);
-                std::ptr::copy_nonoverlapping(part.vertices.as_ptr().cast::<u8>(), to, r.vertex.SizeInBytes as usize);
+                std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(), to, r.vertex.SizeInBytes as usize);
                 let to = mapped.add(r.index.BufferLocation as usize);
                 std::ptr::copy_nonoverlapping(part.indices.as_ptr().cast::<u8>(), to, r.index.SizeInBytes as usize);
                 r.vertex.BufferLocation += base;
@@ -398,6 +478,22 @@ fn crown_ratio(m: &[f32; 16]) -> f32 {
     if ratio.is_finite() { ratio.clamp(0.6, 1.6) } else { 1. }
 }
 
+// fitting::place keeps the hub and crown aligned through rear suspension
+// travel. Remove that changing scale from the controls and powertrain.
+// The two reference stretches retain the observed stationary saddle-to-peg
+// distances at -102 mm (Light) and +80 mm (Ultra, before the 92% fit).
+fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
+    let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
+    let ratio = axis(0) / axis(4);
+    if !ratio.is_finite() { return [0., 0.]; }
+    // The second lane identifies the measured swingarm profile. Its sign
+    // separates frame constants from the wheel and steering profiles.
+    match bike {
+        super::Bike::Light => [(1.220 * ratio - 1.).clamp(-0.25, 0.81), -1.],
+        super::Bike::Ultra => [(0.854 * ratio - 1.).clamp(-0.38, 0.19), -2.],
+    }
+}
+
 fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
     // Session gates these choices on the two supported manual rigs. The
     // four spare W lanes preserve the existing 40-word part constants.
@@ -406,12 +502,15 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         for (i, c) in parts.iter_mut().enumerate() {
             c[6][3] = first + i as f32; // body, steering, front, rear
         }
+        let [compensation, profile] = rider_fit(frame.bike, &frame.transforms[0]);
+        parts[0][4][3] = compensation;
+        parts[0][5][3] = profile;
         // Preserve the measured stationary hand targets in rigid steering
         // space. The wheel-only taper lane is free on this draw.
         parts[1][5][3] = crown_ratio(&frame.transforms[1]);
         parts[1][9][3] = match frame.bike {
             super::Bike::Light => -0.028,
-            super::Bike::Ultra => 0.035,
+            super::Bike::Ultra => 0.045,
         };
     }
     let rig = &frame.asset.rig.parts;
@@ -429,9 +528,11 @@ fn contact_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants) 
     road_patch(wheel, radius, view, mesh, None)
 }
 
-// Soft, short-range occlusion under the battery and swingarm. Use the
-// line between the actual tread patches, independent of steering and spin.
-fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], view: &View, mesh: &Constants) -> Option<Constants> {
+// Project the lower case and swingarm with the fitted chassis transform.
+// The two rolling circles determine the ground plane, not the direction
+// of the casing: the front hub can move sideways at full steering lock.
+fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16],
+    view: &View, mesh: &Constants) -> Option<Constants> {
     let mut feet = [[0.;3];2];
     for ((foot, m), r) in feet.iter_mut().zip(wheels).zip(radii) {
         let flat = m[0].hypot(m[1]);
@@ -452,8 +553,39 @@ fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], view: &View, mesh: &Co
     let offset = (lateral(0) * middle[0] + lateral(1) * middle[1]).clamp(-0.19, 0.19);
     middle[12] += middle[0] * offset;
     middle[13] += middle[1] * offset;
+    let grade = z / span;
+    let project = |height: f32, along: f32| {
+        // Subtract large world positions before adding the small local offsets.
+        let [u, v, h] = std::array::from_fn(|i| {
+            (frame[12+i] - middle[12+i]) + height * frame[4+i] + along * frame[8+i]
+        });
+        let x = u * middle[0] + v * middle[1];
+        let y = v * middle[0] - u * middle[1];
+        [x, y, h - grade*y]
+    };
+    // The two measured manual rigs have different skid plate heights and
+    // swingarm lengths. Stay inside the lower thirds of those assemblies.
+    let (case, arm) = if radii[0] > 0.316 {
+        (project(0.319, 0.045), project(0.350, -0.500))
+    } else {
+        (project(0.270, 0.060), project(0.335, -0.455))
+    };
+    if !case.into_iter().chain(arm).all(f32::is_finite)
+        || case[0].abs() > 0.28 || arm[0].abs() > 0.28
+        || !(0.28..=0.80).contains(&(case[1]-arm[1]))
+        || case[1].abs() > 0.33 * span || arm[1].abs() > 0.57 * span
+    { return None; }
+    // Fade a raised undertray away rather than leaving a detached patch.
+    let lift = ((case[2] - 0.30) / 0.28).clamp(0., 1.);
+    if lift >= 1. { return None; }
     middle[14] += 0.32;
-    road_patch(&middle, 0.32, view, mesh, Some((span, z/span)))
+    let mut c = road_patch(&middle, 0.32, view, mesh, Some((span, grade)))?;
+    c[6][0] *= 1. - lift * lift * (3. - 2. * lift);
+    // The contact draw needs neither the mesh eye vector nor the grip
+    // adjustment. Preserve paper white, jitter and the depth convention.
+    c[7][..3].copy_from_slice(&[case[0], case[1], arm[0]]);
+    c[9][3] = arm[1];
+    Some(c)
 }
 
 fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
@@ -675,7 +807,7 @@ impl Flight {
                 let rig = &pose.asset.rig.parts;
                 if let Some(c) = battery_shadow([&pose.transforms[2], &pose.transforms[3]],
                     [rig.front.radius.unwrap_or_default(), rig.rear.radius.unwrap_or_default()],
-                    &frame.inputs.view, &parts[0])
+                    &pose.transforms[0], &frame.inputs.view, &parts[0])
                 {
                     list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
                     list.DrawInstanced(3, 2, 0, 0);
@@ -803,7 +935,7 @@ impl Renderer {
             return Ok(None);
         }
         if self.mesh.as_ref().is_none_or(|(m, _)| !Arc::ptr_eq(&m.source, &inputs.frame.asset)) {
-            let (m, upload) = Mesh::new(host, &inputs.frame.asset)?;
+            let (m, upload) = Mesh::new(host, &inputs.frame)?;
             self.mesh = Some((Arc::new(m), Some(upload)));
         }
         let Some((mesh, staging)) = self.mesh.as_mut() else { return Ok(None) };
@@ -884,6 +1016,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn underbody_follows_fitted_frame_and_suspension_without_moving_the_tires() {
+        let view = View {
+            to_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [0.,0.,3.,1.]],
+            from_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [0.,0.,-3.,1.]],
+            to_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,-1.], [0.,0.,0.1,0.]],
+            from_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,10.], [0.,0.,-1.,0.]],
+            near: 0.1, far: 10000., fov: 1., aspect: 1.,
+        };
+        let mut mesh = [[0.;4];10];
+        mesh[7] = [0.3, 0.2, 0.6, 180.];
+        mesh[8] = [0.5,0.5,959.,539.];
+        mesh[9] = [0.25,-0.125,1.,0.065];
+        for (radius, half, cover, arm) in [(0.3113, 0.6275, 0.060, -0.455),
+                                           (0.3213, 0.6900, 0.045, -0.500)] {
+            let frame = [1.,0.,0.,0., 0.,0.,1.,0., 0.,1.,0.,0., 0.,0.,0.,1.];
+            let mut front = frame;
+            front[13] = half;
+            front[14] = radius;
+            let mut rear = front;
+            rear[13] = -half;
+            let patch = |m: &[f32;16]| battery_shadow([&front,&rear], [radius;2], m, &view, &mesh);
+            let flat = patch(&frame).unwrap();
+            assert_eq!(flat[7], [0.,cover,0.,180.]);
+            assert_eq!(flat[9], [0.25,-0.125,1.,arm]);
+            // Simulate a steering correction. The tire line stays fixed
+            // while the two ends of the casing move in opposite directions.
+            let mut turned = frame;
+            turned[8] = 0.20;
+            turned[9] = 0.96_f32.sqrt();
+            let yaw = patch(&turned).unwrap();
+            assert_eq!(yaw[4], flat[4]);
+            assert!((yaw[7][0] - cover * 0.20).abs() < 1e-6);
+            assert!((yaw[7][2] - arm * 0.20).abs() < 1e-6);
+            let mut lifted = frame;
+            lifted[14] = 0.15;
+            let raised = patch(&lifted).unwrap();
+            assert!(raised[6][0] > 0. && raised[6][0] < flat[6][0]);
+            lifted[14] = 0.4;
+            assert!(patch(&lifted).is_none());
+            lifted[14] = f32::NAN;
+            assert!(patch(&lifted).is_none());
+            assert!(patch(&[0.;16]).is_none());
+        }
+    }
+
+    #[test]
     fn contact_reconstruction_handles_both_depth_modes_and_rejects_unseen_tires() {
         // Straight down, three metres above a tire on the road at Z=0.
         // World coordinates are large to check camera-relative subtraction.
@@ -903,13 +1081,16 @@ mod tests {
         let mut other = m;
         other[13] -= 1.25;
         other[14] -= 0.10;
-        let body = battery_shadow([&m,&other], [0.3213;2], &view, &mesh).unwrap();
+        let mut chassis = m;
+        chassis[13] -= 0.625;
+        chassis[14] = -0.05;
+        let body = battery_shadow([&m,&other], [0.3213;2], &chassis, &view, &mesh).unwrap();
         assert_eq!(body[6][3], -2.);
         assert!((body[6][1] - 0.08).abs() < 1e-5 && body[6][0] < c[6][0]);
-        assert!(battery_shadow([&m,&m], [0.3213;2], &view, &mesh).is_none());
+        assert!(battery_shadow([&m,&m], [0.3213;2], &chassis, &view, &mesh).is_none());
         let mut steep = other;
         steep[14] -= 0.4;
-        assert!(battery_shadow([&m,&steep], [0.3213;2], &view, &mesh).is_none());
+        assert!(battery_shadow([&m,&steep], [0.3213;2], &chassis, &view, &mesh).is_none());
         assert!(c[4][0] < 0. && c[4][1] < 0. && c[4][2] > 0. && c[4][3] > 0.);
         let height = |c: &Constants, distance: f32| {
             let z = 0.1 / distance;
@@ -932,7 +1113,7 @@ mod tests {
         let forward = contact_patch(&m, 0.3213, &view, &mesh).unwrap();
         assert_eq!(forward[..4], c[..4]);
         assert!(forward[6][0] < c[6][0]);
-        let pq_body = battery_shadow([&m,&other], [0.3213;2], &view, &mesh).unwrap();
+        let pq_body = battery_shadow([&m,&other], [0.3213;2], &chassis, &view, &mesh).unwrap();
         assert!(pq_body[6][0] > 0. && pq_body[6][0] < forward[6][0]);
         assert!(pq_body[6][0] < body[6][0]);
         let mut banked = m;
@@ -948,7 +1129,7 @@ mod tests {
             let mut trailing = banked;
             trailing[13] -= 1.25;
             let tire = contact_patch(&banked, 0.3213, &view, &mesh).unwrap();
-            let belly = battery_shadow([&banked, &trailing], [0.3213; 2], &view, &mesh).unwrap();
+            let belly = battery_shadow([&banked, &trailing], [0.3213; 2], &chassis, &view, &mesh).unwrap();
             // The 5 km world offset quantizes the axle to ~0.49 mm.
             assert!((tire[4][0] + tire[4][2]).abs() < 0.0002);
             assert!(side * (belly[4][0] + belly[4][2]) < -0.05);
@@ -1009,7 +1190,7 @@ mod tests {
 
     #[test]
     fn steering_travel_stays_below_the_hands_at_any_rider_scale() {
-        for (height, bar) in [(0.188_f32, -0.028), (0.20, 0.035)] {
+        for (height, bar) in [(0.188_f32, -0.028), (0.20, 0.045)] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for travel in [0.73, 0.88, 1., 1.18, 1.5] {
                     let mut m = [0.; 16];
@@ -1030,6 +1211,53 @@ mod tests {
                 assert!(derivative > 0.3);
             }
         }
+    }
+
+    #[test]
+    fn rear_joints_weld_the_arm_across_hard_normals_and_isolate_the_frame() {
+        let v = |y,z| DrawVertex {
+            source: Vertex { position: [0., y, z], normal: [1.,0.,0.], rgba: [68,69,81,255] },
+            travel: 0.,
+        };
+        let mut vertices = [
+            v(0.41,-0.14), v(0.44,-0.17), v(0.38,-0.20),
+            v(0.38,-0.20), v(0.29,-0.65), v(0.33,-0.63),
+            v(0.40,-0.19), v(0.71,-0.26), v(0.61,-0.36),
+            v(0.34,-0.62), v(0.34,-0.64), v(0.32,-0.63),
+        ];
+        vertices[3].source.normal = [0.,1.,0.];
+        rear_joints(&mut vertices, &[0,1,2,3,4,5,6,7,8,9,10,11], super::super::Bike::Light);
+        assert_eq!(vertices.map(|v| v.travel), [-1.,-1.,-1.,-1.,-1.,-1.,0.,0.,0.,1.,1.,1.]);
+    }
+
+    #[test]
+    fn rear_travel_keeps_rider_contacts_fixed_and_the_axle_aligned() {
+        use crate::emoto::Bike;
+        // Signed distances to the fitted seat-to-crown line. The shader's
+        // swingarm weight is zero at both footrests and one at the axle.
+        for (bike, reference, hub, peg, min_travel, profile) in [
+            (Bike::Light, 1.220_f32, -0.4638449, -0.467, -0.28, -1.),
+            (Bike::Ultra, 0.854, -0.5443214, -0.482, -0.20, -2.),
+        ] {
+            for scale in [0.8, 0.92, 1., 1.2] {
+                for i in 0..=100 {
+                    let travel = min_travel + (0.15 - min_travel) * i as f32 / 100.;
+                    let stretch = 1. + travel / hub;
+                    let mut m = [0.; 16];
+                    m[0] = -scale;
+                    m[5] = scale * stretch * 0.6;
+                    m[6] = scale * stretch * 0.8;
+                    let [change, id] = rider_fit(bike, &m);
+                    assert_eq!(id, profile);
+                    let fitted = |d: f32, w: f32| (d + change * (d - hub * w)) * stretch;
+                    assert!((fitted(peg, 0.) - reference * peg).abs() < 1e-6);
+                    assert!((fitted(hub, 1.) - hub - travel).abs() < 1e-6);
+                    // The linear hinge has no Y derivative of its own.
+                    assert!(1. + change > 0.2);
+                }
+            }
+        }
+        assert_eq!(rider_fit(Bike::Light, &[0.; 16]), [0., 0.]);
     }
 
     #[test]
@@ -1057,9 +1285,9 @@ mod tests {
         let parts = encode(&frame);
         for (i, c) in parts.iter().enumerate() {
             assert_eq!(c[6][3], (i + 1) as f32);
-            assert_eq!(c[9][3], if i == 1 { 0.035 } else { 0. });
+            assert_eq!(c[9][3], if i == 1 { 0.045 } else { 0. });
             assert_eq!(c[5][3] > 0., i >= 1);
-            assert!((c[4][3] - [0., 0., 0.0254, -0.0381][i]).abs() < 1e-6);
+            assert!((c[4][3] - [-0.146, 0., 0.0254, -0.0381][i]).abs() < 1e-6);
             for (row, values) in c.iter().enumerate() {
                 assert_eq!(&values[..3], &[0.; 3]);
                 if !matches!(row, 4 | 5 | 6 | 9) { assert_eq!(values[3], 0.); }
@@ -1073,6 +1301,8 @@ mod tests {
         // Factory paint uses the matched rig's own material response.
         for (i, c) in expected.iter_mut().enumerate() { c[6][3] = 5. + i as f32; }
         // The front keeps its original bead. Only the rear profile changes.
+        expected[0][4][3] = 1.220 - 1.;
+        expected[0][5][3] = -1.;
         expected[1][5][3] = 1.;
         expected[1][9][3] = -0.028;
         expected[3][4][3] = -2. * 0.0127;

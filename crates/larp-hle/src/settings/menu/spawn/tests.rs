@@ -54,7 +54,12 @@ fn all_positions_and_option_ranges_fit() {
                     13 => 7,
                     16 => 4,
                     22 => 5,
-                    BIKE_CVT => 3,
+                    BIKE_CVT => {
+                        // The two ways to leave CVT have different effects on a stacked tune.
+                        assert_eq!(values, ["On / 120 or 135", "Extended / 150 or 165",
+                            "Off / reset to 1x", "Off / keep tune"]);
+                        4
+                    }
                     33..=37 | 39 => 1,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
@@ -72,7 +77,7 @@ fn all_positions_and_option_ranges_fit() {
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),
                 };
-                assert_eq!(values.len(), n);
+                assert_eq!(values.len(), n, "unexpected option count for {}", row.name);
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
         }

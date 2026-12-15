@@ -69,7 +69,13 @@ Manual-fit bikes normally start **Off**. If the runner lacks audio isolation, th
 
 ### Check the finish and tire contact
 
-On the two fitted rigs, the front wheel can move with the road while the bars keep their height above the steering pivot. Turn slowly on a slope and watch the hands. Small pose differences can remain because the rider uses the original motorcycle animation. The soft shadow follows the battery into a lean while the tire shadows stay at the road. These are local contact shadows. The custom model does not cast a long sun shadow.
+Start with the camera low on the rider's side. Roll away, brake and turn slowly on a slope. These three details are easiest to see in motion.
+
+| Watch | What should move |
+| --- | --- |
+| Hands, hips and boots | The forks travel below the grips. The rear wheel moves with the swingarm while the footrests keep their distance from the seat. The Light Bee X has wider footrests. The Ultra Bee has higher grips and the saddle pocket sits a little farther forward. The game still uses the original rider animation, so individual poses may clip. |
+| Shadow on the road | Two small patches stay under the tread. A softer shape follows the motor and swingarm as the bike leans. The renderer checks the depth of the road and fades the effect in shade. Very steep leans and broken terrain can interrupt it. The replacement draws contact shadows only. |
+| Reflections | Orbit the camera. The highlights on the forks and paint should move, while the saddle and tread stay matte. The sky and ground colors are estimates. A passing car won't appear in the paint. |
 
 **For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.
 
