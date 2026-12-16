@@ -11,6 +11,39 @@ const INTAKE: [u8; 4] = [20, 19, 26, 255];
 const VOLT: [u8; 4] = [255, 232, 26, 255];
 const PEARL: [u8; 4] = [230, 232, 236, 255];
 
+// Above the knees the hard side covers used to flare past the fitted
+// cushion by as much as 35 mm. Shear each side gently inward with height.
+// The printed covers use the same shear, including their recessed lips.
+fn tuck(bike: Bike, y: f32) -> (f32, f32) {
+    let (root, rate, limit) = match bike {
+        Bike::Light => (0.492, 0.021, 0.008),
+        Bike::Ultra => (0.546, 0.036, 0.015),
+        Bike::Volta => return (0., 0.),
+    };
+    let inset = (y - root) * rate;
+    (inset.clamp(0., limit), if inset > 0. && inset < limit { rate } else { 0. })
+}
+
+fn tuck_frame(bike: Bike, v: &mut Vertex) {
+    let [x, y, z] = v.position;
+    // Preserve the already fitted saddle, central spine and axle-mounted
+    // hardware. Blend into the spine without folding the inside faces.
+    if x.abs() <= 0.046 || matches!(v.rgba, [39, 37, 43, _])
+        || (y < 0.660 && z < -0.230)
+    {
+        return;
+    }
+    let (inset, slope) = tuck(bike, y);
+    if inset == 0. { return; }
+    let weight = ((x.abs() - 0.046) / 0.031).min(1.);
+    v.position[0] -= x.signum() * inset * weight;
+    let [nx, ny, nz] = v.normal;
+    let nx = if weight < 1. { nx / (1. - inset / 0.031) } else { nx };
+    let ny = ny + x.signum() * weight * slope * nx;
+    let length = nx.hypot(ny).hypot(nz);
+    v.normal = [nx, ny, nz].map(|a| a / length);
+}
+
 // Flat faces keep the lip and vent edges crisp in raking sunlight.
 fn face<const N: usize>(p: &mut Part, xyz: [Point; N], side: f32, rgba: [u8; 4]) {
     let delta = |a: Point, b: Point| -> Point { std::array::from_fn(|i| a[i] - b[i]) };
@@ -51,12 +84,9 @@ fn pair(bike: Bike) -> Part {
     let shell = [[0., 25.], [58., 0.], [140., 22.], [203., 229.], [12., 174.]];
     for side in [-1., 1.] {
         let at = |[z, y]: [f32; 2], relief: f32| {
-            [
-                side * (width - rake * z + relief),
-                base + y * rise,
-                rear + z,
-            ]
-            .map(|x| x * 0.001)
+            let height = (base + y * rise) * 0.001;
+            let outer = (width - rake * z + relief) * 0.001 - tuck(bike, height).0;
+            [side * outer, height, (rear + z) * 0.001]
         };
         let raised = shell.map(|q| at(q, 0.));
         // Uniform expansion keeps the four corners of each lip face planar.
@@ -151,6 +181,9 @@ pub(super) fn fit(asset: &mut Asset, bike: Bike) {
         return;
     }
     let frame = &mut asset.parts[0];
+    for v in &mut frame.vertices {
+        tuck_frame(bike, v);
+    }
     let base = frame.vertices.len() as u16;
     frame.vertices.extend(panels.vertices);
     frame
@@ -161,6 +194,42 @@ pub(super) fn fit(asset: &mut Asset, bike: Bike) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knee_clearance_is_symmetric_and_preserves_mounts_and_seat() {
+        for (bike, height, width, target) in [
+            (Bike::Light, 0.816, 0.0852, 0.078396),
+            (Bike::Ultra, 0.912, 0.1142, 0.101024),
+        ] {
+            for side in [-1., 1.] {
+                let mut cover = Vertex {
+                    position: [side * width, height, 0.05],
+                    normal: [side, 0., 0.],
+                    rgba: GRAPHITE,
+                };
+                let mut next = cover;
+                next.position[1] += 0.010;
+                tuck_frame(bike, &mut cover);
+                tuck_frame(bike, &mut next);
+                assert!((cover.position[0] - side * target).abs() < 1e-6);
+                assert_eq!(&cover.position[1..], &[height, 0.05]);
+                let delta = std::array::from_fn(|i| next.position[i] - cover.position[i]);
+                assert!(super::super::super::dot(cover.normal, delta).abs() < 1e-6);
+                for (position, rgba) in [
+                    ([side * 0.072, height, -0.14], [39, 37, 43, 255]),
+                    ([side * 0.025, height, 0.24], GRAPHITE),
+                    ([side * 0.090, 0.62, -0.36], GRAPHITE),
+                    ([side * 0.180, 0.35, -0.10], EDGE),
+                ] {
+                    let mut v = Vertex { position, rgba, ..cover };
+                    tuck_frame(bike, &mut v);
+                    assert_eq!(v.position, position);
+                    assert_eq!(v.normal, cover.normal);
+                }
+            }
+        }
+    }
+
     #[test]
     fn panels_have_opposed_exteriors_and_clear_the_seat_and_fork() {
         for bike in [Bike::Light, Bike::Ultra] {

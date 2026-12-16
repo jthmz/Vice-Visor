@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Offline VODKA shortcut for Vice Visor")]
 [assembly: AssemblyProduct("Vice Visor")]
 [assembly: AssemblyCompany("Joe Martin")]
-[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
 
 internal static class ViceVisor
 {

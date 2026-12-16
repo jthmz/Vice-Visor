@@ -96,7 +96,55 @@ fn mounted_probe_frames_cannot_double_draw_the_donor_during_handoff() {
         assert!(s.guide(at(198) + FRESH + Duration::from_millis(1)).is_none());
         let rest = s.update(parked(), false, at(231)).unwrap();
         s.frame = Some(rest);
-        assert!(!s.guide(at(231)).unwrap().probe_only);
+        assert!(s.guide(at(231)).unwrap().probe_only); // The stand needs its own handoff.
+    }
+}
+
+#[test]
+fn parked_orbit_never_composites_stock_and_replacement_during_recovery() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let park = |s: &mut Session, ms| {
+        let f = s.update(parked(), false, at(ms)).unwrap();
+        s.frame = Some(f);
+        if s.asset.mode != Mode::Parked && s.status(at(ms)).drawing {
+            s.confirmed = true;
+        } else {
+            s.report_interruption(2, "confirmation expired");
+        }
+        s.guide(at(ms)).unwrap()
+    };
+    let scene = |g: &Guide| select_scene(g.probe_only, Some("replacement"), Some("stock"));
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+        for mode in [Mode::Manual, Mode::Aligned] {
+            let mut s = session(bike, mode);
+            let first = park(&mut s, 0);
+            assert_eq!(scene(&first), (Some("stock"), true));
+            s.acknowledge(&first.frame, at(20));
+            assert!(s.guide(at(21)).unwrap().probe_only);
+            let visible = park(&mut s, 40);
+            assert_eq!(scene(&visible), (Some("replacement"), true));
+            // An 82 ms hitch can age out the last parked query while
+            // consecutive script samples are still individually fresh.
+            let expired = park(&mut s, 122);
+            assert!(!s.status(at(122)).drawing);
+            assert_eq!(scene(&expired), (Some("stock"), true));
+            s.acknowledge(&expired.frame, at(140));
+            assert!(s.guide(at(141)).unwrap().probe_only);
+            let recovered = park(&mut s, 155);
+            assert_eq!(scene(&recovered), (Some("replacement"), true));
+            // The positive result cannot retroactively repaint older pictures.
+            assert_eq!(scene(&expired), (Some("stock"), true));
+            s.missed(&recovered.frame, at(170), "zero visible samples");
+            assert!(park(&mut s, 185).probe_only);
+        }
+        // This mode is an intentional static overlay, never a donor swap.
+        let mut preview = session(bike, Mode::Parked);
+        let first = park(&mut preview, 0);
+        assert!(!first.probe_only);
+        preview.acknowledge(&first.frame, at(20));
+        assert!(!park(&mut preview, 40).probe_only);
+        assert!(!preview.confirmed);
     }
 }
 
@@ -235,8 +283,10 @@ fn solo_starts_only_on_a_measured_rig_with_an_enabled_output_and_explicit_opt_in
     }
     assert_eq!(MotorMix::Off.step(-1), MotorMix::Solo);
     assert_eq!(MotorMix::Solo.step(1), MotorMix::Off);
-    assert_eq!(MotorMix::Strong.step(1), MotorMix::Solo);
-    assert_eq!(MotorMix::Solo.step(-1), MotorMix::Strong);
+    assert_eq!(MotorMix::Strong.step(1), MotorMix::Street);
+    assert_eq!(MotorMix::Street.step(1), MotorMix::Solo);
+    assert_eq!(MotorMix::Solo.step(-1), MotorMix::Street);
+    assert_eq!(MotorMix::Street.step(-1), MotorMix::Strong);
 }
 
 #[test]

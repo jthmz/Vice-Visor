@@ -208,6 +208,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
             // distinct even when the highlight changes the text color.
             let (levels,ink) = match field(row,34) {
                 "Whine only" => ([2,5,11,11,5,2],accent),
+                "Electric + street" => ([3,8,5,10,4,7],accent),
                 "Strong" => ([3,7,10,5,8,3],accent),
                 "Soft" => ([2,4,6,3,5,2],blend(accent,p.bg,0.35)),
                 _ => ([1; 6],blend(accent,p.bg,0.7)),

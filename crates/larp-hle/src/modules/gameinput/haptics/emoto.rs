@@ -11,6 +11,8 @@ mod meters;
 #[cfg(windows)]
 mod trial;
 #[cfg(windows)]
+mod street;
+#[cfg(windows)]
 pub(super) use meters::start_test_meters;
 
 const MAX_CHANNELS: usize = (GROUP_OUTPUT - GROUP_BUFFERS) / size_of::<usize>();
@@ -48,14 +50,15 @@ pub(super) unsafe fn output(base: usize, group: usize) {
     let solo = emoto::solo_active();
     let trial = trial::requested();
     let quiet = solo && !trial;
+    let street = emoto::street_ride();
     let measure = meters::enabled();
-    if !measure && !quiet && emoto::solo_available() && !CHANGING.load(Ordering::Relaxed) { return; }
+    if street.is_none() && !measure && !quiet && emoto::solo_available() && !CHANGING.load(Ordering::Relaxed) { return; }
     if base == 0 || group == 0 { return; }
-    // SAFETY: same verified group layout as the pad mix. Intermediate
-    // frames are read-only outside the separate one-shot A/B experiment.
+    // SAFETY: same verified group layout as the pad mix. Street and the
+    // optional one-shot comparison are separate, mutually exclusive modes.
     unsafe {
         let output = read_volatile((group + GROUP_OUTPUT) as *const usize) != 0;
-        if !output && !measure { return; }
+        if !output && !measure && street.is_none() { return; }
         let manager = read_volatile((base + super::MANAGER) as *const usize);
         if manager == 0 { return; }
         let count = read_volatile((manager + super::GROUP_COUNT) as *const u32) as usize;
@@ -90,7 +93,14 @@ pub(super) unsafe fn output(base: usize, group: usize) {
                 trial::compare(i, channels, sends, output, peak, solo, buffers);
             }
         }
-        if !output { return; }
+        if !output {
+            if let Some(ride) = street {
+                let sends = read_volatile((group + super::GROUP_SENDS) as *const u32);
+                let buffers = (group + GROUP_BUFFERS) as *const *const [f32; FRAME];
+                street::visit(ride, i, channels, sends, buffers);
+            }
+            return;
+        }
         if !emoto::solo_available() { emoto::register_solo_output(); }
         // A failed, unarmed or completed experiment must leave all
         // final outputs alone. Never fall back to silencing the game.

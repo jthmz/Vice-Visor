@@ -147,7 +147,7 @@ internal static class HomeTests
     private static void CheckVerifiedStory(string dir)
     {
         var s=new Home.Status { Preview=new Version(0,7,3) };
-        foreach(string version in new[]{"0.4.0","0.10.0","1.0.0"}) {
+        foreach(string version in new[]{"0.4.0","0.4.1","0.10.0","1.0.0"}) {
             s.SetReceipt("Verified stable "+version);
             Check(s.StableStory && s.StoryTools && s.StoryLife && !s.LocalStory &&
                 !s.HasPreview && !s.UsePreview && s.SignedUpdates &&
@@ -444,9 +444,31 @@ internal static class HomeTests
         string marker=Path.Combine(home,"engine-version.txt");
         File.WriteAllLines(marker,new[]{"0.7.3",Digest(runner),Digest(plugin)});
         Check(SourceChoice.ActiveEngine(home,runner).ToString()=="0.7.3","active version checks both hashes");
+        const string current="Verified stable 0.4.0",next="Verified stable 0.4.1",future="Verified stable 0.5.0";
+        var known=SourceChoice.PlayEngine(current,home,runner);
+        Check(known==new Version(0,7,3) && SourceChoice.PlayEngine(next,home,runner)==known &&
+            RuntimePanel.CanOffer("Available 0.4.1 from GitHub.",current,known,false) &&
+            RuntimePanel.CanOffer("Available 0.4.2 (staged).",next,known,false),
+            "the engine display must not block signed Play updates");
+        string localStamp=Path.Combine(result,"engine-version.txt");
+        File.WriteAllLines(localStamp,new[]{"0.7.5",Digest(runner),Digest(plugin)});
+        var newer=SourceChoice.PlayEngine(future,home,runner);
+        Check(newer==new Version(0,7,5) && SourceChoice.PlayEngine(next,home,runner)==known &&
+            RuntimePanel.CanOffer("Available 0.5.1 from GitHub.",future,newer,false),
+            "a newer stamped engine takes priority over a legacy label without changing known releases");
+        Check(!RuntimePanel.CanOffer("Available 0.5.1 from GitHub.","No signed receipt",newer,false) &&
+            RuntimePanel.CanOffer("Available 0.5.1 from GitHub.","Local story build",newer,false),
+            "only enrolled local builds can accept the signed offer when stamped");
+        File.Delete(localStamp);
+        Check(SourceChoice.PlayEngine(future,home,runner)==known,"legacy dashboard stamp fallback");
         File.WriteAllText(plugin,"different");
         Check(SourceChoice.ActiveEngine(home,runner)==null,"stale plugin fingerprint");
-        Check(SourceChoice.Load(home).BuiltEngine==null,"changed test plugin invalidates the build version");
+        Check(SourceChoice.PlayEngine(future,home,runner)==null &&
+            SourceChoice.PlayEngine("Local files differ from 0.4.1",home,runner)==null,
+            "no inferred engine for a future or changed pair with a stale stamp");
+        var tampered=SourceChoice.Load(home);
+        Check(tampered.BuiltEngine==null && tampered.NeedsBuild && File.Exists(plugin),
+            "changed test plugin requests a rebuild and leaves the existing files intact");
         File.WriteAllText(plugin,"test plugin");
         File.WriteAllText(runner,"different");
         Check(SourceChoice.ActiveEngine(home,runner)==null,"stale runner fingerprint");
@@ -462,18 +484,20 @@ internal static class HomeTests
         var stable=new Version(0,7,5);
         string advisory=RuntimePanel.CompareVodka(new Version(0,7,3),stable);
         Check(advisory.Contains("0.7.5 on GitHub") && advisory.Contains("Play 0.7.3") &&
-            !RuntimePanel.CanOffer(advisory,verified,false,false),
+            !RuntimePanel.CanOffer(advisory,verified,known,false),
             "An upstream VODKA release is never a signed Vice Visor update");
         Check(RuntimePanel.CompareVodka(stable,stable).Contains("matches") &&
             RuntimePanel.CompareVodka(new Version(0,7,10),stable).Contains("ahead") &&
             RuntimePanel.CompareVodka(null,stable).Contains("unknown"),
             "No downgrade or false 'current' claim for an unidentified Play engine");
-        Check(RuntimePanel.CanOffer(available,verified,false,false),"signed release eligible");
-        Check(!RuntimePanel.CanOffer("Current version 0.3.1.",verified,false,false) &&
-              !RuntimePanel.CanOffer(available,verified,false,true) &&
-              !RuntimePanel.CanOffer(available,"Recovery pending",false,false) &&
-              !RuntimePanel.CanOffer(available,"No signed receipt",true,false) &&
-              !RuntimePanel.CanOffer(available,"Local files differ from 0.3.1",false,false),
+        Check(RuntimePanel.CanOffer(available,verified,null,false) &&
+            RuntimePanel.CanOffer(available,"No signed receipt",null,false),"signed release and explicit first install eligible");
+        Check(!RuntimePanel.CanOffer("Current version 0.3.1.",verified,null,false) &&
+              !RuntimePanel.CanOffer(available,verified,known,true) &&
+              !RuntimePanel.CanOffer(available,"Recovery pending",null,false) &&
+              !RuntimePanel.CanOffer(available,"No signed receipt",known,false) &&
+              !RuntimePanel.CanOffer(available,"Local files differ from 0.3.1",null,false) &&
+              !RuntimePanel.CanOffer(available,"Local files differ from 0.4.1",known,false),
               "no install offer for local rebuilds, paused or current releases");
     }
 

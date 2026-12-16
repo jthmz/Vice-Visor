@@ -85,6 +85,23 @@ fn bend(v: &mut Vertex, inner: f32, outer: f32, [dx, dy, dz]: [f32; 3]) {
     }
 }
 
+// The relaxed hand closes around the grip but can pass through the hooked
+// end of the lever. Open the reach ahead of the fingers, starting beyond
+// the perch. The rubber ends at Z=-64 mm on the Light and -66 on the Ultra.
+// Move the Ultra's guard, bolts and blade together, not the grip or cap.
+fn finger_room(v: &mut Vertex, bike: Bike) {
+    let [x, y, z] = v.position;
+    if x.abs() >= 0.45 || !(0.13..0.27).contains(&y) || !(-0.060..0.070).contains(&z) {
+        return;
+    }
+    let perch = match bike {
+        Bike::Light => 0.241,
+        Bike::Ultra => 0.276,
+        Bike::Volta => return,
+    };
+    bend(v, perch, perch + 0.045, [0., 0., 0.007]);
+}
+
 // Closed, chamfered alloy carrier. Use distinct vertices on each flat so
 // the narrow bevel catches light independently of the adjacent faces.
 // Two rings, eight sides and two caps = 48 vertices, 84 indices.
@@ -230,14 +247,18 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
     };
     for v in &mut asset.parts[1].vertices {
         shape_blade(bike, v);
+        finger_room(v, bike);
         let [x, y, z] = v.position;
         if x.abs() < 0.45 && (0.074..0.30).contains(&y) && z.abs() < 0.13 {
             bend(v, inner, outer, reach);
         }
     }
+    // In the side orbits the rails intersected the heel. Move the full
+    // plates toward the arch, inboard and down. Keeping the outer end
+    // tucked in retains clearance on a bank with both shocks compressed.
     let (waist, base, shift, extension) = match bike {
-        Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.043,-0.024,0.0895], [0.020,-0.016,0.038]),
-        Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.051,-0.110,0.0720], [0.023,-0.010,0.032]),
+        Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.032,-0.030,0.1085], [0.020,-0.016,0.038]),
+        Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.037,-0.1255,0.1020], [0.023,-0.010,0.032]),
         Bike::Volta => return,
     };
     let rigid_pegs = fit_platforms(asset, bike, base, shift);
@@ -414,8 +435,8 @@ mod tests {
     #[test]
     fn rider_fit_uses_the_foot_hangers_instead_of_scaling_the_whole_chassis() {
         for (bike, y, z, sign) in [
-            (Bike::Light, 0.324, -0.073, -1.),
-            (Bike::Ultra, 0.308, -0.118, 1.),
+            (Bike::Light, 0.318, -0.054, -1.),
+            (Bike::Ultra, 0.2925, -0.088, 1.),
         ] {
             assert!((1. - super::chassis_ratio(bike)).abs() < 0.08);
             let mut v = point([0.18,y,z], [175,180,186,255]);
@@ -482,10 +503,10 @@ mod tests {
         assert_eq!(frame.vertices.len(), before + 4*48);
         assert_eq!(frame.indices.len(), old_indices + 4*84);
         for (side, idx) in [(-1.,3), (1.,8)] {
-            contact(Bike::Ultra, frame.vertices[idx], [side*0.148, 0.2975, -0.140]);
-            contact(Bike::Ultra, frame.vertices[idx+1], [side*0.230, 0.3125, -0.140]);
-            contact(Bike::Ultra, frame.vertices[idx+2], [side*0.148, 0.3125, -0.096]);
-            contact(Bike::Ultra, frame.vertices[idx+3], [side*0.217, 0.3185, -0.1035]);
+            contact(Bike::Ultra, frame.vertices[idx], [side*0.134, 0.282, -0.110]);
+            contact(Bike::Ultra, frame.vertices[idx+1], [side*0.216, 0.297, -0.110]);
+            contact(Bike::Ultra, frame.vertices[idx+2], [side*0.134, 0.297, -0.066]);
+            contact(Bike::Ultra, frame.vertices[idx+3], [side*0.203, 0.303, -0.0735]);
             near(frame.vertices[idx+4].position, [side*0.0975, 0.408, -0.191]);
         }
         for t in frame.indices[old_indices..].chunks_exact(3) {
@@ -533,10 +554,10 @@ mod tests {
         let verts = &asset.parts[0].vertices[3..];
         assert_eq!(verts.len(), 8 + 4*48);
         for (side, idx) in [(-1.,0), (1.,4)] {
-            contact(Bike::Light, verts[idx], [side*0.125, 0.3135, -0.095]);
-            contact(Bike::Light, verts[idx+1], [side*0.207, 0.3135, -0.095]);
-            contact(Bike::Light, verts[idx+2], [side*0.207, 0.3285, -0.051]);
-            contact(Bike::Light, verts[idx+3], [side*0.193, 0.3345, -0.073]);
+            contact(Bike::Light, verts[idx], [side*0.114, 0.3075, -0.076]);
+            contact(Bike::Light, verts[idx+1], [side*0.196, 0.3075, -0.076]);
+            contact(Bike::Light, verts[idx+2], [side*0.196, 0.3225, -0.032]);
+            contact(Bike::Light, verts[idx+3], [side*0.182, 0.3285, -0.054]);
         }
         for v in verts {
             let [x,y,z] = v.position;
@@ -578,7 +599,7 @@ mod tests {
         let mut missing = ultra_platforms();
         missing.parts[0].vertices[6].rgba = [12,34,56,255];
         let fit = |asset: &mut super::Asset| super::fit_platforms(
-            asset, Bike::Ultra, [0.097, 0.418, -0.19], [0.051, -0.110, 0.072]);
+            asset, Bike::Ultra, [0.097, 0.418, -0.19], [0.037, -0.1255, 0.102]);
         assert!(!fit(&mut missing));
         let mut shared = ultra_platforms();
         shared.parts[0].indices.extend([3,4,7]);
@@ -588,6 +609,33 @@ mod tests {
         assert!(!fit(&mut full));
         for asset in [missing, shared, full] {
             near(asset.parts[0].vertices[4].position, [-0.179,0.4225,-0.212]);
+        }
+    }
+
+    #[test]
+    fn both_brake_blades_clear_curled_fingers_without_moving_the_grip() {
+        for (bike, perch, y, z, span, scale) in [
+            (Bike::Light, 0.241, 0.188, -0.084, 0.322, 1.),
+            (Bike::Ultra, 0.276, 0.200, -0.086, 0.357, 0.92),
+        ] {
+            for side in [-1., 1.] {
+                let silver = [175, 180, 186, 255];
+                let tip = [side*(span + 0.057), y, z + 0.039];
+                let mut blade = point(tip, silver);
+                let grip = [tip[0], y, z + 0.016];
+                let mut rubber = point(grip, [17,17,17,255]);
+                let mut shank = point([side*(perch + 0.0225), y, z + 0.042], silver);
+                let mut pivot = point([side*perch, y, z + 0.035], silver);
+                let anchor = pivot.position;
+                for v in [&mut blade, &mut rubber, &mut shank, &mut pivot] {
+                    super::finger_room(v, bike);
+                }
+                near(pivot.position, anchor);
+                near(rubber.position, grip);
+                near(blade.position, [tip[0], y, tip[2] + 0.007]);
+                assert!(scale*(blade.position[2] - rubber.position[2]) > 0.027);
+                assert!(super::dot(shank.normal, [side*0.045, 0., 0.007]).abs() < 1e-6);
+            }
         }
     }
 

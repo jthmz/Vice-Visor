@@ -244,7 +244,7 @@ pub enum Adjustment {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MotorMix { Off, Soft, Strong, Solo }
+pub enum MotorMix { Off, Soft, Strong, Street, Solo }
 
 // The host registers the existing game audio output path. A missing or
 // disabled mixer must never be advertised as a working solo control.
@@ -255,6 +255,11 @@ pub fn solo_available() -> bool { SOLO_AVAILABLE.load(Ordering::Acquire) }
 /// Called by the host's audio thread. No locks, device calls or allocation.
 pub fn solo_active() -> bool { motor::solo_active() }
 
+/// Independent of Solo. A route request never authorizes fading a final output.
+pub fn street_ride() -> Option<u32> { motor::street_ride() }
+pub fn street_filtered() -> bool { motor::street_filtered() }
+pub fn record_street_block() { motor::record_street_block(); }
+
 static SOLO_BLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub fn record_solo_block() { SOLO_BLOCKS.fetch_add(1, Ordering::Relaxed); }
 
@@ -262,12 +267,12 @@ impl MotorMix {
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "Off", Self::Soft => "Soft", Self::Strong => "Strong",
-            Self::Solo => "Whine only",
+            Self::Street => "Electric + street", Self::Solo => "Whine only",
         }
     }
 
     fn step(self, direction: i32) -> Self {
-        let choices = [Self::Off, Self::Soft, Self::Strong, Self::Solo];
+        let choices = [Self::Off, Self::Soft, Self::Strong, Self::Street, Self::Solo];
         choices[(self as i32 + direction.signum()).rem_euclid(choices.len() as i32) as usize]
     }
 
@@ -334,8 +339,13 @@ impl Status {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: MotorMix::initial(tested_ultra || tested_light || volta, solo_available(),
-                std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1")),
+            motor_sound: if (tested_light || tested_ultra) && solo_available()
+                && std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() != Ok("1") {
+                MotorMix::Street
+            } else {
+                MotorMix::initial(tested_ultra || tested_light || volta, solo_available(),
+                    std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1"))
+            },
             style: 0,
             forward_cm: 0,
             height_cm,
@@ -497,10 +507,15 @@ impl Session {
             // The mix is local to this custom ride. A/B it without
             // invalidating the last rendered pose or resetting the wheels.
             if what == Adjustment::MotorSound && (current.trial || current.stationary) {
-                let next = current.motor_sound.step(step);
-                self.fit.motor_sound = if next == MotorMix::Solo && !solo_available() {
-                    next.step(step)
-                } else { next };
+                let mut next = current.motor_sound.step(step);
+                if step != 0 {
+                    while (next == MotorMix::Solo && !solo_available())
+                        || (next == MotorMix::Street && (!solo_available() ||
+                            self.bike == Bike::Volta || current.front_in == 0)) {
+                        next = next.step(step);
+                    }
+                }
+                self.fit.motor_sound = next;
                 return Ok(());
             }
             if !current.stationary {
@@ -634,6 +649,7 @@ impl Session {
                 *last = Some(now);
                 tracing::info!(bike=?self.bike, mounted, contact, plane=self.road.is_some(),
                     solo=solo_active(), solo_blocks=SOLO_BLOCKS.load(Ordering::Relaxed),
+                    street=street_filtered(), street_blocks=motor::street_blocks(),
                     sound=self.fit.motor_sound != MotorMix::Off, speed_mps=s.speed_mps, pitch=s.forward[2],
                     mix=?self.fit.motor_sound, right_z=s.right[2],
                     up=s.up[2], steer=s.steer_rad, heading=s.forward[1].atan2(s.forward[0]).to_degrees(),
@@ -684,11 +700,12 @@ impl Session {
     fn guide(&self, now: Instant) -> Option<Guide> {
         let frame = self.frame.as_ref()?;
         if now.saturating_duration_since(frame.taken) > FRESH { return None; }
-        // For a mounted pose, response 1 leaves the original chassis on
-        // screen. Probe against real scene depth but don't show two bikes.
-        // Only response 2 tells the script to fade it. Parked comparisons
-        // and the additive scooter deck do not use this handoff.
-        let probe_only = frame.mounted && !self.confirmed;
+        // Response 1 keeps the original visible both while riding and on
+        // the stand (including after a brief loss of GPU confirmation).
+        // Probe against this view's depth without displaying a second bike.
+        // Only a subsequent script response 2 hides or fades the donor.
+        // Static comparison packs never hide it, so they must draw directly.
+        let probe_only = self.asset.mode != Mode::Parked && !self.confirmed;
         Some(Guide { frame: frame.clone(), probe_only })
     }
     fn accepts(&self, f: &Frame, now: Instant) -> bool {
@@ -846,7 +863,7 @@ pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str>
         nameplate::clear();
     }
     if !session.fit.trial || session.fit.stock ||
-        (prior == MotorMix::Solo && session.fit.motor_sound != prior) {
+        (matches!(prior, MotorMix::Solo | MotorMix::Street) && session.fit.motor_sound != prior) {
         motor::stop();
     }
     Ok(())

@@ -24,16 +24,53 @@ static WORKER: OnceLock<Option<(Instant, Thread)>> = OnceLock::new();
 static LATEST: AtomicU64 = AtomicU64::new(0);
 const SOLO: u64 = 1 << 19;
 const VOLTA: u64 = 1 << 20;
-const STAMP: u32 = 21;
+const STREET: u64 = 1 << 21;
+const STAMP: u32 = 22;
+static RIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+static FILTERED: AtomicU64 = AtomicU64::new(0);
+static BLOCKS: AtomicU64 = AtomicU64::new(0);
 // A fresh rider sample alone is insufficient. The independent electric
 // output must also be successfully accepting buffers, even at a standstill.
 static SUBMITTED: AtomicU64 = AtomicU64::new(0);
 
-fn live_solo(command: u64, submitted: u64, now: u64) -> bool {
+fn stream_alive(command: u64, submitted: u64, now: u64) -> bool {
     let stamp = command >> STAMP;
-    command & SOLO != 0 && stamp != 0 && submitted != 0
+    stamp != 0 && submitted != 0
         && now.saturating_sub(stamp) < FRESH.as_millis() as u64
         && now.saturating_sub(submitted) < 80
+}
+
+fn live_solo(command: u64, submitted: u64, now: u64) -> bool {
+    command & (STREET | SOLO) == SOLO && stream_alive(command, submitted, now)
+}
+
+fn live_street(command: u64, submitted: u64, now: u64) -> bool {
+    command & (STREET | SOLO | VOLTA) == STREET && stream_alive(command, submitted, now)
+}
+
+pub(super) fn street_ride() -> Option<u32> {
+    let command = LATEST.load(Ordering::Acquire);
+    if command & STREET == 0 { return None; }
+    let (epoch, _) = WORKER.get()?.as_ref()?;
+    let now = epoch.elapsed().as_millis() as u64 + 1;
+    live_street(command, SUBMITTED.load(Ordering::Acquire), now)
+        .then(|| RIDE.load(Ordering::Acquire))
+}
+
+pub(super) fn record_street_block() {
+    if let Some(Some((epoch, _))) = WORKER.get() {
+        FILTERED.store(epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
+        BLOCKS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub(super) fn street_blocks() -> u64 { BLOCKS.load(Ordering::Relaxed) }
+
+pub(super) fn street_filtered() -> bool {
+    let last = FILTERED.load(Ordering::Acquire);
+    let Some(Some((epoch, _))) = WORKER.get() else { return false };
+    last != 0 && street_ride().is_some() &&
+        (epoch.elapsed().as_millis() as u64 + 1).saturating_sub(last) < 80
 }
 
 pub(super) fn solo_active() -> bool {
@@ -44,18 +81,23 @@ pub(super) fn solo_active() -> bool {
 }
 
 pub(super) fn stop() {
-    LATEST.store(0, Ordering::Release);
+    if LATEST.swap(0, Ordering::AcqRel) & STREET != 0 {
+        RIDE.fetch_add(1, Ordering::Release);
+        FILTERED.store(0, Ordering::Release);
+    }
 }
 
 // Publish the mix with the note. A new ride cannot inherit a louder
 // setting from a second, independently updated control channel.
 fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
     if mix == MotorMix::Off || !(0.0..=220.0).contains(&speed)
-        || (mix != MotorMix::Solo && !spin && speed <= 0.15) {
+        || (mix == MotorMix::Street && bike == Bike::Volta)
+        || (!matches!(mix, MotorMix::Street | MotorMix::Solo) && !spin && speed <= 0.15) {
         return None;
     }
     Some((if mix == MotorMix::Solo { SOLO } else { 0 })
-        | (u64::from(matches!(mix, MotorMix::Strong | MotorMix::Solo)) << 18)
+        | (if mix == MotorMix::Street { STREET } else { 0 })
+        | (u64::from(matches!(mix, MotorMix::Strong | MotorMix::Street | MotorMix::Solo)) << 18)
         | (u64::from(bike == Bike::Volta) * VOLTA)
         | (u64::from(bike == Bike::Ultra) << 17) | (u64::from(spin) << 16)
         | (speed * 100.).round() as u64)
@@ -465,6 +507,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn street_never_enables_output_mute_even_at_idle_or_when_lost() {
+        let now = 200;
+        for bike in [Bike::Light, Bike::Ultra] {
+            for speed in [0., 30., 120.] {
+                let command = (now << STAMP) | note_bits((bike,speed,false), MotorMix::Street).unwrap();
+                assert!(live_street(command, now, now));
+                assert!(!live_solo(command, now, now));
+                assert!(!live_solo(command | SOLO, now, now));
+                assert!(!live_street(command | SOLO, now, now));
+                assert!(!live_street(command, 0, now));
+                assert!(!live_street(command, now - 80, now));
+                assert!(!live_street(command, now + 200, now + 200));
+                let (input, strong, _) = unpack(command, now).unwrap();
+                assert!(strong);
+                assert_eq!(input, (bike,speed,false));
+            }
+        }
+        assert!(note_bits((Bike::Volta, 3., true), MotorMix::Street).is_none());
     }
 
     #[test]

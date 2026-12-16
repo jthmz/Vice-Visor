@@ -313,9 +313,11 @@ fn motor_help(mix: Option<MotorMix>, solo_available: bool) -> &'static str {
         Some(MotorMix::Soft) =>
             "A gentle electric tone over the gas engine. Press Right for Strong or Left for stock sound.",
         Some(MotorMix::Strong) =>
-            "Race whine with the gas engine. Press Right for Whine only. It mutes all other game audio while riding.",
+            "Race whine over stock sound. On the Bees, try Electric + street. Whine only mutes all other game audio.",
+        Some(MotorMix::Street) =>
+            "Filter the bike motor and keep street audio. If the signal is unclear, stock sound returns. Left for Strong.",
         Some(MotorMix::Solo) =>
-            "Just the electric motor. Gas, tires, traffic and dialogue go quiet. Press Left for Strong to hear them again.",
+            "Just the electric motor. Gas, tires, traffic and dialogue go quiet. Press Left to hear the world again.",
     }
 }
 
@@ -427,6 +429,13 @@ pub(super) fn show(s: &State, bike: Bike) {
         Some(v) if !v.trial && !v.stationary => "Park and get off to continue fitting".into(),
         Some(v) if v.occluded => "Model out of view   /   Try a clear side angle".into(),
         Some(v) if !v.drawing => v.waiting.into(),
+        Some(v) if v.trial && v.motor_sound == MotorMix::Street => {
+            if emoto::street_filtered() {
+                "Electric + street   /   Bike filter active".into()
+            } else {
+                "Electric + street   /   Stock audio until motor detected".into()
+            }
+        }
         Some(v) if v.trial && solo_available && v.motor_sound == MotorMix::Solo => {
             if emoto::solo_active() {
                 "Whine only   /   Other game audio muted".into()
@@ -659,7 +668,9 @@ mod tests {
             assert!(motor_help(Some(sound), true).contains("all other game audio"));
         }
         let active = instructions(9, false, mode, mix, true);
-        assert!(active.contains("dialogue") && active.contains("Left for Strong"));
+        assert!(active.contains("dialogue") && active.contains("Press Left"));
+        let street = motor_help(Some(MotorMix::Street), true);
+        assert!(street.contains("keep street audio") && street.contains("stock sound returns"));
         assert!(motor_help(Some(MotorMix::Off), false).contains("unavailable"));
         assert!(instructions(9, false, Ok(Mode::Aligned), mix, true).contains("fixed"));
     }

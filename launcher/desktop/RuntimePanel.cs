@@ -166,6 +166,16 @@ namespace ViceVisorMods
             return ReadEngine(Path.Combine(home,"engine-version.txt"),runner);
         }
 
+        // These exact signed pairs shipped VODKA 0.7.3. Never infer a future
+        // release's engine from the launcher version or the upstream feed.
+        internal static Version PlayEngine(string installed,string home,string runner)
+        {
+            if(installed=="Verified stable 0.4.0" || installed=="Verified stable 0.4.1")
+                return new Version(0,7,3);
+            // Older installations stored the pair's engine stamp at the dashboard root.
+            return ActiveEngine(Path.GetDirectoryName(runner),runner) ?? ActiveEngine(home,runner);
+        }
+
         private static Version ReadEngine(string marker,string runner)
         {
             try {
@@ -182,8 +192,11 @@ namespace ViceVisorMods
 
         internal void SetResult(string result)
         {
-            Result=result;
-            BuiltEngine=ReadEngine(Path.Combine(result,SourceBuild.BuildStamp),Path.Combine(result,"vodka.exe"));
+            string stamp=Path.Combine(result,SourceBuild.BuildStamp);
+            BuiltEngine=ReadEngine(stamp,Path.Combine(result,"vodka.exe"));
+            // Legacy copies have no stamp. An invalid one means the recorded
+            // pair can no longer be presented as a completed build.
+            Result=BuiltEngine==null && File.Exists(stamp) ? null : result;
         }
 
         internal static SourceChoice From(string folder,string commit=null)
@@ -558,18 +571,10 @@ namespace ViceVisorMods
             return String.Equals(Path.GetDirectoryName(runner),Path.Combine(Path.GetFullPath(home),"runtime"),StringComparison.OrdinalIgnoreCase);
         }
 
-        private Version LocalEngine(string runner)
-        {
-            // A private runtime keeps its engine stamp beside vodka.exe.
-            // Older installations stored it at the dashboard root.
-            Version local=IsManaged(runner) ? SourceChoice.ActiveEngine(Path.GetDirectoryName(runner),runner) : null;
-            return local ?? SourceChoice.ActiveEngine(home,runner);
-        }
-
         private void RefreshActive(Updates updater,string runner)
         {
             string state=updater.InstalledState();
-            Version engine=state=="Verified stable 0.4.0" ? new Version(0,7,3) : LocalEngine(runner);
+            Version engine=SourceChoice.PlayEngine(state,home,runner);
             bool off=File.Exists(Path.Combine(home,"updates-off"));
             bool separate=IsManaged(runner);
             bool ready=File.Exists(runner) && File.Exists(Path.Combine(Path.GetDirectoryName(runner),@"mods\ViceVisor.asi"))
@@ -653,11 +658,13 @@ namespace ViceVisorMods
             }
         }
 
-        internal static bool CanOffer(string result,string installed,bool local,bool paused)
+        internal static bool CanOffer(string result,string installed,Version engine,bool paused)
         {
-            return !paused && !local && result.StartsWith("Available ",StringComparison.Ordinal) &&
+            // A known engine protects an unregistered custom build. A verified
+            // release or enrolled Story pair still follows the signed channel.
+            return !paused && result.StartsWith("Available ",StringComparison.Ordinal) &&
                 (installed.StartsWith("Verified stable ",StringComparison.Ordinal) ||
-                 installed=="Local story build" || installed=="No signed receipt");
+                 installed=="Local story build" || (installed=="No signed receipt" && engine==null));
         }
 
         internal static string CompareVodka(Version playVersion,Version latest)
@@ -734,7 +741,7 @@ namespace ViceVisorMods
                     // unregistered engine stamp alone never permits a swap.
                     if(playing) Log("Close VODKA and check again to install.");
                     else if(!playReady) Log("Run Vice Visor setup to restore missing Play files first.");
-                    else if(CanOffer(result,installed,activeEngine!=null && installed!="Local story build",paused)) {
+                    else if(CanOffer(result,installed,activeEngine,paused)) {
                         ControlsState();
                         UpdatePair(false,version);
                     }
@@ -760,7 +767,7 @@ namespace ViceVisorMods
                     {
                         if(recovery) { updater.Recover(); return "Recovery complete."; }
                         if(updater.InstalledState()!=expected ||
-                            (expected=="No signed receipt" && LocalEngine(exe)!=null))
+                            (expected=="No signed receipt" && SourceChoice.PlayEngine(expected,home,exe)!=null))
                             throw new IOException("Your installed files changed. Check for updates again.");
                         return updater.Refresh(true);
                     }

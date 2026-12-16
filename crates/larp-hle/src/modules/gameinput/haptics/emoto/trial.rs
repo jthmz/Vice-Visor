@@ -141,7 +141,7 @@ fn age(lease: u64, now: u64, solo: bool) -> Option<u64> {
     (solo && delay < FRESH && elapsed < LENGTH).then_some(elapsed)
 }
 
-fn separate(channels: &[*mut [f32;FRAME];4]) -> bool {
+pub(super) fn separate(channels: &[*mut [f32;FRAME];4]) -> bool {
     channels.iter().enumerate().all(|(i, &p)| {
         !p.is_null() && p.is_aligned() &&
             channels[..i].iter().all(|&q| p.addr().abs_diff(q.addr()) >= size_of::<[f32;FRAME]>())
