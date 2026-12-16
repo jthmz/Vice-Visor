@@ -222,6 +222,21 @@ pub(crate) struct Frame {
     pub fov_deg: f32,
 }
 
+/// Keep the script's chassis decision with the exact pose submitted for
+/// this picture. A later GPU result must not repaint a queued donor frame.
+#[derive(Clone)]
+pub(crate) struct Guide {
+    pub frame: Frame,
+    pub probe_only: bool,
+}
+
+/// Even a private visibility probe submitted real GPU work. Retire it on
+/// the normal after-present path while showing the game's intact scene.
+pub(crate) fn select_scene<T>(probe_only: bool, bike: Option<T>, scene: Option<T>) -> (Option<T>, bool) {
+    let submitted = bike.is_some();
+    (bike.filter(|_| !probe_only).or(scene), submitted)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Adjustment {
     Forward, Height, Scale, Reset, Compare, Trial,
@@ -666,6 +681,16 @@ impl Session {
         f.bike == Some(self.bike) && f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
             && f.sequence > self.revision && f.sequence <= self.sequence
     }
+    fn guide(&self, now: Instant) -> Option<Guide> {
+        let frame = self.frame.as_ref()?;
+        if now.saturating_duration_since(frame.taken) > FRESH { return None; }
+        // For a mounted pose, response 1 leaves the original chassis on
+        // screen. Probe against real scene depth but don't show two bikes.
+        // Only response 2 tells the script to fade it. Parked comparisons
+        // and the additive scooter deck do not use this handoff.
+        let probe_only = frame.mounted && !self.confirmed;
+        Some(Guide { frame: frame.clone(), probe_only })
+    }
     fn accepts(&self, f: &Frame, now: Instant) -> bool {
         if !self.belongs(f) { return false; }
         let age = now.saturating_duration_since(f.taken);
@@ -752,13 +777,15 @@ pub(crate) fn ride_result() -> Option<(Bike, f32, Option<f32>)> {
     let (peak, elapsed) = s.sprint.result()?;
     Some((s.bike, peak, elapsed))
 }
-pub(crate) fn frame() -> Option<Frame> {
+pub(crate) fn guide() -> Option<Guide> {
     if !bike_view() {
-        return deck::frame();
+        return deck::frame().map(|frame| Guide { frame, probe_only: false });
     }
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let f = guard.as_ref()?.frame.as_ref()?;
-    (f.taken.elapsed() <= FRESH).then(|| f.clone())
+    guard.as_ref()?.guide(Instant::now())
+}
+fn frame() -> Option<Frame> {
+    guide().map(|g| g.frame)
 }
 // Only a contended opportunistic poll defers a result. Both paths recheck
 // generation, revision and the original pose age after GPU readback.

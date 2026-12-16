@@ -16214,11 +16214,11 @@ impl Host {
         // Snapshot before NR can release the submitted guides. Composite
         // only on a private scene after NR, before generation, warp and HUD.
         let bike = crate::dlssfg::take_bike(size);
+        let probe_only = bike.as_ref().is_some_and(|b| b.probe_only);
         let enhanced = crate::dlss::nr::present(self, shown, size, format);
         let scene = enhanced.as_deref().unwrap_or(shown);
         let bike_scene = crate::emoto::draw::present(self, scene, size, format, bike);
-        let bike_submitted = bike_scene.is_some();
-        let enhanced = bike_scene.or(enhanced);
+        let (enhanced, bike_submitted) = crate::emoto::select_scene(probe_only, bike_scene, enhanced);
         let shown = enhanced.as_deref().unwrap_or(shown);
         let texture = &shown.texture;
         // Frame generation shows the frame itself, behind the frames it

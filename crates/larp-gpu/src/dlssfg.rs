@@ -536,7 +536,7 @@ struct Inputs {
     consumed: crate::framewarp::ConsumedInput,
     // Captured on the same recording as this view. Discarded with the
     // recording on a reset or failed submission, never reused next frame.
-    bike: Option<(crate::emoto::Frame, [u32; 2])>,
+    bike: Option<(crate::emoto::Guide, [u32; 2])>,
     // An NR activation and its dispatch. Zero means NR was inactive.
     serial: u64,
     nr_epoch: u64,
@@ -715,7 +715,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     // A suspended lab (comparison view, lost pose) should not copy whole
     // depth and velocity surfaces if no other feature is using them.
     let bike = if crate::emoto::draw::accepting() {
-        crate::emoto::frame().map(|frame| (frame, d.upscale))
+        crate::emoto::guide().map(|guide| (guide, d.upscale))
     } else {
         None
     };
@@ -888,6 +888,7 @@ fn submit_pending<T>(pending: &mut Vec<(usize, Option<T>)>, lists: &[This], mut 
 /// must still see the same camera, reset, depth, motion vectors and misses.
 pub(crate) struct BikeInputs {
     pub(crate) frame: crate::emoto::Frame,
+    pub(crate) probe_only: bool,
     pub(crate) view: View,
     pub(crate) render: [u32; 2],
     pub(crate) jitter: [f32; 2],
@@ -912,7 +913,7 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
         solo = submitted.take()??;
         &mut solo
     };
-    let (frame, output) = i.bike.take()?;
+    let (crate::emoto::Guide { frame, probe_only }, output) = i.bike.take()?;
     if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || i.reset || output.contains(&0)
         || i.render.contains(&0) || size.contains(&0)
         || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
@@ -943,6 +944,7 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
     }
     Some(BikeInputs {
         frame,
+        probe_only,
         view,
         render: i.render,
         jitter: i.jitter,

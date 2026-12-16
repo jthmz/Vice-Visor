@@ -302,6 +302,12 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
             corner[2] += side * 0.096;
         }
     }
+    if c[5][3] < 0. && (c[6][3] == 13. || c[6][3] == 17.) {
+        // Volta only undoes Y shear. Its keel is 0.64 m off the hinge.
+        let pad = 0.68 * c[4][3].abs();
+        bounds[0][1] -= pad;
+        bounds[1][1] += pad;
+    }
     // Keep the entire grip adjustment in the conservative steering box.
     bounds[0][1] += c[9][3].min(0.);
     bounds[1][1] += c[9][3].max(0.);
@@ -332,11 +338,26 @@ struct DrawVertex {
 }
 const _: () = assert!(size_of::<DrawVertex>() == 32);
 
+// The Volta chain starts at the motor, not at the swingarm pivot. Give
+// each whole island one affine transform. The pins travel with the chain,
+// the caliper and adjusters with the axle, the controls with the frame.
+fn volta_joint([lo, hi, top]: [f32; 3], rgba: [u8; 4]) -> f32 {
+    if top > 0.67 { return 0.; }
+    if matches!(rgba, [181,134,70,_]) && hi - lo < 0.009 {
+        return ((0.5 * (lo + hi) + 0.026) / -0.604).clamp(0., 1.);
+    }
+    if lo < -0.60 && hi > -0.05 { return -2.; } // Both runs of chain
+    if hi < -0.50 { return 1.; }
+    let bracket = hi < -0.195 && hi - lo < 0.020 && (0.409..0.413).contains(&top);
+    if lo < -0.50 || bracket { return -1.; } // Arm and guard
+    if (-0.29..-0.22).contains(&lo) && hi < -0.145 { return -3.; } // Coil and clevis
+    0.
+}
+
 // A nonlinear bend inside the long, narrow swingarm faces can reverse
 // triangles. Classify whole connected components once instead, including
 // duplicates at hard normal seams. Only called after index validation.
 fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) {
-    if bike == super::Bike::Volta { return; }
     fn root(parent: &mut [usize], mut i: usize) -> usize {
         while i != parent[i] {
             parent[i] = parent[parent[i]];
@@ -369,7 +390,12 @@ fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) 
     let (drive, rear) = match bike {
         super::Bike::Light => (-0.122, -0.6275),
         super::Bike::Ultra => (-0.166, -0.690),
-        super::Bike::Volta => return,
+        super::Bike::Volta => {
+            for (i, v) in vertices.iter_mut().enumerate() {
+                v.travel = volta_joint(bounds[root(&mut parent, i)], v.source.rgba);
+            }
+            return;
+        }
     };
     for (i, v) in vertices.iter_mut().enumerate() {
         let [lo,hi,top] = bounds[root(&mut parent, i)];
@@ -513,24 +539,37 @@ fn constants(m: &[f32; 16], view: &View, size: [u32; 2], render: [u32; 2],
     c.iter().flatten().all(|v| v.is_finite()).then_some(c)
 }
 
-// Both reviewed rigs have a nominal 19-inch bead. Model-space radii are
+// The two compact wheels have measured radii below the Bees' range.
+// Keep the same millimetre tolerance as the matched-rig gate.
+fn reviewed_radius(radius: f32) -> bool {
+    (0.30..=0.34).contains(&radius) || matches!((radius * 1000.).round() as i32, 291 | 297)
+}
+
+// The two Bees have a nominal 19-inch bead. Model-space radii are
 // measured about the local X axle. Keep the hub, tire OD and brake rotor
 // fixed, so changing a rim never changes the contact patch or spin rate.
 fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
-    if !matches!(inches, 16 | 17 | 19 | 21) || !(0.30..=0.34).contains(&outer_radius) {
+    if !matches!(inches, 16 | 17 | 19 | 21) || !reviewed_radius(outer_radius) {
         return [0.; 2];
     }
     // This part's scale can differ from the frame's. Measure a radial
     // column of the actual wheel matrix, including any calibration.
     let scale = (m[4]*m[4] + m[5]*m[5] + m[6]*m[6]).sqrt();
     if !(0.5..=2.).contains(&scale) { return [0.; 2]; }
-    let delta = 0.0127 * (f32::from(inches) / scale - 19.);
+    // Front and rear Volta beads were measured separately. Keep the two
+    // transition radii in sync with fitRim's plateaus in draw.hlsl.
+    let size = f32::from(inches) / scale;
+    let (delta, inner, outer, taper) = match (outer_radius * 1000.).round() as i32 {
+        297 => (0.0127 * size - 0.22543, 0.212, 0.238, 0.280),
+        291 => (0.0127 * (size - 16.), 0.190, 0.216, 0.265),
+        _ => (0.0127 * (size - 19.), 0.222, 0.248, 0.285),
+    };
     if delta.abs() < 1e-6 { return [0.; 2]; }
     // Leave the knobbies alone at normal scale. On small meshes allow the
     // sidewall to taper farther out, stopping short of the outermost tread.
     // Bound the slope of both ramps in draw.hlsl so radii never fold over.
-    let end = (0.248 + delta / 0.8).clamp(0.285, outer_radius - 0.0015);
-    [delta.clamp(-0.8 * (0.222 - 0.125), 0.8 * (end - 0.248)), end]
+    let end = (outer + delta / 0.8).clamp(taper, outer_radius - 0.0015);
+    [delta.clamp(-0.8 * (inner - 0.125), 0.8 * (end - outer)), end]
 }
 
 // The steering part has uniform rider scale on X/Z. Its Y column
@@ -557,7 +596,9 @@ fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
     match bike {
         super::Bike::Light => [change.clamp(-0.34, 0.60), -scale],
         super::Bike::Ultra => [change.clamp(-0.29, 0.36), -2. * scale],
-        super::Bike::Volta => [0., 0.],
+        // A rigid height about the seat-to-crown line raises the platforms
+        // 14 cm at normal Sanchez sag. Cap over-correction at hard bottom-out.
+        super::Bike::Volta => [(1.10 * ratio - 1.).clamp(-0.34, 0.12), -scale],
     }
 }
 
@@ -626,7 +667,7 @@ fn road(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16]) -> Option<Road
     let mut feet = [[0.;3];2];
     for ((foot, m), r) in feet.iter_mut().zip(wheels).zip(radii) {
         let flat = m[0].hypot(m[1]);
-        if !(0.30..=0.34).contains(&r) || !(0.82..=1.005).contains(&flat) { return None; }
+        if !reviewed_radius(r) || !(0.82..=1.005).contains(&flat) { return None; }
         *foot = [m[12] + r*m[0]*m[2]/flat, m[13] + r*m[1]*m[2]/flat, m[14] - r*flat];
     }
     let [x,y,z] = std::array::from_fn(|i| feet[0][i] - feet[1][i]);
@@ -693,7 +734,7 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
     body: Option<(f32, f32)>, bounds: Option<[f32;4]>) -> Option<Constants> {
     let [x, y, z] = [wheel[0], wheel[1], wheel[2]].map(f64::from);
     let flat = (x*x + y*y).sqrt();
-    if !(0.30..=0.34).contains(&radius) || !(0.99..=1.01).contains(&(flat*flat + z*z))
+    if !reviewed_radius(radius) || !(0.99..=1.01).contains(&(flat*flat + z*z))
         || flat < 0.82 { return None; }
     // Project world down into the rolling circle. X is the unspun axle.
     let (a, b) = (x / flat, y / flat);
@@ -1386,6 +1427,79 @@ mod tests {
         assert!(0.248 + delta < end && end < 0.3113);
         m[5] = f32::NAN;
         assert_eq!(rim_profile(&m, 21, 0.3113), [0.; 2]);
+    }
+
+    #[test]
+    fn volta_rim_changes_keep_both_measured_tires_and_contact_planes() {
+        let frame = [1.,0.,0.,0., 0.,0.,1.,0., 0.,1.,0.,0., 0.,0.,0.,1.];
+        let [rf, rr] = [0.29742858, 0.29142857];
+        let mut front = frame;
+        let mut rear = frame;
+        front[13] = 0.630;
+        rear[13] = -0.630;
+        front[14] = rf;
+        rear[14] = rr;
+        let ground = road([&front, &rear], [rf, rr], &frame).unwrap();
+        assert_eq!(ground.grade, 0.);
+        assert_eq!(ground.span, 1.26);
+        for (radius, sizes, bead, end_band) in [
+            (rf, [19, 21], 0.22543, 0.238),
+            (rr, [16, 17], 0.20320, 0.216),
+        ] {
+            for size in sizes {
+                let [delta, end] = rim_profile(&frame, size, radius);
+                assert!((bead + delta - f32::from(size) * 0.0127).abs() < 1e-6);
+                if delta != 0. {
+                    assert!(end <= radius - 0.0015);
+                    assert!(delta <= 0.8 * (end - end_band) + 1e-6);
+                }
+            }
+        }
+        for unknown in [0.27, 0.294, 0.299, 0.35, f32::NAN] {
+            assert_eq!(rim_profile(&frame, 21, unknown), [0.; 2]);
+            assert!(road([&front, &rear], [rf, unknown], &frame).is_none());
+        }
+    }
+
+    #[test]
+    fn volta_frame_keeps_the_platform_under_the_sole_through_observed_travel() {
+        let steel = [115,125,130,255];
+        assert_eq!(volta_joint([-0.139,-0.081,0.265], steel), 0.); // Platform
+        assert_eq!(volta_joint([-0.654,-0.107,0.404], steel), -1.); // Swingarm
+        assert_eq!(volta_joint([-0.220,-0.206,0.412], steel), -1.); // Guard bracket
+        assert_eq!(volta_joint([-0.626,-0.024,0.407], steel), -2.); // Chain
+        assert_eq!(volta_joint([-0.275,-0.157,0.601], steel), -3.); // Spring
+        assert_eq!(volta_joint([-0.571,-0.510,0.360], steel), 1.); // Caliper
+        assert_eq!(volta_joint([-0.791,-0.156,0.910], steel), 0.); // Tail
+        let link = volta_joint([-0.331,-0.325,0.403], [181,134,70,255]);
+        assert!((link - 0.5).abs() < 1e-6);
+        let hub = -0.49208368_f32;
+        for step in -280..=150 {
+            let travel = step as f32 * 0.001;
+            let mut m = [0.;16];
+            m[0] = 1.;
+            m[5] = 1. + travel / hub;
+            let [change, profile] = rider_fit(super::super::Bike::Volta, &m);
+            assert_eq!(profile, -1.);
+            let fitted = |y: f32, z: f32, w: f32| {
+                let hinge = 0.82919365 + z * 0.07251016;
+                hinge + m[5] * (y - hinge + change * (y - hinge - hub*w))
+            };
+            let peg = fitted(0.26785, -0.110, 0.);
+            if travel <= 0. { assert!((peg - 0.2125).abs() < 0.001); }
+            assert!(peg - travel > 0.19);
+            // Lower front corner at 30 degrees of bank, including the
+            // unscaled tire radius and eight millimetres of compression.
+            for scale in [0.8, 1., 1.2] {
+                let low = fitted(0.253, -0.081, 0.) - travel - 0.209 * 0.577351;
+                assert!(low * scale + (1. - scale) * 0.29143 - 0.008 > 0.008);
+            }
+            assert!((fitted(0.29142857, -0.630, 1.) - 0.29142857 - travel).abs() < 1e-6);
+            let arm = (-0.249 + 0.147) / -0.483;
+            let coil = (0.344 - 0.660) * (0.102 / 0.483) / -0.316;
+            assert!((fitted(0.344, -0.249, arm) - fitted(0.344, -0.249, coil)).abs() < 1e-6);
+            assert!(1. + change * (1. - hub * (0.102 / 0.483) / -0.316) > 0.7);
+        }
     }
 
     #[test]

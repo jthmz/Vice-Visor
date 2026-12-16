@@ -2,6 +2,7 @@
 mod catalog;
 pub(super) mod garage;
 mod lead;
+mod night;
 mod sets;
 pub(super) mod shop;
 mod shop_labels;
@@ -29,6 +30,14 @@ enum Shelf {
     Trip(usize),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorldView {
+    Teleport,
+    Cases,
+    Case(usize),
+    CaseTravel { case: usize, row: usize },
+}
+
 #[derive(Default)]
 pub(super) struct Browser {
     shelf: Shelf,
@@ -42,7 +51,8 @@ pub(super) struct Browser {
     last_animal: Option<Model>,
     last_shot: Option<usize>,
     last_set: usize,
-    world_root: Option<usize>,
+    world_root: Option<(usize, WorldView)>,
+    night: night::Book,
     storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
@@ -364,6 +374,9 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 enum Action {
     Open(Shelf),
     Teleport,
+    Cases,
+    Case(usize),
+    Clue(usize),
     Inspect,
     Life,
     Movies,
@@ -568,8 +581,14 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             list.push(drive);
             return list;
         }
-        WORLD if b.world_root.is_some() => return teleport::items(),
         WORLD => {
+            if let Some((_, view)) = b.world_root {
+                return match view {
+                    WorldView::Cases => b.night.index(),
+                    WorldView::Case(case) => b.night.page(case),
+                    WorldView::Teleport | WorldView::CaseTravel { .. } => teleport::items(),
+                };
+            }
             let [director, wildcard, builder] = sets::rows();
             return vec![
                 choice(
@@ -596,6 +615,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 builder,
                 teleport::entry(),
                 drive,
+                b.night.entry(),
             ];
         }
         PLAYER => {
@@ -884,9 +904,19 @@ pub(super) fn act(s: &mut State, a: u32) {
         return;
     }
     if page == WORLD && a & (BACK | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0
-        && let Some(root) = b.world_root.take()
+        && let Some((root, view)) = b.world_root.take()
     {
-        s.menu.cursor[WORLD] = root;
+        s.menu.cursor[WORLD] = match view {
+            WorldView::CaseTravel { case, row } if a & BACK != 0 => {
+                b.world_root = Some((root, WorldView::Case(case)));
+                row
+            }
+            WorldView::Case(case) if a & BACK != 0 => {
+                b.world_root = Some((root, WorldView::Cases));
+                case
+            }
+            _ => root,
+        };
         scroll(s);
         if a & BACK == 0 {
             navigate(s, a, list.len());
@@ -916,10 +946,26 @@ pub(super) fn act(s: &mut State, a: u32) {
     let b = &mut s.menu.spawn;
     match row.action {
         Action::Teleport => {
-            b.world_root = Some(at);
+            b.world_root = Some(match b.world_root {
+                Some((root, WorldView::Case(case))) => (root, WorldView::CaseTravel { case, row: at }),
+                _ => (at, WorldView::Teleport),
+            });
             s.menu.cursor[WORLD] = 0;
             scroll(s);
         }
+        Action::Cases => {
+            b.world_root = Some((at, WorldView::Cases));
+            s.menu.cursor[WORLD] = 0;
+            scroll(s);
+        }
+        Action::Case(case) => {
+            if let Some((root, WorldView::Cases)) = b.world_root {
+                b.world_root = Some((root, WorldView::Case(case)));
+                s.menu.cursor[WORLD] = b.night.resume(case);
+                scroll(s);
+            }
+        }
+        Action::Clue(case) => s.menu.note = Some(b.night.select(case, at).into()),
         Action::Open(shelf) => {
             if b.shelf == Shelf::Main {
                 b.root = at;
@@ -977,7 +1023,10 @@ pub(super) fn act(s: &mut State, a: u32) {
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
                 SCENE.. => 0,
                 PLACE.. => b.placement[(op - PLACE) as usize],
-                20 => 12,
+                20 => match b.world_root {
+                    Some((_, WorldView::Case(case))) if page == WORLD => night::hour(case),
+                    _ => 12,
+                },
                 38 => b.last_set,
                 _ => 0,
             })
@@ -1046,8 +1095,12 @@ pub(super) fn show(s: &State) {
     let at = s.menu.cursor[page];
     let title = match page {
         RIDE => "Vehicle / Live studio",
-        WORLD if b.world_root.is_some() => "World / Teleport   •   Outdoor free roam",
-        WORLD => "World / time and streets",
+        WORLD => match b.world_root {
+            Some((_, WorldView::Cases)) => "Night cases   /   Player reports",
+            Some((_, WorldView::Case(case))) => night::title(case),
+            Some(_) => "World / Teleport   •   Outdoor free roam",
+            None => "World / time and streets",
+        },
         PLAYER => "Player / current character",
         _ => match b.shelf {
             Shelf::Main => "Spawn / offline story mode",
@@ -1118,6 +1171,7 @@ pub(super) fn show(s: &State) {
                     "confirm"
                 }
                 Action::GodMode => "toggle",
+                Action::Clue(case) => b.night.tag(case, i),
                 Action::ShuffleCivilian | Action::ShuffleAnimal if b.confirm.is_some() => "SPAWN?",
                 Action::ShuffleCivilian | Action::ShuffleAnimal => "roll",
                 Action::StopStorm => "stop",
@@ -1131,5 +1185,10 @@ pub(super) fn show(s: &State) {
             };
             (label, value, tag)
         });
-    extra_panel(s, title, list.len(), rows, &help, &visor::status());
+    let status = match (page, b.world_root, list.get(at).map(|r| r.action)) {
+        (WORLD, Some((_, WorldView::Cases)), _) => night::GUIDE.into(),
+        (WORLD, Some((_, WorldView::Case(case))), Some(Action::Clue(_))) => b.night.status(case),
+        _ => visor::status(),
+    };
+    extra_panel(s, title, list.len(), rows, &help, &status);
 }

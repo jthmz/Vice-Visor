@@ -89,6 +89,55 @@ fn all_positions_and_option_ranges_fit() {
 }
 
 #[test]
+fn night_cases_reveal_one_lead_without_marking_it_and_fit_the_panel() {
+    let mut book = night::Book::default();
+    assert_eq!(book.index().len(), 4);
+    for (case, row) in book.index().iter().enumerate() {
+        assert!(matches!(row.action, Action::Case(i) if i == case));
+        assert!(row.name.len() <= 31 && row.value.len() <= 25);
+        assert!(wrap(row.help, 74).len() <= 3);
+        assert_eq!(night::hour(case), [22, 1, 2, 10][case]);
+        let total = [6, 3, 3, 2][case];
+        for i in 0..total {
+            let before = book.page(case);
+            // Previously read clues, one spoiler cover, hour and travel.
+            assert_eq!(before.len(), i + 3);
+            assert_eq!(book.tag(case, i), "reveal");
+            assert!(matches!(before[i].action, Action::Clue(id) if id == case));
+            if case == 0 && i == 0 {
+                assert!(!before.iter().any(|r| r.name.contains("Cemetery") || r.help.contains("candle")));
+            }
+            book.select(case, i);
+            let after = book.page(case);
+            assert_eq!(book.resume(case), i);
+            assert_eq!(book.tag(case, i), "mark");
+            assert_eq!(after[i].value, "Still looking");
+            assert!(after.len() <= VISIBLE);
+            assert!(matches!(after[after.len()-2].action, Action::Option(20, opts) if opts == HOURS));
+            assert!(matches!(after.last().unwrap().action, Action::Teleport));
+            for item in before.iter().chain(after.iter()) {
+                assert!(item.name.len() <= 31 && item.value.len() <= 25);
+                assert!(wrap(item.help, 74).len() <= 3);
+            }
+        }
+        assert_eq!(book.page(case).len(), total + 2);
+        for i in (0..total).rev() {
+            book.select(case, i);
+            assert_eq!(book.tag(case, i), "unmark");
+            assert_eq!(book.page(case)[i].value, "I saw it");
+        }
+        assert!(book.status(case).contains(&format!("{total} of {total} marked")));
+        book.select(case, 0);
+        assert_eq!(book.page(case)[0].value, "Still looking");
+        assert_eq!(book.page(case)[1].value, "I saw it");
+        assert_eq!(book.page(case).len(), total + 2);
+    }
+    assert_eq!(book.page(0)[4].name, "Pet Cemetery");
+    assert_eq!(book.page(0)[5].name, "One last light");
+    assert_eq!(night::Book::default().page(0).len(), 3);
+}
+
+#[test]
 fn fan_e_drive_is_optional_and_limited_to_the_standing_scooter() {
     let bike = MODELS.iter().find(|m| m.code == "eboost").unwrap();
     assert_eq!((bike.name, bike.group), ("FAN-E", "Bicycles & scooters"));
@@ -518,7 +567,42 @@ fn offline_menu_to_plugin_and_back() {
     }
     press(BACK);
     assert!(state().as_ref().unwrap().menu.spawn.world_root.is_none());
-    keys(&[DOWN, DOWN]); // Back to Weather.
+    keys(&[DOWN, DOWN, CONFIRM, CONFIRM]); // Street profile, Night cases, Grayson.
+    let world = || {
+        let lock = state();
+        let menu = &lock.as_ref().unwrap().menu;
+        (menu.cursor[WORLD], menu.spawn.world_root)
+    };
+    assert_eq!(world(), (0, Some((9, WorldView::Case(0)))));
+    keys(&[CONFIRM, CONFIRM, DOWN, CONFIRM]); // Read, mark, read ahead.
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("world-night-cases");
+    keys(&[BACK, CONFIRM]); // Reopen at the last clue.
+    assert_eq!(world(), (1, Some((9, WorldView::Case(0)))));
+    keys(&[DOWN, DOWN, CONFIRM, RIGHT, BACK]);
+    assert_eq!(poll().id, 0); // Merely browsing the clock changes nothing.
+    keys(&[CONFIRM, CONFIRM]);
+    let hour = poll();
+    assert_eq!((hour.value, hour.flags), (22, 0));
+    ack(hour, 20);
+    keys(&[DOWN, CONFIRM]); // Open travel without jumping or arming auto travel.
+    assert_eq!(world(), (0, Some((9, WorldView::CaseTravel { case: 0, row: 4 }))));
+    assert_eq!(poll().id, 0);
+    keys(&[DOWN, DOWN, CONFIRM, CONFIRM]); // Mark this spot keeps opcode 55 and index 2.
+    let pin = poll();
+    assert_eq!((pin.op, pin.value, pin.flags), (55, 2, 0));
+    assert_eq!(visor::poll(1, pin.id, 50).id, 0);
+    press(BACK);
+    assert_eq!(world(), (4, Some((9, WorldView::Case(0)))));
+    keys(&[BACK, DOWN, CONFIRM]); // Another case has separate progress.
+    assert_eq!(world(), (0, Some((9, WorldView::Case(1)))));
+    keys(&[PREV_PAGE, NEXT_PAGE]); // Changing tabs exits the subpage.
+    assert_eq!(world(), (9, None));
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM, BACK, BACK]); // Index, Grayson, index, World.
+    assert_eq!(world(), (9, None));
+    press(DOWN); // Back to Weather.
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
     ack(poll(), 30);

@@ -46,6 +46,73 @@ fn ride_and_parking_each_need_their_own_visible_frame() {
 }
 
 #[test]
+fn mounted_probe_frames_cannot_double_draw_the_donor_during_handoff() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let sample = |s: &mut Session, ms| {
+        let frame = s.update(parked(), true, at(ms)).unwrap();
+        s.frame = Some(frame);
+        // As in publish_inner, decide what the driver script should display
+        // before releasing LIVE to a new upscaler dispatch.
+        if s.status(at(ms)).drawing {
+            s.confirmed = true;
+        } else {
+            s.report_interruption(1, "zero visible samples");
+        }
+        s.guide(at(ms)).unwrap()
+    };
+    let output = |g: &Guide| select_scene(g.probe_only, Some("bike"), Some("original"));
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+        let mut s = session(bike, Mode::Manual);
+        s.fit.trial = true;
+        let first = sample(&mut s, 0);
+        assert_eq!(output(&first), (Some("original"), true));
+        s.acknowledge(&first.frame, at(12));
+        let shown = sample(&mut s, 33);
+        assert_eq!(output(&shown), (Some("bike"), true));
+
+        // A passing car hides the entire bike. It reappears in several
+        // queued pictures before the driver script learns of the positive.
+        s.missed(&shown.frame, at(40), "zero visible samples");
+        let rear = sample(&mut s, 66);
+        let mid = sample(&mut s, 99);
+        let front = sample(&mut s, 132);
+        assert!(!s.confirmed);
+        s.acknowledge(&shown.frame, at(137)); // Zero superseded this result.
+        assert!(!s.status(at(137)).drawing);
+        s.acknowledge(&rear.frame, at(145));
+        assert!(s.status(at(145)).drawing);
+        assert!(s.guide(at(146)).unwrap().probe_only); // Still before the next script tick.
+        let live = sample(&mut s, 165);
+        for old in [&rear, &mid, &front] {
+            assert_eq!(output(old), (Some("original"), true));
+        }
+        assert_eq!(output(&live), (Some("bike"), true));
+        // The next zero can't turn an already paired replacement into an
+        // empty picture. Retire the private query in both cases.
+        s.missed(&live.frame, at(172), "zero visible samples");
+        assert!(sample(&mut s, 198).probe_only);
+        assert_eq!(output(&live), (Some("bike"), true));
+        assert!(s.guide(at(198) + FRESH + Duration::from_millis(1)).is_none());
+        let rest = s.update(parked(), false, at(231)).unwrap();
+        s.frame = Some(rest);
+        assert!(!s.guide(at(231)).unwrap().probe_only);
+    }
+}
+
+#[test]
+fn probe_submission_and_common_scene_selection_are_independent() {
+    // No NR scene means the caller falls back to the original game image.
+    for enhanced in [None, Some(2)] {
+        assert_eq!(select_scene(true, Some(3), enhanced), (enhanced, true));
+        assert_eq!(select_scene(false, Some(3), enhanced), (Some(3), true));
+        for probing in [false, true] {
+            assert_eq!(select_scene(probing, None, enhanced), (enhanced, false));
+        }
+    }
+}
+
+#[test]
 fn mounting_requires_the_same_visible_parked_manual_spawn() {
     let now = Instant::now();
     for bike in [Bike::Light, Bike::Ultra] {

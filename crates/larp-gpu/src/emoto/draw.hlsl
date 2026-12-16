@@ -30,17 +30,17 @@ struct Varyings {
     float3 lightSpace : TEXCOORD5;
 };
 
-// Hub-local YZ radius. The measured rotors stop at 120.4 mm, the rim
-// runs from 223.3 to 247.3 mm and the shallowest tread begins at 286 mm.
-void fitRim(inout float3 p, inout float3 n, float r) {
+// Hub-local YZ radius. The largest rotor stops at 120.4 mm. The two
+// Volta rims each have a narrower and smaller metal band than the Bees.
+void fitRim(inout float3 p, inout float3 n, float r, float2 band) {
     float delta = normalX.w;
     float endRadius = normalY.w;
     if (delta == 0.0 || r <= .125 || r >= endRadius) return;
-    float spokes = (r - .125) / (.222 - .125);
-    float sidewall = (endRadius - r) / (endRadius - .248);
+    float spokes = (r - .125) / (band.x - .125);
+    float sidewall = (endRadius - r) / (endRadius - band.y);
     float stretch = 1.0 + delta * saturate(min(spokes, sidewall)) / r;
-    float slope = r < .222 ? delta / (.222 - .125)
-                : r > .248 ? -delta / (endRadius - .248) : 0.0;
+    float slope = r < band.x ? delta / (band.x - .125)
+                : r > band.y ? -delta / (endRadius - band.y) : 0.0;
     // Inverse transpose along the radial and tangential directions.
     float2 axis = p.yz / r;
     float2 radial = axis * dot(n.yz, axis);
@@ -98,6 +98,30 @@ void clearFrontTire(inout float3 p, inout float3 n) {
     float t = (p.z - .025) / .205;
     p.y += lift * saturate(t);
     if (t > 0.0 && t < 1.0) n.z -= (lift / .205) * n.y;
+}
+
+// Cancel the variable frame shear around Volta's seat and steering head.
+// Keep the swingarm pinned at Z=-147 mm and the chain at the drive pinion.
+// The spring runs from the fixed bridge to a clevis 102 mm down the arm.
+void fitVolta(inout float3 p, inout float3 n, float joint) {
+    float2 rate = 0.0;
+    float follow = joint;
+    if (joint == -1.0 || joint == -2.0) {
+        float pivot = joint == -1.0 ? -.147 : -.026;
+        rate.y = rcp(-.630 - pivot);
+        follow = (p.z - pivot) * rate.y;
+    } else if (joint == -3.0) {
+        rate.x = (.102 / .483) / -.316;
+        follow = (p.y - .660) * rate.x;
+    }
+    float slope = .07251016;
+    float axle = -.49208368;
+    float change = normalX.w;
+    float dy = 1.0 + change * (1.0 - axle * rate.x);
+    float dz = change * (-slope - axle * rate.y);
+    p.y += change * (p.y - slope * p.z - .82919365 - axle * follow);
+    n.y /= dy;
+    n.z -= dz * n.y;
 }
 
 void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
@@ -355,7 +379,9 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     float r = 0.0;
     if ((volta || normalZ.w < 8.5) && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
         r = length(objectPos.yz);
-        fitRim(objectPos, n, r);
+        float2 band = volta ? (part == 3.0 ? float2(.212,.238) : float2(.190,.216))
+                            : float2(.222,.248);
+        fitRim(objectPos, n, r, band);
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
     if (volta) {
@@ -387,8 +413,10 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
             (lamp ? float4(70.,0.,.74,.44) : float4(51.,.46,0.,.19));
     } else if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
-    if (part == 1.0 && normalY.w < 0.0)
-        fitRider(objectPos, n, v.paint.y == 4.0, joint);
+    if (part == 1.0 && normalY.w < 0.0) {
+        if (volta) fitVolta(objectPos, n, joint);
+        else fitRider(objectPos, n, v.paint.y == 4.0, joint);
+    }
     if (jitterAndReverse.w != 0.0) {
         fitBars(objectPos, n);
         stabilizeControls(objectPos, n);
