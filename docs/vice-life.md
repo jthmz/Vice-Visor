@@ -9,7 +9,8 @@ To change what you're wearing, open **F10 → Life → Change clothes** in a ses
 | **Play Vice Life** or **Continue Vice Life** under **Your story** | Dedicated in-game creator, Side gigs, friends and homes | `studio-life` has its own game and editor saves |
 | **Start Vice Life** or **Continue Vice Life** under **Studio** | Experimental character editing with [Modmee and VISE](vice-life-research.md#install-a-local-studio). The button appears after local setup. | A copy of story saves and settings, with a fresh Life wallet |
 | **Local preview** or **Play Life preview** | Vice Life and the optional Mandy Love fitting room | Regular story saves and settings |
-| **Play Vice Visor** with **F10 → Life → Change clothes** on the card | Local build with the full editor enabled and Mandy Love inactive | Regular story saves and settings |
+| **Play Vice Visor** with the wardrobe shortcut or **Lucia · Regular saves** | Local build with the full editor enabled and Mandy Love inactive | Regular story saves and settings |
+| **Mandy · Separate saves** in the [1.2.4 dashboard preview](mods-manager.md#switch-between-lucia-and-mandy) | Mandy replaces Lucia in a separate copy without the full editor | One-time copy of regular saves and settings, then independent progress |
 | **Play Vice Visor** with [signed updates](desktop-updates.md) | **F10 → Life** from 0.4.0 onward. Includes a resident portrait, jobs and homes. The full 3D editor is optional. | Regular story saves and settings |
 
 Press **F10 → Life**, between Player and Favorites. On a controller, hold **Menu / Options** for 0.6 seconds and use the shoulder buttons to change tabs. The first F10 in a new Studio opens the creator directly. If you still have 0.3.1, update the game on the dashboard to get Life.

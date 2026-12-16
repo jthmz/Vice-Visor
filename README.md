@@ -8,7 +8,7 @@
 
 Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source performance toolkit and trainer for **Grand Theft Auto VI offline story mode** on Windows x64. It runs inside a custom build of **VODKA**, the Windows fork of **LARP**, using your **Americas Launcher** setup and your own game files.
 
-[Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
+[Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Community Pulse](https://jthmz.github.io/Vice-Visor/pulse/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
 
 > **[Vice Visor 0.4.1 for Windows](https://github.com/jthmz/Vice-Visor/releases/latest)** · Press **F10** or hold **Menu / Options** for 0.6 seconds. Try [Night cases](docs/night-cases.md), [Bike CVT](docs/garage.md#bike-cvt) or a [free home tour](docs/vice-life.md#find-your-place). The full wardrobe, dedicated Vice Life world and custom bike models need separate setup.
 
@@ -377,8 +377,10 @@ Use **S**, **G**, **V** and **R** while browsing F10. Hold a controller button f
 
 Open **Mods Manager → Outfit gallery** to browse nine Mandy examples from Joe’s gameplay and separate albums for your own Lucia and Jason photos. Personal photos stay on your PC.
 
+**Have the full clothes editor?** In the released launcher **1.2.3**, keep Mandy Love in a separate installation. The **1.2.4 source preview** adds [Switch character](docs/mods-manager.md#switch-between-lucia-and-mandy) under **Play Vice Visor** for a registered private Play wardrobe. Lucia keeps your regular saves and F5 editor. Mandy starts with a one-time copy of your progress and saves separately. Switching back resumes each story where you left it.
+
 <details>
-<summary><strong>Install the optional character swap and try the fitting room</strong></summary>
+<summary><strong>Install Mandy Love on a setup without the full clothes editor</strong></summary>
 
 ![Vice Visor Mods with nine outfit choices and the Install Mandy Love button](docs/art/vice-visor-mods.png)
 

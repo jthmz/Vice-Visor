@@ -17,7 +17,7 @@ Tap **F9** to spot a stutter. Open **F10** to tune the game or build a car. Choo
 
 Vice Visor is Joe Martin’s free, open source toolkit for Grand Theft Auto VI in offline story mode. It uses a custom build of **VODKA**, the Windows fork of **LARP**. Bring your existing **Americas Launcher** setup and your own game files.
 
-[See the Windows street test](street-test.md) · [Try F9 and F10 with sample readings in your browser](https://vice-visor.lovable.app/#tools)
+[See the Windows street test](street-test.md) · [Try F9 and F10 with sample readings in your browser](https://vice-visor.lovable.app/#tools) · [Community Pulse](pulse/)
 
 </section>
 
@@ -119,6 +119,8 @@ The dashboard checks signed updates for regular Play and for the launcher separa
 
 [Vice Visor 0.4.1](https://github.com/jthmz/Vice-Visor/releases/latest) pairs VODKA 0.7.3 with dashboard 1.2.3. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
 
+Curious about the release? [Community Pulse](pulse/) shows GitHub stars and downloads for each file in the latest stable release. One player can download several files, so these counts can’t tell you how many people play.
+
 [How updates work](desktop-updates.md#dashboard-updates) · [Runtime files and NVIDIA profile](desktop-updates.md#runtime-files-and-nvidia-profile)
 
 </div>
@@ -144,6 +146,8 @@ For [Modmee’s full editor with VISE](vice-life-research.md), press **F5** duri
 ### Optional mod · Mandy Love
 
 The controls for DeathWeaver’s **Mandy Love** are in the game menu. The mod needs a separate install. [Mods Manager](mods-manager.md#getting-the-manager) provides installation help, save backups and an [outfit gallery](mods-manager.md#three-photo-albums).
+
+**Full wardrobe installed?** Keep Mandy Love in a separate installation on launcher 1.2.3. The [upcoming character switch](mods-manager.md#switch-between-lucia-and-mandy) lets eligible private Play setups keep one story for Lucia and a separate copy for Mandy.
 
 With Mandy Love installed and active, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
 

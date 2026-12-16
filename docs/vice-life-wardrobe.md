@@ -8,6 +8,8 @@ When the **Play Vice Visor** card shows the wardrobe shortcut, choose **F10 → 
 
 **Regular Play uses your usual saves.** Back them up and try changes in a new slot. Keep Mandy Love inactive in this installation. The separate **Studio** button uses its own saves, editor settings and outfit collection. First-time Studio setup still opens the creator.
 
+**Seeing Mandy above the Play button?** In the [1.2.4 launcher preview](mods-manager.md#switch-between-lucia-and-mandy), close VODKA and choose **Switch character → Lucia → Close Mods**. Check for **Lucia · Regular saves** before starting Play. Mandy keeps her separate progress.
+
 The regular wardrobe is an opt-in local setup. The launcher checks the editor files at startup, excludes extra native plugins and keeps the signed game update check on the regular runner. A regular game update covers the runner and Vice Visor plugin. The optional third-party editor files remain local.
 
 ### If Lucia appears without a face

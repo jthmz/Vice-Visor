@@ -47,6 +47,8 @@ The installer uses Windows’ built-in .NET tools and the public release key bun
 
 **Optional appearance tools** require separate installation. The stable update leaves existing mods in place. It does not install Mandy Love, VISE, Modmee or the full wardrobe. Keep Mandy and the full editor in different runtimes. [Studio](vice-life-research.md#install-a-local-studio) copies saves and settings into its own folder. The dedicated `studio-life` profile is a separate private install. Neither is included in 0.4.1.
 
+**Already using the full editor in regular Play?** Launcher 1.2.3 keeps that folder reserved for your wardrobe. The [1.2.4 preview](mods-manager.md#switch-between-lucia-and-mandy) adds a character switch for registered private setups. It prepares a separate copy for Mandy only when you select her.
+
 **Before changing runtimes**, back up your saves. A developer preview shares regular saves and settings. Americas Launcher can replace an executable in its own folder during a rebuild. [Keep your Vice Visor runtime separate](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 
 ## If setup stops
