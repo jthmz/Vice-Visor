@@ -353,7 +353,10 @@ namespace ViceVisorMods
             foreach (string name in Pair)
                 Copy(Path.Combine(runner,name),Path.Combine(stage,name),128*MiB);
             Copy(Path.Combine(runner,Hook),Path.Combine(stage,Hook),32*MiB,hook);
-            WriteNew(Path.Combine(stage,Ini),new SwapSettings().Render(true,0,true,false,true));
+            // Only the first launch of a new private profile. A saved wardrobe can
+            // supply clothing without a head or body. Start with Mandy's full preset.
+            WriteNew(Path.Combine(stage,Ini),new SwapSettings().Render(
+                enabled:true, look:0, wardrobe:false, luciaClothes:false, swapPlaces:true));
             WriteNew(Path.Combine(stage,Binary),plugin);
             WriteSelection(Path.Combine(stage,Registration));
         }
