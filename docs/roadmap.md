@@ -10,7 +10,8 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 - [x] After a normal shutdown and a rebuild, we walked Nova from the park back into Vice City Heights Apartments. **At your entrance** changed to **Welcome home**. The Life profile matched byte for byte with two jobs, $50 and both saved locations.
 - [ ] Try a locked door. Private interiors, furnishing and household stories remain open.
 - [x] Added [waterfront bridge directions and swimming checks](https://github.com/jthmz/Vice-Visor/commit/fbbd03e657592c85908aa1721679dba6f3ae546f) after **READY** appeared in the water. The original payout was collected on the dock.
-- [ ] Retest Foot courier on both sides of the waterline in the updated game and follow the bridge hints from the east bank.
+- [x] Repeated Foot courier on the new build. At 100 m we tried to collect while swimming. The shift stayed active at $450. Back on foot we collected once and saved $770.
+- [x] Walked the Rivo Bridge route from the eastern waterfront. The guide showed both road hints, the westbound crossing, the 150 m and 50 m exit notices, then a northwest bearing. We waited for the drawbridge to lower. Walking away from the path briefly showed the ordinary compass.
 - [ ] Check first-load faces, missing pieces, undo, saved looks and random outfits for both leads. Verify controller input stays in the editor near parked vehicles. Finish hair, nails and wardrobe previews with cleared image rights.
 
 ## Electric garage
@@ -41,6 +42,7 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## Delivery
 
+- [x] Restored **Update source** downloads in the 1.2.2 dashboard. The installed downloader unpacked 1,425 files from [the corrected snapshot](https://github.com/jthmz/Vice-Visor/commit/e63f88b46d9eafc08a2d01ace7497250fcee9893) with no website films. [CI checks source archive limits and notices](https://github.com/jthmz/Vice-Visor/actions/workflows/source-archive.yml).
 - [ ] Repeat [first-time setup](install.md), the guided tour, runtime repair and the optional NVIDIA profile. Check VODKA version discovery and source builds separately from [signed game and dashboard updates](desktop-updates.md). Verify rollback and preserve player graphics choices.
 - [ ] Benchmark [dual-GPU mode](dual-gpu.md) on two cards. Retest DualSense buttons, lights and sound on Windows hardware. A native PS5 build and cross-platform saves remain unavailable.
 - [ ] Exercise [Mandy removal](mods-manager.md#updates-repair-and-removal) and the LarpCity path with isolated saves.

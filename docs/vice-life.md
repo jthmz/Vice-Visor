@@ -56,7 +56,7 @@ The first time you return from the editor in a new story, the menu highlights **
 
 **Need a place to start?** Before your first purchase, go to **Life → Homes** and press **Up** from Sunset Courts to find **Starter address**. Select it for a free 15-minute compass guide to an apartment entrance. Park outside, get out, and return to **Starter address** on foot at street level. When it says **Tour free**, select it and continue with step 2. Access depends on your story. Press **Back** in Homes to stop directions and try another building.
 
-**At the waterfront**, watch for **Bridge access**. Head north to the road, then follow the bridge west. On this crossing, **Road**, **Ramp** and **Exit** show the distance to the next landmark. Outside that stretch the compass points straight toward the door. Follow open streets around obstacles.
+**At the eastern waterfront**, watch for **Bridge access**. Head north to the road, then follow Rivo Bridge west. On this crossing, **Road**, **Ramp** and **Exit** show the distance to the next landmark. Stay on the sidewalk beside the green bike lane. If the barriers are down, wait for the bridge to reopen. The guide stays on. After the 50 m exit hint the compass points toward the door again. If you leave the path early, follow the road back to the bridge.
 
 **Look for the sign that says Vice City Heights Apartments.** The working glass doors sit beside a green dumpster. After restarting, you may begin somewhere else in the story. Open **Homes → Sunset Courts → Guide me home**. Wait for **At your entrance** outside and walk through until you see **Welcome home**. The guide is free.
 

@@ -25,6 +25,7 @@ street_test: true
       <p>We picked Nova Cruz and a violet portrait in the <a href="https://github.com/jthmz/Vice-Visor/commit/8b0f389e5935868b68593b1f6361aee90b18ff0d">Windows development build</a>. The portrait appears on Life cards. We skipped the 3D editor, so the same male story character appears throughout.</p>
       <p><strong>$450 → $850 → $1,250.</strong> We collected $400 for a 125 m Market delivery. On the 100 m Foot courier shift, <strong>READY</strong> appeared too early while we swam across the bay. We waited until we were on the dock to collect the next $400.</p>
       <p><strong>Two tours, one payment.</strong> We chose <strong>Homes → Starter address</strong> and cancelled the first tour. We still had $1,250. The second time, we walked in from the street, stepped outside and went back in. After <strong>Door checked</strong>, we paid $1,200 for the Sunset Courts address and saved with $50.</p>
+      <p><strong>We fixed the early payout prompt.</strong> On the next build Alex swam with the same 100 m goal already met. The card said <strong>Finish on foot</strong> and the wallet stayed at $450 when we tried to collect. Back on shore the shift paid $320 once. The new <a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/vice-life.md#turn-a-doorway-into-your-home">Rivo Bridge guide</a> led us across the bay on foot.</p>
     </div>
     <figure>
       <div class="footage">
