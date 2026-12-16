@@ -32,7 +32,9 @@ Joe rode the standing scooter with the experimental 72V assist. The replay pairs
 
 During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-test/#frames), the RTX 4090 PC logged a median **39.1 host FPS** across [44 reports](docs/art/street-test-frames.csv). DLSS frame generation was set to 2×. The host count excludes generated frames. On a machine with 512 GB of RAM the [archive cache](docs/art/street-test-cache.csv) held **18.5 GiB** at its last reading. The [graphics memory budget](docs/art/street-test-vram.csv) stayed separate.
 
-**Surron Light Bee X or Ultra Bee?** The private garage pairs two electric builds with the Sanchez and Manchez. Pick front and rear rims, change the livery and tune the pull through the gears. [Compare the builds](https://jthmz.github.io/Vice-Visor/street-test/#bees) or [get the public E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto). The public download uses the game's own motorcycles.
+**Surron garage** · In separate rolling runs the Ultra Bee recorded **101.5 mph** on Sport 2× with Extended CVT and the Light Bee X recorded **88.0 mph** with 10× and CVT off. Different builds, different tunes. [See the test conditions](https://jthmz.github.io/Vice-Visor/street-test/#bees) and [57 in-game readings](docs/art/bee-rolling-runs.csv). The Surron meshes stay private.
+
+**[Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric)** · Our original electric conversion has its own public 3D model and Blender tools. The experimental fitting bay uses a separate pack. [Regular E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) work with the game's own motorcycles.
 
 **[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md)
 

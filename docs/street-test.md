@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Luca Sol started with $450, made a market delivery and worked a courier shift. We walked through a pair of glass doors, bought the address for $1,200 in Vice Life and saved with $50 left.</p>
     </div>
-    <p class="tags"><a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#bikes">Bike runs</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#bees">Electric rides</a> <a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <figure>
     <div class="footage">
@@ -161,12 +161,24 @@ street_test: true
       <p>Change the front and rear rims independently and choose a livery. Try Sport 2× with Extended CVT. The multiplier changes power assistance. It doesn't double the bike's speed.</p>
       <p>The current source shows a model nameplate when you mount. In the fitting bay, park, get off and end the ride trial to <strong>Save my fit</strong> or <strong>Apply my fit</strong>. The two private models use existing motorcycles for handling.</p>
       <p><strong>Whine only</strong> fades the entire game mix. Use <strong>Strong</strong> if you want to hear traffic and the donor engine.</p>
-      <p class="data"><a href="{{ '/art/street-test-bikes.csv' | relative_url }}" download>Download both runs (CSV)</a> · <a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a></p>
+      <p class="data"><a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a> · <a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Build the Volta 72</a></p>
     </div>
     <figure>
+      <p class="label">F9 &nbsp; / &nbsp; Recorded in-game peaks</p>
+      <h3>101.5 mph · Ultra Bee</h3>
+      <p>Sport 2× with Extended CVT. The bike entered this 1.79-second stretch at 88.2 mph. The virtual drive ratio dropped from 5.5 to 4.8 as it accelerated.</p>
+      <h3>88.0 mph · Light Bee X</h3>
+      <p>Power 10× with CVT off. This 2.13-second stretch started at 61.7 mph.</p>
+      <p>These are peaks from two separate rolling starts on different development builds. The riders used different settings. Neither run establishes maximum speed or tells us who would win a race.</p>
+      <p class="data"><a href="{{ '/art/bee-rolling-runs.csv' | relative_url }}" download>Download all 57 F9 readings (CSV)</a></p>
+      <details>
+        <summary>How we checked the readings</summary>
+        <p>We kept a continuous stretch for each bike after the renderer confirmed a mounted rider in motion. For each F9 reading, the bike samples immediately before and after it both reported the rider aboard and road contact. We excluded stretches with logged drawing interruptions. This checks the speed readings. It cannot establish visibility in every frame.</p>
+      </details>
       <details>
         <summary>Earlier bridge test · first 1.2 seconds of acceleration</summary>
         <p>Both runs used 88% throttle, Sport 2× and Extended CVT. Starts differed in position and heading. The Light Bee rider came off around 1.5 seconds, so we stopped the comparison early. Neither run establishes a top speed.</p>
+        <p class="data"><a href="{{ '/art/street-test-bikes.csv' | relative_url }}" download>Earlier launch samples (CSV)</a></p>
         <a href="{{ '/art/street-test-bikes.svg' | relative_url }}"><img class="plot" src="{{ '/art/street-test-bikes.svg' | relative_url }}" width="592" height="326" loading="lazy" alt="Early acceleration only. The Ultra Bee leads the Light Bee X in these two separate starts."></a>
       </details>
       <figcaption>Compare measured starts, factory specs and the performance of modified bikes in our <a href="{{ '/e-moto.html#real-world-comparison' | relative_url }}">rider notes</a>.</figcaption>

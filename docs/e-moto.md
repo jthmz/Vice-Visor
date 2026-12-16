@@ -34,6 +34,18 @@ The battery supplies the power, the controller meters it, and the motor and gear
 
 In the game the fit controls change appearance while the underlying motorcycle supplies the physics. Sport 2× changes the tune. Extended CVT adds assistance on a straight. Its cutoff tells you when assistance ends. Only a timed ride tells you what your build achieved.
 
+## Time your ride in F9
+
+The latest development build shows your model and **Peak** in both F9 panels once the renderer confirms a fitted ride. Stop completely, then accelerate through 60 mph. **Best 0–60 mph** appears after a complete pull. Stop and try again to beat it. Dismounting resets the ride.
+
+Timing uses elapsed PC time from the last near-stationary sample. The clock estimates the 60 mph crossing between two readings. Reversing, spinning the tire, long gaps between samples and lost camera confirmation cancel an incomplete attempt. An empty result means the timer still needs a clean run.
+
+## Volta 72
+
+The [public model and pack guide](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) include Joe Martin's electric conversion with wheels and fork adapted from [tevy's CC0 dirt bike](https://tevy.dev/models/dirt-bike). The model has independent steering and front and rear wheels, a sprung rear assembly and a numbered ivory plate.
+
+In a compatible development build, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time.
+
 ## Fit a bike
 
 **Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot within 6 m of the bike on level ground and keep it in sight. On a manual build with the matching lab plugin, use **Ride this bike → Confirm & mount**. Press **A**, **Cross** or **Enter** once to review and again to mount that exact bike. No Y or Triangle press is needed.
