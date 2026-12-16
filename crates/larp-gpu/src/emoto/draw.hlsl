@@ -188,15 +188,20 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
         if (all(id == uint3(17,17,17))) {
             // Slightly polished sidewall, warm scrubbed tread and a dark
             // bead. Work in the source radius so rim changes keep the fit.
-            float tread = smoothstep(.276,.307,radius);
+            float tread = smoothstep(.281,.308,radius);
             float bead = smoothstep(.244,.262,radius);
+            // The sidewall bows 35-45 mm out from the wheel centre plane
+            // depending on the tire. Let its normal pick out the shoulder
+            // instead of painting a narrow line at a fixed radius.
+            float side = smoothstep(.70,.98,abs(n.x)) * bead;
+            float crown = side * (1.0 - tread);
             // Raised blocks catch road dust. Their cut faces stay dark.
             float cap = smoothstep(.26,.83,abs(dot(n.yz, p.yz) / max(.20,length(p.yz))));
-            color = lerp(float3(.143,.148,.160), float3(.185,.174,.158), tread * cap);
-            color *= lerp(.72,1.0,bead) * (1.0 - .21 * tread * (1.0-cap));
-            gloss = lerp(.038,.016,tread);
-            edge = lerp(.24,.12,tread);
-            finish.x = lerp(27.0,11.0,tread);
+            color = lerp(float3(.137,.141,.151), float3(.212,.196,.179), tread * cap);
+            color *= (.76 + .24*bead + .13*crown) * (1.0 - .22*tread*(1.0-cap));
+            gloss = .016 + .044*crown;
+            edge = .12 + .14*crown;
+            finish.x = 10.0 + 11.0*crown;
             position = (radius - .25) / .03;
             material = 5.0;
         } else if (all(id == uint3(38,39,49))) {
@@ -229,9 +234,9 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
     } else if (part > 1.5 && all(id == uint3(217,153,71))) {
         // Anodized stanchions. Darker at the dust seal, with a warm
         // reflected band that moves with the camera around the tube.
-        color = lerp(float3(.465,.235,.058), float3(.882,.631,.294),
+        color = lerp(float3(.504,.264,.068), float3(.898,.674,.344),
                      smoothstep(-.31,-.22,p.y));
-        gloss = .294;
+        gloss = .256;
         edge = .48;
         finish = float4(113.0,.91,0.0,.34);
     } else if (part < 1.5 && all(id == uint3(39,37,43))) {
@@ -255,16 +260,20 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
         // The rigid guard and rear hugger share a source color with wiring
         // and small trim. Use their assembly tags, never a cut across a face.
         bool guard = joint == 3.0;
-        color = guard ? float3(.212,.228,.257) : float3(.145,.157,.18);
-        gloss = guard ? .076 : .046;
-        edge = guard ? .29 : .22;
-        finish = guard ? float4(42.0,.38,0.0,.15) : float4(31.0,.08,0.0,.09);
+        // Satin return on the upright flanges. The underside keeps the
+        // deep graphite value even at a low camera angle or in full sun.
+        float flange = smoothstep(.22,.89,abs(n.x));
+        color = guard ? lerp(float3(.169,.179,.201), float3(.275,.297,.324), flange)
+                      : float3(.153,.166,.184);
+        gloss = guard ? .052 + .064*flange : .055;
+        edge = guard ? .25 + .08*flange : .21;
+        finish = guard ? float4(39.0,.41,0.0,.14) : float4(24.0,.08,0.0,.09);
     } else if (all(id == uint3(29,31,35)) || all(id == uint3(20,19,26)) ||
                all(id == uint3(47,50,56))) {
         // Satin molded trim, electronics and the belt guard. These share
         // the case profile but have less clear reflection than painted ABS.
-        color = id.r == 47 ? float3(.181,.194,.218) : float3(.109,.118,.135);
-        gloss = .034;
+        color = id.r == 47 ? float3(.194,.206,.226) : float3(.121,.129,.149);
+        gloss = .042;
         edge = .215;
         finish.x = 28.0;
     } else if (all(id == uint3(102,103,116)) || all(id == uint3(80,84,92))) {
@@ -309,9 +318,9 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
                     abs(abs(p.x)-.095) < .029 && abs(p.z + .445*p.y - .037) < .031;
         color = signaturePaint ? float3(.105,.116,.165) : float3(.145,.161,.197);
         if (onyx) color = float3(.197,.215,.263);
-        gloss = onyx ? .194 : .061;
+        gloss = onyx ? .194 : .074;
         edge = .29;
-        finish = onyx ? float4(112.0,.82,0.0,.34) : float4(55.0,.23,0.0,.46);
+        finish = onyx ? float4(112.0,.82,0.0,.34) : float4(49.0,.12,0.0,.49);
     } else if (all(id == uint3(68,69,81))) {
         color = signaturePaint ? float3(.17,.19,.285) : float3(.282,.302,.345);
         gloss = .087;
@@ -323,7 +332,7 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
         gloss = .054;
         finish = float4(46.0,0.0,0.0,.20);
     } else if (all(id == uint3(246,246,248))) {
-        color = signaturePaint ? float3(.13,.105,.235) : float3(.929,.925,.906);
+        color = signaturePaint ? float3(.13,.105,.235) : float3(.896,.895,.883);
         material = signaturePaint ? 1.0 : 0.0;
         gloss = .104;
         finish = float4(83.0,.11,0.0,.55);
@@ -335,6 +344,14 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
         material = signaturePaint ? 2.0 : (part < 1.5 && id.b == 27 ? 3.0 : 0.0);
         gloss = .075;
         finish = float4(76.0,.055,0.0,.52);
+    }
+    // The battery sits under the top rail and between two frame spars.
+    // Roll off sky pickup toward the motor without a seam across the
+    // upper covers. Leave the ink and lenses alone.
+    if (part == 1.0 && (all(id == uint3(38,39,49)) || all(id == uint3(68,69,81)))) {
+        float exposed = smoothstep(.31,.82,p.y);
+        color *= lerp(.91,1.08,exposed);
+        gloss *= lerp(.82,1.12,exposed);
     }
     // Local coordinates keep both sides registered through steering and lean.
     return float4(position, material, gloss, edge);
@@ -755,7 +772,8 @@ float4 shadeBike(Varyings v) : SV_Target {
     float3 key = normalize(normalZ.w > .5 ? sun.xyz : float3(-0.5, 0.3, 0.8));
     float up = saturate(n.z * .5 + .5);
     float nl = dot(key, n);
-    float nh = saturate(dot(n, normalize(key + eye + 1e-5)));
+    float3 halfway = normalize(key + eye + 1e-5);
+    float nh = saturate(dot(n, halfway));
     float rim = pow(1.0 - saturate(dot(n, eye)), 4.0);
     float3 paint = v.tint.rgb;
     if (v.paint.y > .5)
@@ -788,7 +806,27 @@ float4 shadeBike(Varyings v) : SV_Target {
         // its peak, so the spokes do not flash white in the chase camera.
         float variance = dot(normalWidth, normalWidth) / max(dot(v.n, v.n), .0001);
         float sharpness = rcp(1.0 + .12 * v.finish.x * min(variance, 1.0));
-        float spec = pow(nh, max(4.0, v.finish.x * sharpness)) * sharpness;
+        // Stretch the reflection across brushed housings and fork tubes.
+        // The steering shaft leans 0.445 m back per metre of rise in both
+        // source rigs. Recover the axis from the inverse transpose, then
+        // project onto this face. Axially viewed caps lose directionality.
+        // Leave rotating parts isotropic so each revolution stays steady.
+        float spread = 1.0, energy = 1.0;
+        bool frame = normalZ.w == 1.0 || normalZ.w == 5.0;
+        bool steer = normalZ.w == 2.0 || normalZ.w == 6.0;
+        if (frame || steer) {
+            float3 axis = cross(normalZ.xyz, normalX.xyz);
+            if (steer) axis -= .445 * cross(normalX.xyz, normalY.xyz);
+            axis *= rsqrt(max(dot(axis,axis),1e-8));
+            float3 along = axis - n * dot(n, axis);
+            float len2 = dot(along,along);
+            float alignment = dot(halfway,along);
+            float sweep = saturate(alignment*alignment / max(.001, len2*(1.0-nh*nh)));
+            float brush = smoothstep(.36,.85,metal) * smoothstep(.05,.65,len2);
+            spread -= .57 * brush * sweep;
+            energy -= .29 * brush;
+        }
+        float spec = pow(nh, max(4.0, v.finish.x * sharpness * spread)) * (sharpness * energy);
         float3 specTint = lerp(float3(1.0,1.0,1.0), .12 + paint * 1.08, metal);
         float3 highlight = float3(1.0,.942,.875) * (spec * saturate(nl * 4.0) * (.36 + .94*day) * sunshine);
 
@@ -818,6 +856,20 @@ float4 shadeBike(Varyings v) : SV_Target {
         radiance += clear * (coat * ao);
         float3 edge = lerp(float3(.023,.019,.017),float3(.063,.083,.105),skyMix);
         radiance += edge * (rim * v.paint.w * ao);
+        if (normalZ.w < 8.5) {
+            // Wide reflections survive where the narrow horizon disappears
+            // on a dark fairing or sidewall seen from above. Roll from warm
+            // road into cool sky as the view moves. The broad lobe follows
+            // the existing street meter and vertex occlusion, with neither
+            // sharp lines on a spinning tire nor extra scene samples.
+            float opening = smoothstep(-.69,.29,reflected.z);
+            float3 returnLight = lerp(float3(.081,.067,.053)*(1.0-bounce),
+                                      float3(.198,.239,.288)*(1.0+bounce),opening);
+            float surface = saturate(1.0 - 1.45 * max(base.r,max(base.g,base.b)));
+            float visibility = day * ao * ao * (.42 + .58*sharpness);
+            float gain = v.paint.z * surface * lerp(.15,1.0,up) * (1.0-.48*metal);
+            radiance += returnLight * specTint * (gain * visibility);
+        }
         radiance = radiance * light + base * v.finish.z;
         // Compress bright reflections before SDR or PQ encoding so small
         // highlights retain color instead of clipping to a white plate.

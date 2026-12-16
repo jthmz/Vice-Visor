@@ -375,6 +375,52 @@ struct Visibility {
     sequence: u64,
     sampled: Instant,
     proved: Instant,
+    view: Option<SeatView>,
+}
+
+// When the seat bit flips at a stop the camera and both wheels can remain
+// in almost exactly the same place. Retain just that visual evidence, never
+// a sample or permission to mount. No interpolated pose or extra draw.
+#[derive(Clone, Copy)]
+struct SeatView {
+    sampled: Instant,
+    observed: Instant,
+    camera: [f32; 3],
+    forward: [f32; 3],
+    up: [f32; 3],
+    fov: f32,
+    hubs: [[f32; 3]; 2],
+}
+
+impl SeatView {
+    fn hubs(f: &Frame) -> [[f32; 3]; 2] {
+        [2, 3].map(|i| {
+            let m = &f.transforms[i];
+            [m[12], m[13], m[14]]
+        })
+    }
+    fn slow(f: &Frame) -> bool {
+        !f.burnout && f.speed_mps <= 1.0 && f.travel_m.abs() <= 0.12
+    }
+    fn from_frame(f: &Frame, now: Instant) -> Option<Self> {
+        Self::slow(f).then(|| Self {
+            sampled: f.taken, observed: now,
+            camera: f.camera, forward: f.camera_forward, up: f.camera_up, fov: f.fov_deg,
+            hubs: Self::hubs(f),
+        })
+    }
+    fn matches(&self, f: &Frame, now: Instant) -> bool {
+        let near = |p: [f32; 3], q: [f32; 3], radius: f32| {
+            let d = [p[0]-q[0], p[1]-q[1], p[2]-q[2]];
+            dot(d, d) <= radius * radius
+        };
+        now >= self.observed && now.duration_since(self.observed) <= FRESH
+            && now.saturating_duration_since(self.sampled) <= GUIDE_WINDOW
+            && Self::slow(f) && near(self.camera, f.camera, 0.70)
+            && (self.fov - f.fov_deg).abs() <= 5.
+            && dot(self.forward, f.camera_forward) >= 0.985 && dot(self.up, f.camera_up) >= 0.985
+            && self.hubs.into_iter().zip(Self::hubs(f)).all(|(a, b)| near(a, b, 0.20))
+    }
 }
 
 impl Visibility {
@@ -405,6 +451,7 @@ struct Session {
     revision: u64,
     last_sample: Option<Instant>,
     acknowledged: Option<Visibility>,
+    seat_view: Option<SeatView>,
 }
 
 const ORIGIN: pose::Placement = pose::Placement {
@@ -423,7 +470,7 @@ impl Session {
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
             interruptions: [0; 5], confirmed: false, announced: false,
-            frame: None, last_sample: None, acknowledged: None,
+            frame: None, last_sample: None, acknowledged: None, seat_view: None,
         }
     }
     // A mounted pose counts only once the renderer confirms the rider's
@@ -451,6 +498,7 @@ impl Session {
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
         self.sprint.interrupt();
+        self.seat_view = None;
         // The handoff state matters even with the optional probe disabled.
         if !std::mem::take(&mut self.confirmed) || !*RIDE_PROBE { return; }
         let count = self.interruptions[reason].saturating_add(1);
@@ -466,6 +514,7 @@ impl Session {
         self.road = None;
         self.frame = None;
         self.acknowledged = None;
+        self.seat_view = None;
         self.fit.occluded = false;
         self.fit.waiting = WAIT_FOR_GUIDES;
         self.revision = self.sequence;
@@ -591,13 +640,20 @@ impl Session {
             return None;
         }
         // The parked pass can hide the whole donor. The ridden pass only
-        // fades its chassis. Require a new draw before either handoff, even
-        // on a remount with the same fit, and retire pending GPU readbacks.
-        // A silent script followed by a new pose is also a new handoff.
-        // Do not let the first tick back revive an older in-flight query.
-        if self.frame.as_ref().is_some_and(|prev| prev.mounted != mounted
-            || now.saturating_duration_since(prev.taken) > FRESH) {
+        // fades its chassis. Retire every pending query. Only an already
+        // confirmed trial with a *fresh* positive in this same view may
+        // overlap the new phase's first probe. A script gap is never a handoff.
+        if let Some(prev) = &self.frame
+            && (prev.mounted != mounted || now.saturating_duration_since(prev.taken) > FRESH)
+        {
+            let overlap = self.acknowledged
+                .filter(|ack| self.confirmed && self.fit.trial && !self.fit.stock &&
+                    self.asset.mode == Mode::Manual && !self.fit.occluded &&
+                    self.belongs(prev) && prev.mounted != mounted && ack.live(now, false))
+                .and_then(|ack| ack.view)
+                .filter(|view| view.matches(prev, now));
             self.invalidate();
+            self.seat_view = overlap;
             self.fit.waiting = if mounted { "Waiting for the rider view" } else { "Waiting for the parked bike" };
         }
         self.fit.stationary = !mounted && s.speed_mps < 0.3;
@@ -713,6 +769,10 @@ impl Session {
         f.bike == Some(self.bike) && f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
             && f.sequence > self.revision && f.sequence <= self.sequence
     }
+    fn same_seat_view(&self, now: Instant) -> bool {
+        self.acknowledged.is_none() && self.seat_view.is_some_and(|view|
+            self.frame.as_ref().is_some_and(|f| self.belongs(f) && view.matches(f, now)))
+    }
     fn guide(&self, now: Instant) -> Option<Guide> {
         let frame = self.frame.as_ref()?;
         if now.saturating_duration_since(frame.taken) > FRESH { return None; }
@@ -745,8 +805,10 @@ impl Session {
             // A positive mounted GPU result proves visibility at readback.
             // Charge queue time to the guide limit, not twice against the
             // 120 ms watchdog. Parked selection retains its strict pose age.
+            self.seat_view = None;
             self.acknowledged = Some(Visibility {
                 sequence: f.sequence, sampled: f.taken, proved: if f.mounted { now } else { f.taken },
+                view: SeatView::from_frame(f, now),
             });
             // Once parked per spawn, then mounted and moving per trial.
             // Use the submitted sample paired with a positive GPU result,
@@ -772,6 +834,7 @@ impl Session {
             && self.acknowledged.is_none_or(|ack| f.sequence >= ack.sequence)
         {
             self.acknowledged = None;
+            self.seat_view = None;
             self.revision = f.sequence;
             self.sprint.interrupt();
             self.fit.occluded = true;
@@ -783,6 +846,7 @@ impl Session {
         // the last positive result, without rejecting newer in-flight work.
         if !self.belongs(f) || self.acknowledged.is_some_and(|ack| ack.sequence > f.sequence)
         { return; }
+        self.seat_view = None;
         self.fit.waiting = hint;
         self.fit.occluded = false;
         self.sprint.interrupt();
@@ -993,6 +1057,14 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             // Serialize the command with release, replacement and live edits.
             // The audio worker never locks LIVE.
             motor::drive(sound, mix);
+            return 2;
+        }
+        if accepting && session.same_seat_view(now) {
+            // Keep just one image of this chassis while the new phase's
+            // readback is pending. No mounted HUD, audio, timing, editable
+            // fit or new mount approval from the old seat's confirmation.
+            session.confirmed = true;
+            motor::stop();
             return 2;
         }
         if !accepting {

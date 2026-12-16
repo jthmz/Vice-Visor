@@ -20,8 +20,8 @@ struct Session {
     }
     bool active() const { return generation_ != 0; }
 
-    // Only a confirmed mounted frame fades the chassis. Controls checks
-    // the exact handle, seat and donor again before applying either curve.
+    // The short chassis-only fade while changing seats is visual. Controls
+    // checks the exact handle, seat and donor again before either curve.
     // Volta 72 shares the Light assistance curve, never its binding.
     Vehicle light_trial(Ped player) const {
         return sanchez_slot(bike_) ? mounted_trial(player, bike_) : Vehicle{};
@@ -97,6 +97,7 @@ struct Session {
 
     bool suspend() {
         support_ = {};
+        seat_ = {};
         if (!active()) return true;
         if (ending_ || !publish || !matches(car_, model_) || !pause_renderer()) return stop();
         return restore();
@@ -114,18 +115,30 @@ struct Session {
             return;
         }
         const auto driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1);
-        const bool mounted = driver == p;
         const bool on_foot = (PED::IS_PED_ON_FOOT(p) & 0xff) == 1;
-        if (mounted ? (on_foot || PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car_ ||
-                       VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0)
-                    : (!on_foot || !empty(car_, driver))) {
+        const Vehicle using_car = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+        const bool mounted = driver == p && !on_foot && using_car == car_;
+        const bool entering = !mounted && nativeExists(0xA8DDB87144F9D4D4ull) &&
+                              (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff);
+        const bool parking = on_foot && !entering && !using_car.valid() && empty(car_, driver);
+        const bool changing = !mounted && !parking;
+        if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
+            (changing && !seat_change(p, driver, using_car, entering, now_ms))) {
             suspend();
             return;
         }
         // A vehicle visibility switch can hide the rider with it. Return the
         // parked vehicle to normal before a mounted sample (and vice versa).
-        if ((mounted ? hidden_ : faded_) && !restore()) {
+        const bool restoring = parking ? faded_ : hidden_;
+        if (restoring && !restore()) {
             if (!pause_renderer()) stop();
+            return;
+        }
+        // A delayed visibility change can coincide with a seat change. Never
+        // transfer a fade to a new occupant, including during the restore.
+        if (restoring && (VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) != driver ||
+                          VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0)) {
+            suspend();
             return;
         }
         // Never claim another mod's invisibility as our own.
@@ -158,6 +171,7 @@ struct Session {
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
         if (response == 1) {
             // Includes manual preview before the player has approved riding.
+            seat_ = {};
             if (!restore() && !pause_renderer()) stop();
             return;
         }
@@ -169,7 +183,9 @@ struct Session {
             suspend();
             return;
         }
-        if (mounted) {
+        if (!changing) seat_ = {now_ms, 0, mounted, false};
+        else seat_.ack_ms = now_ms;
+        if (!parking) {
             // Never turn the entire vehicle off while it has a driver.
             // Leave the local player, seat, collision and controls alone.
             if (!fade_chassis()) {
@@ -208,12 +224,48 @@ struct Session {
     }
 
 private:
+    // During a normal Y animation the seat, vehicle reference and on-foot
+    // flag can disagree for a second. Never bridge a fresh spawn, a fast
+    // ejection, a different vehicle or a paused renderer. Every intermediate
+    // pose still needs a renderer acknowledgment and a visible player.
+    struct SeatChange {
+        uint64_t ack_ms = 0, began_ms = 0;
+        bool riding = false, active = false;
+    } seat_{};
+
+    bool seat_change(Ped p, Ped driver, Vehicle using_car, bool entering, uint64_t now) {
+        // The parked Y remount took 1.61 s between samples at the pump.
+        // An exit can lose both handles, so keep its grace period shorter.
+        const uint64_t limit = seat_.riding ? 1350 : 1800;
+        if ((!hidden_ && !faded_) || suspended_ || now < seat_.ack_ms || now - seat_.ack_ms > 120 ||
+            (seat_.active && now - seat_.began_ms > limit) ||
+            (driver.valid() && driver != p) || (using_car.valid() && using_car != car_) ||
+            !::same_spawn(p, car_, model_, true)) return false;
+        // Entry must name this exact donor. For an exit both native handles
+        // can disappear together. Only a preceding confirmed ride qualifies.
+        if (entering) {
+            if (!nativeExists(0x27C85A0306D96E51ull) ||
+                PED::GET_VEHICLE_PED_IS_ENTERING(p, FALSE) != car_) return false;
+        } else if (driver != p && using_car != car_ && !seat_.riding) return false;
+        const auto delta = detail::sub(ENTITY::GET_ENTITY_COORDS(p, FALSE),
+                                       ENTITY::GET_ENTITY_COORDS(car_, FALSE));
+        const float speed = ENTITY::GET_ENTITY_SPEED(car_);
+        if (!(speed >= 0.f && speed <= 1.f && detail::dot(delta, delta) <= 4.f &&
+              std::abs(delta.z) <= 1.5f) ||
+            !nativeExists(0xB68DFF497791C813ull) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
+            !nativeExists(0x53BB98DC221A3EDAull) || (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff))
+            return false;
+        if (!seat_.active) seat_.began_ms = now;
+        seat_.active = true;
+        return true;
+    }
+
     // The slot travels unchanged through package preflight, binding, exact
     // mount, poses and release. Only the in-game chassis and tune are shared.
     static bool sanchez_slot(uint32_t id) { return id == 1 || id == 3; }
     Vehicle mounted_trial(Ped player, uint32_t id) const {
         if (!active() || bike_ != id || player != owner_ || !faded_ ||
-            ending_ || suspended_ || restore_attempts_ || !focused()) return {};
+            ending_ || suspended_ || seat_.active || restore_attempts_ || !focused()) return {};
         return car_;
     }
 
@@ -221,7 +273,7 @@ private:
     // The standard spawn is 5 m ahead. Stay within one parking space and
     // reject a bike on another level, in motion, airborne or occupied.
     int mount(const Request& r, Ped p) {
-        if (!active() || !submitted_ || ending_ || suspended_ || restore_attempts_ ||
+        if (!active() || !submitted_ || ending_ || suspended_ || seat_.active || restore_attempts_ ||
             r.value != generation_ || r.flags != bike_ || r.id == generation_) return 64;
         if (!nativeExists(0x61E3F9C208A4F29Dull) || // SET_PED_INTO_VEHICLE
             !nativeExists(0xB68DFF497791C813ull) || // IS_ENTITY_IN_AIR

@@ -162,6 +162,11 @@ pub(crate) fn start_test_meters() {
             if !tones.is_empty() {
                 tracing::info!(tones=%tones, "E-Moto lab tone");
             }
+            let starter = super::street::take_start_blocks();
+            if starter > 0 {
+                tracing::info!(blocks=starter, witness="12/8 channels 4+5", target_db=-24,
+                    "E-Moto Street starter attenuation");
+            }
             if let Some(probe) = &mut observer { probe.report(); }
         }
     }).is_err() { ENABLED.store(false, Relaxed); }

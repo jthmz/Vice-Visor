@@ -46,6 +46,82 @@ fn ride_and_parking_each_need_their_own_visible_frame() {
 }
 
 #[test]
+fn walking_speed_seat_change_only_keeps_the_picture_until_a_new_positive() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+        for seated in [false, true] {
+            let mut s = session(bike, Mode::Manual);
+            s.fit.trial = true;
+            let before = s.update(parked(), seated, at(0)).unwrap();
+            s.frame = Some(before.clone());
+            s.acknowledge(&before, at(45));
+            s.confirmed = true;
+            let mut pose = parked();
+            pose.camera[1] -= 0.2;
+            pose.speed_mps = 0.2;
+            let after = s.update(pose, !seated, at(67)).unwrap();
+            s.frame = Some(after.clone());
+            assert!(s.same_seat_view(at(67)));
+            s.confirmed = true; // Presentation only, as in publish_inner.
+            assert!(!s.guide(at(68)).unwrap().probe_only);
+            assert!(!s.accepts(&before, at(69)));
+            s.acknowledge(&before, at(70)); // Stale phase cannot refresh the proof.
+            assert!(!s.status(at(70)).drawing && !s.approve_mount(bike, 7, at(70)));
+            assert!(!s.first_ride_draw(at(70)));
+            assert!(s.same_seat_view(at(165)) && !s.same_seat_view(at(166)));
+            s.acknowledge(&after, at(166));
+            assert!(s.status(at(166)).drawing && !s.same_seat_view(at(166)));
+            assert_eq!(s.first_ride_draw(at(166)), !seated);
+            assert_eq!(s.approve_mount(bike, 7, at(166)), seated);
+        }
+    }
+}
+
+#[test]
+fn seat_overlap_cannot_bridge_a_camera_cut_motion_or_a_lost_draw() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for case in 0..13 {
+        let mut s = session(Bike::Volta, Mode::Manual);
+        s.fit.trial = true;
+        let before = s.update(parked(), false, start).unwrap();
+        s.frame = Some(before.clone());
+        s.acknowledge(&before, at(20));
+        s.confirmed = true;
+        let mut p = parked();
+        match case {
+            0 => p.camera[0] += 1.,
+            1 => p.fov_deg += 8.,
+            2 => p.bike[0] -= 1.,
+            3 => p.speed_mps = 4.,
+            4 => p.travel_m = 0.15,
+            5 => s.confirmed = false,
+            6 => s.invalidate(),
+            7 => s.missed(&before, at(29), "occluded"),
+            8 => s.generation += 1,
+            _ => {}
+        }
+        let now = at(if case == 9 { 121 } else { 32 });
+        let next = s.update(p, true, now).unwrap();
+        s.frame = Some(next.clone());
+        if case >= 10 {
+            assert!(s.same_seat_view(now));
+            match case {
+                10 => s.skipped(&next, "guide unavailable"),
+                11 => s.missed(&next, now, "occluded"),
+                _ => {
+                    // Bouncing back without a new positive cannot chain leases.
+                    s.confirmed = true;
+                    s.frame = s.update(parked(), false, now);
+                }
+            }
+        }
+        assert!(!s.same_seat_view(now), "case {case}");
+    }
+}
+
+#[test]
 fn mounted_probe_frames_cannot_double_draw_the_donor_during_handoff() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
