@@ -282,6 +282,20 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     }
 }
 
+fn confirm_mount(s: &mut State, refreshing: bool, request: impl FnOnce() -> Result<u32, &'static str>) {
+    if refreshing {
+        // Keep the prompt for this exact parked view. Discard the press:
+        // a later GPU result can never seat the player by itself.
+        s.menu.note = Some("View was refreshing. Keep the bike in sight and confirm again.".into());
+        return;
+    }
+    s.menu.spawn.garage.cancel();
+    match request() {
+        Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::Boarding(ticket)),
+        Err(why) => s.menu.note = Some(why.into()),
+    }
+}
+
 fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike]) {
     let row = s.menu.cursor[GARAGE];
     let yes = a & CONFIRM != 0;
@@ -290,11 +304,8 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
         if a & BACK != 0 {
             s.menu.spawn.garage.cancel();
         } else if yes {
-            s.menu.spawn.garage.cancel();
-            match visor::request_mount(bike, generation) {
-                Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::Boarding(ticket)),
-                Err(why) => s.menu.note = Some(why.into()),
-            }
+            confirm_mount(s, emoto::refreshing_parked_view(bike, generation),
+                || visor::request_mount(bike, generation));
         }
         return;
     }
@@ -934,6 +945,29 @@ mod tests {
             assert!(!ready(live));
         }
         assert_eq!(rows(mode, Some(parked()), false)[0].2, "ride");
+    }
+
+    #[test]
+    fn a_refresh_preserves_only_the_prompt_and_requires_another_press() {
+        let mut s = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        s.menu.open = true;
+        enter(&mut s, View::Electric(Bike::Light, BikeSource::Movies), 0);
+        s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
+        confirm_mount(&mut s, true, || panic!("must not request a seat while refreshing"));
+        assert!(s.menu.note.as_deref().unwrap().contains("confirm again"));
+        fitting_action(&mut s, 0, Bike::Light, Mode::Manual, &BIKES);
+        assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountBike(7))));
+        confirm_mount(&mut s, false, || Err("Bike changed"));
+        assert!(s.menu.spawn.garage.edit.is_none() && s.menu.open);
+        assert_eq!(s.menu.note.as_deref(), Some("Bike changed"));
+        s.menu.spawn.garage.edit = Some(Edit::MountBike(9));
+        confirm_mount(&mut s, true, || panic!("must not queue a retry"));
+        confirm_mount(&mut s, false, || Ok(10));
+        assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(10))));
+        assert!(s.menu.open);
     }
 
     #[test]

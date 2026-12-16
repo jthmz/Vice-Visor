@@ -1108,6 +1108,16 @@ impl Renderer {
         // SAFETY: only called while our mutex guards the list pool.
         let done = unsafe { self.fence.GetCompletedValue() };
         if done == u64::MAX { return Err(windows::core::Error::empty()); }
+        if !self.report_completed(done, opportunistic) { return Ok(false); }
+        for f in &mut self.flights {
+            if f.sent <= done { f.hold = None; }
+        }
+        Ok(self.sent <= done)
+    }
+
+    // A script poll only reads the most recent completed result. Leave
+    // allocator retirement and resource destruction on the present thread.
+    fn report_completed(&self, done: u64, opportunistic: bool) -> bool {
         let sent = self.flights.iter().map(|f| f.hold.as_ref().map(|_| f.sent));
         if let Some(index) = newest_completed(sent, done) {
             let flight = &self.flights[index];
@@ -1124,15 +1134,12 @@ impl Renderer {
                     }
                     if !super::complete(pose, visible, opportunistic) {
                         // Script tick in progress. Leave the slot for the normal reap.
-                        return Ok(false);
+                        return false;
                     }
                 }
             }
         }
-        for f in &mut self.flights {
-            if f.sent <= done { f.hold = None; }
-        }
-        Ok(self.sent <= done)
+        true
     }
 
     fn draw(&mut self, host: &Host, scene: &HostTexture, size: [u32; 2],
@@ -1227,6 +1234,19 @@ pub(crate) fn accepting() -> bool {
 fn quarantine(error: windows::core::Error) {
     DISABLED.store(true, Ordering::Release);
     tracing::warn!(%error, "E-Moto renderer unavailable for this session. Keeping the original bike.");
+}
+
+// A completed query may arrive between Present and a mount decision.
+// Always call BEFORE taking LIVE. Avoid waiting on either lock, skip
+// pending work, and never retire a flight on the script thread. Normal
+// reap can see the same result again; sequence checks forbid renewal.
+pub(super) fn poll_bike() {
+    if !super::bike_view() || unavailable() { return; }
+    let Ok(guard) = STATE.try_lock() else { return; };
+    let Some(renderer) = guard.as_ref() else { return; };
+    // SAFETY: the pool is locked. Only already signaled slots are mapped.
+    let done = unsafe { renderer.fence.GetCompletedValue() };
+    if done != u64::MAX { renderer.report_completed(done, true); }
 }
 
 // Present may retire our query before the next script tick. Never wait for

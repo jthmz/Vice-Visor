@@ -614,6 +614,10 @@ impl Session {
         self.asset.mode == Mode::Manual && self.generation != 0 &&
             s.stationary && s.drawing && !s.occluded && !s.stock
     }
+    fn refreshing_parked_view(&self, bike: Bike, generation: u32, now: Instant) -> bool {
+        self.bike == bike && generation != 0 && self.generation == generation
+            && !self.mount_candidate(now) && self.continuing_parked_view(now)
+    }
     fn approve_mount(&mut self, bike: Bike, generation: u32, now: Instant) -> bool {
         // Already fitted riders may remount. Never toggle an active trial off.
         self.bike == bike && self.generation == generation && self.mount_candidate(now) &&
@@ -1102,18 +1106,29 @@ pub fn axle_offsets(bike: Bike, generation: u32) -> u32 {
 }
 
 pub fn status(bike: Bike) -> Option<Status> {
+    draw::poll_bike();
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref().filter(|s| s.bike == bike).map(|s| s.status(Instant::now()))
 }
 /// Opaque spawn ID for a fresh visible parked model. No entity crosses the bridge.
 pub fn mount_generation(bike: Bike) -> Option<u32> {
+    draw::poll_bike();
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref().filter(|s| s.bike == bike && s.mount_candidate(Instant::now()))
         .map(|s| s.generation)
 }
 
+/// UI only. A stationary picture may persist briefly while its next
+/// readback is pending. It never authorizes a seat change or a new mount.
+pub fn refreshing_parked_view(bike: Bike, generation: u32) -> bool {
+    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    draw::accepting() && guard.as_ref().is_some_and(|s|
+        s.refreshing_parked_view(bike, generation, Instant::now()))
+}
+
 /// Revalidate the selected generation at delivery, never by model alone.
 pub fn approve_mount(bike: Bike, generation: u32) -> bool {
+    draw::poll_bike();
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_mut().is_some_and(|s| s.approve_mount(bike, generation, Instant::now()))
 }
@@ -1170,6 +1185,14 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             deck::publish(None);
         }
         return 1;
+    }
+    // The last parked query can finish after Present but before this
+    // tick. Consume it before retiring the old seat or expiring proof.
+    // Avoid any extra polling on the normal moving-rider path.
+    if command == 2 || (command == 3 && sample.is_some_and(|s|
+        s.burnout == 0. && s.pose.speed_mps <= 0.10 && s.pose.travel_m.abs() <= 0.01))
+    {
+        draw::poll_bike();
     }
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(session) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation) else {

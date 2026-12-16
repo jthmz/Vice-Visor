@@ -168,6 +168,54 @@ fn a_grounded_manual_preview_can_finish_its_picture_before_the_first_mount() {
 }
 
 #[test]
+fn between_present_and_parked_tick_only_a_new_completion_can_prevent_expiry() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for dismount in [false, true] {
+        let mut s = Session::new(Bike::Ultra, 7, Arc::new(ultra_rig()));
+        s.fit.trial = dismount;
+        let pose = SampleV2 { floor_m: -0.48, ..parked().into() };
+        let sample = |s: &mut Session, mounted, ms| {
+            let f = s.update_road(pose, Some((1., 0.)), mounted, at(ms)).unwrap();
+            s.frame = Some(f.clone());
+            f
+        };
+        let rider = dismount.then(|| sample(&mut s, true, 0));
+        let first = sample(&mut s, false, 26);
+        let queued = sample(&mut s, false, 52);
+        sample(&mut s, false, 78);
+        sample(&mut s, false, 104);
+        s.acknowledge(&first, at(115));
+        s.confirmed = true;
+        sample(&mut s, false, 130);
+        // At the next script tick the prior pose is 130 ms old. A
+        // between-presents read of the next completed slot is only 104 ms.
+        assert!(!s.mount_candidate(at(156)));
+        assert!(s.refreshing_parked_view(Bike::Ultra, 7, at(156)));
+        assert!(!s.refreshing_parked_view(Bike::Light, 7, at(156)));
+        assert!(!s.refreshing_parked_view(Bike::Ultra, 8, at(156)));
+        if let Some(old) = rider {
+            s.acknowledge(&old, at(156));
+            assert!(!s.mount_candidate(at(156)));
+        }
+        s.acknowledge(&queued, at(156));
+        sample(&mut s, false, 156);
+        assert!(s.mount_candidate(at(156)));
+        assert!(!s.refreshing_parked_view(Bike::Ultra, 7, at(156)));
+        // Normal reap sees that same slot again. Neither the 120 ms
+        // authority nor the visual-only readback clock can be restarted.
+        s.acknowledge(&queued, at(170));
+        assert_eq!(s.acknowledged.unwrap().view.unwrap().observed, at(156));
+        assert!(!s.mount_candidate(at(173)));
+        let blocked = sample(&mut s, false, 182);
+        s.missed(&blocked, at(188), "zero visible samples");
+        s.acknowledge(&queued, at(189));
+        assert!(s.fit.occluded && !s.continuing_parked_view(at(189)));
+        assert!(!s.refreshing_parked_view(Bike::Ultra, 7, at(189)));
+    }
+}
+
+#[test]
 fn late_distinct_parked_results_keep_the_same_picture_but_rollback_on_a_miss() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
