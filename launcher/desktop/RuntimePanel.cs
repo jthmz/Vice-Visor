@@ -166,11 +166,14 @@ namespace ViceVisorMods
             return ReadEngine(Path.Combine(home,"engine-version.txt"),runner);
         }
 
-        // These exact signed pairs shipped VODKA 0.7.3. Never infer a future
-        // release's engine from the launcher version or the upstream feed.
-        internal static Version PlayEngine(string installed,string home,string runner)
+        internal static Version PlayEngine(string installed,string home,string runner,Version signedEngine=null)
         {
-            if(installed=="Verified stable 0.4.0" || installed=="Verified stable 0.4.1")
+            // Only a verified pair can supply the signed engine. Older receipts
+            // lacked this field. Never infer a new mapping from the upstream feed.
+            if(signedEngine!=null && installed.StartsWith("Verified stable ",StringComparison.Ordinal))
+                return signedEngine;
+            if(installed=="Verified stable 0.4.0" || installed=="Verified stable 0.4.1" ||
+                installed=="Verified stable 0.4.2")
                 return new Version(0,7,3);
             // Older installations stored the pair's engine stamp at the dashboard root.
             return ActiveEngine(Path.GetDirectoryName(runner),runner) ?? ActiveEngine(home,runner);
@@ -331,7 +334,7 @@ namespace ViceVisorMods
             for(int i=0;i<actions.Length;i++)
             {
                 int index=i;
-                actions[i]=Add("Install",679,179+i*40,111,31,Style.Normal,delegate {
+                actions[i]=Add("Install",679,177+i*36,111,31,Style.Normal,delegate {
                     var row=rows[index];
                     if(row.CanInstall) Install(row.Index);
                     else MessageBox.Show(this,row.Detail,row.Name,MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -573,8 +576,9 @@ namespace ViceVisorMods
 
         private void RefreshActive(Updates updater,string runner)
         {
-            string state=updater.InstalledState();
-            Version engine=SourceChoice.PlayEngine(state,home,runner);
+            Version signedEngine;
+            string state=updater.InstalledState(out signedEngine);
+            Version engine=SourceChoice.PlayEngine(state,home,runner,signedEngine);
             bool off=File.Exists(Path.Combine(home,"updates-off"));
             bool separate=IsManaged(runner);
             bool ready=File.Exists(runner) && File.Exists(Path.Combine(Path.GetDirectoryName(runner),@"mods\ViceVisor.asi"))
@@ -1081,8 +1085,8 @@ namespace ViceVisorMods
             for(int i=0;i<rows.Length && i<actions.Length;i++)
             {
                 var row=rows[i];
-                int y=184+i*40;
-                if(i>0) using(var line=new Pen(Coast.Line)) g.DrawLine(line,47,y-10,787,y-10);
+                int y=182+i*36;
+                if(i>0) using(var line=new Pen(Coast.Line)) g.DrawLine(line,47,y-8,787,y-8);
                 int split=row.Name.LastIndexOf(' ');
                 string title=split>0 && split+1<row.Name.Length && Char.IsDigit(row.Name[split+1]) ?
                     row.Name.Substring(0,split) : row.Name;

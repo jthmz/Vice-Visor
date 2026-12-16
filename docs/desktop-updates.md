@@ -72,7 +72,9 @@ Starting with dashboard 1.2.3, Play checks the installed DLSS and FidelityFX lib
 
 **Dashboard 1.2.3 and later** show two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
 
-For example, Play can run engine 0.7.3 while VODKA lists 0.7.5. Your signed Vice Visor installation can still be current. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
+For example, signed Vice Visor 0.4.2 runs engine 0.7.3 while VODKA lists 0.7.6. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
+
+Maintainers can run `./scripts/Test-VodkaUpstream.ps1 -Fetch -RequireCurrent` in PowerShell from the source checkout. The [comparison workflow](https://github.com/jthmz/Vice-Visor/actions/workflows/vodka-upstream.yml) runs twice daily on the default branch. It compares GitHub’s latest official tag with the reviewed commit, counts changed engine paths and reports potential merge conflicts. It never runs upstream code or updates a player installation. A new release needs integration and play testing, even if Git reports zero conflicts.
 
 **Advanced** shows the engine in the selected Vice Visor source and the version in a finished test build separately. A changed source folder does not update the last build. The launcher records the built version with the hashes of both new files in `test-engine.txt`. Older or changed pairs can show an unknown version. This file has no effect on the signed Play installation.
 

@@ -66,15 +66,17 @@ internal static class UpdateTests
 
         // Signature cases alter the outer envelope only. Download cases alter
         // one asset after signing, preserving its length.
-        internal void Publish(string version, bool badSignature = false, bool malformed = false)
+        internal void Publish(string version, bool badSignature = false, bool malformed = false, string engine = null)
         {
             RunnerBytes = Encoding.UTF8.GetBytes("test runner " + version);
             PluginBytes = Encoding.UTF8.GetBytes("test plugin " + version);
-            byte[] payload = Encoding.UTF8.GetBytes(Json.Serialize(new {
-                schema = 1, version = version, commit = new string('a', 40),
-                runnerSha256 = Digest(RunnerBytes), pluginSha256 = Digest(PluginBytes),
-                runnerBytes = RunnerBytes.LongLength, pluginBytes = PluginBytes.LongLength
-            }));
+            var body = new System.Collections.Generic.Dictionary<string,object> {
+                {"schema",1}, {"version",version}, {"commit",new string('a',40)},
+                {"runnerSha256",Digest(RunnerBytes)}, {"pluginSha256",Digest(PluginBytes)},
+                {"runnerBytes",RunnerBytes.LongLength}, {"pluginBytes",PluginBytes.LongLength}
+            };
+            if (engine!=null) body["engine"]=engine;
+            byte[] payload = Encoding.UTF8.GetBytes(Json.Serialize(body));
             byte[] sig = key.SignData(payload, CryptoConfig.MapNameToOID("SHA256"));
             if (badSignature) sig[0] ^= 1;
             manifest = Encoding.UTF8.GetBytes(Json.Serialize(new {
@@ -183,6 +185,53 @@ internal static class UpdateTests
         Check(!String.IsNullOrWhiteSpace(f.Open().Refresh(true)), "No paused result");
         Check(f.Manifests == count && f.Runners == 1 && f.Plugins == 1, "Paused updater tried to download");
         f.Verify(OldRunner, OldPlugin);
+    }
+
+    // The schema 1 launcher shipped before signed engine metadata.
+    private sealed class OldRelease
+    {
+        public int schema { get; set; }
+        public string channel { get; set; }
+        public string version { get; set; }
+        public string commit { get; set; }
+        public string runnerSha256 { get; set; }
+        public string pluginSha256 { get; set; }
+        public long runnerBytes { get; set; }
+        public long pluginBytes { get; set; }
+    }
+
+    private static void SignedEngine()
+    {
+        var f = new Fixture();
+        f.Publish("0.4.2");
+        f.Install();
+        Version engine;
+        Check(f.Open().InstalledState(out engine)=="Verified stable 0.4.2" && engine==null,
+            "Original signed receipts do not require an engine field");
+        f.Publish("1.2.5",engine:"0.7.6");
+        var envelope=Json.Deserialize<System.Collections.Generic.Dictionary<string,string>>(
+            Encoding.UTF8.GetString(f.NewGameDescriptor()));
+        var old=Json.Deserialize<OldRelease>(Encoding.UTF8.GetString(Convert.FromBase64String(envelope["payload"])));
+        Check(old.schema==1 && old.version=="1.2.5" && old.channel==null && old.commit==new string('a',40) &&
+            old.runnerSha256==Digest(f.RunnerBytes) && old.runnerBytes==f.RunnerBytes.Length &&
+            old.pluginSha256==Digest(f.PluginBytes) && old.pluginBytes==f.PluginBytes.Length,
+            "Previous schema 1 parser still reads an extended descriptor");
+        f.Open().RefreshOnPlay();
+        Check(f.Open().InstalledState(out engine)=="Verified stable 1.2.5" && engine==new Version(0,7,6),
+            "Play identifies a newly installed signed engine");
+        File.WriteAllBytes(f.Plugin,OldPlugin);
+        Check(f.Open().InstalledState(out engine)=="Local files differ from 1.2.5" && engine==null,
+            "An edited pair cannot inherit the signed engine");
+        File.WriteAllBytes(f.Plugin,f.PluginBytes);
+        f.Open().Rollback();
+        Check(f.Open().InstalledState(out engine)=="Verified stable 0.4.2" && engine==null,
+            "Rollback restores the prior engine identity");
+        foreach(string bad in new[]{"v0.7.6","0.7.6.0","0.7","00.7.6","0.7.6-rc",""}) {
+            var invalid = new Fixture();
+            invalid.Publish("1.2.5",engine:bad);
+            Reject<InvalidDataException>(()=>invalid.Open().Check());
+            Check(invalid.Runners+invalid.Plugins==0,"Invalid engine accepted for download");
+        }
     }
 
     private static void SignatureChecks()
@@ -977,7 +1026,7 @@ internal static class UpdateTests
             };
             using (key = new RSACryptoServiceProvider(3072, csp)) {
                 key.PersistKeyInCsp = false;
-                Action[] tests = { ReadOnlyCheck, InstallAndRollback, SignatureChecks, DownloadChecks,
+                Action[] tests = { ReadOnlyCheck, InstallAndRollback, SignedEngine, SignatureChecks, DownloadChecks,
                     Downgrade, ProbeFailure, FileInUse, OfflineAndRunning, LocalChanges, StagedInstall,
                     LocalStoryUpgrade, LocalStoryProtection,
                     RecoverInterruptedPair, DamagedRollback, LauncherUpgrade, LauncherTrust,

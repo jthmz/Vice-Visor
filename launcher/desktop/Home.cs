@@ -1074,9 +1074,10 @@ namespace ViceVisorMods
                 s.StudioRecovery=!s.DedicatedLife && File.Exists(Path.Combine(studio,"studio-update-in-progress"));
                 try {
                     string runtime=Path.GetDirectoryName(RuntimeFiles.Runner(folder));
-                    string receipt=Updates.ForDesktop(runtime,folder,Running).InstalledState();
+                    Version signedEngine;
+                    string receipt=Updates.ForDesktop(runtime,folder,Running).InstalledState(out signedEngine);
                     s.SetReceipt(receipt);
-                    s.Engine=SourceChoice.PlayEngine(receipt,folder,Path.Combine(runtime,"vodka.exe"));
+                    s.Engine=SourceChoice.PlayEngine(receipt,folder,Path.Combine(runtime,"vodka.exe"),signedEngine);
                     s.StoryWardrobe=File.Exists(Path.Combine(runtime,"vice-visor-local.txt")) &&
                         StudioRuntime.StoryCore(runtime)!=null;
                 } catch(Exception) { s.SetReceipt("Check updates"); }

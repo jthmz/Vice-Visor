@@ -1,0 +1,28 @@
+name: Compare VODKA releases
+
+on:
+  schedule:
+    - cron: '37 5,17 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/larp/Cargo.toml'
+      - 'scripts/Test-VodkaUpstream.ps1'
+      - '.github/workflows/vodka-upstream.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the reviewed engine against the newest stable tag
+        shell: pwsh
+        run: |
+          # Only read upstream Git objects. Never run a downloaded build script.
+          ./scripts/Test-VodkaUpstream.ps1 -Fetch -RequireCurrent

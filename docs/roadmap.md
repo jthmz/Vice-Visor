@@ -1,5 +1,24 @@
 # Vice Visor development board
 
+## Build status · December 15, 2026
+
+| Area | Where it stands | What you can check |
+| --- | --- | --- |
+| Windows | **Live** · [Vice Visor 0.4.2](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.2) and dashboard 1.2.4 | Verified all seven public downloads and the update from 0.4.1. Play uses VODKA 0.7.3. |
+| VODKA engine | **Testing** · [0.7.6](https://github.com/skuza-oss/vodka/releases/tag/v0.7.6) | The dashboard detected the new tag. The port passed the compiler check. The engine, menu and launcher need to pass together before rollout. |
+| Character switch | **Live** on registered wardrobe installs | [Choose Lucia or Mandy](mods-manager.md#switch-between-lucia-and-mandy). Each uses her own story saves. The wardrobe itself is a separate setup. |
+| Vice Life | **Tested in game** · [Nova’s first evening](https://jthmz.github.io/Vice-Visor/street-test/#nova) | Two paid jobs, purchase, street entry and a repeat visit after restart. The destination is a shared lobby. Private rooms and furniture are pending. |
+| Light Bee X and Ultra Bee | **Private ride tests** | Both ridden on 0.4.2 with 2× frame generation. [Sound measurements](https://jthmz.github.io/Vice-Visor/street-test/#street-sound) show earlier filtering. The original body can flash on remount. The engine can bleed through. |
+| Next e-moto | **Prototype** · Ember MX | An original bike study using [VARG MX](https://starkfuture.com/products/stark-varg) dimensions. No ride proof yet. [Model research and credits](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/docs/model-scout.md). |
+| Community | **Live** · [Player site](https://vice-visor.lovable.app/) and [Community Pulse](https://jthmz.github.io/Vice-Visor/pulse/) | The launcher, site and GitHub open one report. Repository visitors are dated figures. Live check-ins and regions are off. |
+| Hardware | **Pending** | A two-card benchmark and a physical DualSense feedback pass are still needed. Windows controller support is separate from a native PS5 build. There is no console release. |
+
+### Which update button?
+
+- **Updates → Check for updates** checks the signed Vice Visor pair for regular Play. Play can update it automatically. The dashboard has its own signed update.
+- **Updates → Check VODKA** looks up the newest upstream release. It leaves the installed files alone.
+- **Updates → Advanced → Update source → Build** compiles the selected Vice Visor snapshot into a separate test folder. It does not merge upstream changes or replace your working Play installation.
+
 Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/latest) for regular Play. Checked items below describe work completed in the named build or test. The [street test](https://jthmz.github.io/Vice-Visor/street-test/) shows development footage.
 
 ## Vice Life
@@ -26,7 +45,8 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 - [x] [Volta 72 rider weight](e-moto.md#rider-weight-on-the-volta) in 0.4.2. In a separate development run the frame rose 61.05 mm in 512 ms on dismount and settled to within 1 mm of the loaded position by 428 ms on remount.
 - [ ] Check hands, footrests, saddle and suspension for both leads, each rim size and both paint options during a ride.
 - [x] In the [earlier matched sound test](https://jthmz.github.io/Vice-Visor/street-test/#street-sound) on the Light Bee X and Ultra Bee, the horn and nearby voices remained audible.
-- [ ] Repeat the test with the 0.4.2 [startup filter](e-moto.md#motor-sound). Listen for starter noise, dialogue and passing traffic at the first throttle input and after switching vehicles.
+- [x] Repeated both 0.4.2 [startup filter](e-moto.md#motor-sound) checks. The first sampled filter flag came about 268 ms after the first stereo reading on Light Bee X and 173 ms on Ultra Bee. The global mute stayed off.
+- [ ] Keep the street audible through frame hitches and close the remaining gaps when getting back on either bike.
 - [ ] Repeat the [FAN-E 72V cruise](https://jthmz.github.io/Vice-Visor/street-test/#fan-e) with the wider deck through a turn and over a curb. The 67.4 mph clip shows the narrow deck.
 
 ## After midnight

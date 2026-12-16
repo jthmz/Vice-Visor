@@ -283,7 +283,7 @@ namespace ViceVisorMods
             bool package=false;
             foreach(string line in File.ReadLines(file))
             {
-                if(line.TrimStart().StartsWith("[")) package=line.Trim()=="[package]";
+                if(line.TrimStart().StartsWith("[")) package=Regex.IsMatch(line,@"^\s*\[package\]\s*(?:#.*)?$");
                 if(!package) continue;
                 Match match=Regex.Match(line,"^\\s*version\\s*=\\s*\"([0-9.]+)\"\\s*(?:#.*)?$");
                 if(match.Success) return ParseEngine(match.Groups[1].Value);

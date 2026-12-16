@@ -148,14 +148,15 @@ pub(super) fn act(s: &mut State, action: u32) {
         Item::Control(r) if mnk::enabled() => s.menu.edit = Some(control_current_idx(r)),
         Item::Control(_) => s.menu.note = Some("Mouse & keyboard controls are disabled.".into()),
         Item::Setting(key) => {
-            // Edit through the original Picture page, retaining its preview,
+            // Edit through the matching settings page, retaining its preview,
             // environment checks, descriptions and live status.
-            let list = on_page(s, 0);
+            let page = picture_page(key);
+            let list = on_page(s, page);
             if let Some(pos) = list.iter().position(|&i| s.opts[i].def.key == key) {
-                s.menu.drive_return = Some((s.menu.cursor[0], s.menu.top[0]));
-                s.menu.page = 0;
-                s.menu.cursor[0] = pos;
-                s.menu.top[0] = pos.saturating_sub(VISIBLE - 1);
+                s.menu.drive_return = Some((page, s.menu.cursor[page], s.menu.top[page]));
+                s.menu.page = page;
+                s.menu.cursor[page] = pos;
+                s.menu.top[page] = pos.saturating_sub(VISIBLE - 1);
                 s.menu.slider = None;
                 act_on(s, CONFIRM);
                 if s.menu.edit.is_none() {
@@ -169,10 +170,10 @@ pub(super) fn act(s: &mut State, action: u32) {
 }
 
 pub(super) fn return_to_drive(s: &mut State) {
-    if let Some((cursor, top)) = s.menu.drive_return.take() {
+    if let Some((page, cursor, top)) = s.menu.drive_return.take() {
         s.menu.page = DRIVE;
-        s.menu.cursor[0] = cursor;
-        s.menu.top[0] = top;
+        s.menu.cursor[page] = cursor;
+        s.menu.top[page] = top;
         s.menu.slider = None;
     }
 }
@@ -222,7 +223,7 @@ pub(super) fn show(s: &State) {
                     continue;
                 };
                 if n == at {
-                    status = super::super::ours_status(o.def.target);
+                    status = super::super::ours_status(o.def);
                 }
                 let value = o
                     .env
