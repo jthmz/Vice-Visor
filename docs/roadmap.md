@@ -15,8 +15,10 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 - [x] [Download the Volta 72 model (GLB)](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/volta-72.glb?raw=true) or [watch the first fit](https://jthmz.github.io/Vice-Visor/street-test/#volta). Open the model in Blender. To ride it, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/README.md#make-an-optional-bike-pack) for a compatible Windows lab with its own Volta slot.
 - [x] [Separate rolling runs](https://jthmz.github.io/Vice-Visor/street-test/#bikes) showed 101.5 mph on the Ultra Bee and 88.0 mph on the Light Bee X, with rider and road contact confirmed. The builds and tunes differed. F9 timed a later Ultra Bee start at 2.02 seconds to 60 mph.
 - [ ] Repeat both starts and rolling runs with matched settings and route. Check F9 against the logs. The recorded peaks don't establish top speeds.
+- [x] [Two low-speed S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html) in build 708452e. Both bikes reversed direction under full left and right stick input. All 24 moving readings showed road contact and a ground plane. Parked contact before mounting is a separate check.
 - [ ] Recheck the stock bike flashing through after traffic passes and the brief rider offset at speed. Verify tire contact, steering lock, rear wheel spin, shadows on slopes and stock appearance after dismount.
-- [ ] Close the gap under the Volta rider’s shoes. Check hands, saddle, suspension, each rim size and both paint options on a live ride.
+- [x] Reduced rear travel under the Volta rider and stabilized the handlebars. [Compare the updated fit](https://jthmz.github.io/Vice-Visor/street-test/#fit) to the [first spin](https://jthmz.github.io/Vice-Visor/street-test/#volta).
+- [ ] Check hands, footrests, saddle and suspension for both leads, each rim size and both paint options during a ride.
 - [ ] Isolate the original engine while keeping dialogue, traffic and tires audible. **Whine only** currently mutes the rest of the game mix.
 - [ ] Repeat the [FAN-E 72V cruise](https://jthmz.github.io/Vice-Visor/street-test/#fan-e) with the wider deck through a turn and over a curb. The 67.4 mph clip shows the narrow deck.
 
@@ -24,7 +26,8 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 - [x] We reviewed Leonida Menu’s version notes and player-facing labels. Vice Visor covers selected travel, garage and wardrobe features on Windows. Full parity and a dedicated cemetery menu in Leonida remain unverified.
 - [x] **Development build** · [F10 → World → Night cases](night-cases.md) has four original investigations. Follow six clues in **Missing in Grayson**, mark sightings for this session, preview an hour or open travel. Community leads can't guarantee encounters or award collectibles.
-- [ ] Play through each case on a controller, including canceling a clock change and returning from travel. Check the Grayson clues against an actual visit.
+- [x] Opened two Grayson clues on the controller, marked one, set the night scene, cleared the weather and returned from travel without jumping.
+- [ ] Check all four cases at the reported places. Record any differences between the reports and a live encounter.
 - [ ] Recheck [on-foot Teleport](spawn.md#teleport) with manual and automatic markers, eight queued stops, Return and blocked landings. Vehicles stay behind. Automatic story-objective detection still lacks a verified source.
 
 ## Garage and wildlife

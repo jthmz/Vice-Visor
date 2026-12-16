@@ -168,12 +168,31 @@ street_test: true
     <p>The new F9 timer logged <strong>0–60 mph in 2.02 seconds</strong> on that last Ultra Bee start with Sport 2× and Extended CVT. It measures elapsed PC time and interpolates between speed samples. The two rolling records below came from other rides.</p>
     <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Ride settings and records</a></p>
   </section>
+  <section id="fit" class="spread" aria-labelledby="fit-title">
+    <div>
+      <p class="label">The fitting room &nbsp; / &nbsp; Three rides</p>
+      <h2 id="fit-title">Watch the wheels as the camera turns</h2>
+      <p>The Light Bee X, Ultra Bee and Volta 72 each carry the same rider. Look at the hands, the footrests and where the tires meet the pavement. These three separate camera passes share a frame so you can compare them.</p>
+      <p>In separate slow S-turns, both Surrons responded to a full left input followed by a full right. The game reported road contact and a ground plane in all 24 moving readings. Drag the chart marker to compare the steering estimates, headings and speeds.</p>
+      <p><strong>One catch at the gas station</strong> · Both Surrons initially lacked a confirmed floor while parked. Each found it about 0.21 seconds after mounting. The chart covers only the moving turns.</p>
+      <p class="tags"><a href="{{ '/art/bee-steering.html' | relative_url }}">Explore the S-turns</a> <a href="{{ '/art/bee-steering.csv' | relative_url }}">24 readings · CSV</a> <a href="{{ '/art/electric-trio.mp4' | relative_url }}">MP4 · 4 MB</a> <a href="{{ '/art/electric-trio.gif' | relative_url }}">GIF · 4.5 MB</a></p>
+    </div>
+    <figure style="max-width:22rem;margin-inline:auto">
+      <div class="footage">
+        <video controls playsinline preload="none" width="720" height="1280" style="aspect-ratio:9/16" aria-label="Three stacked in-game motorcycle camera passes, silent" aria-describedby="fit-caption" poster="{{ '/art/electric-trio.jpg' | relative_url }}">
+          <source src="{{ '/art/electric-trio.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/electric-trio.mp4' | relative_url }}">Play the comparison</a>
+        </video>
+      </div>
+      <figcaption id="fit-caption">5.14 seconds · 28 fps · Three separate views from Windows build 708452e. The Ultra Bee is beside a curb. The camera angles and ground slopes differ.</figcaption>
+    </figure>
+  </section>
   <section id="volta" class="spread" aria-labelledby="volta-title">
     <div>
       <p class="label">Garage &nbsp; / &nbsp; Original conversion</p>
       <h2 id="volta-title">Volta 72</h2>
       <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. The public model has its own slot in the experimental fitting bay.</p>
-      <p>The first ride exposed a gap under the rider’s shoes. We’re adjusting how far the frame moves with the rear axle. This clip shows the first fit.</p>
+      <p>The first ride exposed a gap under the rider’s shoes. This clip shows that first fit. In the <a href="#fit">three-bike comparison</a> above, we limited how far the frame moves with the rear axle and stabilized the grips during fork travel.</p>
       <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">Open MP4</a></p>
     </div>
     <figure>

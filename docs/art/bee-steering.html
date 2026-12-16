@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-jq4Ole+wYwLR1yfCd49PwnakfzOJEeLP0viFKAHxTBo='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Steering check · Light Bee X and Ultra Bee · Vice Visor</title>
+<style>
+:root{--ink:#0b0f1f;--panel:#14192c;--paper:#fff7e9;--muted:#c2c6dc;--quiet:#a1aac6;--grid:#39415d;--aqua:#7df6d8;--pink:#ff91b8;--gold:#fcd27a;--rule:1px solid var(--grid)}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse 830px 560px at 86% 0,#3b245384,transparent),var(--ink);color:var(--paper);font:1rem/1.55 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:clamp(16px,4.5vw,54px)}
+h1,h2,h3,h4,p,dl,dd,figure{margin:0}
+h1,h2,.logo,.big{font-family:"Barlow Condensed Black",Impact,"Arial Black",sans-serif;font-weight:900;line-height:1.02;text-transform:uppercase;font-style:italic}
+h1{font-size:clamp(2.9rem,8.7vw,6.7rem);letter-spacing:-.035em}
+h1 em{color:var(--aqua);text-shadow:3px 4px #42294d}
+h2{font-size:clamp(1.8rem,4vw,2.55rem)}
+h3,h4{font-size:1rem;font-weight:700}
+a{color:var(--aqua);text-underline-offset:.22em;text-decoration-color:#70c6ba}
+a:hover{color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
+.kicker,dt,.axis,.chip{font:700 .8rem/1.4 Consolas,"Courier New",monospace;text-transform:uppercase;letter-spacing:.09em}
+.kicker{color:var(--gold)}
+.top,.intro,.row,.legend,.legend span,.logo,.foot,.watch{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.top,.intro,.row,.foot,.watch{justify-content:space-between}
+.top{padding-bottom:19px;border-bottom:var(--rule)}
+.logo{font-size:1.48rem;letter-spacing:.04em}
+.logo::before{content:"";width:38px;height:20px;transform:skewX(-18deg);background:linear-gradient(90deg,var(--pink) 26%,transparent 26% 37%,#aa8ffa 37% 63%,transparent 63% 74%,var(--aqua) 74%)}
+.intro{margin:34px 0 26px;gap:22px;align-items:flex-start}
+.intro>div:first-child{flex:1 1 510px;min-width:0}
+.intro p{font-size:1.1rem;color:var(--muted);max-width:61ch;margin-top:14px}
+.chip{display:block;padding:16px 21px;background:#153033;border-left:3px solid var(--aqua);border-radius:2px 10px 10px 2px;color:var(--aqua)}
+.big{display:block;font-size:2.65rem;color:var(--paper);letter-spacing:0}
+.panel{border:var(--rule);border-radius:18px;background:linear-gradient(145deg,#1b2037,#121729);padding:clamp(16px,3.5vw,34px);box-shadow:0 14px 52px #0003}
+.panel>.row{margin-bottom:18px}
+.legend{font-weight:700;font-size:.97rem;gap:18px}
+.legend span{gap:9px}
+.Light{--trace:var(--aqua)}
+.Ultra{--trace:var(--pink)}
+.key{display:inline-block;color:var(--trace);width:12px;height:12px;border:2.5px solid currentColor;border-radius:50%}
+.Ultra .key{border-radius:1px;transform:rotate(45deg);width:10px;height:10px;background:currentColor}
+.legend span::after{content:"";width:24px;height:0;border-top:3px solid var(--trace)}
+.legend .Ultra::after{border-top-style:dashed}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+.switches{display:flex;align-items:center;gap:4px;flex-wrap:wrap;border-radius:12px;padding:4px;background:var(--ink);width:fit-content}
+.sr,.choice{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.switches label{display:grid;place-content:center;color:var(--muted);font-weight:700;min-height:44px;padding:6px 18px;border-radius:8px;cursor:pointer}
+.choice:focus-visible+label{outline:3px solid var(--gold);outline-offset:1px}
+.choice:checked+label{background:var(--paper);color:var(--ink)}
+.graph{margin-top:24px}
+.graph h3{color:var(--muted)}
+.graph:not(.graph-steer){display:none}
+fieldset:has(#heading:checked) .graph-steer,fieldset:has(#speed:checked) .graph-steer{display:none}
+fieldset:has(#heading:checked) .graph-heading,fieldset:has(#speed:checked) .graph-speed{display:block}
+.plot{position:relative;height:clamp(210px,32vw,325px);margin:28px 15px 36px 46px}
+.plot svg{position:absolute;inset:0;overflow:visible}
+polyline{stroke:var(--trace);fill:none;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+polyline.Ultra{stroke-width:2.75;stroke-dasharray:8 7}
+.xline,.yline,.change,.point{position:absolute}
+.yline,.xline{font:.875rem/1.2 Consolas,monospace;color:var(--muted)}
+.xline{top:0;height:100%;border-left:1px solid #30364f}
+.yline{left:0;width:100%;border-top:1px solid #39415d}
+.zero{border-top:1px solid #a0a6be}
+.xline span,.yline span{position:absolute;white-space:nowrap}
+.xline span{top:calc(100% + 10px);transform:translateX(-50%)}
+.yline span{right:calc(100% + 10px);transform:translateY(-50%)}
+.change{height:100%;background:linear-gradient(90deg,#b889fc13,#bb99ff33,#b889fc13);border-inline:1px dashed #ab9ad4}
+.point{display:block;transform:translate(-50%,-50%);width:13px;height:13px;background:var(--panel);border:2.5px solid var(--aqua);border-radius:50%}
+.point.Ultra{width:8px;height:8px;transform:translate(-50%,-50%) rotate(45deg);background:var(--pink);border:1px solid var(--panel);border-radius:0}
+.point.selected::before{content:"";position:absolute;inset:-8px;border:1.5px solid var(--gold);border-radius:50%}
+.axis{text-align:center;color:var(--quiet)}
+figcaption{margin-top:12px;color:var(--muted);max-width:82ch}
+.watch{margin:24px 0 8px;padding-top:18px;border-top:var(--rule)}
+#readout{color:var(--gold);font-weight:700}
+#control{flex:1 1 220px;max-width:440px}
+#probe{cursor:pointer;width:100%;min-height:44px;accent-color:var(--gold);margin:0;display:block}
+.pair,.notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+[hidden]{display:none!important}
+.sample{min-width:0;border-radius:10px;padding:15px 18px;background:#101426;border-top:3px solid var(--trace)}
+.sample h4{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:1.04rem}
+.sample h4 span{margin-left:auto;color:var(--trace);font-size:1rem}
+dl{margin-top:14px;display:flex;flex-wrap:wrap;gap:15px;justify-content:space-between}
+dt{font-size:.68rem;color:var(--muted)}
+dd{font-size:1.25rem;font-weight:600;white-space:nowrap}
+dd small{font-size:.78rem;color:var(--quiet)}
+.context{color:var(--muted);font-size:.92rem;margin:12px 0 0}
+.notes{gap:28px;margin:30px 0}
+.notes h2{font-size:1.65rem;margin-bottom:9px;color:var(--paper)}
+.notes p{color:var(--muted)}
+details{border-block:var(--rule);padding:0 0 2px}
+summary{cursor:pointer;padding:16px 0;font-weight:700}
+details h3{color:var(--trace);margin:18px 0 6px}
+.scroll{overflow-x:auto;margin-bottom:20px;border:var(--rule);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.93rem;white-space:nowrap;text-align:right}
+th,td{padding:7px 12px;border-bottom:var(--rule)}
+caption{text-align:left;padding:10px 12px;color:var(--muted)}
+tbody tr:nth-child(odd){background:#161c31}
+.foot{padding:22px 0 0;color:var(--muted);font-size:.92rem}
+.foot a{min-height:44px;display:inline-flex;align-items:center}
+@media(max-width:780px){
+.pair,.notes{grid-template-columns:1fr}.legend{gap:14px}.legend span::after{width:18px}.legend span{gap:7px}
+.watch{display:block}#control{display:block;max-width:none}.sample{padding:13px}
+}
+@media(max-width:500px){
+.intro{margin:20px 0}.chip{padding:8px 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.big{font-size:1.8rem}
+.intro p{font-size:1rem}.lighttick{display:none}.plot{margin-left:37px;margin-right:15px}
+.point.Light{width:11px;height:11px}.point.Ultra{width:7px;height:7px}
+.switches{width:100%;gap:0}.switches label{flex:1 1 0;font-size:.86rem;padding:5px 3px}
+.legend{font-size:.9rem}.legend span::after{display:none}.xline,.yline{font-size:.78rem}
+.sample h4{font-size:.97rem}.sample dl{gap:6px}.sample dt{font-size:.6rem;letter-spacing:.03em}.sample dd{font-size:1rem}
+}
+@media(forced-colors:active){
+polyline{stroke:CanvasText}.point{background:Canvas;border-color:CanvasText}.point.Ultra{background:CanvasText}.choice:checked+label{outline:2px solid Highlight}
+}
+</style>
+</head>
+<body><main>
+<header class="top"><strong class="logo">Vice Visor</strong><span class="kicker">E-Moto / PC test log</span></header>
+<div class="intro">
+<div><h1>Steering <em>check</em></h1>
+<p>Both bikes changed direction and came back near their starting heading. These low-speed steering maneuvers reached about 7 mph. They tell us nothing about top speed.</p></div>
+<div class="chip"><span class="big">24 / 24</span>Contact reported</div>
+</div>
+<section class="panel" aria-labelledby="title">
+<div class="row"><h2 id="title">Two S-turns</h2>
+<div class="legend"><span class="Light"><i class="key" aria-hidden="true"></i>Light Bee X</span><span class="Ultra"><i class="key" aria-hidden="true"></i>Ultra Bee</span></div></div>
+<fieldset>
+<legend class="sr">Choose a measurement</legend>
+<div class="switches">
+<input class="choice" id="steer" name="metric" type="radio" checked><label for="steer">Steering</label>
+<input class="choice" id="heading" name="metric" type="radio"><label for="heading">Heading</label>
+<input class="choice" id="speed" name="metric" type="radio"><label for="speed">Speed</label>
+</div>
+<figure class="graph graph-steer" aria-labelledby="cap-steer"><h3>Estimated steering angle · radians</h3><div class="plot" aria-hidden="true">
+<i class="change" style="left:37.36486%;width:8.05553%"></i>
+<div class="yline " style="top:92.85714%"><span>−0.6</span></div>
+<div class="yline " style="top:71.42857%"><span>−0.3</span></div>
+<div class="yline zero" style="top:50.00000%"><span>0</span></div>
+<div class="yline " style="top:28.57143%"><span>0.3</span></div>
+<div class="yline " style="top:7.14286%"><span>0.6</span></div>
+<div class="xline " style="left:0.00000%"><span>0</span></div>
+<div class="xline lighttick" style="left:17.85714%"><span>0.5</span></div>
+<div class="xline " style="left:35.71429%"><span>1</span></div>
+<div class="xline lighttick" style="left:53.57143%"><span>1.5</span></div>
+<div class="xline " style="left:71.42857%"><span>2</span></div>
+<div class="xline lighttick" style="left:89.28571%"><span>2.5</span></div>
+<div class="xline " style="left:100.00000%"><span>2.8</span></div>
+<svg width="100%" height="100%" viewBox="0 0 1000 360" preserveAspectRatio="none" focusable="false">
+<polyline class="Light" points="0.0000,319.3971 75.5557,333.6943 148.5161,334.2600 224.4418,334.2857 298.8257,334.2857 373.6486,284.0400 454.2039,55.4400 533.0314,26.7171 606.4525,25.7657 682.5500,25.7143 758.8486,30.8571 912.8825,177.5314" vector-effect="non-scaling-stroke"/>
+<polyline class="Ultra" points="0.0000,286.6629 77.2046,332.5629 154.6336,334.2343 227.2593,334.2857 298.7468,334.2857 374.2025,334.2857 449.8825,133.7400 528.1539,29.7000 599.8911,25.8943 677.0854,25.7143 755.7950,25.7143 989.1107,177.0686" vector-effect="non-scaling-stroke"/>
+</svg>
+<i class="point Light" data-index="0" style="left:0.00000%;top:88.72143%"></i>
+<i class="point Light" data-index="1" style="left:7.55557%;top:92.69286%"></i>
+<i class="point Light" data-index="2" style="left:14.85161%;top:92.85000%"></i>
+<i class="point Light" data-index="3" style="left:22.44418%;top:92.85714%"></i>
+<i class="point Light" data-index="4" style="left:29.88257%;top:92.85714%"></i>
+<i class="point Light" data-index="5" style="left:37.36486%;top:78.90000%"></i>
+<i class="point Light" data-index="6" style="left:45.42039%;top:15.40000%"></i>
+<i class="point Light" data-index="7" style="left:53.30314%;top:7.42143%"></i>
+<i class="point Light" data-index="8" style="left:60.64525%;top:7.15714%"></i>
+<i class="point Light" data-index="9" style="left:68.25500%;top:7.14286%"></i>
+<i class="point Light" data-index="10" style="left:75.88486%;top:8.57143%"></i>
+<i class="point Light" data-index="11" style="left:91.28825%;top:49.31429%"></i>
+<i class="point Ultra" data-index="0" style="left:0.00000%;top:79.62857%"></i>
+<i class="point Ultra" data-index="1" style="left:7.72046%;top:92.37857%"></i>
+<i class="point Ultra" data-index="2" style="left:15.46336%;top:92.84286%"></i>
+<i class="point Ultra" data-index="3" style="left:22.72593%;top:92.85714%"></i>
+<i class="point Ultra" data-index="4" style="left:29.87468%;top:92.85714%"></i>
+<i class="point Ultra" data-index="5" style="left:37.42025%;top:92.85714%"></i>
+<i class="point Ultra" data-index="6" style="left:44.98825%;top:37.15000%"></i>
+<i class="point Ultra" data-index="7" style="left:52.81539%;top:8.25000%"></i>
+<i class="point Ultra" data-index="8" style="left:59.98911%;top:7.19286%"></i>
+<i class="point Ultra" data-index="9" style="left:67.70854%;top:7.14286%"></i>
+<i class="point Ultra" data-index="10" style="left:75.57950%;top:7.14286%"></i>
+<i class="point Ultra" data-index="11" style="left:98.91107%;top:49.18571%"></i>
+</div><div class="axis">Seconds from each start</div><figcaption id="cap-steer">Both estimates move from −0.60 to +0.60 rad, then return near zero. The highlighted window spans the sign change between readings 6 and 7.</figcaption></figure>
+<figure class="graph graph-heading" aria-labelledby="cap-heading"><h3>Heading change from start · degrees</h3><div class="plot" aria-hidden="true">
+<div class="yline zero" style="top:90.00000%"><span>0</span></div>
+<div class="yline " style="top:70.00000%"><span>20</span></div>
+<div class="yline " style="top:50.00000%"><span>40</span></div>
+<div class="yline " style="top:30.00000%"><span>60</span></div>
+<div class="yline " style="top:10.00000%"><span>80</span></div>
+<div class="xline " style="left:0.00000%"><span>0</span></div>
+<div class="xline lighttick" style="left:17.85714%"><span>0.5</span></div>
+<div class="xline " style="left:35.71429%"><span>1</span></div>
+<div class="xline lighttick" style="left:53.57143%"><span>1.5</span></div>
+<div class="xline " style="left:71.42857%"><span>2</span></div>
+<div class="xline lighttick" style="left:89.28571%"><span>2.5</span></div>
+<div class="xline " style="left:100.00000%"><span>2.8</span></div>
+<svg width="100%" height="100%" viewBox="0 0 1000 360" preserveAspectRatio="none" focusable="false">
+<polyline class="Light" points="0.0000,324.0000 75.5557,282.1176 148.5161,226.5084 224.4418,163.9368 298.8257,96.4512 373.6486,41.8248 454.2039,81.0396 533.0314,159.2136 606.4525,236.8908 682.5500,303.8220 758.8486,340.2792 912.8825,341.2008" vector-effect="non-scaling-stroke"/>
+<polyline class="Ultra" points="0.0000,324.0000 77.2046,289.4148 154.6336,239.6052 227.2593,184.7916 298.7468,126.4464 374.2025,63.1332 449.8825,56.9736 528.1539,121.4316 599.8911,190.8972 677.0854,260.6004 755.7950,305.4024 989.1107,314.3268" vector-effect="non-scaling-stroke"/>
+</svg>
+<i class="point Light" data-index="0" style="left:0.00000%;top:90.00000%"></i>
+<i class="point Light" data-index="1" style="left:7.55557%;top:78.36600%"></i>
+<i class="point Light" data-index="2" style="left:14.85161%;top:62.91900%"></i>
+<i class="point Light" data-index="3" style="left:22.44418%;top:45.53800%"></i>
+<i class="point Light" data-index="4" style="left:29.88257%;top:26.79200%"></i>
+<i class="point Light" data-index="5" style="left:37.36486%;top:11.61800%"></i>
+<i class="point Light" data-index="6" style="left:45.42039%;top:22.51100%"></i>
+<i class="point Light" data-index="7" style="left:53.30314%;top:44.22600%"></i>
+<i class="point Light" data-index="8" style="left:60.64525%;top:65.80300%"></i>
+<i class="point Light" data-index="9" style="left:68.25500%;top:84.39500%"></i>
+<i class="point Light" data-index="10" style="left:75.88486%;top:94.52200%"></i>
+<i class="point Light" data-index="11" style="left:91.28825%;top:94.77800%"></i>
+<i class="point Ultra" data-index="0" style="left:0.00000%;top:90.00000%"></i>
+<i class="point Ultra" data-index="1" style="left:7.72046%;top:80.39300%"></i>
+<i class="point Ultra" data-index="2" style="left:15.46336%;top:66.55700%"></i>
+<i class="point Ultra" data-index="3" style="left:22.72593%;top:51.33100%"></i>
+<i class="point Ultra" data-index="4" style="left:29.87468%;top:35.12400%"></i>
+<i class="point Ultra" data-index="5" style="left:37.42025%;top:17.53700%"></i>
+<i class="point Ultra" data-index="6" style="left:44.98825%;top:15.82600%"></i>
+<i class="point Ultra" data-index="7" style="left:52.81539%;top:33.73100%"></i>
+<i class="point Ultra" data-index="8" style="left:59.98911%;top:53.02700%"></i>
+<i class="point Ultra" data-index="9" style="left:67.70854%;top:72.38900%"></i>
+<i class="point Ultra" data-index="10" style="left:75.57950%;top:84.83400%"></i>
+<i class="point Ultra" data-index="11" style="left:98.91107%;top:87.31300%"></i>
+</div><div class="axis">Seconds from each start</div><figcaption id="cap-heading">Light Bee X turned through 78.4° and finished 4.8° from its starting heading. Ultra Bee reached 74.2° and finished 2.7° from its start.</figcaption></figure>
+<figure class="graph graph-speed" aria-labelledby="cap-speed"><h3>Speed during the maneuver · mph</h3><div class="plot" aria-hidden="true">
+<div class="yline zero" style="top:100.00000%"><span>0</span></div>
+<div class="yline " style="top:75.00000%"><span>2</span></div>
+<div class="yline " style="top:50.00000%"><span>4</span></div>
+<div class="yline " style="top:25.00000%"><span>6</span></div>
+<div class="yline " style="top:0.00000%"><span>8</span></div>
+<div class="xline " style="left:0.00000%"><span>0</span></div>
+<div class="xline lighttick" style="left:17.85714%"><span>0.5</span></div>
+<div class="xline " style="left:35.71429%"><span>1</span></div>
+<div class="xline lighttick" style="left:53.57143%"><span>1.5</span></div>
+<div class="xline " style="left:71.42857%"><span>2</span></div>
+<div class="xline lighttick" style="left:89.28571%"><span>2.5</span></div>
+<div class="xline " style="left:100.00000%"><span>2.8</span></div>
+<svg width="100%" height="100%" viewBox="0 0 1000 360" preserveAspectRatio="none" focusable="false">
+<polyline class="Light" points="0.0000,219.6000 75.5557,162.0000 148.5161,122.8500 224.4418,113.4000 298.8257,106.6500 373.6486,87.3000 454.2039,67.5000 533.0314,46.3500 606.4525,84.1500 682.5500,164.7000 758.8486,265.5000 912.8825,292.0500" vector-effect="non-scaling-stroke"/>
+<polyline class="Ultra" points="0.0000,281.2500 77.2046,189.4500 154.6336,145.3500 227.2593,135.0000 298.7468,132.3000 374.2025,128.7000 449.8825,93.6000 528.1539,83.2500 599.8911,72.9000 677.0854,152.5500 755.7950,251.5500 989.1107,285.7500" vector-effect="non-scaling-stroke"/>
+</svg>
+<i class="point Light" data-index="0" style="left:0.00000%;top:61.00000%"></i>
+<i class="point Light" data-index="1" style="left:7.55557%;top:45.00000%"></i>
+<i class="point Light" data-index="2" style="left:14.85161%;top:34.12500%"></i>
+<i class="point Light" data-index="3" style="left:22.44418%;top:31.50000%"></i>
+<i class="point Light" data-index="4" style="left:29.88257%;top:29.62500%"></i>
+<i class="point Light" data-index="5" style="left:37.36486%;top:24.25000%"></i>
+<i class="point Light" data-index="6" style="left:45.42039%;top:18.75000%"></i>
+<i class="point Light" data-index="7" style="left:53.30314%;top:12.87500%"></i>
+<i class="point Light" data-index="8" style="left:60.64525%;top:23.37500%"></i>
+<i class="point Light" data-index="9" style="left:68.25500%;top:45.75000%"></i>
+<i class="point Light" data-index="10" style="left:75.88486%;top:73.75000%"></i>
+<i class="point Light" data-index="11" style="left:91.28825%;top:81.12500%"></i>
+<i class="point Ultra" data-index="0" style="left:0.00000%;top:78.12500%"></i>
+<i class="point Ultra" data-index="1" style="left:7.72046%;top:52.62500%"></i>
+<i class="point Ultra" data-index="2" style="left:15.46336%;top:40.37500%"></i>
+<i class="point Ultra" data-index="3" style="left:22.72593%;top:37.50000%"></i>
+<i class="point Ultra" data-index="4" style="left:29.87468%;top:36.75000%"></i>
+<i class="point Ultra" data-index="5" style="left:37.42025%;top:35.75000%"></i>
+<i class="point Ultra" data-index="6" style="left:44.98825%;top:26.00000%"></i>
+<i class="point Ultra" data-index="7" style="left:52.81539%;top:23.12500%"></i>
+<i class="point Ultra" data-index="8" style="left:59.98911%;top:20.25000%"></i>
+<i class="point Ultra" data-index="9" style="left:67.70854%;top:42.37500%"></i>
+<i class="point Ultra" data-index="10" style="left:75.57950%;top:69.87500%"></i>
+<i class="point Ultra" data-index="11" style="left:98.91107%;top:79.37500%"></i>
+</div><div class="axis">Seconds from each start</div><figcaption id="cap-speed">The highest recorded speeds during the turns were 6.97 mph for Light Bee X and 6.38 mph for Ultra Bee. Each bike slowed before the last reading.</figcaption></figure>
+</fieldset>
+<div class="watch"><label id="readout" for="probe">Reading 07 of 12</label>
+<div id="control" hidden><input type="range" min="1" max="12" value="7" step="1" id="probe" aria-label="Compare matching sample numbers" aria-describedby="sample-note"></div></div>
+<div aria-live="polite" aria-atomic="true"><div class="pair" data-pair="0" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>0.000 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.5421 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>0°</dd></div>
+            <div><dt>Speed</dt><dd>3.12 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>0.000 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.4148 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>0°</dd></div>
+            <div><dt>Speed</dt><dd>1.75 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="1" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>0.212 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.5977 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+11.6°</dd></div>
+            <div><dt>Speed</dt><dd>4.40 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>0.216 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.5933 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+9.6°</dd></div>
+            <div><dt>Speed</dt><dd>3.79 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="2" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>0.416 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.5999 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+27.1°</dd></div>
+            <div><dt>Speed</dt><dd>5.27 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>0.433 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.5998 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+23.4°</dd></div>
+            <div><dt>Speed</dt><dd>4.77 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="3" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>0.628 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+44.5°</dd></div>
+            <div><dt>Speed</dt><dd>5.48 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>0.636 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+38.7°</dd></div>
+            <div><dt>Speed</dt><dd>5.00 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="4" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>0.837 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+63.2°</dd></div>
+            <div><dt>Speed</dt><dd>5.63 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>0.836 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+54.9°</dd></div>
+            <div><dt>Speed</dt><dd>5.06 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="5" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>1.046 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.4046 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+78.4°</dd></div>
+            <div><dt>Speed</dt><dd>6.06 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>1.048 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>−0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+72.5°</dd></div>
+            <div><dt>Speed</dt><dd>5.14 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="6">
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>1.272 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.4844 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+67.5°</dd></div>
+            <div><dt>Speed</dt><dd>6.50 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>1.260 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.1799 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+74.2°</dd></div>
+            <div><dt>Speed</dt><dd>5.92 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="7" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>1.492 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.5961 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+45.8°</dd></div>
+            <div><dt>Speed</dt><dd>6.97 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>1.479 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.5845 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+56.3°</dd></div>
+            <div><dt>Speed</dt><dd>6.15 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="8" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>1.698 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.5998 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+24.2°</dd></div>
+            <div><dt>Speed</dt><dd>6.13 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>1.680 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.5993 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+37.0°</dd></div>
+            <div><dt>Speed</dt><dd>6.38 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="9" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>1.911 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+5.6°</dd></div>
+            <div><dt>Speed</dt><dd>4.34 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>1.896 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+17.6°</dd></div>
+            <div><dt>Speed</dt><dd>4.61 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="10" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>2.125 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.5800 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>−4.5°</dd></div>
+            <div><dt>Speed</dt><dd>2.10 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>2.116 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.6000 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+5.2°</dd></div>
+            <div><dt>Speed</dt><dd>2.41 <small>mph</small></dd></div></dl></section>
+</div>
+<div class="pair" data-pair="11" hidden>
+<section class="sample Light"><h4><i class="key"></i>Light Bee X <span>2.556 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.0096 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>−4.8°</dd></div>
+            <div><dt>Speed</dt><dd>1.51 <small>mph</small></dd></div></dl></section>
+<section class="sample Ultra"><h4><i class="key"></i>Ultra Bee <span>2.770 s</span></h4>
+            <dl><div><dt>Steer</dt><dd>+0.0114 <small>rad</small></dd></div>
+            <div><dt>Heading change</dt><dd>+2.7°</dd></div>
+            <div><dt>Speed</dt><dd>1.65 <small>mph</small></dd></div></dl></section>
+</div></div>
+<p class="context" id="sample-note">Each run starts at its own first sample. The markers pair readings by order. Their timestamps differ. Lines connect observations, including a longer gap before each final sample.</p>
+</section>
+<div class="notes">
+<section><h2>What changed?</h2><p>The steering estimate switched sign between samples 6 and 7 on both bikes. Each reached ±0.60 radians, about 34° each way. Heading measures how far the bike turned from its start, accounting for the compass wrapping at 180°.</p></section>
+<section><h2>What touched the road?</h2><p>All 12 readings per bike reported contact and a road plane. These flags can’t show the gap under each tire or confirm continuous contact. The initial parking attempt was unconfirmed and is separate from these runs.</p></section>
+</div>
+<details><summary>Inspect the 24 readings</summary><h3 class="Light">Light Bee X</h3><div class="scroll" role="region" tabindex="0" aria-label="Light Bee X readings"><table><caption>12 samples, elapsed time from 2026-12-16T01:16:08.675876Z</caption>
+<thead><tr><th scope="col">No.</th><th scope="col">Seconds</th><th scope="col">Steer (rad)</th><th scope="col">Heading (°)</th><th scope="col">Change (°)</th><th scope="col">mph</th><th scope="col">Contact</th><th scope="col">Road plane</th></tr></thead><tbody>
+<tr><th scope="row">01</th><td>0.000000</td><td>-0.5421</td><td>136.89</td><td>0</td><td>3.12</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">02</th><td>0.211556</td><td>-0.5977</td><td>148.524</td><td>+11.634</td><td>4.4</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">03</th><td>0.415845</td><td>-0.5999</td><td>163.971</td><td>+27.081</td><td>5.27</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">04</th><td>0.628437</td><td>-0.6</td><td>-178.648</td><td>+44.462</td><td>5.48</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">05</th><td>0.836712</td><td>-0.6</td><td>-159.902</td><td>+63.208</td><td>5.63</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">06</th><td>1.046216</td><td>-0.4046</td><td>-144.728</td><td>+78.382</td><td>6.06</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">07</th><td>1.271771</td><td>0.4844</td><td>-155.621</td><td>+67.489</td><td>6.5</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">08</th><td>1.492488</td><td>0.5961</td><td>-177.336</td><td>+45.774</td><td>6.97</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">09</th><td>1.698067</td><td>0.5998</td><td>161.087</td><td>+24.197</td><td>6.13</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">10</th><td>1.911140</td><td>0.6</td><td>142.495</td><td>+5.605</td><td>4.34</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">11</th><td>2.124776</td><td>0.58</td><td>132.368</td><td>−4.522</td><td>2.1</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">12</th><td>2.556071</td><td>0.0096</td><td>132.112</td><td>−4.778</td><td>1.51</td><td>true</td><td>true</td></tr>
+</tbody></table></div>
+<h3 class="Ultra">Ultra Bee</h3><div class="scroll" role="region" tabindex="0" aria-label="Ultra Bee readings"><table><caption>12 samples, elapsed time from 2026-12-16T01:17:47.841074Z</caption>
+<thead><tr><th scope="col">No.</th><th scope="col">Seconds</th><th scope="col">Steer (rad)</th><th scope="col">Heading (°)</th><th scope="col">Change (°)</th><th scope="col">mph</th><th scope="col">Contact</th><th scope="col">Road plane</th></tr></thead><tbody>
+<tr><th scope="row">01</th><td>0.000000</td><td>-0.4148</td><td>-137.565</td><td>0</td><td>1.75</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">02</th><td>0.216173</td><td>-0.5933</td><td>-127.958</td><td>+9.607</td><td>3.79</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">03</th><td>0.432974</td><td>-0.5998</td><td>-114.122</td><td>+23.443</td><td>4.77</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">04</th><td>0.636326</td><td>-0.6</td><td>-98.896</td><td>+38.669</td><td>5</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">05</th><td>0.836491</td><td>-0.6</td><td>-82.689</td><td>+54.876</td><td>5.06</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">06</th><td>1.047767</td><td>-0.6</td><td>-65.102</td><td>+72.463</td><td>5.14</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">07</th><td>1.259671</td><td>0.1799</td><td>-63.391</td><td>+74.174</td><td>5.92</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">08</th><td>1.478831</td><td>0.5845</td><td>-81.296</td><td>+56.269</td><td>6.15</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">09</th><td>1.679695</td><td>0.5993</td><td>-100.592</td><td>+36.973</td><td>6.38</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">10</th><td>1.895839</td><td>0.6</td><td>-119.954</td><td>+17.611</td><td>4.61</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">11</th><td>2.116226</td><td>0.6</td><td>-132.399</td><td>+5.166</td><td>2.41</td><td>true</td><td>true</td></tr>
+<tr><th scope="row">12</th><td>2.769510</td><td>0.0114</td><td>-134.878</td><td>+2.687</td><td>1.65</td><td>true</td><td>true</td></tr>
+</tbody></table></div></details>
+<footer class="foot"><span>Joe Martin · Vice Visor · Windows development build</span><a href="bee-steering.csv" download>Download both runs (CSV)</a></footer>
+</main>
+<template id="source-csv" data-encoding="base64" data-sha256="c3547978199ecda1db3c6cc15156f04d669c001942e5ea4ee4dc6be59fbfd679">InV0YyIsImJpa2UiLCJjb250YWN0IiwicGxhbmUiLCJtcGgiLCJlc3RpbWF0ZWRfc3RlZXJfcmFkIiwiaGVhZGluZ19kZWciDQoiMjAyNi0xMi0xNlQwMToxNjowOC42NzU4NzZaIiwiTGlnaHQiLCJ0cnVlIiwidHJ1ZSIsIjMuMTIiLCItMC41NDIxIiwiMTM2Ljg5Ig0KIjIwMjYtMTItMTZUMDE6MTY6MDguODg3NDMyWiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCI0LjQiLCItMC41OTc3IiwiMTQ4LjUyNCINCiIyMDI2LTEyLTE2VDAxOjE2OjA5LjA5MTcyMVoiLCJMaWdodCIsInRydWUiLCJ0cnVlIiwiNS4yNyIsIi0wLjU5OTkiLCIxNjMuOTcxIg0KIjIwMjYtMTItMTZUMDE6MTY6MDkuMzA0MzEzWiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCI1LjQ4IiwiLTAuNiIsIi0xNzguNjQ4Ig0KIjIwMjYtMTItMTZUMDE6MTY6MDkuNTEyNTg4WiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCI1LjYzIiwiLTAuNiIsIi0xNTkuOTAyIg0KIjIwMjYtMTItMTZUMDE6MTY6MDkuNzIyMDkyWiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCI2LjA2IiwiLTAuNDA0NiIsIi0xNDQuNzI4Ig0KIjIwMjYtMTItMTZUMDE6MTY6MDkuOTQ3NjQ3WiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCI2LjUiLCIwLjQ4NDQiLCItMTU1LjYyMSINCiIyMDI2LTEyLTE2VDAxOjE2OjEwLjE2ODM2NFoiLCJMaWdodCIsInRydWUiLCJ0cnVlIiwiNi45NyIsIjAuNTk2MSIsIi0xNzcuMzM2Ig0KIjIwMjYtMTItMTZUMDE6MTY6MTAuMzczOTQzWiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCI2LjEzIiwiMC41OTk4IiwiMTYxLjA4NyINCiIyMDI2LTEyLTE2VDAxOjE2OjEwLjU4NzAxNloiLCJMaWdodCIsInRydWUiLCJ0cnVlIiwiNC4zNCIsIjAuNiIsIjE0Mi40OTUiDQoiMjAyNi0xMi0xNlQwMToxNjoxMC44MDA2NTJaIiwiTGlnaHQiLCJ0cnVlIiwidHJ1ZSIsIjIuMSIsIjAuNTgiLCIxMzIuMzY4Ig0KIjIwMjYtMTItMTZUMDE6MTY6MTEuMjMxOTQ3WiIsIkxpZ2h0IiwidHJ1ZSIsInRydWUiLCIxLjUxIiwiMC4wMDk2IiwiMTMyLjExMiINCiIyMDI2LTEyLTE2VDAxOjE3OjQ3Ljg0MTA3NFoiLCJVbHRyYSIsInRydWUiLCJ0cnVlIiwiMS43NSIsIi0wLjQxNDgiLCItMTM3LjU2NSINCiIyMDI2LTEyLTE2VDAxOjE3OjQ4LjA1NzI0N1oiLCJVbHRyYSIsInRydWUiLCJ0cnVlIiwiMy43OSIsIi0wLjU5MzMiLCItMTI3Ljk1OCINCiIyMDI2LTEyLTE2VDAxOjE3OjQ4LjI3NDA0OFoiLCJVbHRyYSIsInRydWUiLCJ0cnVlIiwiNC43NyIsIi0wLjU5OTgiLCItMTE0LjEyMiINCiIyMDI2LTEyLTE2VDAxOjE3OjQ4LjQ3NzQwMFoiLCJVbHRyYSIsInRydWUiLCJ0cnVlIiwiNSIsIi0wLjYiLCItOTguODk2Ig0KIjIwMjYtMTItMTZUMDE6MTc6NDguNjc3NTY1WiIsIlVsdHJhIiwidHJ1ZSIsInRydWUiLCI1LjA2IiwiLTAuNiIsIi04Mi42ODkiDQoiMjAyNi0xMi0xNlQwMToxNzo0OC44ODg4NDFaIiwiVWx0cmEiLCJ0cnVlIiwidHJ1ZSIsIjUuMTQiLCItMC42IiwiLTY1LjEwMiINCiIyMDI2LTEyLTE2VDAxOjE3OjQ5LjEwMDc0NVoiLCJVbHRyYSIsInRydWUiLCJ0cnVlIiwiNS45MiIsIjAuMTc5OSIsIi02My4zOTEiDQoiMjAyNi0xMi0xNlQwMToxNzo0OS4zMTk5MDVaIiwiVWx0cmEiLCJ0cnVlIiwidHJ1ZSIsIjYuMTUiLCIwLjU4NDUiLCItODEuMjk2Ig0KIjIwMjYtMTItMTZUMDE6MTc6NDkuNTIwNzY5WiIsIlVsdHJhIiwidHJ1ZSIsInRydWUiLCI2LjM4IiwiMC41OTkzIiwiLTEwMC41OTIiDQoiMjAyNi0xMi0xNlQwMToxNzo0OS43MzY5MTNaIiwiVWx0cmEiLCJ0cnVlIiwidHJ1ZSIsIjQuNjEiLCIwLjYiLCItMTE5Ljk1NCINCiIyMDI2LTEyLTE2VDAxOjE3OjQ5Ljk1NzMwMFoiLCJVbHRyYSIsInRydWUiLCJ0cnVlIiwiMi40MSIsIjAuNiIsIi0xMzIuMzk5Ig0KIjIwMjYtMTItMTZUMDE6MTc6NTAuNjEwNTg0WiIsIlVsdHJhIiwidHJ1ZSIsInRydWUiLCIxLjY1IiwiMC4wMTE0IiwiLTEzNC44NzgiDQo=</template>
+<script>(() => {
+  const slider = document.getElementById("probe");
+  const select = () => {
+    const n = Number(slider.value);
+    const label = 'Reading ' + String(n).padStart(2,'0') + ' of 12';
+    slider.setAttribute('aria-valuetext', label);
+    document.getElementById('readout').textContent = label;
+    for (const el of document.querySelectorAll('[data-pair]')) {
+      el.hidden = Number(el.dataset.pair) !== n-1;
+    }
+    for (const el of document.querySelectorAll('[data-index]')) {
+      el.classList.toggle('selected', Number(el.dataset.index) === n-1);
+    }
+  };
+  slider.addEventListener('input',select);
+  document.getElementById('control').hidden=false;
+  select();
+})();</script>
+</body>
+</html>
