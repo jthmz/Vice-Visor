@@ -117,7 +117,7 @@ Choose **Play Vice Visor** for the signed game. With Studio installed, **Start V
 
 The dashboard checks signed updates for regular Play and for the launcher separately. Close VODKA and reopen the dashboard to apply a staged launcher update.
 
-Check [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest) for **0.4.3** or later before updating. Vice Visor **0.4.3** brings VODKA **0.7.6** to regular Play. On dashboard **1.2.5**, choose [Updates → Check for updates](desktop-updates.md#is-my-vodka-version-current) to see which engine you can install. Reopen the dashboard after its own download finishes. [Studio](desktop-updates.md#studio-updates) stays on its separate 0.7.3 installation.
+[Vice Visor 0.4.3](https://github.com/jthmz/Vice-Visor/releases/latest) brings VODKA **0.7.6** to regular Play. On dashboard **1.2.5**, choose [Updates → Check for updates](desktop-updates.md#is-my-vodka-version-current) to see which engine you can install. Reopen the dashboard after its own download finishes. [Studio](desktop-updates.md#studio-updates) stays on its separate 0.7.3 installation.
 
 Curious about the release? [Community Pulse](pulse/) shows GitHub stars and downloads for each file in the latest stable release. One player can download several files, so these counts can’t tell you how many people play.
 

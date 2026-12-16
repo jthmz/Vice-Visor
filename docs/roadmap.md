@@ -4,7 +4,7 @@
 
 | Area | Where it stands | What you can check |
 | --- | --- | --- |
-| Windows | [Check for Vice Visor 0.4.3](https://github.com/jthmz/Vice-Visor/releases/latest) and dashboard 1.2.5 | Regular Play uses VODKA 0.7.6. [Studio](desktop-updates.md#studio-updates) stays on its own 0.7.3 build. |
+| Windows | **Live** · [Vice Visor 0.4.3](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3) and dashboard 1.2.5 | Regular Play uses VODKA 0.7.6. [Studio](desktop-updates.md#studio-updates) stays on its own 0.7.3 build. |
 | VODKA engine | **Tested in game** · [0.7.6](https://github.com/skuza-oss/vodka/releases/tag/v0.7.6) | On [ba533a4](https://github.com/jthmz/Vice-Visor/commit/ba533a4819bbeb92cc14c3cdeced517b7cc6009d), replayed controller input opened F10 and F9. DLSS 2× and both bike rides were confirmed. Separate 0.7.6 tests covered Jason’s wardrobe and [Mandy on a fresh profile](mods-manager.md#switch-between-lucia-and-mandy). Some random looks still miss pieces. [How the next release gets tested](desktop-updates.md#is-my-vodka-version-current). |
 | Character switch | **Live** on registered wardrobe installs | [Choose Lucia or Mandy](mods-manager.md#switch-between-lucia-and-mandy). New Mandy profiles start in a complete outfit. Each story keeps its own saves. The wardrobe itself is a separate setup. |
 | Vice Life | **Tested in game** · [Nova’s first evening](https://jthmz.github.io/Vice-Visor/street-test/#nova) | Two paid jobs, purchase, street entry and a repeat visit after restart. The destination is a shared lobby. Private rooms and furniture are pending. |
