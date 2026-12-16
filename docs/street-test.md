@@ -153,10 +153,25 @@ street_test: true
     </figure>
   </section>
 
+  <section id="bees" aria-labelledby="bee-film">
+    <p class="label">Electric Division &nbsp; / &nbsp; Street footage</p>
+    <h2 id="bee-film">From the intersection to the overpass</h2>
+    <figure>
+      <div class="footage">
+        <video controls playsinline preload="none" width="1280" height="720" aria-label="Light Bee X and Ultra Bee street rides, silent" aria-describedby="bee-caption" poster="{{ '/art/bee-rides.jpg' | relative_url }}">
+          <source src="{{ '/art/bee-rides.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/bee-rides.mp4' | relative_url }}">Watch the two bikes</a>
+        </video>
+      </div>
+      <figcaption id="bee-caption"><strong>10.9 seconds · 30 fps · silent.</strong> Four cuts from the Windows development build. The camera circles the Light Bee X and follows it into the intersection. At 5.3 seconds the Ultra Bee takes over. The final chase shot includes the Ultra’s timed start.</figcaption>
+    </figure>
+    <p>The new F9 timer logged <strong>0–60 mph in 2.02 seconds</strong> on that last Ultra Bee start with Sport 2× and Extended CVT. It measures elapsed PC time and interpolates between speed samples. The two rolling records below came from other rides.</p>
+    <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Ride settings and records</a></p>
+  </section>
   <section id="bikes" class="spread" aria-labelledby="bikes-title">
     <div>
       <p class="label">03 &nbsp; / &nbsp; Private bike lab</p>
-      <h2 id="bikes-title"><span id="bees">Light Bee X or Ultra Bee?</span></h2>
+      <h2 id="bikes-title">Light Bee X or Ultra Bee?</h2>
       <p><strong>Light Bee X.</strong> Short frame, 19/16 rims and a Sanchez underneath. Take the tighter line. <strong>Ultra Bee.</strong> Tall 21/17 setup on a Manchez, with more pull on a straight in the private ride trial.</p>
       <p>Change the front and rear rims independently and choose a livery. Try Sport 2× with Extended CVT. The multiplier changes power assistance. It doesn't double the bike's speed.</p>
       <p>The current source shows a model nameplate when you mount. In the fitting bay, park, get off and end the ride trial to <strong>Save my fit</strong> or <strong>Apply my fit</strong>. The two private models use existing motorcycles for handling.</p>
