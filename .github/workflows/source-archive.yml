@@ -1,0 +1,22 @@
+name: Desktop source archive
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check source ZIP limits, build files and notices
+        shell: pwsh
+        run: ./scripts/tests/vice-visor-source-archive.ps1

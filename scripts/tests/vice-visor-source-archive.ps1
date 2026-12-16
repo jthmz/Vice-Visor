@@ -1,0 +1,55 @@
+#requires -Version 5.1
+# Mirror SourceFetch and SourceBuild.Validate in launcher/desktop/SourceBuild.cs.
+# By default use only committed files and attributes, as on a clean checkout.
+param([switch]$WorktreeAttributes)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$commit = git -C $root rev-parse --verify HEAD
+if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot resolve HEAD.' }
+$prefix = "Vice-Visor-$commit/"
+$archive = Join-Path ([IO.Path]::GetTempPath()) ("vice-source-" + [guid]::NewGuid().ToString('N') + '.zip')
+$options = @()
+if ($WorktreeAttributes) { $options += '--worktree-attributes' }
+
+$required = @(
+    '.larp-root', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml',
+    'apps/larp/Cargo.toml', 'apps/larp/build.rs', 'apps/larp/src/main.rs',
+    'crates/larp-hle/src/settings/visor.rs', 'shaders/replace/README.md',
+    'third-party/libdeflate-1.27/libdeflate.h', 'plugins/vice-visor/plugin.cpp',
+    'scripts/build-vice-visor-plugin.ps1', 'launcher/desktop/SourceBuild.cs', 'launcher/ReleaseKey.xml',
+    'LICENSE', 'UPSTREAM.md', 'third-party/kerosene/LICENSE', 'third-party/worldsmith/NOTICE.md',
+    'third-party/vicehook/LICENSE', 'third-party/vicehook/LICENSE-nativedb', 'third-party/vicehook/NOTICE.md',
+    'third-party/libdeflate-1.27/COPYING', 'third-party/opus-1.5.2/COPYING',
+    'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt'
+)
+
+$zip = $null
+try {
+    git -C $root archive --format=zip "--prefix=$prefix" "--output=$archive" @options $commit
+    if ($LASTEXITCODE -ne 0) { throw 'git archive failed.' }
+    $bytes = (Get-Item -LiteralPath $archive).Length
+    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+    $count = $zip.Entries.Count
+    if ($count -gt 8192) { throw "Source ZIP has $count entries, limit 8192." }
+    $total = 0L
+    foreach ($entry in $zip.Entries) {
+        $name = $entry.FullName.Substring($prefix.Length)
+        if ($name -match '^docs/art/.*\.(mp4|webm|mov)$') {
+            throw "Website film in source ZIP: $name. Check export-ignore in .gitattributes."
+        }
+        if ($entry.Length -gt 32MB) { throw "Source entry exceeds 32 MiB: $name." }
+        $total += $entry.Length
+    }
+    if ($bytes -gt 64MB) { throw "Source ZIP exceeds 64 MiB ($bytes bytes)." }
+    if ($total -gt 384MB) { throw "Expanded source exceeds 384 MiB ($total bytes)." }
+    foreach ($name in $required) {
+        $item = $zip.GetEntry($prefix + $name)
+        if (!$item -or $item.Length -eq 0) { throw "Missing or empty source entry: $name." }
+    }
+    Write-Output "Source ZIP $commit passed. $bytes bytes compressed, $total expanded, $count entries."
+} finally {
+    if ($zip) { $zip.Dispose() }
+    [IO.File]::Delete($archive)
+}

@@ -1,0 +1,5 @@
+# Dashboard 1.2.2 accepts a source ZIP up to 64 MiB. Keep the player films
+# in the checkout for GitHub Pages, outside git archive and launcher downloads.
+docs/art/**/*.mp4 export-ignore
+docs/art/**/*.webm export-ignore
+docs/art/**/*.mov export-ignore

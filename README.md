@@ -16,7 +16,7 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 [![Vice Visor PC street test. Open the 20-second sequence of gameplay stills and measurements](docs/art/street-test.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#highlights)
 
-**[Watch the 20-second highlights](https://jthmz.github.io/Vice-Visor/street-test/#highlights)** · [MP4 · 2.8 MB](docs/art/street-test.mp4) · [Looping GIF · 1.1 MB](docs/art/street-test.gif)
+**[Watch the 20-second highlights](https://jthmz.github.io/Vice-Visor/street-test/#highlights)** · [MP4 · 2.8 MB](https://jthmz.github.io/Vice-Visor/art/street-test.mp4) · [Looping GIF · 1.1 MB](docs/art/street-test.gif)
 
 These highlights combine real gameplay stills with measurements from separate Windows development tests. The bike readings come from an earlier build than the ride pictures. The edit skips time between scenes.
 
@@ -24,11 +24,11 @@ These highlights combine real gameplay stills with measurements from separate Wi
 
 In a dedicated Vice Life development build, one [market delivery](docs/art/street-test-work.csv) and a [Foot courier shift](docs/art/street-test-courier.csv) took Luca Sol's wallet from **$450 to $1,250**. After walking in, out and back through the same glass doors, we reviewed the price and bought the address at the **$1,200 Sunset Courts** tier. The saved Life balance was **$50**.
 
-**[Watch the walk home at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#door)** · [Return after purchase](docs/art/sunset-return.mp4) · [Original entrance](docs/art/sunset-walk.mp4) · [Looping GIF](docs/art/sunset-walk.gif)
+**[Watch the walk home at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#door)** · [Return after purchase](https://jthmz.github.io/Vice-Visor/art/sunset-return.mp4) · [Original entrance](https://jthmz.github.io/Vice-Visor/art/sunset-walk.mp4) · [Looping GIF](docs/art/sunset-walk.gif)
 
 The clip shows the entry before purchase at its original pace. The outfit differs because we used a separate copy of an earlier story save at that address, keeping Luca's Life profile and earned balance. Vice Life saved the entrance and a spot inside the existing lobby. The building stays shared in the story world.
 
-**[Ride along at 67.4 mph on the FAN-E](https://jthmz.github.io/Vice-Visor/street-test/#fan-e)** · [Speed replay](docs/art/fan-e-72v.mp4) · [42 readings](docs/art/fan-e-72v.csv)
+**[Ride along at 67.4 mph on the FAN-E](https://jthmz.github.io/Vice-Visor/street-test/#fan-e)** · [Speed replay](https://jthmz.github.io/Vice-Visor/art/fan-e-72v.mp4) · [42 readings](docs/art/fan-e-72v.csv)
 
 Joe rode the standing scooter with the experimental 72V assist. The replay pairs real game frames with recorded speeds. It shows the stock footboard. The larger deck is still in development.
 
@@ -38,7 +38,7 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
 
 [![Light Bee X at a city intersection. Play the two-bike street film.](docs/art/bee-rides.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#bees)
 
-**[Watch both bikes · 10.9 seconds at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [MP4](docs/art/bee-rides.mp4) · [Ultra Bee burnout · 6 seconds](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Development board](docs/roadmap.md)
+**[Watch both bikes · 10.9 seconds at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [MP4](https://jthmz.github.io/Vice-Visor/art/bee-rides.mp4) · [Ultra Bee burnout · 6 seconds](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Development board](docs/roadmap.md)
 
 [Compare the fit of all three electric bikes](https://jthmz.github.io/Vice-Visor/street-test/#fit) · [Explore the two S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html) · [View the GIF](docs/art/electric-trio.gif)
 
