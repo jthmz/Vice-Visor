@@ -574,6 +574,18 @@ internal static class HomeTests
         File.WriteAllLines(Path.Combine(home,@"sources\selection.txt"),new[]{sha,@"..\other",""});
         Check(SourceChoice.Load(home)==null,"private source selection cannot escape its folder");
         const string verified="Verified stable 0.3.1",available="Available 0.3.2 from GitHub.";
+        var latestTest=new Version(0,7,6);
+        var selectedTest=new SourceChoice { Engine=new Version(0,7,3) };
+        Check(RuntimePanel.BuildGuide(latestTest,null).Contains("Update source") &&
+              RuntimePanel.BuildGuide(latestTest,selectedTest).Contains("behind VODKA 0.7.6"),
+              "Guide distinguishes the upstream release from an older checkout");
+        selectedTest.Engine=latestTest;
+        Check(RuntimePanel.BuildGuide(latestTest,selectedTest).Contains("compile VODKA 0.7.6"),
+              "Guide names the exact version Build will compile");
+        selectedTest.Result="fixture";
+        selectedTest.BuiltEngine=latestTest;
+        Check(RuntimePanel.BuildGuide(null,selectedTest).Contains("Open builds"),
+              "A ready copy is discoverable offline");
         var stable=new Version(0,7,5);
         string advisory=RuntimePanel.CompareVodka(new Version(0,7,3),stable);
         Check(advisory.Contains("0.7.5 on GitHub") && advisory.Contains("Play 0.7.3") &&
@@ -964,7 +976,18 @@ internal static class HomeTests
             Check(!VisibleTile(window,"Install missing").Enabled,"extras excluded by default");
             VisibleTile(window,"Include extras").PerformClick();
             Check(VisibleTile(window,"Install all missing").Enabled,"extras included on request");
+            VisibleTile(window,"LarpCity").PerformClick();
+            TextBox log=null;
+            foreach(Control c in window.Controls) if(c.Visible && c is TextBox) log=(TextBox)c;
+            Check(log!=null && log.TextLength>0,"LarpCity populated Activity first");
+            string earlier=log.Text;
             VisibleTile(window,"Updates").PerformClick();
+            Check(log.Visible && log.Text.StartsWith(earlier) && log.Text.Contains("updates-off") && log.Text.Contains(dir),
+                "paused updates show how and where to resume after viewing LarpCity");
+            string guidance=log.Text;
+            VisibleTile(window,"Runtime files").PerformClick();
+            VisibleTile(window,"Updates").PerformClick();
+            Check(log.Text==guidance,"revisiting Updates does not duplicate the pause instructions");
             Check(!VisibleTile(window,"Updates paused").Enabled,"paused updates cannot install");
             Check(VisibleTile(window,"Check VODKA").Enabled,"paused players can explicitly check the upstream version");
         }

@@ -409,9 +409,12 @@ namespace ViceVisorMods
             if(!preview) paused=File.Exists(Path.Combine(home,"updates-off"));
             if(second && panorama==null) panorama=Coast.Panorama(false);
             if(second && activity.TextLength==0)
-            {
                 Log("Check for updates finds signed releases for regular Play. Review the offer before installing.");
-                if(paused) Log("To resume automatic updates, remove the updates-off file in "+home+".");
+            // LarpCity and source warnings can populate Activity before the first visit.
+            if(second && paused)
+            {
+                string resume="To resume automatic updates, remove the updates-off file in "+home+".";
+                if(!activity.Text.Contains(resume)) Log(resume);
             }
             if(!second) Report(FileHint(rows));
             ControlsState();
@@ -679,6 +682,20 @@ namespace ViceVisorMods
             if(latest>playVersion) return "VODKA "+latest+" on GitHub   /   Play "+playVersion;
             if(latest<playVersion) return "Play "+playVersion+" is ahead of VODKA "+latest;
             return "Play matches VODKA "+latest;
+        }
+
+        internal static string BuildGuide(Version latest,SourceChoice selected)
+        {
+            if(selected==null)
+                return latest==null ? "Choose Update source, check its VODKA version, then Build. Play stays unchanged." :
+                    "Latest VODKA "+latest+". Choose Update source, check the version, then Build a test copy.";
+            if(selected.Engine==null)
+                return "Unknown engine. Choose Update source to check the version before building.";
+            if(latest!=null && selected.Engine<latest)
+                return "This source is behind VODKA "+latest+". Update source first. Build uses the version below.";
+            if(!selected.NeedsBuild)
+                return "Test copy ready. Choose Open builds to see the files. Regular Play stays unchanged.";
+            return "Choose Build to compile VODKA "+selected.Engine+" in a separate folder. Play stays unchanged.";
         }
 
         private string VodkaStatus()
@@ -1053,14 +1070,16 @@ namespace ViceVisorMods
             using(var edge=new Pen(Coast.Line)) g.DrawLine(edge,51,346,783,346);
             bool newer=activeEngine!=null && upstreamEngine!=null && upstreamEngine>activeEngine;
             Coast.Label(g,VodkaStatus(),51,359,15,vodkaUnavailable || newer ? Coast.Peach : Coast.Mint);
-            Coast.Label(g,"Play gets VODKA through signed Vice Visor updates.",51,384,14,Coast.Soft,"Segoe UI");
+            string hint=newer && !vodkaUnavailable && !checkingVodka ?
+                "Signed updates change Play. Test builds are in Advanced." :
+                "Play gets VODKA through signed Vice Visor updates.";
+            Coast.Label(g,hint,51,384,14,Coast.Soft,"Segoe UI");
         }
 
         private void DrawAdvanced(Graphics g)
         {
             Coast.Label(g,"Advanced   /   Build a test copy",91,252,22,Coast.Light);
-            string headline=upstreamEngine==null ? "Separate test copy. Regular Play stays unchanged." :
-                "Latest VODKA "+upstreamEngine+" on GitHub. This builds the selected Vice Visor source only.";
+            string headline=BuildGuide(vodkaUnavailable || checkingVodka ? null : upstreamEngine,choice);
             Coast.Label(g,headline,51,290,16,Coast.Soft,"Segoe UI");
             string label="Download Vice Visor source or choose a local folder.";
             if(choice!=null)
