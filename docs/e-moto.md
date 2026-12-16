@@ -19,7 +19,7 @@ If a menu or another display leaves too little room, the card can wait up to 8 s
 
 [Compare the three bikes from the side](https://jthmz.github.io/Vice-Visor/street-test/#fit) or [step through the two steering tests](https://jthmz.github.io/Vice-Visor/art/bee-steering.html). The chart compares separate left-to-right turns at low speed. Steering angles are estimates from vehicle motion. Watch the heading trace to see whether the bike actually changed direction.
 
-**Want just the electric whine?** On either manual-fit Surron, scroll to **Motor sound** and press **Left** once from **Off**. **Whine only** silences the entire game soundtrack while riding, including traffic and dialogue. Press **Left** again for **Strong** to hear the world alongside the electric motor. [Compare all four sound settings](#motor-sound).
+**Want just the electric whine?** On either measured Surron or the manual-fit Volta 72, scroll to **Motor sound** and press **Left** once from **Off**. **Whine only** silences the entire game soundtrack while riding, including traffic and dialogue. Press **Left** again for **Strong** to hear the world alongside the electric motor. [Compare all four sound settings](#motor-sound).
 
 ## Real-world comparison
 
@@ -46,7 +46,7 @@ Timing uses elapsed PC time from the last near-stationary sample. The clock esti
 
 The [public model and pack guide](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) include Joe Martin's electric conversion with wheels and fork adapted from [tevy's CC0 dirt bike](https://tevy.dev/models/dirt-bike). The model has independent steering and front and rear wheels, a sprung rear assembly and a numbered ivory plate.
 
-In a compatible development build, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time.
+In a compatible development build, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time. The public Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit` in the separate lab. A parked pack cannot switch modes in F10.
 
 ## Fit a bike
 
@@ -99,7 +99,7 @@ Stand beside the parked custom bike with the model in view. Open its fitting pan
 | Apply my fit | V | RT | R2 |
 | Undo fit once the bike redraws | V | RT | R2 |
 
-Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt` or `ultra-bee-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate.
+Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt` or `volta-72-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate.
 
 On the next spawn, choose **Apply my fit**. Keep the parked bike in view until the custom model redraws. **Undo fit** restores the previous settings on that same spawn while the applied fit is unchanged. Neither undo nor **Reset fit** erases the saved preset.
 
@@ -111,7 +111,7 @@ Open **F10 → Garage → Movie bikes**, return to your active Surron and scroll
 | --- | --- |
 | **Off** | The original gas engine and the rest of the game. |
 | **Soft** | A higher whine on the Light Bee X or a deeper hum on the Ultra Bee, over the original game sounds. |
-| **Strong** | A rising electric winding and chain tone with a deeper coast sound when you lift. The gas engine and surrounding sounds remain audible. |
+| **Strong** | A bright winding tone on throttle pickup settles into a steady motor and chain sound. Lift off for a deeper coast tone. The gas engine and surrounding sounds remain audible. |
 | **Whine only** | The electric motor alone. The game sends engine, tires, traffic, music and dialogue together, so this setting mutes them all. |
 
 **Whine only** takes effect when you mount the custom bike and the electric sound is ready. The fitting bay reads **Other game audio muted** while it is active. If it reads **Game audio still on**, check that you're riding the custom model and that your default Windows playback device works. The game sound returns when you get off, switch to another sound, show the original model or lose the live ride or audio feed. Windows volume and other apps stay unchanged.
@@ -192,7 +192,7 @@ e-moto/
 
 Use the matching [story plugin and ViceHook runtime](spawn.md) with a separate save profile. Set `VICE_VISOR_BIKE_LAB=1` only for the test process. This switch enables the lab in that process. Save isolation is a separate step. Keep other replacement tools disabled there. Without the switch the lab stays off. Never include private models, game data or runtime binaries in source control.
 
-To start the two measured manual rigs with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to start **Off**. This option requires a runner with audio isolation.
+To start the measured Light Bee X, Ultra Bee or manual-fit Volta 72 with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to start **Off**. This option requires a runner with audio isolation.
 
 For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release. For audio, compare **Strong** and **Whine only** while stopped near traffic and again under acceleration. Check that the traffic sound returns on dismount and when you switch back to **Strong**.
 

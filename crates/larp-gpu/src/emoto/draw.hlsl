@@ -632,7 +632,8 @@ float tireContact(float2 screen) {
     [branch] if (directional) {
         float body = density * underbodyContact(p.xy,feather);
         float tire = max(tireAt(p.xy,frontFoot),tireAt(p.xy,rearFoot));
-        float ambient = max(body,tire * gap * exposure.x * (eyeAndWhite.w > 0.0 ? .125 : .425));
+        float tireAO = tire * gap * exposure.x * (eyeAndWhite.w > 0.0 ? .125 : .425);
+        float ambient = max(body,tireAO);
         // A 5% crossfall is already 10 cm off the tire plane two metres
         // out. Widen only the direct receiver away from the known
         // supports. Keep contact small and preserve the depth checks.
@@ -640,7 +641,14 @@ float tireContact(float2 screen) {
         float receiver = 1.0 - smoothstep(.040+bank, min(normalZ.z,.080+bank), abs(p.z));
         float opacity = sun.w * exposure.y * receiver * (eyeAndWhite.w > 0.0 ? .150 : .520);
         if (opacity <= .001) return ambient;
-        return max(ambient,opacity * directionalCoverage(p));
+        float solar = opacity * directionalCoverage(p);
+        float shaded = max(ambient,solar);
+        if (eyeAndWhite.w > 0.0) return shaded;
+        // In full sun the cast alone can exceed peak tire occlusion,
+        // erasing the darker contact core. Restore part of their overlap
+        // on the remaining SDR light without thickening the silhouette.
+        const float tireOverlap = 0.65;
+        return shaded + (1.0 - shaded) * tireOverlap * min(tireAO,solar);
     }
     if (normalZ.w < -1.5) {
         return density * underbodyContact(p.xy, feather);
@@ -652,12 +660,12 @@ float tireContact(float2 screen) {
 // Twelve coherent reads shared by the whole draw. Use display values as
 // a bounded exposure cue, never as linear light or as a decal. Exclude
 // the middle column (rider), and limit any one headlight's influence.
-float3 streetLight(out float3 bounce, out float day) {
+float3 streetLight(float screenX, out float3 bounce, out float day) {
     bounce = 0.0;
     day = 1.0;
     if (meter.z == 0.0) return 1.0;
     float3 samples = 0.0;
-    float3 peak = 0.0;
+    float3 leftSum = 0.0, leftPeak = 0.0, rightPeak = 0.0;
     float3 top = 0.0, bottom = 0.0;
     [unroll] for (int i = 0; i < 12; ++i) {
         int col = i % 4;
@@ -665,12 +673,18 @@ float3 streetLight(out float3 bounce, out float day) {
         float3 rgb = sceneColor.Load(int3(int2(meter.xy + offset * meter.zw), 0)).rgb;
         float3 bounded = min(rgb, eyeAndWhite.w > 0.0 ? .55 : .63);
         samples += bounded;
-        peak = max(peak,bounded);
+        if (col < 2) {
+            leftSum += bounded;
+            leftPeak = max(leftPeak,bounded);
+        } else {
+            rightPeak = max(rightPeak,bounded);
+        }
         if (i < 4) top += bounded;
         if (i >= 8) bottom += bounded;
     }
     // A single streetlamp or headlight on a dark street must not
     // switch the entire bike to daylight. Keep the original tap budget.
+    float3 peak = max(leftPeak,rightPeak);
     float3 area = (samples - peak) / 11.0;
     float gray = dot(area, float3(.23,.67,.10));
     day = eyeAndWhite.w > 0.0 ? smoothstep(.155,.47,gray) : smoothstep(.036,.45,gray);
@@ -678,7 +692,19 @@ float3 streetLight(out float3 bounce, out float day) {
     // Opposite tints for reflected sky and pavement. The sum cancels
     // for a uniformly lit street, and stays bounded when a car passes.
     bounce = clamp((top-bottom)*.16, -.15, .15);
-    return lerp(.046,1.09,day) * (1.0+tint);
+    float3 light = lerp(.046,1.09,day) * (1.0+tint);
+    // A Bee can straddle a building's shadow. Compare five retained taps
+    // on either side of the hubs, rejecting a bright outlier on each.
+    // A broad, one-sided fade keeps the lit end and lamp emission intact.
+    if (normalZ.w < 8.5 && eyeAndWhite.w <= 0.0 && sun.w > 0.0) {
+        float3 delta = (leftSum - leftPeak) - (samples - leftSum - rightPeak);
+        float bias = dot(delta, float3(.23,.67,.10)) * .2;
+        float confidence = smoothstep(.11,.33,abs(bias));
+        float x = (screenX - meter.x) / meter.z;
+        float shade = smoothstep(0.0,1.0,bias > 0.0 ? x : -x);
+        light *= 1.0 - .42 * confidence * shade * day * saturate(sun.w);
+    }
+    return light;
 }
 
 // Compare the surface with the highest part along its sunlight ray.
@@ -744,7 +770,7 @@ float4 shadeBike(Varyings v) : SV_Target {
         float coat = v.finish.w;
         float day;
         float3 bounce;
-        float3 light = streetLight(bounce,day);
+        float3 light = streetLight(v.clipPos.x,bounce,day);
         float3 sky = lerp(float3(.128,.108,.088),float3(.655,.746,.882),up*up);
         // A broad daylight return for vertical panels facing away from the
         // key. Keep the sidewall dark and let the exposed tread catch more.

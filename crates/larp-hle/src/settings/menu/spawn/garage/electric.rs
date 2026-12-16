@@ -67,10 +67,23 @@ pub(super) fn list(rows: &mut Vec<RowSpec>) {
 
 pub(super) fn description(at: usize) -> String {
     let Some(bike) = choice(at) else { return String::new() };
-    if let Err(why) = emoto::mode(bike) {
-        return format!("{why}. {{select}} shows the files for this copy. {}", setup_help(why));
+    pack_description(bike, emoto::mode(bike))
+}
+
+fn pack_description(bike: Bike, mode: Result<Mode, &'static str>) -> String {
+    match mode {
+        Err(why) => format!("{why}. {{select}} shows the files for this copy. {}", setup_help(why)),
+        Ok(Mode::Parked) => parked_help(bike).into(),
+        Ok(Mode::Aligned) => format!("The {} has a fixed fit. Get on normally to ride with {} handling and sound.", bike.label(), name(bike)),
+        Ok(Mode::Manual) => format!("Fit the {} to your rider. Choose rims, paint and motor sound. The {} supplies handling and suspension.", bike.label(), name(bike)),
     }
-    format!("Fit the {} to your rider. Choose rims, paint and motor sound. The {} supplies handling and suspension.", bike.label(), name(bike))
+}
+
+fn parked_help(bike: Bike) -> &'static str {
+    match bike {
+        Bike::Volta => "Parked preview only. To ride Volta 72, rebuild the pack with --manual-fit and restart the separate bike lab.",
+        _ => "Parked preview only. Mounting shows the original bike. Use a manual-fit or aligned pack to ride the custom model.",
+    }
 }
 
 fn setup_help(why: &str) -> &'static str {
@@ -316,6 +329,8 @@ fn instructions(
         return "Check the fit. {select} starts a solo ride. A passenger restores the stock bike. {back} keeps fitting. Once aboard, try Vehicle > Bike CVT.";
     }
     match row {
+        0 if mode == Ok(Mode::Parked) => "Spawn on level ground and inspect the parked model. Mounting shows the original bike.",
+        0 if mode == Ok(Mode::Aligned) => "Spawn on level ground. Wait for the fitted model, close the menu and get on normally.",
         0 => "Stand outside on level ground. Spawn once, wait for the model and choose Ride this bike to mount.",
         1..=3 | 6..=11 if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
         1 => "Match the distance between the two hubs. Left and Right resize the model by 1%. Set the rims separately below.",
@@ -368,13 +383,14 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
             Ok(Mode::Manual) => "Check fit",
             Ok(Mode::Aligned) => "Ride",
             _ => "Unavailable",
-        }.into(), if confirm { "confirm" } else { "ride" }),
+        }.into(), if mode == Ok(Mode::Parked) { "fixed" } else if confirm { "confirm" } else { "ride" }),
         value("Front rim", |s| rim(s.front_in)),
         value("Rear rim", |s| rim(s.rear_in)),
         value("Ground", |s| format!("{:+} cm", s.ground_cm)),
         motor,
         value("Livery", |s| if s.style == 1 { "Signature" } else { "Original" }.into()),
-        ("Reset fit".into(), "Defaults".into(), "reset"),
+        if manual { ("Reset fit".into(), "Defaults".into(), "reset") }
+        else { ("Reset fit".into(), "Fixed".into(), "fixed") },
         ("Restore original".into(), "Release bike".into(), "restore"),
     ]
 }
@@ -431,8 +447,11 @@ pub(super) fn show(s: &State, bike: Bike) {
         (0, Some(v)) if offer_ride(mode, live) && !ready(v) =>
             "Wait for an empty seat and a clear view of the custom bike. When Check seat appears, select twice to mount.",
         (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Select twice to mount this bike. Choose Ride trial to approve only the fit.",
-        (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
         (0, None) if other.is_some() => "Go up one row to Restore original, then return here to spawn the other bike.",
+        (0 | TRIAL, Some(_)) if mode == Ok(Mode::Parked) => parked_help(bike),
+        (0, Some(v)) if mode == Ok(Mode::Aligned) && !v.stock =>
+            "Close the menu and get on normally. The custom model uses the original bike's handling and sound.",
+        (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
         (1..=3 | 6..=8 | 10..=11, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
             "Get off and choose Ride trial → End trial before changing the setup. Keep the parked bike in view.",
         _ => instructions(row, confirm, mode, live.map(|v| v.motor_sound), solo_available),
@@ -643,6 +662,29 @@ mod tests {
         assert!(active.contains("dialogue") && active.contains("Left for Strong"));
         assert!(motor_help(Some(MotorMix::Off), false).contains("unavailable"));
         assert!(instructions(9, false, Ok(Mode::Aligned), mix, true).contains("fixed"));
+    }
+
+    #[test]
+    fn pack_help_offers_only_actions_supported_by_this_mode() {
+        for mode in [Mode::Parked, Mode::Aligned] {
+            let list = pack_description(Bike::Volta, Ok(mode));
+            let first = instructions(0, false, Ok(mode), None, false);
+            assert!(!list.contains("Choose rims"));
+            assert!(!first.contains("Ride this bike"));
+            let items = rows(Ok(mode), Some(parked()), false);
+            assert_eq!(items[11].2, "fixed");
+            if mode == Mode::Parked {
+                assert!(list.contains("--manual-fit"));
+                assert!(first.contains("parked"));
+                assert_eq!(items[TRIAL].2, "fixed");
+            } else {
+                assert!(list.contains("Sanchez"));
+                assert!(first.contains("get on normally"));
+            }
+        }
+        assert!(!parked_help(Bike::Light).contains("--manual-fit"));
+        assert!(instructions(0, false, Ok(Mode::Manual), None, false).contains("Ride this bike"));
+        assert_eq!(rows(Ok(Mode::Manual), Some(parked()), false)[11].2, "reset");
     }
 
     #[test]

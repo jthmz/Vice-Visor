@@ -1083,9 +1083,12 @@ mod copy {
             }
             if place == Place::Ride {
                 let output = Output::new(place, width, height, format);
-                if let Some(ready) = prepare_ride(host, output, texel, occupied)
+                if let Some((ready, pending)) = prepare_ride(host, output, texel, occupied)
                     && let Some((resource, _)) = record_prepared(list, back, width, height, &ready)
                 {
+                    if let Some(created) = pending {
+                        super::nameplate::recorded(created, width, height);
+                    }
                     buffers.push(resource);
                 }
                 continue;
@@ -1114,20 +1117,22 @@ mod copy {
         (x >= occupied.saturating_add(inset)).then_some((look, anchor))
     }
 
-    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, occupied: u32) -> Option<Prepared> {
+    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, occupied: u32)
+        -> Option<(Prepared, Option<std::time::Instant>)>
+    {
         let layout = ride_layout(output, occupied);
-        let plate = super::nameplate::current(layout.is_none())?;
+        let (plate, pending) = super::nameplate::current(layout.is_none())?;
         let (look, anchor) = layout?;
         let mut drawn = DRAWN[Place::Ride as usize].lock().unwrap_or_else(|e| e.into_inner());
         if let Some(prior) = &*drawn
             && prior.output == output && prior.number == plate.key()
         {
-            return prior.panel.clone();
+            return Some((prior.panel.clone()?, pending));
         }
         let picture = super::visor::ride_plate(look, plate)?;
         let ready = prepare(host, &picture, output.format, texel, anchor)?;
         *drawn = Some(Drawn { output, panel: Some(ready.clone()), number: plate.key() });
-        Some(ready)
+        Some((ready, pending))
     }
 
     /// [`record`] for the panel at `place`.

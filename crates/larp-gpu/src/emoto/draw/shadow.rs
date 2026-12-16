@@ -197,6 +197,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sdr_contact_core_survives_sun_without_clipping_the_road_response() {
+        // Exercise the actual shader gain against the peak tire density,
+        // roadExposure ramp and direct cast, including the shade floor.
+        let (_, tail) = super::super::SHADER.split_once("const float tireOverlap = ").unwrap();
+        let gain: f32 = tail.split_once(';').unwrap().0.trim().parse().unwrap();
+        let blend = |tire: f32, solar: f32| {
+            let high = tire.max(solar);
+            high + (1. - high) * gain * tire.min(solar)
+        };
+        // Mid-grey pavement right beneath the rear tread in chase view.
+        assert!((0.58..0.62).contains(&blend(0.308, 0.497)));
+        for density in [0., 0.30, 0.65, 1.09] {
+            for coverage in [0., 0.25, 0.5, 0.75, 1.] {
+                let mut prev = 0.;
+                for pixel in 0..=255 {
+                    let gray = pixel as f32 / 255.;
+                    let tire = density * 0.425 * (0.63 + 0.43 * fade(gray, 0.035, 0.42));
+                    let solar = coverage * 0.52 * ((gray - 0.22) / (0.68 * gray).max(0.001)).clamp(0., 1.);
+                    let alpha = blend(tire, solar);
+                    assert!((tire.max(solar)..0.68).contains(&alpha));
+                    if tire == 0. || solar == 0. { assert_eq!(alpha, tire.max(solar)); }
+                    let road = gray * (1. - alpha);
+                    assert!(road >= prev);
+                    prev = road;
+                }
+            }
+        }
+    }
+
+    #[test]
     fn no_solar_cast_for_night_bad_samples_or_dark_weather() {
         for sun in [None, Some([0.,0.,-1.]), Some([1.,0.,0.06]), Some([f32::NAN,1.,0.])] {
             assert_eq!(key(sun, 1.)[3], 0.);

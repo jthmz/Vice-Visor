@@ -354,7 +354,7 @@ impl Status {
 
 const WAIT_FOR_GUIDES: &str = "Waiting for depth and camera. Use DLSS, FSR or XeSS.";
 
-static RIDE_PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+pub(crate) static RIDE_PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
     std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1")
         && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
 });
@@ -427,8 +427,8 @@ impl Session {
         true
     }
     fn dismiss_ride(&mut self, command: u32) -> bool {
-        // A suspension (4) may also be a focus change. Dismiss without
-        // rearming until the script confirms an unoccupied bike (2).
+        // A suspension (4) may also be a focus change. Hide the card
+        // without rearming until the script confirms a parked bike (2).
         if self.announced && matches!(command, 2 | 4) {
             self.announced = command != 2;
             return true;
@@ -901,7 +901,11 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         return 1;
     }
     if session.dismiss_ride(command) {
-        nameplate::clear();
+        if command == 4 {
+            nameplate::suspend();
+        } else {
+            nameplate::clear();
+        }
     }
     if command == 2 {
         session.sprint = sprint::Sprint::default();
@@ -937,9 +941,12 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         // while stationary. The manual fitting pass can compare either view.
         let accepting = draw::accepting();
         if session.asset.mode != Mode::Parked && accepting && session.status(now).drawing {
+            let handoff = !session.confirmed;
             session.confirmed = true;
             if command == 3 && session.first_ride_draw(now) {
                 nameplate::announce(bike, session.fit.front_in, session.fit.rear_in, now);
+            } else if command == 3 && handoff && session.announced {
+                nameplate::resume(bike, now);
             }
             if command == 3 && session.fit.trial && let Some(f) = &session.frame {
                 let before = session.sprint.result().and_then(|r| r.1);

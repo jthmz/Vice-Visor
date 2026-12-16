@@ -244,6 +244,7 @@ struct Voice {
     cvt: bool, cvt_ratio: Option<f32>, wheel_hz: f32,
     strong: bool, mix: f32, pull: f32,
     fixed_hz: f32, armature: f32, chain: f32, mesh: f32, held: f32,
+    coil_phase: f32, coil_load: f32,
     hz: f32, cruise: f32, load: f32, deep: f32, gain: f32,
     noise: u32, fast: f32, slow: f32,
 }
@@ -388,10 +389,27 @@ impl Voice {
             // then sustain it only during deceleration.
             let drag = coast.max((2. * (self.held - thrust)).min(1.));
             let mesh = self.mesh + (0.08 + 0.12 * thrust) * spin + 0.07 * grit;
+            // Strong and Whine only. Trade the constant 24th harmonic for a
+            // brief bright winding on pickup. These orders are artistic:
+            // Light 18, Ultra 14, Volta 16.2. Integrate the phase separately
+            // so a fractional order stays continuous through a rotor wrap.
+            // At the soft speed ceiling the highest carrier is below 4.3 kHz.
+            self.coil_phase += fixed_step * (18. - 4. * self.deep);
+            if self.coil_phase >= TAU { self.coil_phase -= TAU; }
+            // Compare the smoothed pull with ~139 ms of memory. Unload in
+            // ~47 ms so the next twist has an edge, even at steady CVT pitch.
+            let rise = (thrust - self.coil_load).max(0.);
+            let slew = if rise > 0. { 0.00015 } else { 0.00044 };
+            self.coil_load += slew * (thrust - self.coil_load);
+            if self.coil_load < 1e-7 { self.coil_load = 0.; }
+            let coil = (self.coil_phase + 0.12 * spin + 0.08 * chain).sin();
             let gear = (0.025 + 0.136 * thrust) * (1. - 0.65 * drag) * shelf
-                * (mesh.sin() + 0.22 * shelf * (2. * mesh + 0.13 * spin).sin());
+                * ((1. - 0.50 * rise) * mesh.sin() + (0.18 * thrust + 0.72 * rise) * shelf * coil);
             let overrun = 0.13 * drag * (mesh - 3. * self.shaft + 0.28 * spin).sin();
             dry += self.mix * (field + links + gear + overrun - 0.58 * dry);
+        } else {
+            // Enabling Strong during a steady Soft ride is not a new pull.
+            self.coil_load = thrust;
         }
         let amp = 0.095 * self.gain * (self.hz / 16.).min(1.) * (1. + 1.5 * self.mix);
         let (l, r) = (amp * (dry + side), amp * (dry - side));
@@ -498,6 +516,46 @@ mod tests {
             assert!(high < fast && fast < fastest && fastest < 14_200. / 60.);
             assert_eq!(Voice::fixed_drive_hz(bike, 0., true),
                        Voice::fixed_drive_hz(bike, 14., false));
+        }
+    }
+
+    #[test]
+    fn winding_bites_on_pickup_then_settles_at_the_same_road_speed() {
+        for (bike, order) in [(Bike::Light, 18.), (Bike::Ultra, 14.), (Bike::Volta, 16.2)] {
+            let mut voice = Voice { strong: true, cvt: true, ..Default::default() };
+            let rolling = Some((bike, 24., false));
+            // Measure this winding in the actual stereo output. The CVT
+            // holds nearly the same pitch with and without a pull at 24 m/s.
+            let listen = |voice: &mut Voice| {
+                let mut level = 0.;
+                for _ in 0..4096 {
+                    let before = voice.coil_phase;
+                    let [l, r] = voice.tick(rolling);
+                    let advance = (voice.coil_phase - before).rem_euclid(TAU);
+                    let expected = order * TAU * voice.fixed_hz / RATE as f32;
+                    assert!((advance - expected).abs() < 1e-5);
+                    level += (l + r) * voice.coil_phase.sin();
+                }
+                level / 4096.
+            };
+            for _ in 0..16000 { voice.tick(rolling); }
+            let coast = listen(&mut voice);
+            voice.cvt_ratio = Some(9.);
+            for _ in 0..2400 { voice.tick(rolling); }
+            let pickup = listen(&mut voice);
+            for _ in 0..48000 { voice.tick(rolling); }
+            let held = listen(&mut voice);
+            assert!(pickup > held + 0.004 && held > coast + 0.002);
+            for input in [(bike, 0., true), (bike, 220., false), (bike, 1., false)] {
+                for _ in 0..9600 {
+                    let frame = voice.tick(Some(input));
+                    assert!(frame.iter().all(|x| x.is_finite() && x.abs() < 0.12));
+                    assert!((0.0..TAU).contains(&voice.coil_phase));
+                }
+            }
+            for _ in 0..=RELEASE { voice.tick(None); }
+            assert_eq!(voice.tick(None), [0.; 2]);
+            assert_eq!((voice.coil_phase, voice.coil_load), (0., 0.));
         }
     }
 
