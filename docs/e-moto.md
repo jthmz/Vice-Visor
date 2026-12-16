@@ -50,6 +50,24 @@ The public [Solstice rally body](https://github.com/jthmz/Vice-Visor-EMoto/tree/
 
 In a compatible private lab, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time. The public Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit` in the separate lab. A parked pack cannot switch modes in F10.
 
+### Rider weight on the Volta
+
+In **0.4.2**, park the fitted Volta on level pavement and look at it from the side. Watch the battery case move relative to the wheels as the rider climbs on. The empty frame can sit **62 mm** higher. It settles under the rider, then rises more slowly when they step off. The standard and Solstice bodies share this behavior. The game’s Sanchez still controls movement and collision.
+
+![Volta frame lift plotted against time. The dismount rises to 61.05 mm by 512 ms. Remounting brings the frame back down to 0.24 mm by 428 ms.](art/volta-suspension.svg)
+
+In one Windows session on [development build e8b3d00](https://github.com/jthmz/Vice-Visor/commit/e8b3d0087b2c7fc8d96c5a4f865be9c58f36023e), we logged the extra lift the renderer applied above the loaded position. Each row shows the first supported reading within 1 mm of the target. Times start at the first supported sample of each change.
+
+| Rider action | Time | Extra frame lift |
+| --- | ---: | ---: |
+| First mount | 350 ms | 0.83 mm |
+| Step off | 512 ms | 61.05 mm |
+| Mount again | 428 ms | 0.24 mm |
+
+The chart shows the last two actions. On the first mount, available travel capped the first reading at 42.25 mm even though the spring requested 62 mm. The next reading rose to 47.35 mm before the frame settled.
+
+[Download all 40 readings](art/volta-suspension.csv), including the parked baseline. Each reading had a usable road surface and confirmed tire contact. The numbers describe the lift applied to the model. The seat also moves as the bike tilts. These logs alone can’t show whether every frame reached the screen.
+
 ## Fit a bike
 
 **Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot within 6 m of the bike on level ground and keep it in sight. On a manual build with the matching lab plugin, use **Ride this bike → Confirm & mount**. Press **A**, **Cross** or **Enter** once to review and again to mount that exact bike. No Y or Triangle press is needed.
@@ -119,6 +137,8 @@ Open **F10 → Garage → Movie bikes**, return to your active Surron and scroll
 | **Electric + street** | Experimental on the measured Light Bee X and Ultra Bee. The filter tries to lower the stock motor while keeping other game sounds audible. It skips uncertain audio. |
 | **Whine only** | The electric motor alone. This option mutes the entire native game mix while riding. |
 
+**What changed in 0.4.2?** On a fitted Light Bee X or Ultra Bee, **Electric + street** checks how the sound spreads across the game’s audio channels as the motor starts. It can recognize a brief single-channel start followed by stereo. When the signals match, it can lower that source for up to **1.1 seconds** while checking for the usual engine sound. Conflicting signals cancel the early reduction. A burst of engine sound can still slip through. The [earlier street test](https://jthmz.github.io/Vice-Visor/street-test/#street-sound) predates this change.
+
 **Whine only** takes effect when you mount the custom bike and the electric sound is ready. The fitting bay reads **Other game audio muted** while it is active. If it reads **Game audio still on**, check that you're riding the custom model and that your default Windows playback device works. The game sound returns when you get off, switch to another sound, show the original model or lose the live ride or audio feed. Windows volume and other apps stay unchanged.
 
 In the private lab, measured Bee packs start on **Electric + street** when audio isolation is available, unless you explicitly request **Whine only**. Check the fitting bay for **Bike filter active** or **Stock audio until motor detected**. The filter can miss the engine or affect shared sounds. Choose **Strong** to keep the original mix. Volta 72 skips the filter. Fixed and parked-only packs retain stock sound.
@@ -162,6 +182,8 @@ After a fall, the plugin checks whether the game has made the original bike visi
 - **Low video memory** or a busy graphics queue keeps the original visible while the lab waits for room to draw. If the renderer stops or reports an unsupported format, restore the bike and check the game log.
 - **Out of view** means the model failed a screen or depth check. Step back and use an unobstructed third-person side view. Pauses, focus changes, camera cuts, a different driver or a missing bike can also interrupt the replacement.
 - **Model returns during motion** can mean a manual fit is still awaiting confirmation. Park, dismount, select the custom view, check the fit and confirm.
+
+**Does the original bike flash when you get on or off?** Stop completely, keep the bike in view and let the rider finish moving before turning the camera. In 0.4.2, the fitting bay can briefly keep the last confirmed view during a seat change when the camera and both wheels stay nearly still. It checks the new view separately. A cut, an obstruction or a different rider can still bring back the stock bike. Use **Restore original** to end the replacement.
 
 The renderer draws four separate parts onto a private copy of the scene before the HUD. A completed GPU visibility query must report surviving bike pixels before the plugin can hide the original. Tire shadows draw after that check. Transitions may briefly show both models or a gap. Steering follows changes in heading. Wheel spin uses travel and radius, so skids, jumps and suspension travel can look different from the original bike.
 

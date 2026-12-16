@@ -2,7 +2,7 @@
 
 Open **Vice Visor → Mods Manager**. Choose **Characters** for Mandy Love or **Outfit gallery** to browse Mandy, Lucia and Jason without changing outfits. **Backups** and **Mods folder** open the corresponding folders on this PC.
 
-**Which screen do you see?** If you see nine outfit slots and **Install Mandy Love**, follow [Play as Mandy](#play-as-mandy). If the manager says the full clothes editor is active in Play, keep those files together and leave Mandy out of that folder. The [Lucia / Mandy switch](#switch-between-lucia-and-mandy) is in the upcoming dashboard.
+**Which screen do you see?** If you see nine outfit slots and **Install Mandy Love**, follow [Play as Mandy](#play-as-mandy). If the manager says the full clothes editor is active in Play, keep those files together and leave Mandy out of that folder. The [Lucia / Mandy switch](#switch-between-lucia-and-mandy) is available on compatible setups in dashboard **1.2.4**.
 
 ![Mods Manager showing Characters, Outfit gallery, Backups and Mods folder](art/vice-visor-library.png)
 
@@ -18,9 +18,13 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 ## Switch between Lucia and Mandy
 
-**Launcher 1.2.4 source preview.** The signed **0.4.1 / 1.2.3** release still uses the earlier manager. The new switch needs an existing [private Play installation](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) with the registered regular [clothes editor](vice-life-wardrobe.md). A separate Studio or Vice Life installation alone does not enable it.
+**Launcher 1.2.4 and later.** Open your main **Vice Visor** shortcut. If it still says 1.2.3, let the [signed launcher update](desktop-updates.md#dashboard-updates) finish, then reopen the shortcut with VODKA closed. The new switch needs an existing [private Play installation](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) with the registered regular [clothes editor](vice-life-wardrobe.md). A separate Studio or Vice Life installation alone does not enable it.
 
-1. Save once in regular Play and close VODKA. Choose **Switch character** below **Play Vice Visor**, or **Mods Manager → Characters**.
+[![The launcher with Lucia selected, Regular saves highlighted and Mandy available on the right. Open the Mandy example.](art/play-lucia.png)](art/play-mandy.png)
+
+**Lucia uses your regular saves.** [See the switch with Mandy selected](art/play-mandy.png) to compare the separate-save label. These screenshots show the launcher. Opening them leaves your game unchanged.
+
+1. Save once in regular Play and close VODKA. Choose **Switch character** below **Play Vice Visor**, or **Mods Manager → Characters**. If you also see **Local preview**, the shorter button reads **Character**.
 2. Select **Lucia** or **Mandy**. With the switch focused, **Left** picks Lucia and **Right** picks Mandy. **Space** or **Enter** toggles the selection. The change starts immediately.
 3. The first time you select Mandy, wait for the backup and setup to finish. Vice Visor uses a verified copy of [DeathWeaver’s Mandy Love](https://github.com/UnrisenWeaver/mandy-love-vodka) from Americas Launcher if available. Otherwise it downloads and verifies the native plugin. This code runs on your PC when you play as Mandy.
 4. Choose **Close Mods**. Check the name and save type above **Play Vice Visor**, then press Play. Load a scene where you control Lucia to see the change. Jason stays Jason.
@@ -34,17 +38,17 @@ Switching back resumes the selected story. Later saves never merge. The dashboar
 
 **Need to get back to Lucia?** Use the dashboard switch. The in-game **Play Lucia as** row only edits the active mod’s settings. If you turned Mandy off there, select **Lucia**, then **Mandy** in the dashboard to resume her separate copy. No repeat setup is needed for a healthy copy.
 
-**Can’t switch?** Close the game and choose **Refresh**. Check the explanation under the switch. If the private Mandy files fail verification, leave them in place and select Lucia to return to a verified regular installation. Preserve `%LOCALAPPDATA%\ViceVisor\mandy-play\data\7952987A` before troubleshooting. It contains Mandy’s saves and settings.
+**Can’t switch?** Close the game and choose **Refresh**. Check the explanation under the switch. Play verifies the supported offline game build (1.0.2.1) again before starting Mandy. If the private Mandy files fail verification, leave them in place and select Lucia to return to a verified regular installation. Preserve `%LOCALAPPDATA%\ViceVisor\mandy-play\data\7952987A` before troubleshooting. It contains Mandy’s saves and settings.
 
 ## Hide or remove Mandy
 
 - **Hide mods** in the dashboard hides the shortcut. **Show mods** restores it.
 - **Hide character mod** in Mods Manager hides the character page and Mandy album while leaving the Lucia and Jason albums, backups and folder available. **Show character mod** restores them.
 - **Americas Launcher mod…** appears when your regular Play uses a private runtime and the separate Americas Launcher folder already contains Mandy. Choose this button to review that copy. When restoring Lucia, start VODKA from Americas Launcher so the game reads the settings you changed. **Done** returns to the manager without starting a game.
-- Hiding shortcuts leaves your saves and the selected character unchanged. In the 1.2.4 preview either hide option also hides **Switch character**. To restore it, choose **Show mods**, then **Show character mod** in the manager if needed.
+- Hiding shortcuts leaves your saves and the selected character unchanged. In 1.2.4 either hide option also hides **Switch character**. To restore it, choose **Show mods**, then **Show character mod** in the manager if needed.
 - To remove a recognized standalone swap, first show the character page and disable the swap. Restore your usual character in the game before saving. Close the game, choose **Uninstall…** and review the confirmation for the selected runtime. [Check your backups](#backups-and-troubleshooting) if you saved an outfit while the swap was active. Selecting Lucia on the new switch leaves the private Mandy profile available.
 
-Launcher 1.2.3 opens the separate manager installed by [Windows setup](#getting-the-manager). The 1.2.4 preview opens the manager inside the launcher so future signed dashboard updates can deliver both together.
+Launcher 1.2.3 opens the separate manager installed by [Windows setup](#getting-the-manager). From 1.2.4 onward, the manager opens inside the launcher and updates with it. An old standalone shortcut can still open the earlier manager.
 
 ## Play as Mandy
 
@@ -139,6 +143,6 @@ For a read-only status report in PowerShell, use the command for your dashboard.
 | Version | Command |
 | --- | --- |
 | **1.2.3** with the standalone manager | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Mods.exe" --check \| Out-String` |
-| **1.2.4 source preview** | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-mods \| Out-String` |
+| **1.2.4** with the built-in manager | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-mods \| Out-String` |
 
-On a registered wardrobe setup the preview reports the selected Play character and whether you can switch. To run the offline manager tests from this source tree, use `.\scripts\Test-ViceVisorMods.ps1`.
+On a registered wardrobe setup the built-in manager reports the selected Play character and whether you can switch. To run the offline manager tests from this source tree, use `.\scripts\Test-ViceVisorMods.ps1`.

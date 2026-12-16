@@ -155,7 +155,7 @@ street_test: true
       <p class="label">FAN-E &nbsp; / &nbsp; 72V street test</p>
       <h2 id="fan-e-title">67.4 mph on a standing scooter</h2>
       <p>Joe Martin took the FAN-E down a residential street with <strong>72V assist</strong> aiming for 68 mph. The highest speed in this clip was <strong>67.4 mph</strong>, about a second and a half in. Joe was already moving when recording started.</p>
-      <p>The scooter has its original narrow deck. The footage came from the <a href="https://github.com/jthmz/Vice-Visor/commit/bbc4e21cca1c5348665aa222905d723ab9a0e628">development build we tested</a>. In 0.4.1, try the tune without a private model pack. Open <strong>F10 → Vehicle → FAN-E scooter / 72V</strong> while riding.</p>
+      <p>The scooter has its original narrow deck. The footage came from the <a href="https://github.com/jthmz/Vice-Visor/commit/bbc4e21cca1c5348665aa222905d723ab9a0e628">development build we tested</a>. From 0.4.1 onward, try the tune without a private model pack. Open <strong>F10 → Vehicle → FAN-E scooter / 72V</strong> while riding.</p>
       <p class="data"><strong>What about 79.9 mph?</strong> Joe held that speed for a second on a different scooter, the seated Boomazoom, with NOS. We have no video of that run.</p>
       <p><a href="{{ '/gta-6-garage-car-customization/' | relative_url }}#fan-e-scooter-72v">Set up the standing FAN-E</a></p>
     </div>
@@ -209,6 +209,9 @@ street_test: true
     </div>
     <p><strong>The horn and nearby voices stayed audible.</strong> The audio log recorded zero blocks in Solo mode. That means the test never muted the entire game to make the whine stand out. A short burst of starter noise can still come through. We haven’t verified complete separation of the engine from every other sound.</p>
     <p class="data">The two stills show the bikes during the road test. The sound observations come from listening and checking the mixer log. <a href="{{ '/e-moto.html#motor-sound' | relative_url }}">Compare all five sound settings</a>.</p>
+    <h3>First throttle pull · 0.4.2</h3>
+    <p>At the gas station, we listened to both bikes again with 2× frame generation. The first Light Bee X pull showed selective filtering about <strong>0.27 seconds</strong> after the first stereo reading, compared with about <strong>1.00 second</strong> in an earlier run. The Ultra Bee showed it after about <strong>0.17 seconds</strong>. These are individual runs. We sampled the mixer about every 0.1 seconds and the bike about every 0.2 seconds.</p>
+    <p>We could hear the electric whine and nearby voices together. The global mute stayed off. During a hitch on the Ultra Bee the filter briefly stopped, so the original engine can still come through. On both bikes we also saw the original body briefly reappear while getting back on.</p>
   </section>
   <section id="fit" class="spread" aria-labelledby="fit-title">
     <div>
@@ -235,6 +238,7 @@ street_test: true
       <h2 id="volta-title">Volta 72</h2>
       <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. The public model has its own slot in the experimental fitting bay.</p>
       <p>The first ride exposed a gap under the rider’s shoes. We limited how far the frame follows the rear axle and stabilized the grips. Compare the <a href="#fit">three-bike view</a> with the first fit, then watch the rear tire start to smoke outside the gas station.</p>
+      <p><strong>Later suspension check</strong> · In a separate test the renderer recorded 61.05 mm of extra frame lift 512 ms after the rider stepped off. On remount it settled within 1 mm of its loaded position by 428 ms. The clips here predate this change. <a href="{{ '/e-moto.html#rider-weight-on-the-volta' | relative_url }}">See the chart and 40 in-game readings</a>.</p>
       <p><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice">Volta 72 Solstice</a> is a public rally body with stacked headlights and sunset panels. It shares the Volta slot. The film shows the original body.</p>
       <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">First fit · 2.67 s</a> <a href="{{ '/art/volta-action.mp4' | relative_url }}">Burnout · 5.23 s</a></p>
     </div>
@@ -303,7 +307,7 @@ street_test: true
       <details>
         <summary>See the F10 panel with the first two clues open</summary>
         <a href="{{ '/art/night-cases.jpg' | relative_url }}"><img class="plot" src="{{ '/art/night-cases.jpg' | relative_url }}" width="952" height="637" loading="lazy" alt="Grayson notebook with one clue marked, another open and a fog option."></a>
-        <p>Windows menu test. Notes last for one session. Night cases is available in 0.4.1.</p>
+        <p>Windows menu test. Notes last for one session. Night cases is available from 0.4.1 onward.</p>
       </details>
     </div>
   </section>

@@ -6,7 +6,7 @@
 
 ![Midnight Customs showing Violet Hour](midnight/midnight.png)
 
-1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 15 designs in 0.4.1, including Aisle 5 for the Boomazoom. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
+1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 15 designs in 0.4.2, including Aisle 5 for the Boomazoom. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
 2. Try **Finish kits**. Use **Left / Right** to preview a new look. **Enter / A** accepts it into your draft. **Esc / B** puts the previous colors back. On motorcycles, kits and remixes keep the bike's fittings.
 3. Choose **Remix this build** for a fresh color combination. Roll again with the arrows. The acceleration and headlight settings stay put.
 4. Choose **Add to Garage** to keep a build in a regular slot. **Send to Dream Garage** saves an independent copy in the left, center or right display bay. These are separate saves. Editing one leaves the other alone.
@@ -36,7 +36,7 @@ For a factory scooter, use **Spawn → Vehicles → Bicycles & scooters → Boom
 
 In **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic.
 
-Road rubber is part of the look. For a real-world reference, [Suzuki’s DR-Z4SM](https://suzukicycles.com/SuperMoto/2026/DR-Z4SM) has 17-inch wheels and sport tires. In 0.4.1, both presets start at **Sport 2×** and request **Street tires (test)**. The game keeps the original wheel dimensions and positions. Existing saves keep their settings.
+Road rubber is part of the look. For a real-world reference, [Suzuki’s DR-Z4SM](https://suzukicycles.com/SuperMoto/2026/DR-Z4SM) has 17-inch wheels and sport tires. Since 0.4.1, both presets start at **Sport 2×** and request **Street tires (test)**. The game keeps the original wheel dimensions and positions. Existing saves keep their settings.
 
 The [Movie bikes](garage.md#movie-cars-and-night-rides) menu adds the same setup to **Manchez / Night Shift**, **Sanchez / Dust Devil** and **Enduro / Sun Chaser**. The Enduro uses its own custom mudguards and handlebars.
 

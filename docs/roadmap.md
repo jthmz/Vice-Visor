@@ -4,7 +4,7 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## Vice Life
 
-- [x] **Vice Visor 0.4.1** adds guided home tours and return directions to regular **F10 → Life**. [Dedicated Vice Life](vice-life.md) adds separate saves, Side gigs, live job progress and Starter address. The [3D wardrobe](vice-life-wardrobe.md) requires a separate editor.
+- [x] **Vice Visor 0.4.1** introduced guided home tours and return directions to regular **F10 → Life**. [Dedicated Vice Life](vice-life.md) adds separate saves, Side gigs, live job progress and Starter address. The [3D wardrobe](vice-life-wardrobe.md) requires a separate editor.
 - [x] [Walk back through the front door](https://jthmz.github.io/Vice-Visor/street-test/#door). Two jobs took Luca from $450 to $1,250. Buying Sunset Courts saved a $50 balance and an address in an existing shared lobby. The purchase and return used separate game-save copies with the same Life wallet.
 - [x] [Nova's first home](https://jthmz.github.io/Vice-Visor/street-test/#nova). In one session on a fresh Life profile we chose a violet portrait, earned $800, cancelled a free tour, bought the address and followed the guide home. A free meal raised Food from 62 to 100. The clip shows the doorway walks.
 - [x] After a normal shutdown and a rebuild, we walked Nova from the park back into Vice City Heights Apartments. **At your entrance** changed to **Welcome home**. The Life profile matched byte for byte with two jobs, $50 and both saved locations.
@@ -21,10 +21,12 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 - [x] [Separate rolling runs](https://jthmz.github.io/Vice-Visor/street-test/#bikes) showed 101.5 mph on the Ultra Bee and 88.0 mph on the Light Bee X, with rider and road contact confirmed. The builds and tunes differed. F9 timed a later Ultra Bee start at 2.02 seconds to 60 mph.
 - [ ] Repeat both starts and rolling runs with matched settings and route. Check F9 against the logs. The recorded peaks don't establish top speeds.
 - [x] [Two low-speed S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html) in build 708452e. Both bikes reversed direction under full left and right stick input. All 24 moving readings showed road contact and a ground plane. Parked contact before mounting is a separate check.
-- [ ] Recheck the stock bike flashing through after traffic passes and the brief rider offset at speed. Verify tire contact, steering lock, rear wheel spin, shadows on slopes and stock appearance after dismount.
+- [ ] Recheck [getting on and off a stopped bike](e-moto.md#if-the-original-is-still-showing) with the 0.4.2 changes. Compare a fixed camera with passing traffic, then check **Restore original** on foot. Check the brief rider offset at speed, tire contact, steering lock, rear wheel spin and shadows on slopes.
 - [x] Reduced rear travel under the Volta rider and stabilized the handlebars. [Compare the updated fit](https://jthmz.github.io/Vice-Visor/street-test/#fit) to the [first spin](https://jthmz.github.io/Vice-Visor/street-test/#volta).
+- [x] [Volta 72 rider weight](e-moto.md#rider-weight-on-the-volta) in 0.4.2. In a separate development run the frame rose 61.05 mm in 512 ms on dismount and settled to within 1 mm of the loaded position by 428 ms on remount.
 - [ ] Check hands, footrests, saddle and suspension for both leads, each rim size and both paint options during a ride.
-- [ ] Test **[Electric + street](e-moto.md#motor-sound)** on both measured bikes in the private lab. Check the stock motor, horn, dialogue and passing traffic together. **Whine only** mutes the rest of the game.
+- [x] In the [earlier matched sound test](https://jthmz.github.io/Vice-Visor/street-test/#street-sound) on the Light Bee X and Ultra Bee, the horn and nearby voices remained audible.
+- [ ] Repeat the test with the 0.4.2 [startup filter](e-moto.md#motor-sound). Listen for starter noise, dialogue and passing traffic at the first throttle input and after switching vehicles.
 - [ ] Repeat the [FAN-E 72V cruise](https://jthmz.github.io/Vice-Visor/street-test/#fan-e) with the wider deck through a turn and over a curb. The 67.4 mph clip shows the narrow deck.
 
 ## After midnight
@@ -45,6 +47,7 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 - [x] Restored **Update source** downloads for dashboard 1.2.2. In 1.2.3, **Check VODKA** compares the installed engine with the [upstream release](desktop-updates.md#is-my-vodka-version-current). The installed downloader unpacked 1,425 files from [the corrected snapshot](https://github.com/jthmz/Vice-Visor/commit/e63f88b46d9eafc08a2d01ace7497250fcee9893) with no website films. [CI checks source archive limits and notices](https://github.com/jthmz/Vice-Visor/actions/workflows/source-archive.yml).
 - [ ] Repeat [first-time setup](install.md), the guided tour, runtime repair and the optional NVIDIA profile. Check VODKA version discovery and source builds separately from [signed game and dashboard updates](desktop-updates.md). Verify rollback and preserve player graphics choices.
 - [ ] Benchmark [dual-GPU mode](dual-gpu.md) on two cards. Retest DualSense buttons, lights and sound on Windows hardware. A native PS5 build and cross-platform saves remain unavailable.
-- [ ] Verify the [Lucia / Mandy switch](mods-manager.md#switch-between-lucia-and-mandy) in the 1.2.4 launcher preview. Test first setup, a save in each story, switching back after an update and returning to Lucia if Mandy’s copy is damaged.
+- [x] Launcher **1.2.4** includes Mods Manager in the signed download and a [Lucia / Mandy switch](mods-manager.md#switch-between-lucia-and-mandy) for private Play setups with the registered wardrobe.
+- [ ] Verify the full two-story update and recovery flow with a save in each story, switching after a signed update and returning to Lucia if Mandy’s copy is damaged.
 - [ ] Exercise [standalone Mandy removal](mods-manager.md#updates-repair-and-removal) and the LarpCity path with isolated saves.
 - [ ] Refresh [player footage and vertical cuts](demo-shoot.md) with clean rides. Label Blender renders and measured game footage separately. Keep the Lovable player site and the public project links in sync.

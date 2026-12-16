@@ -1,10 +1,10 @@
 # Vice Visor desktop shortcut and automatic updates
 
-**Close VODKA and choose Updates → Check for updates.** Confirm **Install update** if offered. Select **Play Vice Visor** for your regular offline game. Check the version on the [latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Vice Visor **0.4.1** uses **VODKA 0.7.3** and offers a separate signed **Windows launcher 1.2.3**. You can skip **Advanced** and all build steps.
+**Close VODKA and choose Updates → Check for updates.** Confirm **Install update** if offered. Select **Play Vice Visor** to start the Story profile shown on the card. Check the version on the [latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Vice Visor **0.4.2** uses **VODKA 0.7.3** and offers a separate signed **Windows launcher 1.2.4**. You can skip **Advanced** and all build steps.
 
 **Story mode** shows the verified game release and whether updates are paused. Regular Play updates the runner and story plugin together. **The launcher also checks for its own signed updates.** If your shortcut predates launcher 1.1.0, [install the new dashboard once](#install-the-shortcut) to get this feature.
 
-**Vice Life** opens in regular Play with **F10 → Life**. The 0.4.1 release includes the runner and story plugin, the launcher, their signed manifests, source and notices. Optional native mods and the full wardrobe are separate. Existing [Studio](vice-life-research.md#install-a-local-studio) installations use copied saves. Dedicated `studio-life` remains private and outside the public update channels.
+**Vice Life** opens in regular Play with **F10 → Life**. The 0.4.2 release includes the runner and story plugin, the launcher, their signed manifests, source and notices. Optional native mods and the full wardrobe are separate. Existing [Studio](vice-life-research.md#install-a-local-studio) installations use copied saves. Dedicated `studio-life` remains private and outside the public update channels.
 
 > **Which version matters?** Check the game version on the Story mode card. Vice Life and the controller shortcut arrived in [0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0). An older 0.3.1 game still needs **F10** even after the dashboard updates.
 
@@ -22,7 +22,7 @@ Open PowerShell in the Vice Visor checkout and run
 .\scripts\Install-ViceVisorShortcut.ps1
 ```
 
-Double-click **Vice Visor** and choose **Play Vice Visor**. The shortcut uses your regular game data under `%LOCALAPPDATA%\larp\data`. Press **F9** for live memory or **F10 → R** for Auto RAM Assist. The updater leaves your RAM preset alone.
+Double-click **Vice Visor** and choose **Play Vice Visor**. The default Story profile uses your regular game data under `%LOCALAPPDATA%\larp\data`. Press **F9** for live memory or **F10 → R** for Auto RAM Assist. The updater leaves your RAM preset alone.
 
 ### The desktop dashboard
 
@@ -40,9 +40,9 @@ Choose **Play Vice Visor → F10 → Life** to create a resident, choose a job a
 
 ### Which story will Play open?
 
-**Launcher 1.2.3** uses regular saves. The **1.2.4 source preview** adds [Switch character](mods-manager.md#switch-between-lucia-and-mandy) to private Play setups with a registered wardrobe. The label above Play tells you which story will open. **Lucia** uses regular saves and the full editor. **Mandy** uses a one-time copy of your saves and settings in her own folder. After setup, each story keeps its own progress.
+**Launcher 1.2.4** adds [Switch character](mods-manager.md#switch-between-lucia-and-mandy) to private Play setups with a registered wardrobe. The label above Play tells you which story will open. **Lucia** uses regular saves and the full editor. **Mandy** uses a one-time copy of your saves and settings in her own folder. After setup, each story keeps its own progress.
 
-The dashboard shows RAM Assist and saves Dual GPU changes for the selected Story profile. Studio and dedicated Vice Life keep their own settings. **Community Pulse** in the preview opens [public GitHub project stats](https://jthmz.github.io/Vice-Visor/pulse/) in your browser.
+The dashboard shows RAM Assist and saves Dual GPU changes for the selected Story profile. Studio and dedicated Vice Life keep their own settings. **Community Pulse** opens [public GitHub project stats](https://jthmz.github.io/Vice-Visor/pulse/) in your browser.
 
 ### DualSense FX
 
@@ -60,7 +60,7 @@ Select **Runtime** for a local SHA-256 check. The example shows one missing depe
 
 To check **DLSS 2×**, open **F10 → Performance** and highlight **Frame generation**. The value is your saved request. The recent average shows what DLSS actually presented once samples arrive. **Frame generator** on its default setting prefers DLSS where available. Regular Play and Studio keep separate settings.
 
-In dashboard 1.2.3, Play checks the installed DLSS and FidelityFX libraries against the catalog and passes their folders to VODKA at launch. It respects custom runtime paths. If the log says a folder is unset, open **Runtime** and check the files in the installation you launched. Changing runtime files requires a restart. Play leaves the FPS limit, generator and multiplier under your control.
+Starting with dashboard 1.2.3, Play checks the installed DLSS and FidelityFX libraries against the catalog and passes their folders to VODKA at launch. It respects custom runtime paths. If the log says a folder is unset, open **Runtime** and check the files in the installation you launched. Changing runtime files requires a restart. Play leaves the FPS limit, generator and multiplier under your control.
 
 ### Signed updates and local builds
 
@@ -70,7 +70,7 @@ In dashboard 1.2.3, Play checks the installed DLSS and FidelityFX libraries agai
 
 ### Is my VODKA version current?
 
-**Dashboard 1.2.3** shows two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
+**Dashboard 1.2.3 and later** show two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
 
 For example, Play can run engine 0.7.3 while VODKA lists 0.7.5. Your signed Vice Visor installation can still be current. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
 
@@ -97,7 +97,7 @@ Signed builds come from GitHub Releases. Development sources come from GitHub, a
 
 ### Play a local preview
 
-Vice Visor 0.4.1 incorporates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s changes. **0.7.3** identifies the VODKA engine. **0.4.1** identifies the signed Vice Visor release.
+Vice Visor 0.4.2 incorporates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s changes. **0.7.3** identifies the VODKA engine. **0.4.2** identifies the signed Vice Visor release.
 
 On older game releases, the dashboard shows **Play Life preview** or **Local preview · 0.7.3 · Story saves** when it recognizes a separate local installation under `%LOCALAPPDATA%\ViceVisor\preview`. This folder has its own runner, matching shaders and runtime packages, `mods\ViceVisor.asi` and [`mods\ViceHook.dll`](install.md#verify-vicehook-090). Regular Play and the preview share the game path, settings and story saves. Optional mods installed for one runtime stay in that runtime’s `mods` folder.
 
@@ -117,7 +117,7 @@ When Americas Launcher rebuilds VODKA it can replace the runner in its own relea
 
 Create an empty file named `vice-visor-local.txt` directly beside the copied `vodka.exe`. Then run the shortcut installation command above. The shortcut installer, regular Play, updater and rollback select this folder while the file exists. If a required file is missing, the launcher reports its path and stops. Repair the private copy before retrying. Without the marker, regular Play uses the default Americas Launcher folder. The Life preview always uses its own folder.
 
-To check the selected path without launching the game or downloading an update, run `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check | Out-String` in PowerShell. The first line should end in `\ViceVisor\runtime\vodka.exe` for the private installation. With Mandy selected in the preview, a synchronized profile shows `\ViceVisor\mandy-play\vodka.exe` instead. Both read the game path from Americas Launcher.
+To check the selected path without launching the game or downloading an update, run `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check | Out-String` in PowerShell. The first line should end in `\ViceVisor\runtime\vodka.exe` for the private installation. With Mandy selected in the dashboard, a synchronized profile shows `\ViceVisor\mandy-play\vodka.exe` instead. Both read the game path from Americas Launcher.
 
 ## What happens on launch?
 
@@ -127,13 +127,13 @@ Opening the installed **Vice Visor** shortcut checks the dashboard in the backgr
 
 The launcher reads `launcher.json` from the latest stable GitHub release and checks its signature using the [embedded publisher key](../launcher/ReleaseKey.xml). The descriptor names the release tag, launcher version, exact byte count and SHA-256. The only accepted download is **ViceVisor-Launch.exe** from that tag. A missing descriptor means the release has no dashboard update. Versions are compared separately from game releases. A newer game release can carry the same dashboard version.
 
-In the **1.2.4 source preview**, the launcher includes Mods Manager. Once released, the same signed launcher download will update both. It won’t install Mandy Love, VISE or the clothes editor. The separate **ViceVisor-Mods.exe** from setup keeps its own version.
+From **1.2.4**, the launcher includes Mods Manager. The signed launcher download updates both. It won’t install Mandy Love, VISE or the clothes editor. The separate **ViceVisor-Mods.exe** from setup keeps its own version.
 
 The current launcher checks the staged file again before installing it. A temporary copy of the installed launcher runs a startup check on the candidate, backs up the working executable as `launcher-previous.bin`, replaces the old file and checks the installed copy. A failed startup check keeps or restores the old version and marks that specific download so it is skipped on later starts. Rebuilding the launcher between download and restart invalidates that staged copy. An offline start can still use an already verified download.
 
 ### Studio updates
 
-**0.4.1 has no Studio download.** These optional controls apply to a separately installed [Studio](vice-life-research.md#install-a-local-studio) on VODKA 0.7.3 with Modmee 0.31.21 and VISE 0.5.2. They only install a matching signed Studio package when one is published. A normal update cannot add the editor or create a private Life profile.
+**0.4.2 has no Studio download.** These optional controls apply to a separately installed [Studio](vice-life-research.md#install-a-local-studio) on VODKA 0.7.3 with Modmee 0.31.21 and VISE 0.5.2. They only install a matching signed Studio package when one is published. A normal update cannot add the editor or create a private Life profile.
 
 1. Close VODKA. In the dashboard choose **Vice Life guide → Enable updates**. The Studio card shows **AUTO**. Return to the guide to pause or resume.
 2. Choose **Start Vice Life** or **Continue Vice Life**. Each start checks GitHub for a newer signed Studio build. If you are offline or the release has no Studio files, you can keep playing your existing build.
@@ -155,7 +155,7 @@ The signed receipt lives in `studio\studio-installed.json` and the recovery copy
 
 The following sequence applies to regular **Play Vice Visor**. Starting a runner directly or pressing Play in Americas Launcher skips both update checks.
 
-**Mandy selected in the 1.2.4 preview?** The normal Play update runs first. The launcher then checks the private Mandy installation and synchronizes only `vodka.exe` and `mods\ViceVisor.asi` from the verified stable or enrolled local Story build. It checks both files again before launch. If verification fails, Play stops. Your two sets of saves stay separate.
+**Mandy selected for Play?** The normal Play update runs first. The launcher then checks the private Mandy installation and synchronizes only `vodka.exe` and `mods\ViceVisor.asi` from the verified stable or enrolled local Story build. It checks both files again before launch. If verification fails, Play stops. Your two sets of saves stay separate.
 
 1. The launcher refuses a duplicate start if VODKA is already running. It checks for an interrupted install before proceeding.
 2. It checks for a locally staged signed package, then queries [GitHub's latest release asset](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases). A draft, a normal push or a release missing the signed descriptor cannot install an update.
@@ -214,7 +214,7 @@ try {
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$gameVersion = '0.4.2' # Example only. Set this to the next unused game release number.
+$gameVersion = '0.4.2' # Previous example. Replace with the next unused game release number.
 .\scripts\Install-ViceVisorShortcut.ps1 -BuildOnly
 .\scripts\Test-ViceVisorLauncherPackage.ps1
 .\scripts\New-ViceVisorRelease.ps1 -Version $gameVersion -ExpectedBuildId $buildId -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi -LauncherPath .\target\vice-visor\desktop\ViceVisor-Launch.exe -OutputDirectory "..\vice-visor-v$gameVersion"

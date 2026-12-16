@@ -2,7 +2,7 @@
 
 To change what you're wearing, open **F10 → Life → Change clothes** in a session with the full wardrobe. You can dress the character you're playing before creating a resident.
 
-> **Regular Play in 0.4.1** includes guided home tours and return directions. **Dedicated Vice Life** adds a separate save, Side gigs, a live job card and Starter address. That private setup is outside regular updates. The ten appearance shortcuts require a matching [optional wardrobe](vice-life-wardrobe.md). Some screenshots show earlier builds.
+> **Regular Play** has included guided home tours and return directions since 0.4.1. **Dedicated Vice Life** adds a separate save, Side gigs, a live job card and Starter address. That private setup is outside regular updates. The ten appearance shortcuts require a matching [optional wardrobe](vice-life-wardrobe.md). Some screenshots show earlier builds.
 
 | On the dashboard | What you play | Save location |
 | --- | --- | --- |
@@ -10,8 +10,10 @@ To change what you're wearing, open **F10 → Life → Change clothes** in a ses
 | **Start Vice Life** or **Continue Vice Life** under **Studio** | Experimental character editing with [Modmee and VISE](vice-life-research.md#install-a-local-studio). The button appears after local setup. | A copy of story saves and settings, with a fresh Life wallet |
 | **Local preview** or **Play Life preview** | Vice Life and the optional Mandy Love fitting room | Regular story saves and settings |
 | **Play Vice Visor** with the wardrobe shortcut or **Lucia · Regular saves** | Local build with the full editor enabled and Mandy Love inactive | Regular story saves and settings |
-| **Mandy · Separate saves** in the [1.2.4 dashboard preview](mods-manager.md#switch-between-lucia-and-mandy) | Mandy replaces Lucia in a separate copy without the full editor | One-time copy of regular saves and settings, then independent progress |
-| **Play Vice Visor** with [signed updates](desktop-updates.md) | **F10 → Life** from 0.4.0 onward. Includes a resident portrait, jobs and homes. The full 3D editor is optional. | Regular story saves and settings |
+| **Mandy · Separate saves** in the [1.2.4 dashboard](mods-manager.md#switch-between-lucia-and-mandy) | Mandy replaces Lucia in a separate copy without the full editor | One-time copy of regular saves and settings, then independent progress |
+| **Play Vice Visor** with the default Story profile | **F10 → Life** from 0.4.0 onward. Includes a resident portrait, jobs and homes. The full 3D editor is optional. | Regular story saves and settings |
+
+[Signed game updates](desktop-updates.md#game-updates) can update both Story profiles. If you use the Lucia / Mandy switch, check the label above Play to see whose saves will open.
 
 Press **F10 → Life**, between Player and Favorites. On a controller, hold **Menu / Options** for 0.6 seconds and use the shoulder buttons to change tabs. The first F10 in a new Studio opens the creator directly. If you still have 0.3.1, update the game on the dashboard to get Life.
 
@@ -49,7 +51,7 @@ The first time you return from the editor in a new story, the menu highlights **
 
 **Prefer a shorter walk back?** With **Foot courier** as your career, finish one market delivery, go back from **Side gigs** and select **Start shift**. Confirm, close the menu and walk 100 m away. When ready, reopen **Life → Finish shift** and confirm. Your first delivery raised Social from 65 to 75, so the $320 shift gets an $80 bonus. You have **$1,250**, enough for the same home with **$50** left.
 
-**Crossing the bay?** The 0.4.1 plugin blocks on-foot check-ins while you're swimming. If the card says **Finish on foot**, climb onto a dock or the shore. Stay beyond the job's distance target and wait for **READY** before collecting. Your job stays active.
+**Crossing the bay?** Since 0.4.1 the plugin blocks on-foot check-ins while you're swimming. If the card says **Finish on foot**, climb onto a dock or the shore. Stay beyond the job's distance target and wait for **READY** before collecting. Your job stays active.
 
 ### Turn a doorway into your home
 
@@ -216,7 +218,7 @@ Each completed shift raises pay by $45 for that career, up to six raises. A Soci
 
 ## Add spending money
 
-In 0.4.1, open **F10 → Life** or hold **Menu / Options** and switch to **Life** with the shoulder buttons. From the first row press **Up** once to reach **Add Life money**.
+From 0.4.1 onward, open **F10 → Life** or hold **Menu / Options** and switch to **Life** with the shoulder buttons. From the first row press **Up** once to reach **Add Life money**.
 
 1. Choose **$250**, **$1,000**, **$5,000**, **$25,000**, **$100,000** or **$1,000,000**.
 2. Check the resident's name and the balance before and after the deposit. Back out to cancel or press **Enter / A / Cross** again to save.

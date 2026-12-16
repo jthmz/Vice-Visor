@@ -8,7 +8,7 @@ When the **Play Vice Visor** card shows the wardrobe shortcut, choose **F10 → 
 
 **Regular Play uses your usual saves.** Back them up and try changes in a new slot. Keep Mandy Love inactive in this installation. The separate **Studio** button uses its own saves, editor settings and outfit collection. First-time Studio setup still opens the creator.
 
-**Seeing Mandy above the Play button?** In the [1.2.4 launcher preview](mods-manager.md#switch-between-lucia-and-mandy), close VODKA and choose **Switch character → Lucia → Close Mods**. Check for **Lucia · Regular saves** before starting Play. Mandy keeps her separate progress.
+**Seeing Mandy above the Play button?** In the [1.2.4 launcher](mods-manager.md#switch-between-lucia-and-mandy), close VODKA and choose **Switch character → Lucia → Close Mods**. Check for **Lucia · Regular saves** before starting Play. Mandy keeps her separate progress.
 
 The regular wardrobe is an opt-in local setup. The launcher checks the editor files at startup, excludes extra native plugins and keeps the signed game update check on the regular runner. A regular game update covers the runner and Vice Visor plugin. The optional third-party editor files remain local.
 
@@ -36,7 +36,7 @@ The panel highlights your current tab in mint. The three segments on the preview
 
 ## Go straight to a 3D feature and save a look (separate wardrobe)
 
-These controls need the **matching local runner and wardrobe core**. Vice Visor 0.4.1 includes the runner changes. The wardrobe core needs a separate build and verification in your own setup. They apply to the editor on Windows, including a connected PlayStation controller.
+These controls need the **matching local runner and wardrobe core**. Vice Visor has included the runner changes since 0.4.1. The wardrobe core needs a separate build and verification in your own setup. They apply to the editor on Windows, including a connected PlayStation controller.
 
 1. In the Life character creator, highlight **3D appearance**. Press **Left/Right** to choose **Clothes**, **Face**, **Body**, **Hair**, **Makeup**, **Nails**, **Accessories**, **Surprise me**, **Outfits** or **Save look**. From **Clothes**, one press left goes straight to **Save look**.
 2. Press **Enter**, **A** or **Cross** to open that page. Browsing leaves your appearance alone. The editor stays on your current character. If the section is unavailable, confirm again to close F10. If Clothes stays closed, press **F5** or hold **RB / R1** and tap **D-pad Right** from gameplay.

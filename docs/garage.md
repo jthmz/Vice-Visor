@@ -16,7 +16,7 @@ The story plugin fits the trim first, then applies paint and cleans the new car.
 
 ## Read the performance bars
 
-The **Class Guide** covers all 206 vehicles in 0.4.1. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
+The **Class Guide** covers all 206 vehicles in 0.4.2. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
 
 | Movie build | Stock motorcycle |
 | --- | --- |
@@ -41,7 +41,7 @@ The first number to check is **Vice Visor power**. It shows the selected acceler
 
 **Try a burst.** Choose **Vehicle → Nitrous → NOS Burst 5x**. Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge. Each tune replaces the last one, so selecting Burst on a 10× build gives you 1× between bursts. Choose **Reset power 1x** to turn it off.
 
-**Boomazoom in 0.4.1.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
+**Boomazoom since 0.4.1.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
 
 **The game also has a nitrous part.** In **Vehicle → Nitrous**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
 
@@ -64,7 +64,7 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 
 ## FAN-E scooter 72V
 
-**Experimental option in 0.4.1.** Use a matching runner and plugin. This option is for the standing **FAN-E**. The seated **Boomazoom** has its own [Aisle 5 boost](midnight.md#aisle-5--nos). No private model pack is required for the FAN-E.
+**Experimental since 0.4.1.** Use a matching runner and plugin. This option is for the standing **FAN-E**. The seated **Boomazoom** has its own [Aisle 5 boost](midnight.md#aisle-5--nos). No private model pack is required for the FAN-E.
 
 **Quick start on foot** · Open **Garage** and press **Up** once from the first row. Select **FAN-E / 72V**, review the placement and confirm **Ride + 72V**. The assist starts only after the game confirms you're driving that scooter at rest. Choose **Park stock** with the bumpers to leave a standard scooter nearby. Your normal spawn settings stay the same.
 
@@ -97,7 +97,7 @@ The bike can keep accelerating past 56 mph under its own power. Smooth leaves th
 
 ## Bike CVT
 
-**0.4.1 · matched runner and plugin.** If the speed on **F9** stops climbing while you're still on the gas, try the virtual continuously variable transmission. It works on all 17 motorcycles in the catalog, including the Sanchez, Manchez and both [Surron lab rides](e-moto.md). A regular motorcycle needs no model pack.
+**0.4.1 or later · matched runner and plugin.** If the speed on **F9** stops climbing while you're still on the gas, try the virtual continuously variable transmission. It works on all 17 motorcycles in the catalog, including the Sanchez, Manchez and both [Surron lab rides](e-moto.md). A regular motorcycle needs no model pack.
 
 1. Get on as the driver. Open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended**. You can also choose one **Acceleration** tune before or after switching CVT on. Try **Sport 2x** with the shorter range, then compare the same road with the longer range.
 2. Close the menu. Roll away normally and hold **RT / R2** at least three-quarters down on a straight stretch. Keyboard players can hold their normal accelerator.

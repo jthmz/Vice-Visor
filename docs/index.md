@@ -117,7 +117,7 @@ Choose **Play Vice Visor** for the signed game. With Studio installed, **Start V
 
 The dashboard checks signed updates for regular Play and for the launcher separately. Close VODKA and reopen the dashboard to apply a staged launcher update.
 
-[Vice Visor 0.4.1](https://github.com/jthmz/Vice-Visor/releases/latest) pairs VODKA 0.7.3 with dashboard 1.2.3. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
+[Vice Visor 0.4.2](https://github.com/jthmz/Vice-Visor/releases/latest) pairs VODKA 0.7.3 with dashboard 1.2.4. Mods Manager now updates with the signed dashboard. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
 
 Curious about the release? [Community Pulse](pulse/) shows GitHub stars and downloads for each file in the latest stable release. One player can download several files, so these counts can’t tell you how many people play.
 
@@ -147,7 +147,7 @@ For [Modmee’s full editor with VISE](vice-life-research.md), press **F5** duri
 
 The controls for DeathWeaver’s **Mandy Love** are in the game menu. The mod needs a separate install. [Mods Manager](mods-manager.md#getting-the-manager) provides installation help, save backups and an [outfit gallery](mods-manager.md#three-photo-albums).
 
-**Full wardrobe installed?** Keep Mandy Love in a separate installation on launcher 1.2.3. The [upcoming character switch](mods-manager.md#switch-between-lucia-and-mandy) lets eligible private Play setups keep one story for Lucia and a separate copy for Mandy.
+**Full wardrobe installed?** Save once and close VODKA. On a registered private Play setup, use [Switch character](mods-manager.md#switch-between-lucia-and-mandy) to choose Lucia with your regular saves or Mandy with a one-time copy. Select **Close Mods**, check the Story card and press Play.
 
 With Mandy Love installed and active, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
 
@@ -181,7 +181,9 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 Browse [10 movie cars and four movie bikes](garage.md#movie-cars-and-night-rides) in [Midnight Customs](midnight.md). Dial in paint and acceleration, then save up to 32 builds. The [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The [0.4.1 spawner](spawn.md) includes **286 models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
+The [0.4.2 spawner](spawn.md) includes **286 models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
+
+**Electric workshop** · In the optional 3D setup, the [Volta 72 suspension](e-moto.md#rider-weight-on-the-volta) responds when the rider gets on or off. [Electric + street](e-moto.md#motor-sound) tries to quiet the first burst of engine noise on the two fitted Bee models. Custom models require separate setup.
 
 Choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
 
