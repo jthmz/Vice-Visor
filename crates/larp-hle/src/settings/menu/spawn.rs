@@ -555,7 +555,9 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                         name: "Bike CVT",
                         value: overlay::perf::bike_cvt_assist_mph().map(|mph| format!("On / {mph} mph"))
                             .unwrap_or_else(|| "This ride only".into()),
-                        help: CVT_HELP,
+                        help: if visor::ember_rideable() {
+                            "Stack CVT with any one power tune. Ultra Bee and Ember MX add 15 mph to both assist ranges. F9 shows the combination. Getting off ends CVT."
+                        } else { CVT_HELP },
                         action: Action::Option(BIKE_CVT, &["On / 120 or 135", "Extended / 150 or 165", "Off / reset to 1x", "Off / keep tune"]),
                     });
                     list.push(Item {
@@ -1152,6 +1154,8 @@ pub(super) fn show(s: &State) {
         if i == 0 { FAN_ON } else { FAN_OFF }.into()
     } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
         match i {
+            0 if visor::ember_rideable() => "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph, or 135 mph on Ultra Bee and Ember MX trials.",
+            1 if visor::ember_rideable() => "Keeps your tune and gearbox. Assist fades by 150 mph, or 165 mph on Ultra Bee and Ember MX trials. Actual speed depends on your ride.",
             0 => CVT_ON,
             1 => CVT_LONG,
             2 => CVT_OFF,

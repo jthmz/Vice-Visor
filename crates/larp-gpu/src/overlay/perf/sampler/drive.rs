@@ -60,7 +60,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
 /// virtual drive ratio in tenths, 45..=100 shifted left by eight).
 /// FAN-E 72V uses 214 armed or 215 pulling, with no additional flags.
 /// CVT may include the base tune in bits 16..23 (zero for stock) and
-/// extended assist in bit 24 and the active Ultra Bee ride in bit 25.
+/// extended assist in bit 24 and an active Ultra Bee or Ember MX ride in bit 25.
 /// All higher bits are reserved.
 /// Pass power 0 on foot or when the link closes.
 /// A stationary vehicle is still a valid reading.
@@ -115,7 +115,7 @@ fn assist_mph(sample: u64, extended: bool) -> u32 {
 }
 
 /// The last live driver's CVT assist range. A parked model, a saved tune
-/// or a different Manchez cannot select the Ultra Bee range.
+/// or a different Manchez cannot select the Ultra Bee / Ember MX range.
 pub fn bike_cvt_assist_mph() -> Option<u32> {
     let sample = DRIVE.load(Ordering::Relaxed);
     cvt_stack(sample, now_ms()).map(|(_, extended)| assist_mph(sample, extended))

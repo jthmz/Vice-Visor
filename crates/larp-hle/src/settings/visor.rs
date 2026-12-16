@@ -32,6 +32,13 @@ pub(super) const FAN_OFF: u64 = 0x104;
 // Seat bit 16 selects Ride + 72V. Without it the same shortcut parks stock.
 pub(super) const FAN_RIDE: u32 = 32;
 
+// Keep the regular help unchanged if this optional pack is missing,
+// rejected or a parked-only study.
+pub(super) fn ember_rideable() -> bool {
+    use larp_gpu::emoto::{Bike, Mode, mode};
+    matches!(mode(Bike::Ember), Ok(Mode::Manual | Mode::Aligned))
+}
+
 fn same_ride(a: Request, b: Request) -> bool {
     a.op == 1 && b.op == 1 && (a.value, a.flags, a.reserved) == (b.value, b.flags, b.reserved)
 }
@@ -314,6 +321,7 @@ impl Link {
                     39 => "Waiting for the original bike to return. Try again.".into(),
                     40 if p.request.op == 53 => "Restore the current bike before spawning another.".into(),
                     30 if p.request.op == 53 => "Move to open ground and try the bike again.".into(),
+                    68 if p.request.op == 53 => "Bike not spawned. Face flat pavement away from curbs.".into(),
                     2 | 5 | 26 if matches!(p.request.op, 53 | 54) =>
                         "Check the matching Vice Visor bike plugin and game build.".into(),
                     1 if p.request.op == 23 && self.inspected.is_some() =>
@@ -345,9 +353,11 @@ impl Link {
                     43 if fan => "72V already off. Power unchanged.".into(),
                     2 | 5 if fan => "Update ViceVisor.asi to use FAN-E 72V.".into(),
                     1 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
-                        "Bike CVT armed. Assist to 120 mph or 135 on the Ultra Bee.".into(),
+                        if ember_rideable() { "Bike CVT armed. Assist to 120 mph or 135 on Ultra Bee and Ember MX." }
+                        else { "Bike CVT armed. Assist to 120 mph or 135 on the Ultra Bee." }.into(),
                     1 if p.request.op == 13 && p.request.value == EXTENDED_CVT_TUNE =>
-                        "Extended CVT armed. Assist to 150 mph or 165 on the Ultra Bee.".into(),
+                        if ember_rideable() { "Extended CVT armed. Assist to 150 mph or 165 on Ultra Bee and Ember MX." }
+                        else { "Extended CVT armed. Assist to 150 mph or 165 on the Ultra Bee." }.into(),
                     1 if p.request.op == 13 && p.request.value == RESET_CVT_TUNE =>
                         "Bike CVT off. Engine power reset to 1x.".into(),
                     1 if p.request.op == 13 && p.request.value == RESTORE_CVT_TUNE =>
@@ -447,7 +457,8 @@ fn mount_message(code: i32) -> &'static str {
         39 => "Bike visibility not restored. Check the bike first.",
         64 => "Bike or fit changed. Wait for an empty bike in view and confirm again.",
         65 => "Seat unavailable. Wait for an empty bike, then retry.",
-        66 => "Stand within 6 m on dry ground and wait for both wheels to settle.",
+        66 => "Use dry, level ground. Wait for both wheels to settle.",
+        67 => "Walk closer to your bike. Stand within 6 m and try again.",
         _ => "Mount unavailable. Check the matching bike plugin.",
     }
 }
@@ -872,7 +883,8 @@ mod tests {
         let mut link = Link::default();
         link.exchange(1, 0, 0, now);
         for (result, expected) in [(1, ""), (5, "plugin"), (7, "on foot"), (8, "unconfirmed"),
-                                   (39, "visibility"), (64, "changed"), (65, "Seat unavailable"), (66, "6 m")] {
+                                   (39, "visibility"), (64, "changed"), (65, "Seat unavailable"),
+                                   (66, "dry"), (67, "Walk closer to your bike")] {
             let target = Request { op: 56, flags: 2, value: 90, ..Request::default() };
             link.submit(target, None, "Ultra Bee", now).unwrap();
             let ticket = link.next;
@@ -890,6 +902,7 @@ mod tests {
                 let reason = got.unwrap_err();
                 assert!(reason.contains(expected));
                 if result == 66 { assert!(reason.contains("settle")); }
+                if result == 67 { assert!(reason.contains("6 m")); }
             }
             assert!(link.mount_result(ticket, now).unwrap().is_err());
         }
@@ -1319,11 +1332,15 @@ mod tests {
     }
 
     #[test]
-    fn light_and_volta_cannot_bind_to_each_others_sanchez_request() {
+    fn shared_chassis_cannot_bind_to_each_others_bike_requests() {
         use larp_gpu::emoto::Bike;
-        assert_eq!(Bike::Light.model(), Bike::Volta.model());
         let now = Instant::now();
-        for (selected, other) in [(Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light)] {
+        for (selected, other) in [
+            (Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light),
+            (Bike::Ultra, Bike::Ember), (Bike::Ember, Bike::Ultra),
+        ] {
+            assert_eq!(selected.model(), other.model());
+            assert_ne!(selected as u32, other as u32);
             let mut link = Link::default();
             let spawn = Request {
                 op: 53, flags: selected as u32, value: selected.model(), ..Request::default()
@@ -1337,6 +1354,22 @@ mod tests {
             assert!(!link.bike_requested(id, selected, now));
             assert!(link.message.contains(&format!("{} parked", selected.label())));
         }
+    }
+
+    #[test]
+    fn a_rejected_bike_surface_leaves_the_slot_free_to_retry() {
+        use larp_gpu::emoto::Bike;
+        let now = Instant::now();
+        let mut link = Link::default();
+        let spawn = Request { op: 53, flags: Bike::Ultra as u32, value: Bike::Ultra.model(), ..Request::default() };
+        link.exchange(1, 0, 0, now);
+        link.submit(spawn, None, "Ultra Bee", now).unwrap();
+        let id = link.exchange(1, 0, 0, now).id;
+        link.exchange(1, id, 68, now);
+        assert!(link.message.contains("flat pavement"));
+        assert!(!link.bike_requested(id, Bike::Ultra, now));
+        assert!(link.submit(spawn, None, "Ultra Bee", now).is_err());
+        link.submit(spawn, None, "Ultra Bee", now + REPEAT_GUARD).unwrap();
     }
 
     #[test]

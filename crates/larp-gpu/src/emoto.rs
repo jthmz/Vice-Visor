@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
-pub enum Bike { Light = 1, Ultra = 2, Volta = 3 }
+pub enum Bike { Light = 1, Ultra = 2, Volta = 3, Ember = 4 }
 
 impl Bike {
     pub fn from_id(id: u32) -> Option<Self> {
@@ -24,13 +24,14 @@ impl Bike {
             1 => Some(Self::Light),
             2 => Some(Self::Ultra),
             3 => Some(Self::Volta),
+            4 => Some(Self::Ember),
             _ => None,
         }
     }
     pub fn model(self) -> u64 {
         match self {
             Self::Light | Self::Volta => 0x10D3_23D5_55AC_74DB,
-            Self::Ultra => 0x5021_84DC_CEAD_EC47,
+            Self::Ultra | Self::Ember => 0x5021_84DC_CEAD_EC47,
         }
     }
     pub fn label(self) -> &'static str {
@@ -38,6 +39,7 @@ impl Bike {
             Self::Light => "Light Bee X",
             Self::Ultra => "Ultra Bee",
             Self::Volta => "Volta 72",
+            Self::Ember => "Ember MX",
         }
     }
 }
@@ -60,6 +62,8 @@ pub(crate) struct Part {
 }
 
 pub(crate) struct Asset {
+    // A private R12 fitting trial, chosen at asset load, never in a frame.
+    ultra_1380: bool,
     pub parts: [Part; 4],
     rig: pose::Rig,
     fit: [f32; 16],
@@ -67,7 +71,7 @@ pub(crate) struct Asset {
 }
 
 type Pack = Result<Arc<Asset>, &'static str>;
-static PACKS: OnceLock<[Pack; 3]> = OnceLock::new();
+static PACKS: OnceLock<[Pack; 4]> = OnceLock::new();
 static LIVE: Mutex<Option<Session>> = Mutex::new(None);
 // Keep GPU resources resident when a bound bike is paused. Only an
 // explicit suspension (command 4) yields that pass to a tuned FAN-E.
@@ -96,9 +100,12 @@ pub fn load_lab() {
         Ok(_) => tracing::info!(ms = start.elapsed().as_millis() as u64, "E-Moto shaders ready"),
         Err(error) => tracing::warn!(?error, "E-Moto shader preparation deferred"),
     }
-    PACKS.get_or_init(|| [Bike::Light, Bike::Ultra, Bike::Volta].map(|bike| {
+    PACKS.get_or_init(|| [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember].map(|bike| {
         if bike == Bike::Volta && !root.join("volta-72.vvbike").exists() {
             return Err("Optional Volta 72 pack absent");
+        }
+        if bike == Bike::Ember && !root.join("ember-mx.vvbike").exists() {
+            return Err("Optional Ember MX pack absent");
         }
         let result = pack::load(&root, bike);
         match &result {
@@ -323,9 +330,16 @@ impl Status {
             && mm(parts.front.pivot) == [0, 297, 630]
             && mm(parts.rear.pivot) == [0, 291, -630]
             && mm(parts.steering.pivot) == [0, 853, 326];
+        // Original long-travel shell. Do not infer the fit from the shared Manchez.
+        let ember = bike == Bike::Ember && mode == Mode::Manual
+            && mm(parts.front.pivot) == [0, 347, 745]
+            && mm(parts.rear.pivot) == [0, 340, -742]
+            && mm(parts.steering.pivot) == [0, 995, 390];
         // Leave other rigs and fixed packages untouched.
         let (front_in, rear_in) = if tested_ultra {
             (21, 17)
+        } else if ember {
+            (21, 19)
         } else if tested_light || volta {
             (19, 16)
         } else {
@@ -334,21 +348,36 @@ impl Status {
         let (percent, height_cm) = match mode {
             Mode::Aligned => (100, 0),
             Mode::Manual if tested_ultra => (92, -46),
+            // Full 1,487 mm wheelbase. The compact rider datum is independent
+            // of longitudinal fit between 86% and 100% (see fitting::place).
+            Mode::Manual if ember => (100, -47),
             _ => (100, -32),
         };
+        // Keep both wheel radii and the production preset independent of
+        // this optional, measured 1,380 mm frame. Reset restores the same
+        // rider fit as the one used to prepare this asset's geometry.
+        let (percent, height_cm, forward_cm, front_in) = if tested_ultra && asset.ultra_1380 {
+            (100, -52, 1, 19)
+        } else {
+            (percent, height_cm, 0, front_in)
+        };
+        let available = solo_available();
+        let solo = std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1");
         Self {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: if (tested_light || tested_ultra) && solo_available()
-                && std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() != Ok("1") {
+            motor_sound: if (tested_light || tested_ultra) && available && !solo {
                 MotorMix::Street
+            } else if ember && !(available && solo) {
+                // Use the winding layer alone. Sharing the Manchez donor
+                // does not qualify this chassis for the Bees' Street filter.
+                MotorMix::Strong
             } else {
-                MotorMix::initial(tested_ultra || tested_light || volta, solo_available(),
-                    std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1"))
+                MotorMix::initial(tested_ultra || tested_light || volta || ember, available, solo)
             },
             style: 0,
-            forward_cm: 0,
+            forward_cm,
             height_cm,
             percent,
             wheelbase_mm: 0,
@@ -390,6 +419,8 @@ struct SeatView {
     up: [f32; 3],
     fov: f32,
     hubs: [[f32; 3]; 2],
+    mounted: bool,
+    still_up: Option<[f32; 3]>,
 }
 
 impl SeatView {
@@ -402,12 +433,36 @@ impl SeatView {
     fn slow(f: &Frame) -> bool {
         !f.burnout && f.speed_mps <= 1.0 && f.travel_m.abs() <= 0.12
     }
+    fn chassis_up(f: &Frame) -> [f32; 3] {
+        let m = &f.transforms[0];
+        let axis = [m[4], m[5], m[6]];
+        let length = dot(axis, axis).sqrt();
+        axis.map(|v| v / length)
+    }
+    fn still_up(f: &Frame) -> Option<[f32; 3]> {
+        (f.contact && !f.burnout && f.speed_mps <= 0.10
+            && f.travel_m.abs() <= 0.01).then(|| Self::chassis_up(f))
+    }
     fn from_frame(f: &Frame, now: Instant) -> Option<Self> {
         Self::slow(f).then(|| Self {
             sampled: f.taken, observed: now,
             camera: f.camera, forward: f.camera_forward, up: f.camera_up, fov: f.fov_deg,
-            hubs: Self::hubs(f),
+            hubs: Self::hubs(f), mounted: f.mounted, still_up: Self::still_up(f),
         })
+    }
+    fn still_matches(&self, f: &Frame, now: Instant) -> bool {
+        let (Some(a), Some(b)) = (self.still_up, SeatView::still_up(f)) else { return false };
+        let near = |p: [f32; 3], q: [f32; 3], radius: f32| {
+            let d = [p[0]-q[0], p[1]-q[1], p[2]-q[2]];
+            dot(d, d) <= radius * radius
+        };
+        // matches() bounds readback age to 120 ms and the original pose to
+        // 200 ms. Neither deadline can be refreshed by this continuation.
+        self.mounted == f.mounted && self.matches(f, now) && near(self.camera, f.camera, 0.15)
+            && dot(self.forward, f.camera_forward) >= 0.999 && dot(self.up, f.camera_up) >= 0.999
+            && (self.fov - f.fov_deg).abs() <= 1.
+            && a[2] >= 0.90 && b[2] >= 0.90 && dot(a, b) >= 0.9986
+            && self.hubs.into_iter().zip(SeatView::hubs(f)).all(|(p, q)| near(p, q, 0.05))
     }
     fn matches(&self, f: &Frame, now: Instant) -> bool {
         let near = |p: [f32; 3], q: [f32; 3], radius: f32| {
@@ -563,7 +618,7 @@ impl Session {
                 if step != 0 {
                     while (next == MotorMix::Solo && !solo_available())
                         || (next == MotorMix::Street && (!solo_available() ||
-                            self.bike == Bike::Volta || current.front_in == 0)) {
+                            !matches!(self.bike, Bike::Light | Bike::Ultra) || current.front_in == 0)) {
                         next = next.step(step);
                     }
                 }
@@ -583,7 +638,10 @@ impl Session {
             }
             match what {
                 Adjustment::FrontRim => self.fit.front_in = fitting::cycle(current.front_in, &[19, 21], d),
-                Adjustment::RearRim => self.fit.rear_in = fitting::cycle(current.rear_in, &[16, 17], d),
+                Adjustment::RearRim => {
+                    let sizes: &[u8] = if self.bike == Bike::Ember { &[16, 17, 19] } else { &[16, 17] };
+                    self.fit.rear_in = fitting::cycle(current.rear_in, sizes, d);
+                }
                 Adjustment::Ground => self.fit.ground_cm = (current.ground_cm + d).clamp(-8, 8),
                 Adjustment::Livery => self.fit.style = current.style ^ 1,
                 Adjustment::Forward => self.fit.forward_cm = (current.forward_cm+d).clamp(-60,60),
@@ -741,7 +799,7 @@ impl Session {
         let roll = rig.advance(self.roll, front_m, sample.rear_travel_m, wheel_scale)?;
         // Do not tare again on a GPU handoff. A rider can be in the process
         // of sitting down while the old occlusion result is being retired.
-        let extension = if self.bike == Bike::Volta && shift.front_in != 0 {
+        let extension = if matches!(self.bike, Bike::Volta | Bike::Ember) && shift.front_in != 0 {
             self.preload.sample(mounted, contact && self.road.is_some(), resting, now)
         } else { 0. };
         let (transforms, applied) = fitting::place(self, base, roll, -s.steer_rad, contact, extension)?;
@@ -773,6 +831,35 @@ impl Session {
         self.acknowledged.is_none() && self.seat_view.is_some_and(|view|
             self.frame.as_ref().is_some_and(|f| self.belongs(f) && view.matches(f, now)))
     }
+    // A stationary shot can queue for several frames before the positive
+    // query returns. Continue the picture only while that readback is fresh
+    // and the exact parked view is still present. This never changes status,
+    // approves a mount, accepts a stale query or restarts a lost view.
+    fn continuing_parked_view(&self, now: Instant) -> bool {
+        self.continuing_still_view(now, None)
+    }
+    // A repeated dispatch can carry a pose whose positive result was
+    // already consumed. It cannot renew that proof. While both views still
+    // match, allow just the already-displaying picture with its own depth.
+    fn continuing_still_view(&self, now: Instant, guide: Option<&Frame>) -> bool {
+        if !self.confirmed || self.fit.stock || self.fit.occluded || self.asset.mode != Mode::Manual
+        { return false; }
+        let (Some(ack), Some(f)) = (self.acknowledged, &self.frame) else { return false };
+        // A manual preview has no trial until the player confirms the seat.
+        // Require a calibrated stationary fit on a measured road before then.
+        if !self.fit.trial && (f.mounted || !self.fit.stationary || self.fit.front_in == 0 || self.road.is_none())
+        { return false; }
+        if !self.belongs(f) || ack.sequence <= self.revision || ack.sequence >= f.sequence
+            || self.last_sample != Some(f.taken) || now < f.taken || now.duration_since(f.taken) > FRESH
+        { return false; }
+        let Some(view) = ack.view else { return false };
+        if !view.still_matches(f, now) { return false; }
+        match guide {
+            None => !f.mounted && self.fit.stationary,
+            Some(g) => self.belongs(g) && g.sequence < f.sequence && g.taken <= f.taken
+                && now.duration_since(g.taken) <= GUIDE_WINDOW && view.still_matches(g, now),
+        }
+    }
     fn guide(&self, now: Instant) -> Option<Guide> {
         let frame = self.frame.as_ref()?;
         if now.saturating_duration_since(frame.taken) > FRESH { return None; }
@@ -801,13 +888,7 @@ impl Session {
         // During dismount a ground probe can miss for a tick. Allow the
         // existing suspension tolerance, but neither rolling nor tipping.
         let stopped = |x: &Frame| x.speed_mps <= 0.10 && x.travel_m.abs() <= 0.01;
-        let up = |x: &Frame| {
-            let m = &x.transforms[0];
-            let axis = [m[4], m[5], m[6]];
-            let length = dot(axis, axis).sqrt();
-            axis.map(|v| v / length)
-        };
-        let (a, b) = (up(f), up(live));
+        let (a, b) = (SeatView::chassis_up(f), SeatView::chassis_up(live));
         stopped(f) && stopped(live) && a[2] >= 0.90 && b[2] >= 0.90 && dot(a, b) >= 0.9986
             && SeatView::hubs(f).into_iter().zip(SeatView::hubs(live)).all(|(p, q)| {
                 let (x, y) = (p[0] - q[0], p[1] - q[1]);
@@ -947,13 +1028,34 @@ fn current(f: &Frame, displaying: bool) -> bool {
     let Some(s) = guard.as_ref().filter(|s| s.frame.is_some()) else { return false };
     let now = Instant::now();
     if s.accepts(f, now) { return true; }
-    if !displaying || !s.finishing_seat_guide(f, now) { return false; }
+    if !displaying { return false; }
+    if !s.finishing_seat_guide(f, now) {
+        let keep = s.continuing_still_view(now, Some(f));
+        if *RIDE_PROBE && s.confirmed && s.belongs(f) {
+            let age = |t| now.saturating_duration_since(t).as_millis() as u64;
+            tracing::info!(bike=?s.bike, sequence=f.sequence, mounted=f.mounted, keep,
+                pose_ms=age(f.taken), live_ms=?s.frame.as_ref().map(|x| age(x.taken)),
+                proof=?s.acknowledged.map(|a| (a.sequence, age(a.sampled), age(a.proved))),
+                "E-Moto late stationary guide check");
+        }
+        return keep;
+    }
     if *RIDE_PROBE {
         tracing::info!(bike=?s.bike, sequence=f.sequence, mounted=f.mounted,
             "E-Moto retained final seat guide for presentation only");
     }
     true
 }
+/// V5 control 6. Unsigned millimetres ahead (low word) and behind (high)
+/// the origin at straight steering. Zero preserves the donor sampling pair.
+/// A busy or stale binding cannot authorize a measurement for another fit.
+pub fn axle_offsets(bike: Bike, generation: u32) -> u32 {
+    let Ok(live) = LIVE.try_lock() else { return u32::MAX };
+    let Some(s) = live.as_ref().filter(|s| s.bike == bike && s.generation == generation)
+        else { return u32::MAX };
+    fitting::axle_offsets(s)
+}
+
 pub fn status(bike: Bike) -> Option<Status> {
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref().filter(|s| s.bike == bike).map(|s| s.status(Instant::now()))
@@ -1097,6 +1199,14 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             motor::drive(sound, mix);
             return 2;
         }
+        if accepting && command == 2 && session.continuing_parked_view(now) {
+            if *RIDE_PROBE && session.reported & 128 == 0 {
+                session.reported |= 128;
+                tracing::info!(bike=?bike, generation, "E-Moto stationary parked view continued after readback");
+            }
+            motor::stop();
+            return 2;
+        }
         if accepting && session.same_seat_view(now) {
             // Keep just one image of this chassis while the new phase's
             // readback is pending. No mounted HUD, audio, timing, editable
@@ -1142,7 +1252,7 @@ fn ride_title_needs_a_confirmed_replacement_and_rearms_only_after_dismount() {
         camera_right: [1., 0., 0.], camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],
         fov_deg: 65., steer_rad: 0., travel_m: 0., speed_mps: 0.,
     };
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
         let asset = Arc::new(pack::tests::fixture(bike, Mode::Manual));
         let mut s = Session::new(bike, 9, asset);
         let parked = s.update(pose, false, now).unwrap();

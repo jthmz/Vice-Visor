@@ -302,18 +302,18 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
             corner[2] += side * 0.096;
         }
     }
-    if c[5][3] < 0. && (c[6][3] == 13. || c[6][3] == 17.) {
-        // Volta only undoes Y shear. Its keel is 0.64 m off the hinge.
+    if c[5][3] < 0. && [13., 17., 21., 25.].contains(&c[6][3]) {
+        // Both integrated shells undo Y shear about their seat-to-crown lines.
         let pad = 0.68 * c[4][3].abs();
         bounds[0][1] -= pad;
         bounds[1][1] += pad;
     }
     // Keep the entire grip adjustment in the conservative steering box.
-    bounds[0][1] += c[9][3].min(0.);
-    bounds[1][1] += c[9][3].max(0.);
-    // Steering slots 14 and 18 are the two Volta liveries. A compressed
-    // fork can raise their compensated grips even without a static lift.
-    if c[9][3] != 0. || c[6][3] == 14. || c[6][3] == 18. {
+    let grip_axis = if [22., 26.].contains(&c[6][3]) { 2 } else { 1 };
+    bounds[0][grip_axis] += c[9][3].min(0.);
+    bounds[1][grip_axis] += c[9][3].max(0.);
+    // A compressed fork can raise the grips even without a static lift.
+    if c[9][3] != 0. || [14., 18., 22., 26.].contains(&c[6][3]) {
         bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
     }
     let mut inside = [false; 6];
@@ -356,6 +356,23 @@ fn volta_joint([lo, hi, top]: [f32; 3], rgba: [u8; 4]) -> f32 {
     0.
 }
 
+// Ember's pinion and arm have different centres. Only the spring, rod,
+// canister and three collars follow the lower mount on the moving arm.
+fn ember_joint([lo, hi, top]: [f32; 3], rgba: [u8; 4]) -> f32 {
+    if top > 0.815 { return 0.; }
+    if matches!(rgba, [206,147,81,_]) && hi - lo < 0.009 {
+        return ((0.5 * (lo + hi) + 0.114) / -0.628).clamp(0., 1.);
+    }
+    if lo < -0.60 && hi > -0.15 && top < 0.55 { return -2.; }
+    if hi < -0.55 { return 1.; }
+    if lo < -0.35 && top < 0.55 { return -1.; }
+    if (-0.32..-0.23).contains(&lo) && hi < -0.135 {
+        if top < 0.46 { return -1.; } // Lower clevis
+        if top > 0.49 { return -3.; }
+    }
+    0.
+}
+
 // A nonlinear bend inside the long, narrow swingarm faces can reverse
 // triangles. Classify whole connected components once instead, including
 // duplicates at hard normal seams. Only called after index validation.
@@ -392,9 +409,10 @@ fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) 
     let (drive, rear) = match bike {
         super::Bike::Light => (-0.122, -0.6275),
         super::Bike::Ultra => (-0.166, -0.690),
-        super::Bike::Volta => {
+        super::Bike::Volta | super::Bike::Ember => {
+            let joint = if bike == super::Bike::Ember { ember_joint } else { volta_joint };
             for (i, v) in vertices.iter_mut().enumerate() {
-                v.travel = volta_joint(bounds[root(&mut parent, i)], v.source.rgba);
+                v.travel = joint(bounds[root(&mut parent, i)], v.source.rgba);
             }
             return;
         }
@@ -544,7 +562,7 @@ fn constants(m: &[f32; 16], view: &View, size: [u32; 2], render: [u32; 2],
 // The two compact wheels have measured radii below the Bees' range.
 // Keep the same millimetre tolerance as the matched-rig gate.
 fn reviewed_radius(radius: f32) -> bool {
-    (0.30..=0.34).contains(&radius) || matches!((radius * 1000.).round() as i32, 291 | 297)
+    (0.30..=0.34).contains(&radius) || matches!((radius * 1000.).round() as i32, 291 | 297 | 347)
 }
 
 // The two Bees have a nominal 19-inch bead. Model-space radii are
@@ -562,6 +580,8 @@ fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
     // transition radii in sync with fitRim's plateaus in draw.hlsl.
     let size = f32::from(inches) / scale;
     let (delta, inner, outer, taper) = match (outer_radius * 1000.).round() as i32 {
+        347 => (0.0127 * (size - 21.), 0.248, 0.278, 0.320),
+        340 => (0.0127 * (size - 19.), 0.222, 0.253, 0.315),
         297 => (0.0127 * size - 0.22543, 0.212, 0.238, 0.280),
         291 => (0.0127 * (size - 16.), 0.190, 0.216, 0.265),
         _ => (0.0127 * (size - 19.), 0.222, 0.248, 0.285),
@@ -571,7 +591,8 @@ fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
     // sidewall to taper farther out, stopping short of the outermost tread.
     // Bound the slope of both ramps in draw.hlsl so radii never fold over.
     let end = (outer + delta / 0.8).clamp(taper, outer_radius - 0.0015);
-    [delta.clamp(-0.8 * (inner - 0.125), 0.8 * (end - outer)), end]
+    let rotor = if matches!((outer_radius * 1000.).round() as i32, 340 | 347) { 0.136 } else { 0.125 };
+    [delta.clamp(-0.8 * (inner - rotor), 0.8 * (end - outer)), end]
 }
 
 // The steering part has uniform rider scale on X/Z. Its Y column
@@ -601,6 +622,8 @@ fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
         // A rigid height about the seat-to-crown line raises the platforms
         // 14 cm at normal Sanchez sag. Cap over-correction at hard bottom-out.
         super::Bike::Volta => [(1.10 * ratio - 1.).clamp(-0.34, 0.12), -scale],
+        // Preserve the 378 mm seat while matching the same Manchez peg height.
+        super::Bike::Ember => [(1.047 * ratio - 1.).clamp(-0.30, 0.39), -scale],
     }
 }
 
@@ -612,12 +635,14 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         }
         return;
     };
-    // Session gates these choices on the two supported manual rigs. The
+    // Session gates these choices on matching manual rigs. The
     // four spare W lanes preserve the existing 40-word part constants.
     if frame.front_in != 0 && frame.rear_in != 0 {
         // Shading 1..8 is the two original packs, 9..12 is the FAN-E,
-        // and 13..20 is Volta. Each palette uses four consecutive parts.
-        let first = if bike == super::Bike::Volta {
+        // 13..20 Volta and 21..28 Ember. Four parts per palette.
+        let first = if bike == super::Bike::Ember {
+            if frame.style == 1 { 25. } else { 21. }
+        } else if bike == super::Bike::Volta {
             if frame.style == 1 { 17. } else { 13. }
         } else if frame.style == 1 { 1. } else { 5. };
         for (i, c) in parts.iter_mut().enumerate() {
@@ -631,10 +656,20 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         parts[1][5][3] = crown_ratio(&frame.transforms[1]);
         parts[1][9][3] = match bike {
             super::Bike::Light => -0.028,
+            // At full size the crown follows its authored height. Keep
+            // both controls on the former straight-ahead palm plane.
+            super::Bike::Ultra if frame.asset.ultra_1380 => super::fitting::ULTRA_GRIP_LIFT,
             // In the front and low side checks the open throttle hand sat
             // about 30 mm above the 45 mm lift at the 92% rider scale.
             super::Bike::Ultra => 0.078,
             super::Bike::Volta => 0.,
+            // Bring the Ember bars back over their compact contact plane.
+            // 481 mm between the grip centre (+285) and saddle (-196).
+            super::Bike::Ember => {
+                let m = &frame.transforms[1];
+                let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
+                0.481 * (axis(0) / axis(8) - 1.).clamp(-0.14, 0.)
+            }
         };
     }
     let rig = &frame.asset.rig.parts;
@@ -698,7 +733,9 @@ fn road(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16]) -> Option<Road
     };
     // The two measured manual rigs have different skid plate heights and
     // swingarm lengths. Stay inside the lower thirds of those assemblies.
-    let (case, arm) = if radii[0] > 0.316 {
+    let (case, arm) = if (radii[0] * 1000.).round() == 347. {
+        (project(0.339, 0.045), project(0.372, -0.53))
+    } else if radii[0] > 0.316 {
         (project(0.319, 0.045), project(0.350, -0.500))
     } else {
         (project(0.270, 0.060), project(0.335, -0.455))
@@ -1464,6 +1501,32 @@ mod tests {
     }
 
     #[test]
+    fn ember_preserves_the_rotors_knobbies_and_independent_rear_pivots() {
+        let m = [1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,1.,0., 0.,0.,0.,1.];
+        for (radius, stock, options, outer) in [
+            (0.347, 21_u8, &[19_u8, 21][..], 0.278),
+            (0.340, 19, &[16, 17, 19][..], 0.253),
+        ] {
+            assert!(reviewed_radius(radius));
+            for &size in options {
+                let [delta, end] = rim_profile(&m, size, radius);
+                assert!((delta - (f32::from(size) - f32::from(stock)) * 0.0127).abs() < 1e-6);
+                if size == stock { assert_eq!(end, 0.); }
+                else { assert!(end > outer && end < radius - 0.014); }
+            }
+        }
+        let steel = [147,150,152,255];
+        assert_eq!(ember_joint([-0.778,-0.161,0.491], steel), -1.); // Arm
+        assert_eq!(ember_joint([-0.770,-0.665,0.375], steel), 1.); // Axle
+        assert_eq!(ember_joint([-0.697,-0.095,0.54], steel), -2.); // Chain
+        assert_eq!(ember_joint([-0.302,-0.162,0.738], steel), -3.); // Coil
+        assert_eq!(ember_joint([-0.189,-0.124,0.367], steel), 0.); // Peg
+        assert_eq!(ember_joint([-0.861,-0.28,1.105], steel), 0.); // Tail
+        let link = ember_joint([-0.431,-0.425,0.40], [206,147,81,255]);
+        assert!((link - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
     fn volta_frame_keeps_the_platform_under_the_sole_through_observed_travel() {
         let steel = [115,125,130,255];
         assert_eq!(volta_joint([-0.139,-0.081,0.265], steel), 0.); // Platform
@@ -1539,7 +1602,7 @@ mod tests {
         c[1][1] = 1.;
         c[3] = [0., -1.22, 0.5, 1.];
         c[5][3] = 1.25;
-        for slot in [14., 18.] {
+        for slot in [14., 18., 22., 26.] {
             c[6][3] = slot;
             assert!(in_frustum(bounds, &c));
         }
@@ -1590,6 +1653,7 @@ mod tests {
         for (bike, reference, hub, peg, min_travel, profile) in [
             (Bike::Light, 1.075_f32, -0.4638449, -0.467, -0.28, -1.),
             (Bike::Ultra, 0.980, -0.5443214, -0.482, -0.20, -2.),
+            (Bike::Ember, 1.047, -0.6377952, -0.621, -0.20, -1.),
         ] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for i in 0..=100 {

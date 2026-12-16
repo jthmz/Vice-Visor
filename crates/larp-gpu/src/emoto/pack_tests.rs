@@ -28,6 +28,7 @@ fn binary(bike: Bike, mode: Mode) -> Vec<u8> {
         Bike::Light => (1, 0x10D3_23D5_55AC_74DB),
         Bike::Ultra => (2, 0x5021_84DC_CEAD_EC47),
         Bike::Volta => (3, 0x10D3_23D5_55AC_74DB),
+        Bike::Ember => (4, 0x5021_84DC_CEAD_EC47),
     };
     let mut data = vec![0; BODY];
     data[..8].copy_from_slice(b"VVBK0001");
@@ -87,8 +88,11 @@ pub(in crate::emoto) fn fixture(bike: Bike, mode: Mode) -> Asset {
 }
 
 #[test]
-fn same_donor_cannot_swap_light_and_volta_packs() {
-    for (bike, other) in [(Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light)] {
+fn same_donor_cannot_swap_model_packs() {
+    for (bike, other) in [
+        (Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light),
+        (Bike::Ultra, Bike::Ember), (Bike::Ember, Bike::Ultra),
+    ] {
         assert_eq!(bike.model(), other.model());
         assert!(parse(&binary(bike, Mode::Manual), other).is_none());
     }
@@ -96,7 +100,7 @@ fn same_donor_cannot_swap_light_and_volta_packs() {
 
 #[test]
 fn all_bikes_decode_with_odd_triangle_offsets_and_local_indices() {
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
         for mode in [Mode::Parked, Mode::Manual, Mode::Aligned] {
             let asset = fixture(bike, mode);
             assert_eq!(asset.mode, mode);

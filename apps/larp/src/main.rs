@@ -191,6 +191,12 @@ pub unsafe extern "C" fn ViceVisorBikeV5(
     data: *const larp_gpu::emoto::SampleV5, bytes: u32,
 ) -> u32 {
     use larp_gpu::emoto::{self, Bike, SampleV5};
+    // V5 control 6 is a read-only fit query. An older runner returns 0.
+    if command == 6 {
+        let Some(bike) = Bike::from_id(id) else { return 0 };
+        if !emoto::enabled() || generation == 0 || !data.is_null() || bytes != 0 { return 0; }
+        return emoto::axle_offsets(bike, generation);
+    }
     if !matches!(command, 2 | 3) {
         if !data.is_null() || bytes != 0 { return 0; }
         // SAFETY: no payload on the shared control path.

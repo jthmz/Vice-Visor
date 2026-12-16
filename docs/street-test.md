@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Nova Cruz started with $450, earned $800 and bought a $1,200 address. We did it all on one fresh Vice Life profile, then walked back in for a free meal.</p>
     </div>
-    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Electric rides</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Electric rides</a> <a href="#ember">New bike photos</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <section id="nova" class="spread" aria-labelledby="nova-title">
     <div>
@@ -192,6 +192,23 @@ street_test: true
     </figure>
     <p>The new F9 timer logged <strong>0–60 mph in 2.02 seconds</strong> on that last Ultra Bee start with Sport 2× and Extended CVT. It measures elapsed PC time and interpolates between speed samples. The two rolling records below came from other rides.</p>
     <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Ride settings and records</a></p>
+  </section>
+  <section id="ember" aria-labelledby="ember-title">
+    <p class="label">VODKA 0.7.6 &nbsp; / &nbsp; Windows ride test</p>
+    <h2 id="ember-title">Two electric bikes at Xero</h2>
+    <p>We rode both models in an offline test copy. Open either frame to inspect the rider, forks and tire contact at full resolution.</p>
+    <div class="spread">
+      <figure>
+        <a href="{{ '/art/ember-mx-076.jpg' | relative_url }}"><img class="plot" loading="lazy" src="{{ '/art/ember-mx-076.jpg' | relative_url }}" alt="Red number 11 Ember MX with Jason seated on the forecourt" width="1920" height="1080"></a>
+        <figcaption><strong>Ember MX · 21 / 19 in.</strong> The red number 11 uses a 1,487 mm wheelbase in the source model. We confirmed the 100% length setting in motion.</figcaption>
+      </figure>
+      <figure>
+        <a href="{{ '/art/ultra-fit-076.jpg' | relative_url }}"><img class="plot" loading="lazy" src="{{ '/art/ultra-fit-076.jpg' | relative_url }}" alt="Side view of the full-length Ultra Bee outside the convenience store" width="1920" height="1080"></a>
+        <figcaption><strong>Ultra Bee · 19 / 17 in.</strong> The 1,380 mm model ran at 100% length, up from 92%. Both wheels had a valid road reading in 25 of 27 settled samples.</figcaption>
+      </figure>
+    </div>
+    <p class="data">Captured on <a href="https://github.com/jthmz/Vice-Visor/commit/e4e00e5763ce861c61741747fab807c037d8ed9d">e4e00e5</a> with scripted controller input. The parked bike flickered and one curb placement floated. The original bike still supplies the physics. These models require a separate setup.</p>
+    <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember">Ember files and credits</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Fitting guide</a></p>
   </section>
   <section id="street-sound" aria-labelledby="street-sound-title">
     <p class="label">Private bike lab &nbsp; / &nbsp; Sound check</p>

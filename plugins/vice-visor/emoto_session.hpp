@@ -22,11 +22,14 @@ struct Session {
 
     // The short chassis-only fade while changing seats is visual. Controls
     // checks the exact handle, seat and donor again before either curve.
-    // Volta 72 shares the Light assistance curve, never its binding.
+    // Assistance follows the donor. Volta 72 and Ember MX each
+    // keep a separate asset ID, spawn generation and seat approval.
     Vehicle light_trial(Ped player) const {
         return sanchez_slot(bike_) ? mounted_trial(player, bike_) : Vehicle{};
     }
-    Vehicle ultra_trial(Ped player) const { return mounted_trial(player, 2); }
+    Vehicle ultra_trial(Ped player) const {
+        return manchez_slot(bike_) ? mounted_trial(player, bike_) : Vehicle{};
+    }
 
     int apply(const Request& r, Ped p) {
         if (!r.id || r.reserved) return 5;
@@ -37,16 +40,19 @@ struct Session {
             if (restore_attempts_ == max_restore_attempts) restore_attempts_ = 0;
             return stop() ? 1 : 39;
         }
-        if (r.op != 53 || (!sanchez_slot(r.flags) && r.flags != 2) ||
-            r.value != (r.flags == 2 ? visor::StreetTires::manchez : visor::StreetTires::sanchez))
+        if (r.op != 53 || (!sanchez_slot(r.flags) && !manchez_slot(r.flags)) ||
+            r.value != (manchez_slot(r.flags) ? visor::StreetTires::manchez : visor::StreetTires::sanchez))
             return 5;
         if (active()) return 40;
         if (!publish || !available()) return 38;
         if (!p.valid() || ::local_player() != p || !focused()) return 7;
+        // Request the exact external pack before creating anything. A
+        // missing slot 4 must never fall back to slot 2 or a stock spawn.
         if (publish(0, r.flags, r.id, nullptr, 0) != 1) return 38;
 
         Vehicle created{};
-        const int result = ::create(Request{r.id, 1, r.value, 0, 0}, p, &created);
+        const int result = ::create_checked(Request{r.id, 1, r.value, 0, 0}, p, &created, nullptr,
+            [&](Vector3 at) { return !lighting_ || preview_ground(p, at, r.flags); });
         if (result != 1) return result;
         // Creation can stream for several frames. Leave the donor exactly
         // as created on every failure, including a new driver or lost focus.
@@ -294,6 +300,7 @@ private:
     // The slot travels unchanged through package preflight, binding, exact
     // mount, poses and release. Only the in-game chassis and tune are shared.
     static bool sanchez_slot(uint32_t id) { return id == 1 || id == 3; }
+    static bool manchez_slot(uint32_t id) { return id == 2 || id == 4; }
     Vehicle mounted_trial(Ped player, uint32_t id) const {
         if (!active() || bike_ != id || player != owner_ || !faded_ ||
             ending_ || suspended_ || seat_.active || restore_attempts_ || !focused()) return {};
@@ -323,9 +330,10 @@ private:
             const auto b = ENTITY::GET_ENTITY_COORDS(car_, FALSE);
             const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
             const float speed = ENTITY::GET_ENTITY_SPEED(car_);
-            if (!(x*x + y*y + z*z <= 36.f && std::abs(z) <= 2.f &&
-                  speed >= 0.f && speed < .3f) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
+            if (!detail::world_point(a) || !detail::world_point(b) || std::abs(z) > 2.f ||
+                !(speed >= 0.f && speed < .3f) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
                 (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff)) return 66;
+            if (x*x + y*y + z*z > 36.f) return 67;
             return 1;
         };
         if (const int check = ready(); check != 1) return check;
@@ -380,6 +388,7 @@ private:
         unsigned matches = 0;
         bool airborne = false, street = false;
         int overlap = 0; // Loaded exterior in a building's coordinate bounds.
+        uint32_t axles = 0;
     } support_{};
     uint64_t next_support_ms_ = 0;
     bool ridden_ = false;
@@ -440,14 +449,52 @@ private:
         return nullptr;
     }
 
+    // The spawner can hold a new donor at player elevation. Check the
+    // actual empty space BEFORE creating it, with the same parked surface,
+    // curb and water requirements. Never move, hide or delete a rejected bike.
+    bool preview_ground(Ped player, Vector3 at, uint32_t slot) const {
+        if (!nativeExists(0x9CE61954D5D63565ull) || !nativeExists(0xEC63BA54940423B9ull) ||
+            !nativeExists(0xA3B96F8F322C9361ull) || !nativeExists(0xDE705969AFAB2E5Aull) ||
+            !nativeExists(0x5D9D3FC0230C96F5ull) || !detail::world_point(at)) return false;
+        const auto origin = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(player, {});
+        const auto ahead = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(player, {0.f, 4.f, 0.f});
+        auto f = detail::scale(detail::sub(ahead, origin), .25f);
+        if (!detail::finite(f) || std::abs(f.z) > .10f ||
+            std::abs(detail::dot(f, f) - 1.f) > .03f) return false;
+        f.z = 0.f;
+        Sample probe{};
+        detail::store(probe.forward, detail::unit(f));
+        detail::store(probe.bike, at);
+        probe.up[2] = 1.f;
+        // No renderer binding exists yet. Check both supported Ultra
+        // footprints. After creation only the live fit supplies offsets.
+        auto clear = [&](uint32_t front, uint32_t rear) {
+            float height{}, slope{};
+            return axle_plane(probe, height, slope, true, false, nullptr, nullptr, nullptr,
+                              front | (rear << 16));
+        };
+        if (slot == 4) return clear(772, 715);
+        return clear(630, 630) && (slot != 2 || clear(700, 680));
+    }
+
     // V4 uses the same packet as V3. Measure near each axle in this
     // chassis pose. Compression at the back and extension at the front
     // can move in opposite directions when the throttle opens.
-    static bool axle_plane(const Sample& s, float& height_out, float& slope_out,
-                           bool parked_probe = false, bool trace = false, bool* street = nullptr,
-                           int* verified_room = nullptr) {
+    bool axle_plane(const Sample& s, float& height_out, float& slope_out,
+                    bool parked_probe = false, bool trace = false, bool* street = nullptr,
+                    int* verified_room = nullptr, uint32_t* footprint = nullptr,
+                    uint32_t preview_pair = 0) const {
         int overlap = 0;
-        constexpr float span = .63f; // half the measured 1255 / 1270 mm wheelbases
+        // Query only on an existing probe tick. V5 returns the straight-ahead
+        // graphics fit, never a change to game entities or handling.
+        const uint32_t pair = preview_pair ? preview_pair :
+            (lighting_ && manchez_slot(bike_) ? publish(6, bike_, generation_, nullptr, 0) : 0);
+        const uint32_t front_mm = pair ? (pair & 0xffffu) : 630;
+        const uint32_t rear_mm = pair ? (pair >> 16) : 630;
+        if (front_mm < 200 || front_mm > 1100 || rear_mm < 200 || rear_mm > 1100 ||
+            front_mm + rear_mm < 1050 || front_mm + rear_mm > 1800) return false;
+        if (footprint) *footprint = pair;
+        const float ahead = front_mm * .001f, behind = rear_mm * .001f;
         const Vector3 up{s.up[0], s.up[1], s.up[2]};
         auto query = [&](float offset, float& local, Vector3& n) {
             const Vector3 at{s.bike[0] + offset * s.forward[0],
@@ -489,11 +536,12 @@ private:
         };
         float front = 0, rear = 0;
         Vector3 nf{}, nr{};
-        const bool have_front = query(span, front, nf);
-        if ((!have_front && !trace) || !query(-span, rear, nr) || !have_front ||
+        const bool have_front = query(ahead, front, nf);
+        if ((!have_front && !trace) || !query(-behind, rear, nr) || !have_front ||
             detail::dot(nf,nr) < .97f) return false;
-        const float slope = (front - rear) / (2.f * span);
-        const float center = .5f * (front + rear);
+        const float slope = (front - rear) / (ahead + behind);
+        // The origin need not be halfway between the two fitted hubs.
+        const float center = pair ? front - slope * ahead : .5f * (front + rear);
         if (std::abs(slope) > .12f || center > -.28f) return false;
         if (parked_probe) {
             float mid{};
@@ -543,19 +591,20 @@ private:
             float height{}, slope{};
             bool street = false;
             int overlap = 0;
+            uint32_t axles = 0;
             if (!nativeExists(0xEC63BA54940423B9ull) || !nativeExists(0xA3B96F8F322C9361ull) ||
                 !nativeExists(0xDE705969AFAB2E5Aull) || !nativeExists(0x5D9D3FC0230C96F5ull) ||
                 !axle_plane(s, height, slope, true,
-                            !(parked_reports_ & (16u | 32u)) && !support_.matches, &street, &overlap)) {
+                            !(parked_reports_ & (16u | 32u)) && !support_.matches, &street, &overlap, &axles)) {
                 support_ = {};
                 parked_report(16, "support rejected", s, road);
                 return;
             }
-            if (street != support_.street || overlap != support_.overlap ||
+            if (axles != support_.axles || street != support_.street || overlap != support_.overlap ||
                 std::abs(height - support_.height) > .015f ||
                 std::abs(slope - support_.slope) > .015f)
                 support_ = {};
-            if (!support_.matches) support_ = {pos, f, up, height, slope, now, 1, air, street, overlap};
+            if (!support_.matches) support_ = {pos, f, up, height, slope, now, 1, air, street, overlap, axles};
             else {
                 support_.measured = now;
                 if (support_.matches < 3) ++support_.matches;
@@ -570,7 +619,7 @@ private:
         // Volta settled at 48 to 49 cm above the road in mounted samples.
         // Keep its frozen preview in the same reference frame so mounting
         // doesn't lift the seat by 12.5 cm before the suspension settles.
-        const float datum = bike_ == 3 ? -.485f : bike_ == 2 ? -.44f : -.36f;
+        const float datum = bike_ == 3 ? -.485f : manchez_slot(bike_) ? -.44f : -.36f;
         const float excess = support_.height - datum;
         const float limit = support_.height < -1.05f ? -1.f : -.55f;
         const float shift = excess < limit ? limit : excess < 0.f ? excess : 0.f;

@@ -251,7 +251,8 @@ inline void prepare_new_vehicle(Ped player, Vehicle car, uint64_t expected) {
         logLine("Vice Visor / new vehicle / alarm still active");
 }
 
-int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* visibility = nullptr) {
+template<class CheckVehicle>
+int create_checked(const Request& r, Ped p, Entity* spawned, PedVisibility* visibility, CheckVehicle check) {
     // Low bits choose forward / left / right. Bits 2-3 select spacing.
     const unsigned side = r.flags & 3;
     const unsigned space = (r.flags >> 2) & 3;
@@ -276,6 +277,7 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
         case 1: {
             const int space_result = vehicle_spots.choose(p, offset, side != 0, at);
             if (space_result != 1) return space_result;
+            if (!check(at)) return 68;
             accepted = spawnVehicle(r.value, at, heading, &out);
             break;
         }
@@ -305,4 +307,8 @@ int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* vi
         if (local_player() != p || PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != out) return 8;
     }
     return 1;
+}
+
+int create(const Request& r, Ped p, Entity* spawned = nullptr, PedVisibility* visibility = nullptr) {
+    return create_checked(r, p, spawned, visibility, [](Vector3) { return true; });
 }

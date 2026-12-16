@@ -18,7 +18,7 @@ fn tuck(bike: Bike, y: f32) -> (f32, f32) {
     let (root, rate, limit) = match bike {
         Bike::Light => (0.492, 0.021, 0.008),
         Bike::Ultra => (0.546, 0.036, 0.015),
-        Bike::Volta => return (0., 0.),
+        Bike::Volta | Bike::Ember => return (0., 0.),
     };
     let inset = (y - root) * rate;
     (inset.clamp(0., limit), if inset > 0. && inset < limit { rate } else { 0. })
@@ -79,7 +79,7 @@ fn pair(bike: Bike) -> Part {
     let (rear, base, width, rise, rake, [pull, lift, inset]) = match bike {
         Bike::Light => (40., 526., 86., 1.10, 0.094, [8., -6., 38.]),
         Bike::Ultra => (72., 579., 110., 1., 0.119, [18., 6., 52.]),
-        Bike::Volta => return p, // The numbered panels are integral to this model.
+        Bike::Volta | Bike::Ember => return p, // The numbered panels are integral to this model.
     };
     let shell = [[0., 25.], [58., 0.], [140., 22.], [203., 229.], [12., 174.]];
     for side in [-1., 1.] {
@@ -129,7 +129,7 @@ fn pair(bike: Bike) -> Part {
                     PEARL,
                 );
             }
-            Bike::Volta => return p,
+            Bike::Volta | Bike::Ember => return p,
             Bike::Ultra => {
                 trim(
                     [[57., 37.], [92., 45.], [139., 157.], [94., 144.]],
@@ -169,7 +169,7 @@ pub(super) fn fit(asset: &mut Asset, bike: Bike) {
     let stock = match bike {
         Bike::Light => 71190,
         Bike::Ultra => 70512,
-        Bike::Volta => return,
+        Bike::Volta | Bike::Ember => return,
     };
     let n = asset.parts[0].indices.len();
     if n != stock && n != stock + 4 * 84 {
