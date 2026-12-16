@@ -2,6 +2,8 @@
 
 **Experimental Windows bike lab.** This is a private, offline fitting tool for a matching Vice Visor runner and plugin. The public [E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) still work with the regular Garage. Those presets contain no Surron meshes.
 
+[Watch Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees). We recorded separate rides with private adaptations of the [MAXAPACITY Sur-Ron 3D Model Pack](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab). For real-world riding, visit [MAXAPACITY on YouTube](https://www.youtube.com/@MAXAPACITY).
+
 We verified Lucia riding both bikes solo after changing clothes. The first Light Bee X test exposed a problem. Hiding the original bike also hid the rider. The current plugin keeps the vehicle visible to the game and fades its body while ridden. **Restore original** returns the bike to its stock appearance.
 
 **Fit is experimental.** Start with these settings on the two measured manual rigs. Both start at **Forward 0 cm** and **Ground 0 cm**. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
@@ -50,7 +52,9 @@ Use a separate test installation with the matching [0.4.3 runner and story plugi
 
 In **F10 → Garage → Movie bikes → Ember MX**, check the side view on level ground. **Length** at 100% puts the axles 1,487 mm apart. At 86% the distance is about 1,279 mm. This range leaves rim size and the rider contact points independent of length. Check the saddle, grips and footrests, both steering stops and both tires on the ground. The front and rear terrain checks follow the fitted axle spacing. The original game collision stays the same.
 
-[Compare the two bikes on the forecourt](https://jthmz.github.io/Vice-Visor/street-test/#ember). If the selected spot crosses a curb, face a clear patch of pavement and try again. Stand within 6 m of a stopped bike before choosing **Ride this bike**.
+[Watch the electric lineup · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember). Both Bees, Volta 72 and Ember MX appear in game. At 0:18 the film switches to a Blender preview of the Solstice rally body. The soundtrack uses original synth music and effects. [Compare Ember and the Ultra Bee on the forecourt](https://jthmz.github.io/Vice-Visor/street-test/#xero).
+
+If the selected spot crosses a curb, face a clear patch of pavement and try again. Stand within 6 m of a stopped bike before choosing **Ride this bike**.
 
 The fitted **Ember MX** starts on **Strong**. Its electric winding plays over the stock engine and street sounds while rolling or spinning the rear wheel. On **Motor sound**, press Left once for **Soft** or twice for **Off**. The Bee street filter is unavailable on Ember.
 

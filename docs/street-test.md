@@ -2,7 +2,7 @@
 title: Vice Visor PC street test · Vice Life, RTX 4090 and electric bikes
 description: >-
   Watch a street-to-lobby walk and follow two jobs to a saved $1,200 Vice Life home.
-  Ride along at 67.4 mph on the FAN-E, explore RTX 4090 frame times and compare two electric bikes.
+  Ride along on the FAN-E, explore RTX 4090 frame times and compare four electric motorcycles.
 permalink: /street-test/
 image: /art/street-test.jpg
 landing: true
@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Nova Cruz started with $450, earned $800 and bought a $1,200 address. We did it all on one fresh Vice Life profile, then walked back in for a free meal.</p>
     </div>
-    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Electric rides</a> <a href="#ember">New bike photos</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Light Bee X vs Ultra Bee</a> <a href="#ember">Electric lineup</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <section id="nova" class="spread" aria-labelledby="nova-title">
     <div>
@@ -179,36 +179,68 @@ street_test: true
   </section>
 
   <section id="bees" aria-labelledby="bee-film">
-    <p class="label">Electric Division &nbsp; / &nbsp; Street footage</p>
-    <h2 id="bee-film">From the intersection to the overpass</h2>
-    <figure>
-      <div class="footage">
-        <video controls playsinline preload="none" width="1280" height="720" aria-label="Light Bee X and Ultra Bee street rides, silent" aria-describedby="bee-caption" poster="{{ '/art/bee-rides.jpg' | relative_url }}">
-          <source src="{{ '/art/bee-rides.mp4' | relative_url }}" type="video/mp4">
-          <a href="{{ '/art/bee-rides.mp4' | relative_url }}">Watch the two bikes</a>
-        </video>
+    <p class="label">Electric Division &nbsp; / &nbsp; 20 seconds</p>
+    <h2 id="bee-film">Light Bee X vs Ultra Bee</h2>
+    <div class="reel-pair">
+      <figure class="reel">
+        <div class="footage">
+          <video controls playsinline preload="none" width="720" height="1280" aria-label="Light Bee X vs Ultra Bee in the Windows bike lab" aria-describedby="duel-caption" poster="{{ '/art/bee-duel.jpg' | relative_url }}">
+            <source src="{{ '/art/bee-duel.mp4' | relative_url }}" type="video/mp4">
+            <a href="{{ '/art/bee-duel.mp4' | relative_url }}">Watch Light Bee X vs Ultra Bee</a>
+          </video>
+        </div>
+        <figcaption id="duel-caption"><a href="{{ '/art/bee-duel.mp4' | relative_url }}">Open MP4 · 20 s</a> · Original synth music and effects. No dialogue.</figcaption>
+      </figure>
+      <div>
+        <p class="cue"><span><b>0:02</b> Light Bee X</span> <span><b>0:08</b> Ultra Bee</span></p>
+        <p>Which would you ride? Watch the rider’s stance as the film switches from the short Light Bee X to the longer Ultra Bee. We filmed separate runs using private adaptations of the <a href="https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab">MAXAPACITY models</a>. See <a href="https://www.youtube.com/@MAXAPACITY">MAXAPACITY on YouTube</a> for real-world riding.</p>
+        <h3 id="bee-rides">From the intersection to the overpass</h3>
+        <figure>
+          <div class="footage">
+            <video controls playsinline preload="none" width="1280" height="720" aria-label="Light Bee X and Ultra Bee street rides, silent" aria-describedby="bee-caption" poster="{{ '/art/bee-rides.jpg' | relative_url }}">
+              <source src="{{ '/art/bee-rides.mp4' | relative_url }}" type="video/mp4">
+              <a href="{{ '/art/bee-rides.mp4' | relative_url }}">Watch the two bikes</a>
+            </video>
+          </div>
+          <figcaption id="bee-caption"><strong>10.9 seconds · 30 fps · silent.</strong> The Light Bee X pulls into the intersection. The Ultra Bee takes over at 5.3 seconds.</figcaption>
+        </figure>
+        <p>On the final start in this wide shot, F9 timed the Ultra Bee at <strong>0–60 mph in 2.02 seconds</strong> with Sport 2× and Extended CVT. The timer uses elapsed PC time and interpolates between speed samples.</p>
+        <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Separate rolling runs</a></p>
       </div>
-      <figcaption id="bee-caption"><strong>10.9 seconds · 30 fps · silent.</strong> Four cuts from the Windows development build. The camera circles the Light Bee X and follows it into the intersection. At 5.3 seconds the Ultra Bee takes over. The final chase shot includes the Ultra’s timed start.</figcaption>
-    </figure>
-    <p>The new F9 timer logged <strong>0–60 mph in 2.02 seconds</strong> on that last Ultra Bee start with Sport 2× and Extended CVT. It measures elapsed PC time and interpolates between speed samples. The two rolling records below came from other rides.</p>
-    <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Ride settings and records</a></p>
+    </div>
   </section>
   <section id="ember" aria-labelledby="ember-title">
-    <p class="label">VODKA 0.7.6 &nbsp; / &nbsp; Windows ride test</p>
-    <h2 id="ember-title">Two electric bikes at Xero</h2>
-    <p>We rode both models in an offline test copy. Open either frame to inspect the rider, forks and tire contact at full resolution.</p>
-    <div class="spread">
-      <figure>
-        <a href="{{ '/art/ember-mx-076.jpg' | relative_url }}"><img class="plot" loading="lazy" src="{{ '/art/ember-mx-076.jpg' | relative_url }}" alt="Red number 11 Ember MX with Jason seated on the forecourt" width="1920" height="1080"></a>
-        <figcaption><strong>Ember MX · 21 / 19 in.</strong> The red number 11 uses a 1,487 mm wheelbase in the source model. We confirmed the 100% length setting in motion.</figcaption>
+    <p class="label">Electric Division &nbsp; / &nbsp; 24 seconds</p>
+    <h2 id="ember-title">Four rides and a studio preview</h2>
+    <div class="reel-pair">
+      <figure class="reel">
+        <div class="footage">
+          <video controls playsinline preload="none" width="720" height="1280" aria-label="Electric lineup with four in-game rides and a Solstice studio preview" aria-describedby="lineup-caption" poster="{{ '/art/emoto-lineup.jpg' | relative_url }}">
+            <source src="{{ '/art/emoto-lineup.mp4' | relative_url }}" type="video/mp4">
+            <a href="{{ '/art/emoto-lineup.mp4' | relative_url }}">Watch the electric lineup</a>
+          </video>
+        </div>
+        <figcaption id="lineup-caption"><a href="{{ '/art/emoto-lineup.mp4' | relative_url }}">Open MP4 · 24 s</a> · Original synth music and effects. No dialogue.</figcaption>
       </figure>
-      <figure>
-        <a href="{{ '/art/ultra-fit-076.jpg' | relative_url }}"><img class="plot" loading="lazy" src="{{ '/art/ultra-fit-076.jpg' | relative_url }}" alt="Side view of the full-length Ultra Bee outside the convenience store" width="1920" height="1080"></a>
-        <figcaption><strong>Ultra Bee · 19 / 17 in.</strong> The 1,380 mm model ran at 100% length, up from 92%. Both wheels had a valid road reading in 25 of 27 settled samples.</figcaption>
-      </figure>
+      <div>
+        <p class="cue"><span><b>0:02</b> Light Bee X</span> <span><b>0:06</b> Ultra Bee</span> <span><b>0:10</b> Volta 72</span> <span><b>0:14</b> Ember MX</span></p>
+        <p>All four rides took place in the Windows lab. <strong>At 0:18</strong> the film cuts to a Blender preview of <a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice">Solstice</a>, the rally body for Volta 72.</p>
+        <p>Joe Martin and contributors built Volta 72 and Ember MX with fork and wheel assemblies from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. Ember is an original motocross concept inspired by Stark VARG MX proportions. The Manchez handles the ride.</p>
+        <h3 id="xero">Two electric bikes at Xero · VODKA 0.7.6</h3>
+        <div class="spread">
+          <figure>
+            <a href="{{ '/art/ember-mx-076.jpg' | relative_url }}"><img class="plot" loading="lazy" src="{{ '/art/ember-mx-076.jpg' | relative_url }}" alt="Red number 11 Ember MX with Jason seated on the forecourt" width="1920" height="1080"></a>
+            <figcaption><strong>Ember MX · 21 / 19 in.</strong> The red number 11 ran at 100% length with a 1,487 mm wheelbase.</figcaption>
+          </figure>
+          <figure>
+            <a href="{{ '/art/ultra-fit-076.jpg' | relative_url }}"><img class="plot" loading="lazy" src="{{ '/art/ultra-fit-076.jpg' | relative_url }}" alt="Side view of the full-length Ultra Bee outside the convenience store" width="1920" height="1080"></a>
+            <figcaption><strong>Ultra Bee · 19 / 17 in.</strong> At 100% length (1,380 mm), both wheels had a valid road reading in 25 of 27 settled samples.</figcaption>
+          </figure>
+        </div>
+        <p class="data">Open either photo for full resolution. We used scripted controller input on <a href="https://github.com/jthmz/Vice-Visor/commit/e4e00e5763ce861c61741747fab807c037d8ed9d">e4e00e5</a>. The parked bike flickered and one curb placement floated. These models require separate setup.</p>
+        <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember">Ember files and credits</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Fitting guide</a></p>
+      </div>
     </div>
-    <p class="data">Captured on <a href="https://github.com/jthmz/Vice-Visor/commit/e4e00e5763ce861c61741747fab807c037d8ed9d">e4e00e5</a> with scripted controller input. The parked bike flickered and one curb placement floated. The original bike still supplies the physics. These models require a separate setup.</p>
-    <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember">Ember files and credits</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Fitting guide</a></p>
   </section>
   <section id="street-sound" aria-labelledby="street-sound-title">
     <p class="label">Private bike lab &nbsp; / &nbsp; Sound check</p>

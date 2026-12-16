@@ -38,17 +38,20 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
 
 ### Electric Division
 
-[![Light Bee X at a city intersection. Play the two-bike street film.](docs/art/bee-rides.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#bees)
+<p align="center">
+  <a href="https://jthmz.github.io/Vice-Visor/street-test/#ember"><img width="38%" src="docs/art/emoto-lineup.jpg" alt="Watch the electric lineup · 24 seconds"></a>
+  <a href="https://jthmz.github.io/Vice-Visor/street-test/#bees"><img width="38%" src="docs/art/bee-duel.jpg" alt="Watch Light Bee X vs Ultra Bee · 20 seconds"></a>
+</p>
 
-**[Watch both bikes · 10.9 seconds at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [MP4](https://jthmz.github.io/Vice-Visor/art/bee-rides.mp4) · [Ultra Bee burnout · 6 seconds](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Development board](docs/roadmap.md)
+**[Electric lineup · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember)** · Ride along with both Bees, Volta 72 and our Ember MX concept in the Windows lab. Solstice appears as a Blender preview at 0:18.
 
-[Compare the fit of all three electric bikes](https://jthmz.github.io/Vice-Visor/street-test/#fit) · [Explore the two S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html) · [View the GIF](docs/art/electric-trio.gif)
+**[Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [Ultra Bee burnout · 6 s](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Compare three fits](https://jthmz.github.io/Vice-Visor/street-test/#fit) ([GIF](docs/art/electric-trio.gif)) · [Two S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html)
 
-The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the film. In separate rolling runs the Ultra Bee recorded **101.5 mph** on Sport 2× with Extended CVT and the Light Bee X recorded **88.0 mph** with 10× and CVT off. Different builds, different tunes. [See the test conditions](https://jthmz.github.io/Vice-Visor/street-test/#bikes) and [57 in-game readings](docs/art/bee-rolling-runs.csv). The Surron meshes stay private.
+The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [original 10.9-second film](https://jthmz.github.io/Vice-Visor/street-test/#bee-rides). In separate rolling runs the Ultra Bee recorded **101.5 mph** on Sport 2× with Extended CVT and the Light Bee X recorded **88.0 mph** with 10× and CVT off. Different builds, different tunes. [See the test conditions](https://jthmz.github.io/Vice-Visor/street-test/#bikes) and [57 in-game readings](docs/art/bee-rolling-runs.csv). The Surron meshes stay private.
 
 **[Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric)** · Our original electric conversion has its own public 3D model and Blender tools. The experimental fitting bay uses a separate personal pack. Since 0.4.2 the parked bike can sit up to 62 mm higher than it does under the rider. [See the suspension chart](docs/e-moto.md#rider-weight-on-the-volta). [Regular E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) work with the game's own motorcycles.
 
-**[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md)
+**[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md) · [Development board](docs/roadmap.md)
 
 **After dark in Grayson** · A missing-pet poster starts a six-clue trail. Open **F10 → World → [Night cases](docs/night-cases.md)** in 0.4.1 or later. Pick your own hour or try the fog at 10 PM. Read all six clues and mark one observation to file your own theory. Across four cases, there are twelve ways to close the notebook.
 
