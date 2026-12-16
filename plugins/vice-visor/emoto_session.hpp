@@ -296,6 +296,7 @@ private:
         uint64_t measured = 0;
         unsigned matches = 0;
         bool airborne = false, street = false;
+        int overlap = 0; // Loaded exterior in a building's coordinate bounds.
     } support_{};
     uint64_t next_support_ms_ = 0;
     bool ridden_ = false;
@@ -316,22 +317,35 @@ private:
     // unlike those bounds, has to be exterior. Only resolve an ambiguous
     // near-floor streaming flag at the column we just hit, never by looking
     // up a nearby lane (which could be on the other side of a wall).
-    static const char* parked_surface(Vector3 at, float z, bool& street) {
+    static const char* parked_surface(Vector3 at, float z, bool& street, int& overlap) {
         const Vector3 floor{at.x, at.y, z + .1f};
         if (INTERIOR::GET_INTERIOR_FROM_COLLISION(floor) != 0) return "floor interior";
         const int room = INTERIOR::GET_INTERIOR_AT_COORDS(floor);
         if (room < 0) return "unknown room";
         const bool loaded = (ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(floor) & 0xff) != 0;
         if (!loaded || room) {
-            if (!nativeExists(0x03AC94F6EDA40B54ull) || // IS_POINT_ON_ROAD
-                !(PATHFIND::IS_POINT_ON_ROAD(floor, {}) & 0xff))
-                return loaded ? "bounds off street" : "unloaded off street";
-            if (!loaded && !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(at) & 0xff))
+            if (!nativeExists(0x03AC94F6EDA40B54ull)) return "road check unavailable";
+            const bool lane = (PATHFIND::IS_POINT_ON_ROAD(floor, {}) & 0xff) != 0;
+            if (!loaded && !lane) return "unloaded off street";
+            if ((!loaded || !lane) && !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(at) & 0xff))
                 return "column unloaded";
             if (!nativeExists(0xAE81DA4D0D6EC694ull) || // IS_COLLISION_MARKED_OUTSIDE
                 (INTERIOR::IS_COLLISION_MARKED_OUTSIDE(floor) & 0xff) != 1)
                 return "outside unconfirmed";
-            street = true;
+            if (lane) street = true;
+            else {
+                // Like life::site, allow a loaded exterior apron inside a
+                // ready building's bounds. No lane is needed on a sidewalk.
+                // Reject any actual interior hit, including up at the donor.
+                if (room <= 0 || !nativeExists(0xA6086093FE83E4CEull) ||
+                    !nativeExists(0x2BA240376BEA9F2Dull) ||
+                    (INTERIOR::IS_VALID_INTERIOR(room) & 0xff) != 1 ||
+                    (INTERIOR::IS_INTERIOR_READY(room) & 0xff) != 1)
+                    return "bounds not ready";
+                if (INTERIOR::GET_INTERIOR_FROM_COLLISION(at) != 0) return "column interior";
+                if (overlap && overlap != room) return "different bounds";
+                overlap = room;
+            }
         }
         alignas(16) float water[4]{5000.f};
         if ((WATER::GET_WATER_HEIGHT_NO_WAVES(at, reinterpret_cast<Any>(water)) & 0xff) &&
@@ -343,7 +357,9 @@ private:
     // chassis pose. Compression at the back and extension at the front
     // can move in opposite directions when the throttle opens.
     static bool axle_plane(const Sample& s, float& height_out, float& slope_out,
-                           bool parked_probe = false, bool trace = false, bool* street = nullptr) {
+                           bool parked_probe = false, bool trace = false, bool* street = nullptr,
+                           int* verified_room = nullptr) {
+        int overlap = 0;
         constexpr float span = .63f; // half the measured 1255 / 1270 mm wheelbases
         const Vector3 up{s.up[0], s.up[1], s.up[2]};
         auto query = [&](float offset, float& local, Vector3& n) {
@@ -377,9 +393,9 @@ private:
                 // the supporting surface at both axles and the midpoint.
                 if (!(local >= -1.50f && local <= -.23f) || n.z < .98f) return report("range");
                 bool lane = false;
-                if (const char* reason = parked_surface(at, h[0], lane)) return report(reason);
+                if (const char* reason = parked_surface(at, h[0], lane, overlap)) return report(reason);
                 if (lane && street) *street = true;
-                if (trace) report(lane ? "exterior road" : "clear");
+                if (trace) report(lane ? "exterior road" : overlap ? "verified exterior" : "clear");
                 return true;
             }
             return local >= -.64f && local <= -.23f;
@@ -401,7 +417,7 @@ private:
             // A smooth shoulder can drop more than 5% along the wheelbase.
             // For a deep spawn also check its midpoint tangent against the
             // axle-to-axle grade. A flat step must not look like a slope.
-            if (center < -1.05f) {
+            if (center < -1.05f || overlap) {
                 const Vector3 forward{s.forward[0], s.forward[1], s.forward[2]};
                 const float mid_grade = -detail::dot(nm, forward) / detail::dot(nm, up);
                 if (std::abs(slope) > .10f || std::abs(mid - center) > .02f ||
@@ -415,6 +431,7 @@ private:
         const float grade = -.5f * (detail::dot(nf,f) / detail::dot(nf,up) +
                                      detail::dot(nr,f) / detail::dot(nr,up));
         if (std::abs(grade - slope) > .06f) return false;
+        if (verified_room) *verified_room = overlap;
         height_out = center;
         slope_out = slope;
         return true;
@@ -438,18 +455,20 @@ private:
             next_support_ms_ = now + 125;
             float height{}, slope{};
             bool street = false;
+            int overlap = 0;
             if (!nativeExists(0xEC63BA54940423B9ull) || !nativeExists(0xA3B96F8F322C9361ull) ||
                 !nativeExists(0xDE705969AFAB2E5Aull) || !nativeExists(0x5D9D3FC0230C96F5ull) ||
                 !axle_plane(s, height, slope, true,
-                            !(parked_reports_ & (16u | 32u)) && !support_.matches, &street)) {
+                            !(parked_reports_ & (16u | 32u)) && !support_.matches, &street, &overlap)) {
                 support_ = {};
                 parked_report(16, "support rejected", s, road);
                 return;
             }
-            if (street != support_.street || std::abs(height - support_.height) > .015f ||
+            if (street != support_.street || overlap != support_.overlap ||
+                std::abs(height - support_.height) > .015f ||
                 std::abs(slope - support_.slope) > .015f)
                 support_ = {};
-            if (!support_.matches) support_ = {pos, f, up, height, slope, now, 1, air, street};
+            if (!support_.matches) support_ = {pos, f, up, height, slope, now, 1, air, street, overlap};
             else {
                 support_.measured = now;
                 if (support_.matches < 3) ++support_.matches;
@@ -458,7 +477,8 @@ private:
         }
         // At zero velocity the air flag can also describe a frozen spawn.
         // Require a third independent read and never infer this after a ride.
-        if (support_.matches < (air || support_.street || support_.height < -1.05f ? 3u : 2u)) return;
+        if (support_.matches < (air || support_.street || support_.overlap ||
+                               support_.height < -1.05f ? 3u : 2u)) return;
         const float datum = bike_ == 2 ? -.44f : -.36f;
         const float excess = support_.height - datum;
         const float limit = support_.height < -1.05f ? -1.f : -.55f;

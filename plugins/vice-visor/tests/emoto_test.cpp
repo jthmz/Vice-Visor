@@ -43,6 +43,8 @@ struct World {
     bool center_probe = false, unloaded = false, flooded = false;
     int patch_interior = 0, floor_interior = 0;
     bool lane = false, outside = false, near_floor_unloaded = false;
+    bool room_valid = false, room_ready = false, rear_only = false;
+    int center_room = 0, upper_interior = 0;
     float step_front = 0.f, grade = 0.f;
     Vector3 normal{0, 0, 1};
     uint32_t ms = 100;
@@ -124,8 +126,22 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
 }
 namespace INTERIOR {
 int GET_INTERIOR_FROM_ENTITY(Vehicle v) { CHECK(v == ride); return world.interior; }
-int GET_INTERIOR_AT_COORDS(Vector3) { return world.patch_interior; }
-int GET_INTERIOR_FROM_COLLISION(Vector3) { return world.floor_interior; }
+int GET_INTERIOR_AT_COORDS(Vector3 p) {
+    if (p.y == world.bike.y && world.center_room) return world.center_room;
+    if (world.rear_only && p.y >= world.bike.y) return 0;
+    return world.patch_interior;
+}
+int GET_INTERIOR_FROM_COLLISION(Vector3 p) {
+    return p.z >= world.bike.z ? world.upper_interior : world.floor_interior;
+}
+int IS_VALID_INTERIOR(int room) {
+    CHECK(room > 0 && world.missing != 0xA6086093FE83E4CEull);
+    return world.room_valid ? 0x101 : 0x100;
+}
+int IS_INTERIOR_READY(int room) {
+    CHECK(room > 0 && world.missing != 0x2BA240376BEA9F2Dull);
+    return world.room_ready ? 0x101 : 0x100;
+}
 int IS_COLLISION_MARKED_OUTSIDE(Vector3) {
     CHECK(world.missing != 0xAE81DA4D0D6EC694ull);
     return world.outside ? 0x101 : 0x100;
@@ -1280,6 +1296,47 @@ void parked_spawn_support() {
             CHECK(!lab.road.grounded && !lab.sample.floor_m && lab.sample.pose.bike[2] == 5.f);
             CHECK(session.apply(stock, player) == 1);
         }
+    }
+
+    // Off-road bounds at both axles (1.096/1.072 m) and only the
+    // rear (1.017/1.003 m). The trace did not reach the center or
+    // check the outside flag. Exercise positive and negative evidence.
+    for (int fault = 0; fault < 12; ++fault) {
+        emoto::Session session;
+        const bool rear = fault % 2 != 0;
+        start(session, rear ? 2u : 1u);
+        world.ground = 5.f - (rear ? 1.010f : 1.084f);
+        world.grade = (rear ? -.014f : -.024f) / 1.26f;
+        world.normal = {0.f, -world.grade, std::sqrt(1.f - world.grade * world.grade)};
+        world.rear_only = rear;
+        world.patch_interior = 42;
+        world.room_valid = world.room_ready = world.outside = true;
+        read(session);
+        read(session);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        world.patch_interior = 43; // A new room restarts confirmation.
+        read(session);
+        read(session);
+        CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+        read(session);
+        CHECK(lab.road.grounded && close_to(lab.sample.pose.bike[2] + lab.sample.floor_m, world.ground));
+        switch (fault) {
+        case 0: world.room_valid = false; break;
+        case 1: world.room_ready = false; break;
+        case 2: world.outside = false; break;
+        case 3: world.flooded = true; break;
+        case 4: world.missing = 0xA6086093FE83E4CEull; break;
+        case 5: world.missing = 0x2BA240376BEA9F2Dull; break;
+        case 6: world.near_floor_unloaded = true; break;
+        case 7: world.upper_interior = 43; break;
+        case 8: world.center_room = 44; break;
+        case 9: world.floor_interior = 43; break;
+        case 10: world.missing = 0x03AC94F6EDA40B54ull; break;
+        case 11: world.step_front = .08f; break;
+        }
+        for (int n = 0; n < 4; ++n) read(session);
+        CHECK(!lab.road.grounded && !lab.sample.floor_m && lab.sample.pose.bike[2] == 5.f);
+        CHECK(session.apply(stock, player) == 1);
     }
 
     for (int fault = 0; fault < 13; ++fault) {

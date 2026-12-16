@@ -1,0 +1,36 @@
+name: Offline ride checks
+
+on:
+  push:
+    branches: [main, 'ride/**']
+    paths:
+      - 'plugins/vice-visor/**'
+      - 'scripts/Test-ViceVisorRideMocks.ps1'
+      - '.github/workflows/ride-checks.yml'
+  pull_request:
+    paths:
+      - 'plugins/vice-visor/**'
+      - 'scripts/Test-ViceVisorRideMocks.ps1'
+      - '.github/workflows/ride-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rides:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the native ride plugin without game files
+        shell: pwsh
+        run: |
+          $finder = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $finder -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC missing' }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          .\scripts\Test-ViceVisorRideMocks.ps1

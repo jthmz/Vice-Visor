@@ -26,25 +26,10 @@ if ($BikeDirectory) {
         }
     }
 }
-if (Get-Process -Name vodka, larp -ErrorAction SilentlyContinue) {
-    throw 'Close the game before starting the compiler.'
-}
-$compiler = Get-Command cl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $compiler) { throw 'Run from x64 Developer PowerShell for Visual Studio.' }
-$out = Join-Path $root 'target\vice-visor\bike-checks'
-[void][IO.Directory]::CreateDirectory($out)
 Push-Location -LiteralPath $root
 try {
     $env:VICE_VISOR_BIKE_CHECK_DIR = $privateDir
-    foreach ($suite in 'emoto', 'scenes', 'spawn', 'controls', 'teleport') {
-        $source = Join-Path $root "plugins\vice-visor\tests\$($suite)_test.cpp"
-        $test = Join-Path $out "$suite.exe"
-        $obj = Join-Path $out "$suite.obj"
-        & $compiler.Source /nologo /EHsc /std:c++17 /utf-8 $source "/Fo$obj" "/Fe$test"
-        if ($LASTEXITCODE -ne 0) { throw "$suite mock compilation failed." }
-        & $test
-        if ($LASTEXITCODE -ne 0) { throw "$suite mock tests failed." }
-    }
+    & (Join-Path $PSScriptRoot 'Test-ViceVisorRideMocks.ps1')
     & cargo check --locked -p larp --bin vodka
     if ($LASTEXITCODE -ne 0) { throw 'The Windows runner did not type-check.' }
     $filters = @(
