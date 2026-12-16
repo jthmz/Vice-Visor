@@ -174,7 +174,7 @@ street_test: true
       <h2 id="fit-title">Watch the wheels as the camera turns</h2>
       <p>The Light Bee X, Ultra Bee and Volta 72 each carry the same rider. Look at the hands, the footrests and where the tires meet the pavement. These three separate camera passes share a frame so you can compare them.</p>
       <p>In separate slow S-turns, both Surrons responded to a full left input followed by a full right. The game reported road contact and a ground plane in all 24 moving readings. Drag the chart marker to compare the steering estimates, headings and speeds.</p>
-      <p><strong>One catch at the gas station</strong> · Both Surrons initially lacked a confirmed floor while parked. Each found it about 0.21 seconds after mounting. The chart covers only the moving turns.</p>
+      <p><strong>Parking check.</strong> In the first test, neither Surron detected the pavement while parked. Both did about 0.21 seconds after mounting. In a later test, both detected the ground before mounting on level pavement at one gas station. Slopes and curbs still need testing. The chart covers only the moving turns.</p>
       <p class="tags"><a href="{{ '/art/bee-steering.html' | relative_url }}">Explore the S-turns</a> <a href="{{ '/art/bee-steering.csv' | relative_url }}">24 readings · CSV</a> <a href="{{ '/art/electric-trio.mp4' | relative_url }}">MP4 · 4 MB</a> <a href="{{ '/art/electric-trio.gif' | relative_url }}">GIF · 4.5 MB</a></p>
     </div>
     <figure style="max-width:22rem;margin-inline:auto">
@@ -211,8 +211,18 @@ street_test: true
       <h2 id="bikes-title">Light Bee X or Ultra Bee?</h2>
       <p><strong>Light Bee X.</strong> Short frame, 19/16 rims and a Sanchez underneath. Take the tighter line. <strong>Ultra Bee.</strong> Tall 21/17 setup on a Manchez, with more pull on a straight in the private ride trial.</p>
       <p>Change the front and rear rims independently and choose a livery. Try Sport 2× with Extended CVT. The multiplier changes power assistance. It doesn't double the bike's speed.</p>
-      <p>The current source shows a model nameplate when you mount. In the fitting bay, park, get off and end the ride trial to <strong>Save my fit</strong> or <strong>Apply my fit</strong>. The two private models use existing motorcycles for handling.</p>
+      <p>Both model cards appeared for six seconds during separate mounts in a 4K test. Look in the upper right for the electric model. The smaller game label names the original motorcycle.</p>
+      <p>To <strong>Save my fit</strong> or <strong>Apply my fit</strong>, park, get off and end the ride trial in the fitting bay.</p>
       <p><strong>Whine only</strong> fades the entire game mix. Use <strong>Strong</strong> if you want to hear traffic and the donor engine.</p>
+      <figure id="ultra-smoke">
+        <div class="footage">
+          <video controls playsinline preload="none" width="1024" height="576" aria-label="Ultra Bee rear tire smoke, silent" aria-describedby="ultra-smoke-caption" poster="{{ '/art/ultra-bee-smoke.jpg' | relative_url }}">
+            <source src="{{ '/art/ultra-bee-smoke.mp4' | relative_url }}" type="video/mp4">
+            <a href="{{ '/art/ultra-bee-smoke.mp4' | relative_url }}">Watch the Ultra Bee burnout</a>
+          </video>
+        </div>
+        <figcaption id="ultra-smoke-caption"><a href="{{ '/art/ultra-bee-smoke.mp4' | relative_url }}">Ultra Bee burnout</a> &middot; 6.03 seconds &middot; silent. The camera circles the rider, then smoke builds around the rear tire. Recorded in a private Windows test by Joe Martin.</figcaption>
+      </figure>
       <p class="data"><a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a> · <a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Build the Volta 72</a></p>
     </div>
     <figure>
@@ -290,7 +300,7 @@ street_test: true
     <div class="channels">
       <div><h3>Signed release</h3><p>Regular Play includes F9, Garage and F10 → Life with jobs and homes from 0.4.0 onward. Use your own game files for offline story mode.</p><a href="{{ '/install/' | relative_url }}">Install on Windows</a></div>
       <div><h3>Dedicated Life</h3><p>The creator shortcuts, job card and Starter address guide use a development build. The separate 3D wardrobe needs Modmee and VISE. Back up your saves before setup.</p><a href="{{ '/vice-life-research.html' | relative_url }}#install-a-local-studio">Set up Studio</a></div>
-      <div><h3>Electric bikes</h3><p>The public E-Moto project provides presets and creator tools. Riding the two custom models shown here requires a private setup and separately licensed models.</p><a href="https://github.com/jthmz/Vice-Visor-EMoto">Explore E-Moto</a></div>
+      <div><h3>Electric bikes</h3><p>The public E-Moto project provides presets and creator tools. The Light Bee X and Ultra Bee in these clips use private adaptations of the <a href="https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab">MAXAPACITY Sur-Ron 3D Model Pack</a>. Riding them requires a separate lab and your own licensed models.</p><a href="https://github.com/jthmz/Vice-Visor-EMoto">Explore E-Moto</a></div>
     </div>
   </section>
 </article>
