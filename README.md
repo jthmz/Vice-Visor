@@ -22,7 +22,7 @@ These highlights combine real gameplay stills with measurements from separate Wi
 
 In a dedicated Vice Life development build, one [market delivery](docs/art/street-test-work.csv) and a [Foot courier shift](docs/art/street-test-courier.csv) took Luca Sol's wallet from **$450 to $1,250**. After walking in, out and back through the same glass doors, we reviewed the price and bought the address at the **$1,200 Sunset Courts** tier. The saved Life balance was **$50**.
 
-**[Watch the street crossing before purchase](https://jthmz.github.io/Vice-Visor/street-test/#door)** · [Silent MP4 · 4.34 seconds](docs/art/sunset-walk.mp4) · [Looping GIF](docs/art/sunset-walk.gif)
+**[Watch the walk home at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#door)** · [Return after purchase](docs/art/sunset-return.mp4) · [Original entrance](docs/art/sunset-walk.mp4) · [Looping GIF](docs/art/sunset-walk.gif)
 
 The clip shows the entry before purchase at its original pace. The outfit differs because we used a separate copy of an earlier story save at that address, keeping Luca's Life profile and earned balance. Vice Life saved the entrance and a spot inside the existing lobby. The building stays shared in the story world.
 
@@ -32,7 +32,7 @@ Joe rode the standing scooter with the experimental 72V assist. The replay pairs
 
 During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-test/#frames), the RTX 4090 PC logged a median **39.1 host FPS** across [44 reports](docs/art/street-test-frames.csv). DLSS frame generation was set to 2×. The host count excludes generated frames. On a machine with 512 GB of RAM the [archive cache](docs/art/street-test-cache.csv) held **18.5 GiB** at its last reading. The [graphics memory budget](docs/art/street-test-vram.csv) stayed separate.
 
-On separate [bike lab runs](docs/art/street-test-bikes.csv), the Light Bee X reached **30.2 mph** and the Ultra Bee **35.6 mph** about 1.2 seconds after the throttle command. These are short acceleration samples. The private models stay out of the public download.
+**Surron Light Bee X or Ultra Bee?** The private garage pairs two electric builds with the Sanchez and Manchez. Pick front and rear rims, change the livery and tune the pull through the gears. [Compare the builds](https://jthmz.github.io/Vice-Visor/street-test/#bees) or [get the public E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto). The public download uses the game's own motorcycles.
 
 **[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md)
 

@@ -25,7 +25,7 @@ street_test: true
         <a href="{{ '/art/street-test.mp4' | relative_url }}">Open the gameplay highlights</a>
       </video>
     </div>
-    <figcaption id="film-caption"><strong>Gameplay highlights · 20 seconds.</strong> We combined real in-game stills and measurements from separate development tests. The bike speeds come from an earlier build than the bike pictures. The sequence is silent and skips time between scenes.</figcaption>
+    <figcaption id="film-caption"><strong>Gameplay highlights · 20 seconds.</strong> We combined real in-game stills and measurements from separate development tests. The sequence is silent and skips time between scenes.</figcaption>
   </figure>
   <p class="tags"><a href="{{ '/art/street-test.mp4' | relative_url }}">Open MP4 · 2.8 MB</a><a href="{{ '/art/street-test.gif' | relative_url }}">View looping GIF · 1.1 MB</a><a href="{{ '/art/street-test.jpg' | relative_url }}">Still cover · 296 KB</a></p>
   <details>
@@ -33,13 +33,13 @@ street_test: true
     <ul>
       <li><strong>0–6 seconds.</strong> A new resident starts with $450. The 3D wardrobe opens over the game. One recorded opening took 2.6 seconds on this machine.</li>
       <li><strong>6–13 seconds.</strong> A market delivery brings the wallet to $850. A street sequence follows the courier's progress from 61 to 100 m. Collecting $320 plus an $80 Social bonus takes the balance to $1,250.</li>
-      <li><strong>13–20 seconds.</strong> The Light Bee X and Ultra Bee appear with early acceleration results from the bridge. The clip ends with the project address and credit to Joe Martin.</li>
+      <li><strong>13–20 seconds.</strong> Meet the Light Bee X and Ultra Bee. The clip ends with the project address and credit to Joe Martin.</li>
     </ul>
   </details>
   <dl class="numbers">
     <div><dt>Saved Life wallet</dt><dd>$50<small>After the $1,200 purchase</small></dd></div>
     <div><dt>Host frame rate</dt><dd>39.1 FPS<small>Median of 44 reports</small></dd></div>
-    <div><dt>Ultra Bee</dt><dd>35.6 mph<small>About 1.2 seconds into a roll-on</small></dd></div>
+    <div><dt>FAN-E 72V</dt><dd>67.4 mph<small>Peak recorded in the scooter clip</small></dd></div>
   </dl>
   <p class="data">The dedicated Life profile and the bike lab run separately. The private models in the ride tests stay out of the public download. <a href="#play">Compare versions and setup</a>.</p>
 
@@ -67,20 +67,10 @@ street_test: true
   <section id="door" class="spread" aria-labelledby="door-title">
     <div>
       <p class="label">Sunset Courts &nbsp; / &nbsp; Walk-in test</p>
-      <h2 id="door-title">Through the glass doors</h2>
-      <p><strong>$1,250 → $50.</strong> We picked <strong>Homes → Starter address</strong> in the dedicated Life build. The player walked from the pavement into an existing lobby with a stairwell, stepped back outside and walked in again.</p>
-      <p>After <strong>Door checked</strong> appeared, we reviewed the $1,200 price and confirmed. Vice Life saved the street entrance and indoor position as Luca's home. The lobby stays shared and the game's normal access rules still apply.</p>
-      <p class="data"><strong>Why the outfit changes.</strong> We kept Luca Sol's Vice Life profile and the $1,250 balance after both jobs. For the door test, we loaded a separate copy of an earlier story save at the address. That save supplied the character's look and location. The two clips come from separate sessions.</p>
-    </div>
-    <figure>
-      <div class="footage">
-        <video controls playsinline preload="none" width="1280" height="720" aria-label="Silent street-to-lobby crossing at the original pace" aria-describedby="door-caption" poster="{{ '/art/sunset-walk.jpg' | relative_url }}">
-          <source src="{{ '/art/sunset-walk.mp4' | relative_url }}" type="video/mp4">
-          <a href="{{ '/art/sunset-walk.mp4' | relative_url }}">Open the walk-in video</a>
-        </video>
-      </div>
-      <figcaption id="door-caption"><strong>Before purchase · 4.34 seconds.</strong> The character crosses from the pavement through glass doors into the lobby. The silent clip plays 31 recorded frames at about seven per second to preserve the pace of the walk. The later confirmation is outside this clip.</figcaption>
-      <p class="tags"><a href="{{ '/art/sunset-walk.mp4' | relative_url }}">Open MP4 · 2.8 MB</a><a href="{{ '/art/sunset-walk.gif' | relative_url }}">View looping GIF · 2.8 MB</a><a href="{{ '/art/sunset-walk.jpg' | relative_url }}">Still frame · 187 KB</a></p>
+      <h2 id="door-title">Back through the glass doors</h2>
+      <p>The sign on the wall says <strong>Vice City Heights</strong>. That's the building we chose. <strong>Sunset Courts</strong> is the $1,200 price tier in Vice Life.</p>
+      <p><strong>$1,250 → $50.</strong> We chose <strong>Homes → Starter address</strong>, walked into the lobby, stepped outside and walked back in. When <strong>Door checked</strong> appeared, we confirmed the price. Life saved the entrance and a spot inside as Luca's home. The lobby stays shared.</p>
+      <p class="data"><strong>Why the outfit changes.</strong> For the purchase, we loaded a copy of an earlier story save at the door. It supplied the character's outfit and location. Luca's Life wallet carried over from the two jobs. For the return trip, we used a separate copy with the same saved home and $50 balance.</p>
       <details>
         <summary>From choosing the address to purchase in about 42 seconds</summary>
         <ol>
@@ -91,6 +81,20 @@ street_test: true
           <li><strong>42 seconds.</strong> We confirmed after reviewing the price. The saved Life balance was $50.</li>
         </ol>
       </details>
+    </div>
+    <figure>
+      <div class="footage">
+        <video controls playsinline preload="none" width="1280" height="720" aria-label="Return to the saved home at Vice City Heights, silent" aria-describedby="door-caption" poster="{{ '/art/sunset-return.jpg' | relative_url }}">
+          <source src="{{ '/art/sunset-return.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/sunset-return.mp4' | relative_url }}">Watch the return home</a>
+        </video>
+      </div>
+      <figcaption>
+        <p id="door-caption"><strong>After purchase · 4.80 seconds.</strong> The player steps up from the pavement, pushes the left glass door open and walks past the mailboxes into the lobby. The silent replay shows 144 consecutive game frames at 30 FPS.</p>
+        <p class="tags"><a href="{{ '/art/sunset-return.mp4' | relative_url }}">Return home · MP4 · 4.5 MB</a><a href="{{ '/art/sunset-return.jpg' | relative_url }}">Doorway photo · 212 KB</a></p>
+        <p class="data"><strong>Before purchase · 4.34 seconds.</strong> The first walk-in shows 31 frames at about seven per second. Both clips show the crossing. The purchase happened between recordings.</p>
+        <p class="tags"><a href="{{ '/art/sunset-walk.mp4' | relative_url }}">First walk-in · MP4 · 2.8 MB</a><a href="{{ '/art/sunset-walk.gif' | relative_url }}">First walk-in · GIF · 2.8 MB</a><a href="{{ '/art/sunset-walk.jpg' | relative_url }}">First walk-in photo · 187 KB</a></p>
+      </figcaption>
     </figure>
   </section>
 
@@ -152,16 +156,20 @@ street_test: true
   <section id="bikes" class="spread" aria-labelledby="bikes-title">
     <div>
       <p class="label">03 &nbsp; / &nbsp; Private bike lab</p>
-      <h2 id="bikes-title">Two bikes on the bridge approach</h2>
-      <p>On an earlier build we gave both bikes the same 88% throttle command with Sport 2×, Extended CVT and Strong motor sound. Around 1.2 seconds in, the <strong>Light Bee X hit 30.2 mph</strong> and the <strong>Ultra Bee hit 35.6 mph</strong>.</p>
-      <p>The starts differed slightly in position and heading. The Light Bee rider came off around 1.5 seconds, so the comparison ends early. We still need longer, matched runs to compare top speeds.</p>
+      <h2 id="bikes-title"><span id="bees">Light Bee X or Ultra Bee?</span></h2>
+      <p><strong>Light Bee X.</strong> Short frame, 19/16 rims and a Sanchez underneath. Take the tighter line. <strong>Ultra Bee.</strong> Tall 21/17 setup on a Manchez, with more pull on a straight in the private ride trial.</p>
+      <p>Change the front and rear rims independently and choose a livery. Try Sport 2× with Extended CVT. The multiplier changes power assistance. It doesn't double the bike's speed.</p>
       <p>The current source shows a model nameplate when you mount. In the fitting bay, park, get off and end the ride trial to <strong>Save my fit</strong> or <strong>Apply my fit</strong>. The two private models use existing motorcycles for handling.</p>
       <p><strong>Whine only</strong> fades the entire game mix. Use <strong>Strong</strong> if you want to hear traffic and the donor engine.</p>
       <p class="data"><a href="{{ '/art/street-test-bikes.csv' | relative_url }}" download>Download both runs (CSV)</a> · <a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a></p>
     </div>
     <figure>
-      <a href="{{ '/art/street-test-bikes.svg' | relative_url }}"><img class="plot" src="{{ '/art/street-test-bikes.svg' | relative_url }}" width="592" height="326" loading="lazy" alt="Enlarge the acceleration plot. The solid Ultra Bee line ends at 35.6 mph, above the dashed Light Bee X line at 30.2 mph."></a>
-      <figcaption>One short pull per bike. Each line joins recorded speed samples. The final samples were 1.203 s for the Light Bee X and 1.209 s for the Ultra Bee.</figcaption>
+      <details>
+        <summary>Earlier bridge test · first 1.2 seconds of acceleration</summary>
+        <p>Both runs used 88% throttle, Sport 2× and Extended CVT. Starts differed in position and heading. The Light Bee rider came off around 1.5 seconds, so we stopped the comparison early. Neither run establishes a top speed.</p>
+        <a href="{{ '/art/street-test-bikes.svg' | relative_url }}"><img class="plot" src="{{ '/art/street-test-bikes.svg' | relative_url }}" width="592" height="326" loading="lazy" alt="Early acceleration only. The Ultra Bee leads the Light Bee X in these two separate starts."></a>
+      </details>
+      <figcaption>Compare measured starts, factory specs and the performance of modified bikes in our <a href="{{ '/e-moto.html#real-world-comparison' | relative_url }}">rider notes</a>.</figcaption>
       <p class="data">For an electric ride on an existing game model, <a href="#fan-e">watch the FAN-E run</a>.</p>
     </figure>
   </section>

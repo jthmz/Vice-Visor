@@ -19,6 +19,21 @@ The card has a 4½-second timer. If a menu or another display leaves too little 
 
 **Want just the electric whine?** On either manual-fit Surron, scroll to **Motor sound** and press **Left** once from **Off**. **Whine only** silences the entire game soundtrack while riding, including traffic and dialogue. Press **Left** again for **Strong** to hear the world alongside the electric motor. [Compare all four sound settings](#motor-sound).
 
+## Real-world comparison
+
+**Which bike feels right?** The Light Bee X has a shorter wheelbase and carries about 30 kg less than the Ultra. The Ultra has more than twice the rated peak power. That difference shows why a motor rating alone tells you so little about road speed.
+
+| Factory off-road reference | Battery | Peak output | Curb mass | Claimed maximum |
+| --- | --- | --- | --- | --- |
+| [MY26 Light Bee X](https://sur-ron.co.uk/light-bee-x-na/) | 72 V · 35 Ah | 10 kW | 59 kg | 50 mph |
+| [MY26 Ultra Bee HP X](https://sur-ron.co.uk/ultra-bee-hp-x-24-5kw-my26/) | 74 V · 60 Ah | 24.5 kW in Turbo | 88.5 kg | 59 mph |
+
+The battery supplies the power, the controller meters it, and the motor and gearing turn it into wheel torque. A larger battery capacity can mean more riding time. Short bursts of peak power, sustained power and maximum speed answer three different questions.
+
+**How far do modified bikes go?** [Nucular reports a GPS run](https://nucular.tech/tpost/0ohctsplv1-the-new-world-record) at 141 km/h (87.6 mph) on a modified Light Bee X. [Axon's Ultra Bee leaderboard](https://app.axon.racing/leaderboard/results?frame=sur-ron-ultra-bee&type=TOP_SPEED) lists a 111 mph run. Those are exceptional individual vendor reports from different tests. Neither sets an expected speed for a stock bike or a Vice Visor ride.
+
+In the game the fit controls change appearance while the underlying motorcycle supplies the physics. Sport 2× changes the tune. Extended CVT adds assistance on a straight. Its cutoff tells you when assistance ends. Only a timed ride tells you what your build achieved.
+
 ## Fit a bike
 
 **Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot within 6 m of the bike on level ground and keep it in sight. On a manual build with the matching lab plugin, use **Ride this bike → Confirm & mount**. Press **A**, **Cross** or **Enter** once to review and again to mount that exact bike. No Y or Triangle press is needed.
