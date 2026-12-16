@@ -65,7 +65,7 @@ The regular Life tab includes a resident portrait. Install Studio separately for
 
 <section class="feature reverse" markdown="1">
 
-<a href="{{ '/street-test/' | relative_url }}"><img src="art/street-test.jpg" width="1280" height="720" loading="lazy" alt="Watch the 20-second sequence of Vice Life and bike lab gameplay stills with recorded readings"></a>
+<a href="{{ '/street-test/' | relative_url }}#door"><img src="art/sunset-walk.jpg" width="1280" height="720" loading="lazy" alt="Watch a character walk from the street into the lobby through glass doors in Vice Life"></a>
 
 <div markdown="1">
 
@@ -73,11 +73,11 @@ The regular Life tab includes a resident portrait. Install Studio separately for
 
 ## Can two jobs buy a home?
 
-One market delivery and a Foot courier shift took our dedicated Life wallet from **$450 to $1,250**. See why the first job's distance bar went backwards, then compare the Light Bee X and Ultra Bee on a bridge approach.
+One market delivery and a Foot courier shift took Luca Sol's dedicated Life wallet from **$450 to $1,250**. In a separate session with that same wallet, we tested the glass doors both ways and saved a **$1,200 Sunset Courts** home with **$50 left**.
 
-Drag the timeline to see how frame times changed on the RTX 4090 test PC. Check how much of its 512 GB of RAM went to the archive cache. The two custom models require the private bike lab.
+Watch the street crossing before purchase, explore the RTX 4090 frame times and compare two private bike lab runs. The home uses an existing lobby. Locked doors stay locked.
 
-[Watch the highlights and explore the readings](street-test.md)
+[Watch the walk-in](street-test.md#door) · [Explore the PC and bike readings](street-test.md#frames)
 
 </div>
 

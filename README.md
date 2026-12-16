@@ -12,7 +12,7 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 > **Life and the controller shortcut shipped in [Vice Visor 0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0).** Press **F10** or hold **Menu / Options** for 0.6 seconds. For the newest signed game and dashboard, use [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Features marked **source** or **private lab** need separate setup.
 
-## Street test · Two jobs and a pair of electric bikes
+## Street test · Two jobs, one home and a pair of electric bikes
 
 [![Vice Visor PC street test. Open the 20-second sequence of gameplay stills and measurements](docs/art/street-test.jpg)](https://jthmz.github.io/Vice-Visor/street-test/)
 
@@ -20,7 +20,11 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 These highlights combine real gameplay stills with measurements from separate Windows development tests. The bike readings come from an earlier build than the ride pictures. The edit skips time between scenes.
 
-In a dedicated Vice Life development build, one [market delivery](docs/art/street-test-work.csv) and a [Foot courier shift](docs/art/street-test-courier.csv) took the wallet from **$450 to $1,250**. That covers the $1,200 Sunset Courts price with $50 to spare.
+In a dedicated Vice Life development build, one [market delivery](docs/art/street-test-work.csv) and a [Foot courier shift](docs/art/street-test-courier.csv) took Luca Sol's wallet from **$450 to $1,250**. After walking in, out and back through the same glass doors, we reviewed the price and bought the address at the **$1,200 Sunset Courts** tier. The saved Life balance was **$50**.
+
+**[Watch the street crossing before purchase](https://jthmz.github.io/Vice-Visor/street-test/#door)** · [Silent MP4 · 4.34 seconds](docs/art/sunset-walk.mp4) · [Looping GIF](docs/art/sunset-walk.gif)
+
+The clip shows the entry before purchase at its original pace. The outfit differs because we used a separate copy of an earlier story save at that address, keeping Luca's Life profile and earned balance. Vice Life saved the entrance and a spot inside the existing lobby. The building stays shared in the story world.
 
 During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-test/#frames), the RTX 4090 PC logged a median **39.1 host FPS** across [44 reports](docs/art/street-test-frames.csv). DLSS frame generation was set to 2×. The host count excludes generated frames. On a machine with 512 GB of RAM the [archive cache](docs/art/street-test-cache.csv) held **18.5 GiB** at its last reading. The [graphics memory budget](docs/art/street-test-vram.csv) stayed separate.
 

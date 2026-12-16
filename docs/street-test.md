@@ -1,8 +1,8 @@
 ---
 title: Vice Visor PC street test · Vice Life, RTX 4090 and electric bikes
 description: >-
-  Follow a Vice Life market delivery and a courier shift on a Windows PC.
-  See the actual RTX 4090 frame times, compare two bike runs and download the readings.
+  Watch a street-to-lobby walk and follow two jobs to a saved $1,200 Vice Life home.
+  Explore RTX 4090 frame times and compare two electric bike runs on Windows.
 permalink: /street-test/
 image: /art/street-test.jpg
 landing: true
@@ -14,9 +14,9 @@ street_test: true
   <div class="heading">
     <div>
       <h1>Can two jobs buy a home?</h1>
-      <p class="lede">We took $450 to the street in Vice Life, made a market delivery and picked up a courier shift. The cheapest home costs $1,200. Here's how the money, distance and frame times added up on one Windows PC.</p>
+      <p class="lede">Yes. Luca Sol started with $450, made a market delivery and worked a courier shift. We walked through a pair of glass doors, bought the address for $1,200 in Vice Life and saved with $50 left.</p>
     </div>
-    <p class="tags"><a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#bikes">Bike runs</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#bikes">Bike runs</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <figure>
     <div class="footage">
@@ -37,7 +37,7 @@ street_test: true
     </ul>
   </details>
   <dl class="numbers">
-    <div><dt>Life wallet</dt><dd>$1,250<small>After two paid jobs</small></dd></div>
+    <div><dt>Saved Life wallet</dt><dd>$50<small>After the $1,200 purchase</small></dd></div>
     <div><dt>Host frame rate</dt><dd>39.1 FPS<small>Median of 44 reports</small></dd></div>
     <div><dt>Ultra Bee</dt><dd>35.6 mph<small>About 1.2 seconds into a roll-on</small></dd></div>
   </dl>
@@ -49,7 +49,7 @@ street_test: true
       <h2 id="life-title">Enough for Sunset Courts</h2>
       <p><strong>$450 → $850.</strong> The market pays $400. We got 109 m from the start, then doubled back. The distance dropped all the way to zero. The game counts how far away you are, so walking in circles won't finish the job.</p>
       <p>We reached 125 m in a vehicle. The card still said <strong>Finish on foot</strong>. Once we got out, it offered <strong>Deliver on foot</strong>. We opened Side gigs and collected.</p>
-      <p><strong>$850 → $1,250.</strong> The next 100 m went to a Foot courier shift. The first job had raised Social to 75, adding an $80 bonus to the $320 shift. That gave us enough to cover Sunset Courts with $50 to spare.</p>
+      <p><strong>$850 → $1,250.</strong> The next 100 m went to a Foot courier shift. The first job had raised Social to 75, adding an $80 bonus to the $320 shift. We had enough to buy at the Sunset Courts price tier.</p>
       <p class="data">Download the HUD readings in CSV format. <a id="job-csv" href="{{ '/art/street-test-work.csv' | relative_url }}" download>Market delivery</a> · <a href="{{ '/art/street-test-courier.csv' | relative_url }}" download>Foot courier</a></p>
     </div>
     <div class="guide-card">
@@ -62,6 +62,36 @@ street_test: true
       </ol>
       <p><a href="{{ '/vice-life.html' | relative_url }}#your-first-night-in-vice-life">Full walkthrough and controls</a></p>
     </div>
+  </section>
+
+  <section id="door" class="spread" aria-labelledby="door-title">
+    <div>
+      <p class="label">Sunset Courts &nbsp; / &nbsp; Walk-in test</p>
+      <h2 id="door-title">Through the glass doors</h2>
+      <p><strong>$1,250 → $50.</strong> We picked <strong>Homes → Starter address</strong> in the dedicated Life build. The player walked from the pavement into an existing lobby with a stairwell, stepped back outside and walked in again.</p>
+      <p>After <strong>Door checked</strong> appeared, we reviewed the $1,200 price and confirmed. Vice Life saved the street entrance and indoor position as Luca's home. The lobby stays shared and the game's normal access rules still apply.</p>
+      <p class="data"><strong>Why the outfit changes.</strong> We kept Luca Sol's Vice Life profile and the $1,250 balance after both jobs. For the door test, we loaded a separate copy of an earlier story save at the address. That save supplied the character's look and location. The two clips come from separate sessions.</p>
+    </div>
+    <figure>
+      <div class="footage">
+        <video controls playsinline preload="none" width="1280" height="720" aria-label="Silent street-to-lobby crossing at the original pace" aria-describedby="door-caption" poster="{{ '/art/sunset-walk.jpg' | relative_url }}">
+          <source src="{{ '/art/sunset-walk.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/sunset-walk.mp4' | relative_url }}">Open the walk-in video</a>
+        </video>
+      </div>
+      <figcaption id="door-caption"><strong>Before purchase · 4.34 seconds.</strong> The character crosses from the pavement through glass doors into the lobby. The silent clip plays 31 recorded frames at about seven per second to preserve the pace of the walk. The later confirmation is outside this clip.</figcaption>
+      <p class="tags"><a href="{{ '/art/sunset-walk.mp4' | relative_url }}">Open MP4 · 2.8 MB</a><a href="{{ '/art/sunset-walk.gif' | relative_url }}">View looping GIF · 2.8 MB</a><a href="{{ '/art/sunset-walk.jpg' | relative_url }}">Still frame · 187 KB</a></p>
+      <details>
+        <summary>From choosing the address to purchase in about 42 seconds</summary>
+        <ol>
+          <li><strong>Start.</strong> We selected Starter address in the <a href="https://github.com/jthmz/Vice-Visor/commit/bbc4e21cca1c5348665aa222905d723ab9a0e628">Windows development build</a>.</li>
+          <li><strong>6 seconds.</strong> We crossed the street entrance on foot.</li>
+          <li><strong>20 seconds.</strong> We stepped back onto the pavement.</li>
+          <li><strong>28 seconds.</strong> We re-entered and saw Door checked.</li>
+          <li><strong>42 seconds.</strong> We confirmed after reviewing the price. The saved Life balance was $50.</li>
+        </ol>
+      </details>
+    </figure>
   </section>
 
   <section id="frames" class="spread" aria-labelledby="frame-title">
