@@ -387,9 +387,9 @@ impl Status {
             ground_cm: 0,
             motor_sound: if (tested_light || tested_ultra) && available && !solo {
                 MotorMix::Street
-            } else if ember && !(available && solo) {
-                // Use the winding layer alone. Sharing the Manchez donor
-                // does not qualify this chassis for the Bees' Street filter.
+            } else if (volta || ember) && !(available && solo) {
+                // Both original builds have their own winding layer. Neither
+                // shares the measured audio profile of the two Surrons.
                 MotorMix::Strong
             } else {
                 MotorMix::initial(tested_ultra || tested_light || volta || ember, available, solo)
@@ -829,17 +829,22 @@ impl Session {
         let roll = rig.advance(self.roll, front_m, sample.rear_travel_m, wheel_scale)?;
         // Do not tare again on a GPU handoff. A rider can be in the process
         // of sitting down while the old occlusion result is being retired.
-        let extension = if matches!(self.bike, Bike::Volta | Bike::Ember) && shift.front_in != 0 {
-            self.preload.sample(mounted, contact && self.road.is_some(), resting, now)
+        let supported = contact && self.road.is_some();
+        let extension = if shift.front_in != 0 {
+            self.preload.sample(mounted, supported, resting, s.up[2], now)
         } else { 0. };
         let (transforms, applied) = fitting::place(self, base, roll, -s.steer_rad, contact, extension)?;
-        if *RIDE_PROBE && self.bike == Bike::Volta && self.preload.should_report(applied, mounted) {
-            tracing::info!(generation=self.generation, mounted, contact,
+        if supported { self.preload.applied(applied); }
+        if *RIDE_PROBE && shift.front_in != 0 && self.preload.should_report(applied, mounted) {
+            let (seat_y, seat_z) = fitting::saddle(self.bike);
+            let body = &transforms[0];
+            let seat_z = body[14] + seat_y * body[6] + seat_z * body[10];
+            tracing::info!(bike=?self.bike, generation=self.generation, mounted, contact, supported,
                 up=s.up[2], pitch=s.forward[2], steer=s.steer_rad, slope=self.road.map(|p| p.slope),
-                lift_mm=applied*1000., requested_mm=extension*1000.,
+                lift_mm=applied*1000., requested_mm=extension*1000., seat_z,
                 floor_m=self.road.map(|r| r.height), front_z=transforms[2][14],
                 rear_z=transforms[3][14], crown_z=transforms[1][14],
-                "Volta suspension");
+                "E-Moto suspension");
         }
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;

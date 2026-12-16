@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][Alias('Path')][string]$LogPath,
-    [Parameter(Mandatory)][ValidateSet('Light','Ultra')][string]$Bike,
+    [Parameter(Mandatory)][ValidateSet('Light','Ultra','Volta','Ember')][string]$Bike,
     [ValidateRange(1,4294967295)][long]$Generation
 )
 $ErrorActionPreference = 'Stop'
@@ -15,7 +15,8 @@ $mounted = $probes = $interruptions = $starts = 0
 $peak = $null
 $counts = @{}
 $reasons = @{}
-$pattern = 'vodka: vodka build|E-Moto visible samples confirmed|E-Moto drawing interrupted|Ride test geometry'
+$suspension = @{}
+$pattern = 'vodka: vodka build|E-Moto visible samples confirmed|E-Moto drawing interrupted|Ride test geometry|E-Moto suspension'
 foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
     $event = $hit.Matches[0].Value
     if ($event -eq 'vodka: vodka build') {
@@ -28,6 +29,30 @@ foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
     }
     if ($row.bike -ne $Bike) { continue }
     switch ($event) {
+        'E-Moto suspension' {
+            # Measure the first full load cycle relative to the axles. Absolute
+            # world heights would count a change of street grade as travel.
+            if ($row.supported -ne 'true' -or $row.contact -ne 'true' -or
+                $row.generation -notmatch '^[1-9]\d*$' -or $row.mounted -notin 'true','false') { continue }
+            if (@('seat_z','front_z','rear_z','lift_mm' | Where-Object {
+                $row[$_] -notmatch '^-?\d+(\.\d+)?([eE][+-]?\d+)?$'
+            }).Count) { continue }
+            $height = 1000 * ([double]$row.seat_z - ([double]$row.front_z + [double]$row.rear_z) / 2)
+            if (!$suspension.ContainsKey($row.generation)) { $suspension[$row.generation] = @{} }
+            $cycle = $suspension[$row.generation]
+            if ($row.mounted -eq 'true') {
+                if ($cycle.returned) { continue }
+                $cycle.mounted = $true
+                if ($null -eq $cycle.loaded -and [double]$row.lift_mm -le 1) {
+                    $cycle.loaded = $height
+                }
+            } elseif (!$cycle.mounted) {
+                $cycle.parked = $height
+            } elseif ($null -ne $cycle.loaded) {
+                $cycle.returned = $true
+                $cycle.unloaded = $height
+            }
+        }
         'E-Moto visible samples confirmed' {
             if ($row.generation -notmatch '^[1-9]\d*$') { throw 'Missing confirmation generation.' }
             # Probe and interruption lines lack a generation. Even an explicit
@@ -66,10 +91,17 @@ foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
 }
 if (!$confirmed) { throw 'No confirmed visible sample for this bike.' }
 if ($Generation -and $Generation -ne $confirmed) { throw 'The requested generation was not confirmed for this bike.' }
+$cycle = $suspension[$confirmed]
 [pscustomobject]@{
     Bike = $Bike
     Generation = [long]$confirmed
     MotionConfirmed = $phases.moving
+    SeatDropMm = $(if ($null -ne $cycle.parked -and $null -ne $cycle.loaded) {
+        [math]::Round($cycle.parked - $cycle.loaded, 1)
+    })
+    SeatReturnMm = $(if ($null -ne $cycle.unloaded -and $null -ne $cycle.loaded) {
+        [math]::Round($cycle.unloaded - $cycle.loaded, 1)
+    })
     BurnoutConfirmed = $phases.burnout
     MountedSamples = $(if ($probes) { $mounted })
     ContactSamples = $counts.contact

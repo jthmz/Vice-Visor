@@ -41,6 +41,24 @@ try {
     Assert-RideRejected 'requested generation'
     Set-Content -LiteralPath $log -Value ($rows + $rows)
     Assert-RideRejected 'Multiple runner starts'
+    foreach ($bike in 'Light','Ultra','Volta','Ember') {
+        $spring = "E-Moto suspension bike=$bike generation=7 contact=true supported=true"
+        Set-Content -LiteralPath $log -Value @(
+            $visible.Replace('bike=Light',"bike=$bike")
+            "$spring mounted=false lift_mm=85 seat_z=1.90 front_z=1.35 rear_z=1.31"
+            "$spring mounted=true lift_mm=34 seat_z=1.88 front_z=1.35 rear_z=1.31"
+            "$spring mounted=true lift_mm=0 seat_z=1.85 front_z=1.36 rear_z=1.32"
+            "$spring mounted=false lift_mm=0 seat_z=2.32 front_z=1.83 rear_z=1.79"
+            "$spring mounted=false lift_mm=93 seat_z=2.38 front_z=1.83 rear_z=1.79"
+            "$spring mounted=false lift_mm=93 seat_z=NaN front_z=1.83 rear_z=1.79"
+            $spring.Replace('generation=7','generation=8') + ' mounted=false lift_mm=89 seat_z=4 front_z=1 rear_z=1'
+        )
+        $r = & $measure -LogPath $log -Bike $bike
+        if ($r.SeatDropMm -ne 60 -or $r.SeatReturnMm -ne 60) { throw "Incorrect suspension measurement for $bike" }
+        Set-Content -LiteralPath $log -Value $visible.Replace('bike=Light',"bike=$bike")
+        $r = & $measure -LogPath $log -Bike $bike
+        if ($null -ne $r.SeatDropMm -or $null -ne $r.SeatReturnMm) { throw 'Missing suspension data counted' }
+    }
 } finally {
     [IO.File]::Delete($log)
 }

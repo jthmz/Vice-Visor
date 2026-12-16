@@ -668,7 +668,7 @@ void curb_preflight() {
 }
 
 void calibrated_ground_pair() {
-    for (const auto id : {2u, 4u}) {
+    for (const auto id : {2u, 4u}) for (bool confirmed : {false, true}) {
         world = {};
         lab = {};
         world.speed = 0.f;
@@ -687,12 +687,21 @@ void calibrated_ground_pair() {
         CHECK(lab.fit_queries == 1 && world.ground_queries == 2 && lab.road.grounded);
         CHECK(std::abs(lab.road.slope - world.grade) < .00001f);
         CHECK(std::abs(lab.sample.floor_m + .48f) < .00001f);
+        if (confirmed) lab.answers[2] = 2;
         step(session);
         CHECK(lab.fit_queries == 1 && world.ground_queries == 2);
+        CHECK(lab.calls[2] == 2 && lab.visible != confirmed);
         world.ms += 125;
         lab.axles = 0xffffffffu;
         step(session);
-        CHECK(lab.fit_queries == 2 && world.ground_queries == 2 && !lab.road.grounded);
+        CHECK(lab.fit_queries == 2 && world.ground_queries == 2);
+        if (confirmed) {
+            // A visible replacement must receive the invalidation.
+            CHECK(lab.calls[2] == 3 && !lab.road.grounded && !lab.sample.floor_m);
+        } else {
+            // No handoff yet. Revoke pending proof instead of publishing.
+            CHECK(lab.calls[2] == 2 && lab.calls[4] == 1 && !lab.hides && lab.visible);
+        }
         CHECK(session.apply(stock, player) == 1);
     }
 }
@@ -1327,6 +1336,59 @@ void park_near_ground() {
     }
 }
 
+void parked_handoff_waits_for_support() {
+    for (unsigned id : {1u, 2u, 3u, 4u}) {
+        world = {};
+        lab = {};
+        world.speed = 0.f;
+        world.paired = world.center_probe = true;
+        world.model = expects_manchez(id) ? ultra : light;
+        world.ground = world.bike.z - .556f;
+        world.air = 0x101;
+        world.wheels = 0x100;
+        lab.expected_bike = id;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        const Request request{7, 53, world.model, id, 0};
+        CHECK(session.apply(request, player) == 1);
+        // In the trace the first GPU reply arrived before the chassis had
+        // settled. No probe or hide until the third valid support reading.
+        lab.answers[2] = 2;
+        for (int i = 0; i < 14; ++i) step(session);
+        CHECK(world.ground_queries == 6 && !lab.calls[2] && !lab.hides && lab.visible);
+        CHECK(session.apply({8, 56, 7, id, 0}, player) == 64 && !lab.seat_calls);
+        lab.answers[2] = 1;
+        step(session);
+        CHECK(lab.calls[2] == 1 && lab.road.grounded && lab.sample.floor_m < 0.f && lab.visible);
+        // The first query is in flight. Revoke it immediately if the actual
+        // wheel pair misses, even if its old positive result just arrived.
+        lab.answers[2] = 2;
+        world.wheels = 0x101;
+        world.air = 0x100;
+        world.miss_front = true;
+        step(session);
+        CHECK(lab.calls[4] == 1 && lab.calls[2] == 1 && !lab.hides && lab.visible);
+        step(session);
+        CHECK(lab.calls[4] == 1 && lab.calls[2] == 1 && !lab.hides && lab.visible);
+        world.miss_front = false;
+        lab.answers[2] = 1;
+        world.ms += 125;
+        step(session);
+        CHECK(lab.calls[2] == 2 && lab.road.grounded && lab.sample.floor_m < 0.f && lab.visible);
+        lab.answers[2] = 2;
+        step(session);
+        CHECK(lab.calls[2] == 3 && lab.hides == 1 && !lab.visible && !lab.restores);
+        CHECK(session.apply(stock, player) == 1 && lab.visible && lab.restores == 1);
+        // The user may restore before any supported pose. Do not time out
+        // into a hide when the ground never resolves.
+        CHECK(session.apply(request, player) == 1);
+        world.miss_front = true;
+        for (int i = 0; i < 60; ++i) step(session);
+        CHECK(lab.calls[2] == 3 && lab.hides == 1 && lab.visible);
+        CHECK(session.apply(stock, player) == 1 && lab.restores == 1 && !session.active());
+    }
+}
+
 void fresh_seat_contact() {
     for (unsigned id : {1u, 2u, 3u, 4u}) {
         world = {};
@@ -1358,13 +1420,34 @@ void fresh_seat_contact() {
         lab.foot = false;
         lab.driver = player;
         lab.mounted = ride;
+        // A seat impulse, rolling backwards and short, interrupted bursts
+        // must never count as proof of a sustained forward ride.
+        world.speed = 1.22f;
+        world.bike.y += .025f;
+        step(session);
+        CHECK(!lab.motion_logs);
         world.speed = 5.f;
+        for (int i = 0; i < 12; ++i) {
+            world.bike.y -= .1f;
+            step(session);
+        }
+        CHECK(!lab.motion_logs);
+        for (int i = 0; i < 8; ++i) {
+            world.bike.y += .1f;
+            step(session);
+        }
+        CHECK(!lab.motion_logs);
         lab.answers[3] = 1;
         world.bike.y += .1f;
         step(session);
         CHECK(!lab.motion_logs);
         lab.answers[3] = 2;
         for (int i = 0; i < 5; ++i) {
+            world.bike.y += .1f;
+            step(session);
+        }
+        CHECK(!lab.motion_logs);
+        for (int i = 0; i < 12; ++i) {
             world.bike.y += .1f;
             step(session);
         }
@@ -2047,6 +2130,7 @@ int main() {
     remount_after_hitch();
     delayed_entry_target();
     park_near_ground();
+    parked_handoff_waits_for_support();
     fresh_seat_contact();
     impact_and_refit();
     bounded_cleanup();

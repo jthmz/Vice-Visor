@@ -105,6 +105,7 @@ struct Session {
 
     bool suspend() {
         support_ = {};
+        rolling_ = {};
         if (moving_contact_) next_floor_ms_ = 0;
         seat_ = {};
         if (!active()) return true;
@@ -174,16 +175,28 @@ struct Session {
             return;
         }
         missed_ = 0;
+        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr);
+        // A new parked chassis can spend several ticks in the air before
+        // the stand settles. Do not even submit a V5 preview during that
+        // gap. Waiting to hide *after* publish returns 2 would show both
+        // bikes. Start with a fresh axle pair or verified frozen support.
+        // Between probes, keep pending GPU work only while still supported.
+        if (lighting_ && parking && !ridden_ && !logged_hide_ &&
+            (!road.grounded || sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f ||
+             ((!submitted_ || suspended_) && !sample.floor_m))) {
+            if (submitted_ && !suspended_ && !pause_renderer()) stop();
+            return;
+        }
         if (!submitted_) {
             submitted_ = true;
             logLine("Vice Visor / E-Moto / first valid camera and bike pose");
         }
         suspended_ = false;
-        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr);
         if (lighting_) daylight(lit, now_ms);
         const auto response = publish(mounted ? 3u : 2u, bike_, generation_, &sample.pose,
                                       lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
+        if (!mounted || response != 2) rolling_ = {};
         if (response == 1) {
             // A short presentation hitch immediately before Y can expire
             // parked proof. Restore now. Keep only the right to SUBMIT a
@@ -218,17 +231,7 @@ struct Session {
             if (!fade_chassis()) {
                 logLine("Vice Visor / E-Moto / rider check failed, returning original");
                 stop();
-            } else if (mounted && !logged_motion_ && sample.pose.speed_mps > 1.f &&
-                       std::abs(sample.pose.travel_m) > .002f) {
-                // A stationary seat transition cannot qualify. Log once per
-                // spawn, even when the runner only logs warnings.
-                logged_motion_ = true;
-                char line[144]{};
-                std::snprintf(line, sizeof(line),
-                    "Vice Visor / E-Moto / %s / spawn %u / rider moving %.2f m/s, chassis faded",
-                    bike_name(), generation_, sample.pose.speed_mps);
-                logLine(line);
-            }
+            } else if (mounted && !logged_motion_) observe_motion(sample.pose);
             return;
         }
         const bool showing = visible(car_);
@@ -326,6 +329,26 @@ private:
     static bool manchez_slot(uint32_t id) { return id == 2 || id == 4; }
     const char* bike_name() const {
         return bike_ == 1 ? "Light Bee X" : bike_ == 2 ? "Ultra Bee" : bike_ == 3 ? "Volta 72" : "Ember MX";
+    }
+    // A successful mount alone produced a 1.22 m/s speed spike on the
+    // Ultra Bee. Require sustained forward travel on consecutive, confirmed
+    // driver poses. This affects the local ride log only, never assistance.
+    struct Roll { float seconds = 0.f, metres = 0.f; } rolling_{};
+    void observe_motion(const Sample& pose) {
+        const float dt = tracker_.motion_dt();
+        if (dt <= 0.f || pose.speed_mps <= 1.5f || pose.travel_m <= .002f) {
+            rolling_ = {};
+            return;
+        }
+        rolling_.seconds += dt;
+        rolling_.metres += pose.travel_m;
+        if (rolling_.seconds < .20f || rolling_.metres < .50f) return;
+        logged_motion_ = true;
+        char line[144]{};
+        std::snprintf(line, sizeof(line),
+            "Vice Visor / E-Moto / %s / spawn %u / rider moving %.2f m/s, chassis faded",
+            bike_name(), generation_, pose.speed_mps);
+        logLine(line);
     }
     Vehicle mounted_trial(Ped player, uint32_t id) const {
         if (!active() || bike_ != id || player != owner_ || !faded_ ||

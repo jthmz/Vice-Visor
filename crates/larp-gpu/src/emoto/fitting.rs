@@ -329,6 +329,16 @@ type Matrix = [f32; 16];
 
 const EMBER_SEAT_Z: f32 = -0.196;
 
+// Local Y (height) and Z (longitudinal) of the rider contact line.
+pub(super) fn saddle(bike: Bike) -> (f32, f32) {
+    match bike {
+        Bike::Light => (0.830031, -0.0925),
+        Bike::Ultra => (0.910077, -0.16),
+        Bike::Volta => (0.821, -0.113),
+        Bike::Ember => (0.986, EMBER_SEAT_Z),
+    }
+}
+
 fn ember_dimensions(length: f32) -> (f32, f32) {
     let rider = length.min(0.86 * length.max(1.));
     (rider, (rider - length) * EMBER_SEAT_Z)
@@ -360,11 +370,10 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
 
     // The floor sample is a local distance learned at rest, never a world
     // height. The tires follow the chassis over ramps, jumps and wheelies.
-    let (fallback, seat_y, seat_z) = match s.bike {
-        Bike::Light => (-0.36, 0.830031, -0.0925),
-        Bike::Ultra => (-0.44, 0.910077, -0.16),
-        Bike::Volta => (-0.36, 0.821, -0.113),
-        Bike::Ember => (-0.44, 0.986, EMBER_SEAT_Z),
+    let (seat_y, seat_z) = saddle(s.bike);
+    let fallback = match s.bike {
+        Bike::Light | Bike::Volta => -0.36,
+        Bike::Ultra | Bike::Ember => -0.44,
     };
     // Ember shares Manchez's seated animation. Extend the 86% fit about
     // the saddle, maintaining rider width and height up to full length.
@@ -437,22 +446,18 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
             df = ((target / base.scale - dot(normal, hub)) / travel).clamp(droop, 0.15);
         }
     }
-    let mut dr = correction(rear, parts.rear.radius?);
+    let dr = correction(rear, parts.rear.radius?);
     // The fitted saddle, fingers and pegs are the *laden* reference. Raise
     // the empty sprung mass only as far as BOTH ends have droop remaining.
-    // Cancel that lift at each axle, along the turned fork at the front.
-    // This preserves the same two tire contacts even at a travel stop.
-    let mut applied = 0.;
-    if measured && matches!(s.bike, Bike::Volta | Bike::Ember) && extension > 0. {
-        let local = (extension / base.scale)
+    // Resolve the wheels first, before moving any sprung part. Compensating
+    // only along the turned fork holds height but slides the contact patch.
+    let local = if measured && extension > 0. {
+        (extension / base.scale)
             .min(dr - droop)
-            .min((df - droop) * projection)
-            .max(0.);
-        applied = local * base.scale;
-        for (p, up) in base.origin.iter_mut().zip(base.up) { *p += up * applied; }
-        df -= local / projection;
-        dr -= local;
-    }
+            .min((df - droop) * projection.min(1.))
+            .max(0.)
+    } else { 0. };
+    let applied = local * base.scale;
     rig.parts.front.pivot[1] += df;
     rig.parts.rear.pivot[1] += dr;
     let mut mounts = rig.pose(base, steer, roll, ImportOrigin::Pivot)?;
@@ -462,14 +467,22 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
 
     // Extend the fork about the crown in steering space. This keeps the
     // axle inside the fork at full lock and under chassis lean.
-    let fork_scale = 1. + df / (front[1] - fork[1]);
-    for y in &mut m[1][4..7] { *y *= fork_scale; }
+    let drop = front[1] - fork[1];
+    let fork_scale = 1. + df / drop;
+    for i in 0..3 {
+        let offset = base.up[i] * applied;
+        m[0][12+i] += offset;
+        m[1][12+i] += offset;
+        // At the hub, deltaY * drop cancels the entire crown offset.
+        // The steering shader removes this shear above the clamps.
+        m[1][4+i] = m[1][4+i] * fork_scale - offset / drop;
+    }
 
     // The swingarm is baked into the body. Apply an affine correction whose
     // displacement is zero along the seat-to-crown line, and dr at the hub.
     let slope = (fork[1] - seat_y) / (fork[2] - seat_z);
     let intercept = seat_y - slope * seat_z;
-    let k = dr / (rear[1] - slope * rear[2] - intercept);
+    let k = (dr - local) / (rear[1] - slope * rear[2] - intercept);
     for i in 0..3 {
         let dy = m[0][4+i] * k;
         m[0][4+i] += dy;

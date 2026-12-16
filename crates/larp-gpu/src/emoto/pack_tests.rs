@@ -7,6 +7,10 @@ fn signed_story_has_four_rideable_rigs_without_external_files() {
         let asset = bundled(bike).unwrap();
         assert_eq!(asset.mode, Mode::Manual);
         assert_eq!(asset.ultra_1380, bike == Bike::Ultra);
+        let setup = super::super::Status::new(bike, &asset);
+        if matches!(bike, Bike::Volta | Bike::Ember) {
+            assert_eq!(setup.motor_sound, super::super::MotorMix::Strong);
+        }
         assert!(asset.parts.iter().all(|p| !p.indices.is_empty() && !p.vertices.is_empty()));
     }
 }

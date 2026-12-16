@@ -595,11 +595,17 @@ fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
     [delta.clamp(-0.8 * (inner - rotor), 0.8 * (end - outer)), end]
 }
 
-// The steering part has uniform rider scale on X/Z. Its Y column
-// additionally includes fork travel. The ratio survives steer and lean.
+// The Y column follows the fixed front footprint even at steering lock.
+// Compensate its height perpendicular to the X/Z clamp plane. The shader
+// separately removes its two shear components on the rigid controls.
 fn crown_ratio(m: &[f32; 16]) -> f32 {
-    let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
-    let ratio = axis(0) / axis(4);
+    let x = [m[0], m[1], m[2]];
+    let y = [m[4], m[5], m[6]];
+    let z = [m[8], m[9], m[10]];
+    let projection = |v| super::dot(y,v) / super::dot(v,v).max(1e-8);
+    let (a, b) = (projection(x), projection(z));
+    let vertical = std::array::from_fn(|i| y[i] - a*x[i] - b*z[i]);
+    let ratio = (super::dot(x,x) / super::dot(vertical,vertical)).sqrt();
     // The two measured forks retain more than 2/3 of nominal length
     // on compression. Also bound the transition derivative in draw.hlsl.
     if ratio.is_finite() { ratio.clamp(0.6, 1.6) } else { 1. }

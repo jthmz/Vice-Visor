@@ -877,6 +877,122 @@ fn wheel_contact(frame: &Frame, floor_m: f32) {
     }
 }
 
+fn saddle_z(f: &Frame) -> f32 {
+    let (y, z) = fitting::saddle(f.bike.unwrap());
+    let body = f.transforms[0];
+    body[14] + y * body[6] + z * body[10]
+}
+
+#[test]
+fn bundled_suspension_travels_without_scrubbing_a_turned_tire_or_lifting_a_hub() {
+    let start = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        let asset = pack::bundled(bike).unwrap();
+        for steer_rad in [-0.5, 0., 0.5] {
+            let mut s = Session::new(bike, 7, Arc::clone(&asset));
+            s.fit.trial = true;
+            let pose = Sample { steer_rad, ..parked() };
+            let sample = SampleV2 { floor_m: -0.45, ..pose.into() };
+            let road = Some((1., 0.));
+            let empty = s.update_road(sample, road, false, start).unwrap();
+            let mut reference = Session::new(bike, 8, Arc::clone(&asset));
+            reference.fit.trial = true;
+            let loaded = reference.update_road(sample, road, true, start).unwrap();
+            let rise = saddle_z(&empty) - saddle_z(&loaded);
+            assert!((rise - 0.062).abs() < 0.0001, "{bike:?} {steer_rad} {rise}");
+            let mut last = saddle_z(&empty);
+            s.frame = Some(empty.clone());
+            for (loaded_phase, offset) in [(true, 30), (false, 900)] {
+                for tick in 0..=20 {
+                    let t = start + Duration::from_millis(offset + tick * 40);
+                    let f = s.update_road(sample, road, loaded_phase, t).unwrap();
+                    wheel_contact(&f, sample.floor_m);
+                    let next = saddle_z(&f);
+                    if tick == 0 { assert!((next-last).abs() < 0.00001); }
+                    assert!(if loaded_phase { next <= last + 1e-5 } else { next >= last - 1e-5 });
+                    // The whole wheel pose, not just the height, must stay
+                    // fixed even as the crown moves at steering lock.
+                    assert_eq!(f.transforms[2..], loaded.transforms[2..]);
+                    let [body, fork, front, rear] = f.transforms;
+                    let rig = &asset.rig.parts;
+                    let [_, y, z] = rig.rear.pivot;
+                    let dy = rig.front.pivot[1] - rig.steering.pivot[1];
+                    let dz = rig.front.pivot[2] - rig.steering.pivot[2];
+                    for i in 0..3 {
+                        let tip = fork[12+i] + fork[4+i]*dy + fork[8+i]*dz;
+                        let arm = body[12+i] + body[4+i]*y + body[8+i]*z;
+                        assert!((tip-front[12+i]).abs() < 3e-6);
+                        assert!((arm-rear[12+i]).abs() < 3e-6);
+                    }
+                    if loaded_phase && tick == 20 {
+                        // Once settled, the entire rider geometry is back
+                        // on the originally calibrated pose, grips included.
+                        assert_eq!(f.transforms, loaded.transforms);
+                    }
+                    s.frame = Some(f);
+                    last = next;
+                }
+            }
+            assert!((last-saddle_z(&empty)).abs() < 0.0001);
+        }
+    }
+}
+
+#[test]
+fn recorded_mandy_stand_lean_does_not_cancel_the_bees_visible_sag() {
+    // Measured in the same VODKA 0.7.6 parking space before/after boarding.
+    let pose = |floor: f32, pitch: f32, lean: f32| {
+        let (p, q) = (pitch, (1. - pitch*pitch).sqrt());
+        let (s, c) = lean.to_radians().sin_cos();
+        let sample = Sample {
+            bike: [0., 0., -floor*c*q], right: [c, -s*p, s*q],
+            forward: [0., q, p], up: [-s,-c*p,c*q], ..parked()
+        };
+        SampleV2 { floor_m: floor, ..sample.into() }
+    };
+    let start = Instant::now();
+    for (bike, standing, on_stand, seated, on_road) in [
+        (Bike::Light, pose(-0.47925,-0.02234,15.), -0.00328, pose(-0.48645,-0.02263,2.9), -0.00309),
+        (Bike::Ultra, pose(-0.48876,0.02164,15.), 0.00170, pose(-0.48814,0.02399,2.9), -0.00136),
+    ] {
+        let mut s = Session::new(bike, 7, pack::bundled(bike).unwrap());
+        s.fit.trial = true;
+        let empty = s.update_road(standing, Some((1.,on_stand)), false, start).unwrap();
+        s.frame = Some(empty.clone());
+        let mut last = saddle_z(&empty);
+        for tick in 1..=24 {
+            let f = s.update_road(seated, Some((1.,on_road)), true,
+                start + Duration::from_millis(tick*33)).unwrap();
+            let next = saddle_z(&f);
+            assert!(next-last < 0.012 && last-next < 0.020, "{bike:?} tick {tick} {last} -> {next}");
+            if tick > 1 { assert!(next <= last + 1e-5); }
+            last = next;
+            s.frame = Some(f);
+        }
+        let mm = (saddle_z(&empty) - last) * 1000.;
+        eprintln!("Mandy stand to seated {bike:?} saddle drop {mm:.1} mm");
+        assert!((45.0..=75.0).contains(&mm));
+    }
+    // On the recorded steep Light Bee dismount the downhill fork is
+    // already fully extended. Never add a fictitious extra spring stroke,
+    // including the moment the next mount regains a shallower grade.
+    let mut s = Session::new(Bike::Light, 7, pack::bundled(Bike::Light).unwrap());
+    s.fit.trial = true;
+    let crest = pose(-0.56165, 0.10667, -15.1);
+    let grade = Some((1., -0.11148));
+    let empty = s.update_road(crest, grade, false, start).unwrap();
+    let mut baseline = Session::new(Bike::Light, 8, Arc::clone(&s.asset));
+    baseline.fit.trial = true;
+    let loaded = baseline.update_road(crest, grade, true, start).unwrap();
+    assert_eq!(empty.transforms, loaded.transforms);
+    s.frame = Some(empty);
+    let level = pose(-0.47925, 0., 0.);
+    let next = start + Duration::from_millis(40);
+    let mount = s.update_road(level, Some((1., 0.)), true, next).unwrap();
+    let reference = baseline.update_road(level, Some((1., 0.)), true, next).unwrap();
+    assert!((saddle_z(&mount) - saddle_z(&reference)).abs() < 1e-5);
+}
+
 #[test]
 fn volta_loads_on_mount_and_rebounds_without_lifting_either_wheel() {
     let mut assets = vec![Arc::new(volta_rig())];
@@ -1080,7 +1196,13 @@ fn grade_reaches_both_ultra_wheels_without_moving_the_rider_or_following_a_jump(
             let m = f.transforms[0];
             m[14] + m[6] * 0.910077 - m[10] * 0.16
         };
-        near(saddle(&frame), saddle(&baseline));
+        // A measured parked suspension now has 62 mm of free extension.
+        // The loaded datum remains identical at every road grade.
+        near(saddle(&frame), saddle(&baseline) + 0.062);
+        let mut seated = Session::new(Bike::Ultra, 11, Arc::new(ultra_rig()));
+        seated.fit.trial = true;
+        let loaded = seated.update_road(sample, Some((1., slope)), true, now).unwrap();
+        near(saddle(&loaded), saddle(&baseline));
         for (part, radius) in [(2, 0.3213), (3, 0.3273)] {
             let m = frame.transforms[part];
             let pavement = 1. + sample.floor_m + slope * (m[13] - 10.);

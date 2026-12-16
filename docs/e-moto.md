@@ -103,7 +103,7 @@ With Ember MX parked, check the side view on level ground. **Length** at 100% pu
 
 If the selected spot crosses a curb, face a clear patch of pavement and try again. Stand within 6 m of a stopped bike before choosing **Ride this bike**.
 
-The fitted **Ember MX** starts on **Strong**. Its electric winding plays over the stock engine and street sounds while rolling or spinning the rear wheel. On **Motor sound**, press Left once for **Soft** or twice for **Off**. The Bee street filter is unavailable on Ember.
+The fitted **Volta 72** and **Ember MX** start on **Strong**. Each electric winding plays over the stock engine and street sounds while rolling or spinning the rear wheel. On **Motor sound**, press Left once for **Soft** or twice for **Off**. The Bee street filter is unavailable on these two models.
 
 In an earlier lab with the measured R12 Ultra Bee pack, `VICE_VISOR_ULTRA_1380=1` in the test process selects the full-length trial. Regular Play uses this fit automatically for the included Ultra Bee.
 
@@ -117,7 +117,7 @@ For regular Play, select **Spawn → E-Moto → Volta 72**. It has its own ride 
 
 ### Rider weight on the Volta
 
-In **0.4.2**, park the fitted Volta on level pavement and look at it from the side. Watch the battery case move relative to the wheels as the rider climbs on. The empty frame can sit **62 mm** higher. It settles under the rider, then rises more slowly when they step off. The standard and Solstice bodies share this behavior. The game’s Sanchez still controls movement and collision.
+Park any of the four bikes on level pavement and look from the side. Watch the gap between the rear tire and saddle as the rider climbs on. The suspension settles under the rider, then rises more slowly when they step off. The animation compensates for the bike leaning on its stand. The underlying motorcycle still controls handling and collision.
 
 ![Volta frame lift plotted against time. The dismount rises to 61.05 mm by 512 ms. Remounting brings the frame back down to 0.24 mm by 428 ms.](art/volta-suspension.svg)
 
@@ -306,7 +306,7 @@ Check the final output and listen for the horn, other traffic and dialogue. A ch
 
 ### Reading the ride log
 
-Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. The launcher handles regular Play automatically and leaves replay off. Choose `Light` or `Ultra`. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
+Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. The launcher handles regular Play automatically and leaves replay off. Choose `Light`, `Ultra`, `Volta` or `Ember`. For a suspension test, let the parked bike settle, mount it, wait a second, ride, stop on level pavement and dismount. Keep it in view for at least two seconds before restoring. `SeatDropMm` and `SeatReturnMm` compare the saddle height to the mean height of the two hubs through the first load cycle. Missing measurements remain blank. Check side-view footage alongside the numbers. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
 
 ```powershell
 .\scripts\Measure-ViceVisorBikeRide.ps1 -LogPath .\ride.log -Bike Light | ConvertTo-Json

@@ -89,9 +89,15 @@ void stabilizeControls(inout float3 p, inout float3 n) {
     float t = saturate(p.y / .045);
     float blend = t * t * (3.0 - 2.0 * t);
     float change = normalY.w - 1.0;
-    float dy = 1.0 + change * (blend + 6.0 * t * t * (1.0 - t));
+    // A turned fork changes length toward an axle that does not slide
+    // when the rider sits. Obtain its lateral and longitudinal shear
+    // from the dual basis and cancel it above the crown, in both passes.
+    float2 shift = float2(dot(normalX.xyz,normalY.xyz),dot(normalZ.xyz,normalY.xyz))
+                 * (normalY.w / max(dot(normalY.xyz,normalY.xyz),1e-8));
+    float derivative = blend + 6.0 * t * t * (1.0 - t);
+    p.xz += shift * (p.y * blend);
     p.y *= 1.0 + change * blend;
-    n.y /= dy;
+    n.y = (n.y - derivative * dot(n.xz,shift)) / (1.0 + change * derivative);
 }
 
 // A smaller frame can otherwise force its front guard through the
