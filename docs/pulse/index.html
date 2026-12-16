@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#090e1e">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com/repos/jthmz/Vice-Visor https://api.github.com/repos/jthmz/Vice-Visor/releases/latest; base-uri 'none'; form-action 'none'">
+  <title>Community pulse · Vice Visor</title>
+  <meta name="description" content="See Vice Visor’s public GitHub stars and download counts for each file in the latest stable release. Explore the community globe and see how the counts work.">
+  <link rel="canonical" href="https://jthmz.github.io/Vice-Visor/pulse/">
+  <link rel="icon" href="../vice-visor-icon.png">
+  <link rel="stylesheet" href="pulse.css">
+  <script defer src="pulse.js"></script>
+  <script defer src="participate.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to dashboard</a>
+  <header>
+    <nav class="wrap" aria-label="Vice Visor">
+      <a class="brand" href="https://vice-visor.lovable.app/" aria-label="Vice Visor player site">
+        <img alt="" src="../vice-visor-helmet.svg" width="38" height="38">VICE<b>VISOR</b>
+      </a>
+      <a href="../">Guides</a>
+      <a href="../street-test/">Street test</a>
+      <a class="get" href="https://github.com/jthmz/Vice-Visor/releases/latest">Get Vice Visor <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="wrap" id="main">
+    <div class="lead">
+      <div>
+        <p class="label"><svg width="40" height="16" viewBox="0 0 40 16" aria-hidden="true"><path d="M0 8h11l3-5 5 11L24 2l4 9 3-3h9"/></svg> Vice Visor / Community</p>
+        <h1>Community <em>pulse</em></h1>
+      </div>
+      <div class="status">
+        <p id="refresh-status" role="status">Checking GitHub…</p>
+        <button type="button" id="refresh" disabled>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2v5h-5m5-.5A6 6 0 1 0 13 11"/></svg> Refresh
+        </button>
+      </div>
+    </div>
+    <noscript>Enable JavaScript for public GitHub counts, or <a href="https://github.com/jthmz/Vice-Visor/releases/latest">open the latest release</a>.</noscript>
+    <section class="panel visits" id="visits" aria-labelledby="visits-title" hidden>
+      <div>
+        <div class="topline">
+          <h2 id="visits-title">GitHub repository traffic</h2>
+          <span class="badge">14-day snapshot</span>
+        </div>
+        <dl class="metrics">
+          <div><dt>Unique visitors</dt><dd id="visitors"></dd></div>
+          <div><dt>Total views</dt><dd id="views"></dd></div>
+        </dl>
+        <p class="note" id="traffic-date"></p>
+      </div>
+      <div>
+        <p id="day-count" class="small" role="status"></p>
+        <div id="chart" role="group" aria-label="Select a reported day for exact views and unique visitors in UTC"></div>
+        <p class="small">Past GitHub visits only. Select a reported day to compare its counts. Days use UTC.</p>
+      </div>
+    </section>
+    <div class="grid">
+      <section class="panel release" aria-labelledby="release-title">
+        <div class="topline">
+          <h2 id="release-title">Latest release</h2>
+          <a id="release-link" href="https://github.com/jthmz/Vice-Visor/releases/latest">Open on GitHub ↗</a>
+        </div>
+        <dl class="metrics">
+          <div><dt>Version</dt><dd id="version">—</dd></div>
+          <div><dt>Setup ZIP downloads</dt><dd id="setup">—</dd></div>
+          <div><dt>GitHub stars</dt><dd id="stars">—</dd></div>
+        </dl>
+        <p class="small" id="published"></p>
+        <div class="toolbar" role="group" aria-label="Show release files">
+          <button type="button" data-filter="all" aria-pressed="true">All files</button>
+          <button type="button" data-filter="app" aria-pressed="false">App &amp; setup</button>
+          <button type="button" data-filter="support" aria-pressed="false">Supporting files</button>
+        </div>
+        <table>
+          <caption class="sr-only">Downloads per file for the release shown above. Bar lengths are relative to its most downloaded file.</caption>
+          <thead><tr><th scope="col">Release file</th><th scope="col">Downloads</th></tr></thead>
+          <tbody id="assets"><tr><td colspan="2">Waiting for GitHub.</td></tr></tbody>
+        </table>
+        <p id="files-status" class="small" role="status"></p>
+        <p class="note">GitHub counts downloads of each file. Automatic updates and repeat requests can count more than once.</p>
+      </section>
+      <section class="panel world" aria-labelledby="world-title">
+        <div class="topline">
+          <h2 id="world-title">Around the world</h2>
+          <span class="badge" id="feed-status">No visitor feed</span>
+        </div>
+        <div class="atlas">
+          <canvas id="globe" width="680" height="680" aria-hidden="true"></canvas>
+          <div class="axis" aria-hidden="true"></div>
+          <div class="turn" hidden>
+            <button id="west" type="button" aria-label="Rotate globe west">←</button>
+            <span id="longitude" aria-live="polite"></span>
+            <button id="east" type="button" aria-label="Rotate globe east">→</button>
+          </div>
+        </div>
+        <dl class="metrics people">
+          <div><dt>Active in last 5 min</dt><dd id="recent">—</dd></div>
+          <div><dt>Daily reach estimates</dt><dd id="reach">—</dd></div>
+        </dl>
+        <ul id="regions" hidden aria-label="Opted-in sessions by region"></ul>
+        <p class="note" id="world-note">Visitor counts are unavailable. The globe shows geography only. This page sends no check-ins.</p>
+        <div id="participation" hidden>
+          <h3>Join the count for this visit</h3>
+          <p class="note">Only while this tab is visible. Send a daily random browser code and which link you followed. No game data or precise location. Regions appear in groups of five or more.</p>
+          <div class="choices">
+            <label for="area">Region</label>
+            <select id="area">
+              <option value="">Keep private</option>
+              <option>North America</option><option>South America</option>
+              <option>Europe</option><option>Africa</option>
+              <option>Asia</option><option>Oceania</option>
+            </select>
+            <button id="join" type="button">Count me in</button>
+            <button id="forget" type="button" hidden>Leave &amp; forget</button>
+          </div>
+          <p class="note" id="feedback" role="status"></p>
+          <p class="note">Check-ins expire at midnight UTC. Leave removes today’s record from the working count. The host sees network requests and may retain recovery backups for up to 30 days.</p>
+        </div>
+      </section>
+    </div>
+    <details>
+      <summary>Where do these numbers come from?</summary>
+      <div class="sources">
+        <div>
+          <h3>Public GitHub data</h3>
+          <p>The page reads <a href="https://github.com/jthmz/Vice-Visor">repository stars</a> and the files attached to the <a href="https://github.com/jthmz/Vice-Visor/releases/latest">latest release</a>. The setup count is for the Vice Visor source ZIP alone. GitHub’s automatic source archives are excluded.</p>
+          <p>This browser tab caches the public totals for 15 minutes. A saved view can appear when GitHub is unavailable. A dash means the value is unknown.</p>
+        </div>
+        <div>
+          <h3>Visits and privacy</h3>
+          <p>Only visitors who opt in on this page can appear in the online count. It measures active Pulse tabs by browser. The daily breakdown groups visits by the link used to open this page. A browser using two links may appear in both groups. Reading the page, playing the game and downloading an update never register a check-in.</p>
+          <p>This page uses no tracking pixels, device fingerprints or location requests. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">GitHub Pages</a> and the public GitHub API receive ordinary network requests.</p>
+        </div>
+      </div>
+    </details>
+  </main>
+  <footer class="wrap">
+    <span>Vice Visor by <a href="https://github.com/jthmz">Joe Martin</a></span>
+    <a href="https://vice-visor.lovable.app/vice-life">Explore Vice Life ↗</a>
+  </footer>
+</body>
+</html>
