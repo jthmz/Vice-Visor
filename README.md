@@ -26,6 +26,10 @@ In a dedicated Vice Life development build, one [market delivery](docs/art/stree
 
 The clip shows the entry before purchase at its original pace. The outfit differs because we used a separate copy of an earlier story save at that address, keeping Luca's Life profile and earned balance. Vice Life saved the entrance and a spot inside the existing lobby. The building stays shared in the story world.
 
+**[Ride along at 67.4 mph on the FAN-E](https://jthmz.github.io/Vice-Visor/street-test/#fan-e)** · [Speed replay](docs/art/fan-e-72v.mp4) · [42 readings](docs/art/fan-e-72v.csv)
+
+Joe rode the standing scooter with the experimental 72V assist. The replay pairs real game frames with recorded speeds. It shows the stock footboard. The larger deck is still in development.
+
 During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-test/#frames), the RTX 4090 PC logged a median **39.1 host FPS** across [44 reports](docs/art/street-test-frames.csv). DLSS frame generation was set to 2×. The host count excludes generated frames. On a machine with 512 GB of RAM the [archive cache](docs/art/street-test-cache.csv) held **18.5 GiB** at its last reading. The [graphics memory budget](docs/art/street-test-vram.csv) stayed separate.
 
 On separate [bike lab runs](docs/art/street-test-bikes.csv), the Light Bee X reached **30.2 mph** and the Ultra Bee **35.6 mph** about 1.2 seconds after the throttle command. These are short acceleration samples. The private models stay out of the public download.

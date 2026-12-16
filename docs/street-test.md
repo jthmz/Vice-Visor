@@ -2,7 +2,7 @@
 title: Vice Visor PC street test · Vice Life, RTX 4090 and electric bikes
 description: >-
   Watch a street-to-lobby walk and follow two jobs to a saved $1,200 Vice Life home.
-  Explore RTX 4090 frame times and compare two electric bike runs on Windows.
+  Ride along at 67.4 mph on the FAN-E, explore RTX 4090 frame times and compare two electric bikes.
 permalink: /street-test/
 image: /art/street-test.jpg
 landing: true
@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Luca Sol started with $450, made a market delivery and worked a courier shift. We walked through a pair of glass doors, bought the address for $1,200 in Vice Life and saved with $50 left.</p>
     </div>
-    <p class="tags"><a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#bikes">Bike runs</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#bikes">Bike runs</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <figure>
     <div class="footage">
@@ -121,6 +121,34 @@ street_test: true
     </figure>
   </section>
 
+  <section id="fan-e" class="spread" aria-labelledby="fan-e-title">
+    <div>
+      <p class="label">FAN-E &nbsp; / &nbsp; 72V street test</p>
+      <h2 id="fan-e-title">67.4 mph on a standing scooter</h2>
+      <p>Joe Martin took the FAN-E down a residential street with <strong>72V assist</strong> aiming for 68 mph. The highest speed in this clip was <strong>67.4 mph</strong>, about a second and a half in. Joe was already moving when recording started.</p>
+      <p>The scooter has its original narrow deck. You can try this tune in the <a href="https://github.com/jthmz/Vice-Visor/commit/bbc4e21cca1c5348665aa222905d723ab9a0e628">development build we tested</a> without a private model pack. Open <strong>F10 → Vehicle → FAN-E scooter / 72V</strong> while riding.</p>
+      <p class="data"><strong>What about 79.9 mph?</strong> Joe held that speed for a second on a different scooter, the seated Boomazoom, with NOS. We have no video of that run.</p>
+      <p><a href="{{ '/gta-6-garage-car-customization/' | relative_url }}#fan-e-scooter-72v">Set up the standing FAN-E</a></p>
+    </div>
+    <figure>
+      <div class="footage">
+        <video controls playsinline preload="none" width="1280" height="720" aria-label="Silent FAN-E scooter ride with a speed readout added from game data" aria-describedby="fan-e-caption" poster="{{ '/art/fan-e-72v.jpg' | relative_url }}">
+          <source src="{{ '/art/fan-e-72v.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/fan-e-72v.mp4' | relative_url }}">Open the scooter video</a>
+        </video>
+      </div>
+      <figcaption id="fan-e-caption"><strong>42 game captures over 7.06 seconds.</strong> The rider follows a palm-lined street and slows from a peak of 67.4 to 57.4 mph by the last frame. We added the speed readout afterward using the nearest recorded game speed for each frame.</figcaption>
+      <p class="tags"><a href="{{ '/art/fan-e-72v.mp4' | relative_url }}">Open MP4 · 4.1 MB</a><a href="{{ '/art/fan-e-72v.csv' | relative_url }}" download>42 readings (CSV)</a><a href="{{ '/art/fan-e-72v.jpg' | relative_url }}">Still frame</a></p>
+      <details>
+        <summary>How to read the speed log</summary>
+        <p><strong>Time and speed.</strong> Each row gives milliseconds since the first capture and speed rounded to a tenth of a mile per hour. The 7.4-second video spans 7.06 seconds from the first capture to the last.</p>
+        <p><strong>Sample offset.</strong> The runner measured speed within 42 milliseconds of each frame’s write time. Positive means after, negative means before. At 1,525 ms the closest speed reading was 27 ms later.</p>
+        <p><strong>Assist request.</strong> At 28 of 42 readings, Vice Visor asked the game for more speed. A “yes” records the request. The speed column shows what actually happened.</p>
+        <p><strong>Why two peaks?</strong> The plugin recorded only while helping and saw 67.2 mph. The game runner sampled separately and supplied the 67.4 mph reading shown here.</p>
+      </details>
+    </figure>
+  </section>
+
   <section id="bikes" class="spread" aria-labelledby="bikes-title">
     <div>
       <p class="label">03 &nbsp; / &nbsp; Private bike lab</p>
@@ -134,7 +162,7 @@ street_test: true
     <figure>
       <a href="{{ '/art/street-test-bikes.svg' | relative_url }}"><img class="plot" src="{{ '/art/street-test-bikes.svg' | relative_url }}" width="592" height="326" loading="lazy" alt="Enlarge the acceleration plot. The solid Ultra Bee line ends at 35.6 mph, above the dashed Light Bee X line at 30.2 mph."></a>
       <figcaption>One short pull per bike. Each line joins recorded speed samples. The final samples were 1.203 s for the Light Bee X and 1.209 s for the Ultra Bee.</figcaption>
-      <p class="data"><strong>Another electric option</strong> in the source build is the <a href="{{ '/gta-6-garage-car-customization/' | relative_url }}#fan-e-scooter-72v">standing FAN-E scooter</a>. Its 72V setting targets 68 mph. That target still needs a measured run. The scooter requires no private model pack.</p>
+      <p class="data">For an electric ride on an existing game model, <a href="#fan-e">watch the FAN-E run</a>.</p>
     </figure>
   </section>
 
