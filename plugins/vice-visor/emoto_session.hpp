@@ -322,6 +322,13 @@ private:
         if (INTERIOR::GET_INTERIOR_FROM_COLLISION(floor) != 0) return "floor interior";
         const int room = INTERIOR::GET_INTERIOR_AT_COORDS(floor);
         if (room < 0) return "unknown room";
+        // A single axle can straddle the edge of a lane or a covered apron.
+        // Validate all three columns independently of their road flags.
+        if (INTERIOR::GET_INTERIOR_FROM_COLLISION(at) != 0) return "column interior";
+        if (room > 0) {
+            if (overlap && overlap != room) return "different bounds";
+            overlap = room;
+        }
         const bool loaded = (ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(floor) & 0xff) != 0;
         if (!loaded || room) {
             if (!nativeExists(0x03AC94F6EDA40B54ull)) return "road check unavailable";
@@ -342,9 +349,6 @@ private:
                     (INTERIOR::IS_VALID_INTERIOR(room) & 0xff) != 1 ||
                     (INTERIOR::IS_INTERIOR_READY(room) & 0xff) != 1)
                     return "bounds not ready";
-                if (INTERIOR::GET_INTERIOR_FROM_COLLISION(at) != 0) return "column interior";
-                if (overlap && overlap != room) return "different bounds";
-                overlap = room;
             }
         }
         alignas(16) float water[4]{5000.f};

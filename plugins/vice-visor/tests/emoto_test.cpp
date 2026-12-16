@@ -45,6 +45,7 @@ struct World {
     bool lane = false, outside = false, near_floor_unloaded = false;
     bool room_valid = false, room_ready = false, rear_only = false;
     int center_room = 0, upper_interior = 0;
+    bool center_lane = false, front_upper = false;
     float step_front = 0.f, grade = 0.f;
     Vector3 normal{0, 0, 1};
     uint32_t ms = 100;
@@ -132,6 +133,7 @@ int GET_INTERIOR_AT_COORDS(Vector3 p) {
     return world.patch_interior;
 }
 int GET_INTERIOR_FROM_COLLISION(Vector3 p) {
+    if (world.front_upper && p.y > world.bike.y && p.z >= world.bike.z) return 43;
     return p.z >= world.bike.z ? world.upper_interior : world.floor_interior;
 }
 int IS_VALID_INTERIOR(int room) {
@@ -151,7 +153,7 @@ namespace PATHFIND {
 int IS_POINT_ON_ROAD(Vector3 at, Vehicle v) {
     CHECK(!v.valid() && world.missing != 0x03AC94F6EDA40B54ull);
     CHECK(at.x == world.bike.x && std::abs(at.y - world.bike.y) <= .631f);
-    return world.lane ? 0x101 : 0x100;
+    return world.lane || (world.center_lane && at.y == world.bike.y) ? 0x101 : 0x100;
 }
 }
 namespace WATER {
@@ -1301,7 +1303,7 @@ void parked_spawn_support() {
     // Off-road bounds at both axles (1.096/1.072 m) and only the
     // rear (1.017/1.003 m). The trace did not reach the center or
     // check the outside flag. Exercise positive and negative evidence.
-    for (int fault = 0; fault < 12; ++fault) {
+    for (int fault = 0; fault < 14; ++fault) {
         emoto::Session session;
         const bool rear = fault % 2 != 0;
         start(session, rear ? 2u : 1u);
@@ -1333,6 +1335,8 @@ void parked_spawn_support() {
         case 9: world.floor_interior = 43; break;
         case 10: world.missing = 0x03AC94F6EDA40B54ull; break;
         case 11: world.step_front = .08f; break;
+        case 12: world.center_room = 44; world.center_lane = true; break;
+        case 13: world.front_upper = true; break; // Clear front floor beside bounded rear.
         }
         for (int n = 0; n < 4; ++n) read(session);
         CHECK(!lab.road.grounded && !lab.sample.floor_m && lab.sample.pose.bike[2] == 5.f);

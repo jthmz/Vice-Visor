@@ -5,7 +5,7 @@ use crate::emoto::Bike;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const SHOW: Duration = Duration::from_millis(4500);
+const SHOW: Duration = Duration::from_secs(6);
 const QUEUE: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,6 +16,14 @@ pub(super) struct Plate {
 }
 
 impl Plate {
+    // The native HUD still names the underlying vehicle on entry.
+    pub(super) fn chassis(self) -> &'static str {
+        match self.bike {
+            Bike::Light | Bike::Volta => "SANCHEZ CHASSIS",
+            Bike::Ultra => "MANCHEZ CHASSIS",
+        }
+    }
+
     // Reuse a cached upload on a later ride with the same fit. These are
     // the only inputs to the artwork. Zero is reserved for an empty cache.
     pub(super) fn key(self) -> u64 {
@@ -91,6 +99,17 @@ mod tests {
             created: now,
             started: None,
         })
+    }
+
+    #[test]
+    fn ride_cards_explain_the_stock_hud_name_without_losing_the_model() {
+        let light = Plate { bike: Bike::Light, front: 19, rear: 16 };
+        let ultra = Plate { bike: Bike::Ultra, ..light };
+        let volta = Plate { bike: Bike::Volta, ..light };
+        assert_eq!(light.chassis(), "SANCHEZ CHASSIS");
+        assert_eq!(ultra.chassis(), "MANCHEZ CHASSIS");
+        assert_eq!(volta.chassis(), light.chassis());
+        assert_ne!(light.key(), volta.key());
     }
 
     #[test]

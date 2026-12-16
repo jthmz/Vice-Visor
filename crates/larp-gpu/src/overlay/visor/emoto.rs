@@ -130,7 +130,7 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
         size -= 1;
     }
     c.text(title, 19, 30, 199, 47, size, 900, white, LEFT);
-    c.text("ELECTRIC DIVISION", 21, 78, 180, 24, 14, 700, [192, 193, 226], LEFT);
+    c.text(plate.chassis(), 21, 78, 180, 24, 14, 700, [192, 193, 226], LEFT);
     if plate.front != 0 && plate.rear != 0 {
         let wheels = format!("{}\" F    /    {}\" R", plate.front, plate.rear);
         c.tile(272, 86, 132, 23, 5, ink);

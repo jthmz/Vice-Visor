@@ -13,7 +13,7 @@ We verified Lucia riding both bikes solo after changing clothes. The first Light
 
 Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
 
-**Which bike did I mount?** In the latest lab source, look near the upper right for a **SURRON** card with the model and, when available, your front and rear rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's own vehicle card can still say Sanchez or Manchez.
+**Which bike did I mount?** In the latest lab source, look near the upper right for a six-second card with the electric model, its chassis and your rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's smaller label names the chassis. That's Sanchez for the Light Bee X and Volta 72, or Manchez for the Ultra Bee. Missed the card? Look beside **Peak** in F9 while riding.
 
 The card has a 4½-second timer. If a menu or another display leaves too little room, it can wait up to 8 seconds to start. Once it starts, covering it won't pause the timer. Dismounting clears it. A brief camera interruption won't replay it.
 
