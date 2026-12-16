@@ -858,6 +858,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
         } else if a & CONFIRM != 0 {
             b.choice = None;
+            if op == night::THEORY {
+                if let Some((_, WorldView::Case(case))) = b.world_root && page == WORLD {
+                    s.menu.note = Some(b.night.file(case, i).into());
+                }
+                return;
+            }
             if (LEAD..NOW).contains(&op) {
                 let row = if op == LEAD + 3 { 1 } else { (op - LEAD) as usize };
                 s.menu.note = Some(set_lead(b.lead_edit.take(), row, i).into());
@@ -1022,6 +1028,10 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.choice = Some(match op {
                 FAN_E => usize::from(overlay::perf::fan_e_enabled()),
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
+                night::THEORY => match b.world_root {
+                    Some((_, WorldView::Case(case))) if page == WORLD => b.night.answer(case),
+                    _ => 0,
+                },
                 night::MOOD => match b.world_root {
                     Some((_, WorldView::Case(case))) if page == WORLD => case,
                     _ => 0,
@@ -1130,6 +1140,10 @@ pub(super) fn show(s: &State) {
                 m.name, SIDE[side], DISTANCE[dist]
             )
         }
+    } else if let (Some(Item { action: Action::Option(night::THEORY, _), .. }), Some(i),
+        Some((_, WorldView::Case(case)))) = (list.get(at), b.choice, b.world_root)
+    {
+        night::reflection(case, i).into()
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {
         live_power_help(13, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {
@@ -1192,7 +1206,8 @@ pub(super) fn show(s: &State) {
         });
     let status = match (page, b.world_root, list.get(at).map(|r| r.action)) {
         (WORLD, Some((_, WorldView::Cases)), _) => night::GUIDE.into(),
-        (WORLD, Some((_, WorldView::Case(case))), Some(Action::Clue(_))) => b.night.status(case),
+        (WORLD, Some((_, WorldView::Case(case))), Some(Action::Clue(_) | Action::Option(night::THEORY, _))) =>
+            b.night.status(case),
         _ => visor::status(),
     };
     extra_panel(s, title, list.len(), rows, &help, &status);

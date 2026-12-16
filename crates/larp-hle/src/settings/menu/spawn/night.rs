@@ -7,6 +7,9 @@ pub(super) const GUIDE: &str = "Open a case to reveal one clue at a time. Notes 
 // A menu selector only. The plugin receives the same clock and weather
 // commands as World. Releasing the weather must never reset the clock.
 pub(super) const MOOD: u32 = 702;
+// A local notebook choice. It must never reach the plugin or a save file.
+pub(super) const THEORY: u32 = 703;
+const KEEP_OPEN: &str = "Leave open";
 const LOOKS: &[&str] = &[
     "22:00 / Fog",
     "01:00 / Thunderstorm",
@@ -28,6 +31,8 @@ struct Case {
     name: &'static str,
     intro: &'static str,
     hour: usize,
+    answers: [&'static str; 4],
+    endings: [&'static str; 3],
     clues: &'static [(&'static str, &'static str)],
 }
 
@@ -41,6 +46,12 @@ const CASES: &[Case] = &[
         name: "Missing in Grayson",
         intro: "Pet posters cover a coastal town. A trail starts outside two garages. Follow it at your pace. You can read on without marking a clue.",
         hour: 22,
+        answers: [KEEP_OPEN, "A regular stray", "Two cats", "A guide home"],
+        endings: [
+            "Maybe both garages feed the same stray. That would explain the route through town. It leaves me with one question about the woods.",
+            "Two black cats would make a very convincing ghost. Next time I'd check the paws for a patch of white.",
+            "What if the cat wanted someone to follow? A single flame in that clearing could be a light left on for the way home.",
+        ],
         clues: &[
             ("Missing posters", "Walk through Grayson in Lummox County. Look for missing-pet posters and listen for a cry near the shops."),
             ("The spray shop", "Check outside the Pay 'N' Spray for a black cat. If it runs, follow on foot. Players have seen it in daylight and after dark."),
@@ -54,6 +65,12 @@ const CASES: &[Case] = &[
         name: "The empty seat",
         intro: "A driver alone on a back road hears something inside the car. This is a reported chance encounter. No road or hour guarantees it.",
         hour: 1,
+        answers: [KEEP_OPEN, "Road fatigue", "A hitchhiker", "A warning"],
+        endings: [
+            "An empty road at that hour plays tricks on tired eyes. I'd take the same bend in daylight and look for a reflection in the glass.",
+            "Someone still needs a lift on this road. I'd like to know where the last car to pick them up was headed.",
+            "Maybe a passenger appears to make drivers slow down. I'd check what lies just past the next bend.",
+        ],
         clues: &[
             ("A quiet stretch", "Try the back roads of Lummox County alone in a car. Reports cluster around 1 to 4 AM. Let the game choose the weather."),
             ("Trouble in the fog", "Drive slowly and watch for a green haze or sudden car trouble. Neither sign alone proves the encounter has started."),
@@ -64,6 +81,12 @@ const CASES: &[Case] = &[
         name: "Lights past the motel",
         intro: "A motel sign, a dirt road and a light above the trees. Reports differ on when the sky over Kelly County changes.",
         hour: 2,
+        answers: [KEEP_OPEN, "Landing lights", "Distant storm", "A visitor"],
+        endings: [
+            "An aircraft turning toward the coast could hang in the sky for a long minute. I'd watch for a second one on the same path.",
+            "Lightning beyond the trees could light up the whole sky without a sound. I'd return on a cloudless night.",
+            "If something out there was watching the motel, the best view might be from the other end of the dirt road.",
+        ],
         clues: &[
             ("The motel sign", "Search east of Port Gellhorn for the Starlet Motel. Use your own map marker if you want to return later."),
             ("Beyond the pavement", "Players mention a dirt road northwest of the motel. Take an off-roader and look for an open view of the sky."),
@@ -74,6 +97,12 @@ const CASES: &[Case] = &[
         name: "Deep Roots",
         intro: "A quiet daytime visit to a memorial. Take your time. This stop has no ghost story, countdown or reward.",
         hour: 10,
+        answers: [KEEP_OPEN, "The names", "The stillness", "The people"],
+        endings: [
+            "A name makes you pause. I'd leave the car outside next time too, and give each plaque a moment.",
+            "The city can wait a little longer. I'd like to remember this place in the quiet of the morning.",
+            "There are people behind every street in this city. I'll think of them on the way back.",
+        ],
         clues: &[
             ("A quiet entrance", "Look for Deep Roots Cemetery in Bluegrass, between Hamlet and the airport. Leave your vehicle outside and explore on foot."),
             ("The memorial wall", "Look for a wall with rows of plaques. Players describe the names as a tribute to people the developers lost."),
@@ -86,6 +115,7 @@ struct Notes {
     revealed: usize,
     marked: u16,
     last: usize,
+    answer: usize,
 }
 
 #[derive(Default)]
@@ -101,7 +131,34 @@ pub(super) fn title(case: usize) -> &'static str {
     CASES[case].name
 }
 
+// These are the player's interpretations, never confirmed story outcomes.
+pub(super) fn reflection(case: usize, pick: usize) -> &'static str {
+    if pick == 0 {
+        "Keep this case open. Use Left or Right to preview a personal ending. Confirm to file it in this session's notes."
+    } else {
+        CASES[case].endings[pick - 1]
+    }
+}
+
 impl Book {
+    pub(super) fn answer(&self, case: usize) -> usize {
+        self.notes[case].answer
+    }
+
+    pub(super) fn file(&mut self, case: usize, pick: usize) -> &'static str {
+        let n = &mut self.notes[case];
+        let story = &CASES[case];
+        if n.revealed != story.clues.len() || n.marked == 0 || pick >= story.answers.len() {
+            return "Read every clue and mark at least one observation first.";
+        }
+        n.answer = pick;
+        if pick == 0 {
+            "Case open. Your check marks stay in place."
+        } else {
+            "Filed for this session. Changing a check mark reopens the case."
+        }
+    }
+
     pub(super) fn entry(&self) -> Item {
         let started = self.notes.iter().filter(|n| n.revealed > 0).count();
         Item {
@@ -122,25 +179,28 @@ impl Book {
             let total = case.clues.len();
             Item {
                 name: case.name,
-                value: if n.revealed == 0 {
+                value: if n.answer != 0 {
+                    format!("My take / {}", case.answers[n.answer])
+                } else if n.revealed == 0 {
                     format!("{total} clues")
                 } else {
                     format!("{} of {total} marked", n.marked.count_ones())
                 },
-                help: case.intro,
+                help: if n.answer == 0 { case.intro } else { reflection(i, n.answer) },
                 action: Action::Case(i),
             }
         }).collect()
     }
 
     pub(super) fn resume(&self, case: usize) -> usize {
-        self.notes[case].last
+        let n = &self.notes[case];
+        if n.answer == 0 { n.last } else { CASES[case].clues.len() + 3 }
     }
 
     pub(super) fn page(&self, case: usize) -> Vec<Item> {
         let n = &self.notes[case];
         let clues = CASES[case].clues;
-        let mut rows = Vec::with_capacity(clues.len() + 3);
+        let mut rows = Vec::with_capacity(clues.len() + 4);
         for (i, &(name, help)) in clues[..n.revealed].iter().enumerate() {
             rows.push(Item {
                 name,
@@ -177,6 +237,21 @@ impl Book {
             help: "Use your own marker in outdoor free roam, on foot. No case locations are set for you. {back} from Teleport returns here.",
             action: Action::Teleport,
         });
+        // Append after travel. All existing clue and scene rows keep their
+        // original positions. Reading ahead alone cannot file a conclusion.
+        if n.revealed == clues.len() && n.marked != 0 {
+            let answers = &CASES[case].answers;
+            rows.push(Item {
+                name: if case == 3 { "Your reflection" } else { "Your theory" },
+                value: if n.answer == 0 { "Still open" } else { answers[n.answer] }.into(),
+                help: if n.answer == 0 {
+                    "What do you make of it? Select to try three personal endings. Your choice stays in this notebook for the session. Changing a check mark reopens the case."
+                } else {
+                    reflection(case, n.answer)
+                },
+                action: Action::Option(THEORY, answers),
+            });
+        }
         rows
     }
 
@@ -197,16 +272,24 @@ impl Book {
         if row == n.revealed {
             n.revealed += 1;
             if n.revealed == CASES[case].clues.len() {
-                "Last clue. You can still mark or unmark any lead in this case."
+                if n.marked == 0 {
+                    "Mark an observation to unlock your ending below Open travel."
+                } else {
+                    "Last clue. Add your own ending below Open travel."
+                }
             } else {
                 "Select again to mark this clue, or move down to read ahead."
             }
         } else {
             n.marked ^= 1 << row;
-            if n.marked & (1 << row) == 0 {
+            if std::mem::take(&mut n.answer) != 0 {
+                "Observation changed. Case reopened."
+            } else if n.marked & (1 << row) == 0 {
                 "Still looking. The clue stays open."
             } else if n.marked.count_ones() as usize == CASES[case].clues.len() {
-                "All notes marked. Your checklist is complete for this session."
+                "All clues marked. Add your own ending below Open travel."
+            } else if n.revealed == CASES[case].clues.len() && n.marked.count_ones() == 1 {
+                "Marked. Add your own ending below Open travel."
             } else {
                 "Marked in your notes. Game progress is unchanged."
             }

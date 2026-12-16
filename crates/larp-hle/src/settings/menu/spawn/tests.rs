@@ -74,6 +74,7 @@ fn all_positions_and_option_ranges_fit() {
                     31 => 4,
                     NOW => 1,
                     night::MOOD => 5,
+                    night::THEORY => 4,
                     teleport::OP => 1,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
@@ -132,11 +133,52 @@ fn night_cases_reveal_one_lead_without_marking_it_and_fit_the_panel() {
         book.select(case, 0);
         assert_eq!(book.page(case)[0].value, "Still looking");
         assert_eq!(book.page(case)[1].value, "I saw it");
-        assert_eq!(book.page(case).len(), total + 3);
+        assert_eq!(book.page(case).len(), total + 4);
+        assert!(matches!(book.page(case)[total + 2].action, Action::Teleport));
     }
     assert_eq!(book.page(0)[4].name, "Pet Cemetery");
     assert_eq!(book.page(0)[5].name, "One last light");
     assert_eq!(night::Book::default().page(0).len(), 4);
+}
+
+#[test]
+fn endings_require_observation_and_reopen_without_losing_clues() {
+    let mut book = night::Book::default();
+    for (case, total) in [6, 3, 3, 2].into_iter().enumerate() {
+        for row in 0..total {
+            book.select(case, row);
+            book.file(case, 1);
+            assert_eq!(book.answer(case), 0);
+            assert!(!book.page(case).iter().any(|r| matches!(r.action, Action::Option(night::THEORY, _))));
+        }
+        book.select(case, 0);
+        let page = book.page(case);
+        assert_eq!(page.len(), total + 4);
+        assert!(page.len() <= VISIBLE);
+        assert!(matches!(page[total + 2].action, Action::Teleport));
+        let row = &page[total + 3];
+        assert_eq!(row.name, if case == 3 { "Your reflection" } else { "Your theory" });
+        let Action::Option(night::THEORY, choices) = row.action else { panic!("missing choice") };
+        assert_eq!(choices.len(), 4);
+        assert!(wrap(row.help, 74).len() <= 3);
+        for (pick, answer) in choices.iter().enumerate().skip(1) {
+            assert!(answer.len() <= 21);
+            assert!(wrap(night::reflection(case, pick), 74).len() <= 3);
+            book.file(case, pick);
+            assert_eq!(book.resume(case), total + 3);
+            assert_eq!(book.page(case)[total + 3].value, *answer);
+            assert_eq!(book.index()[case].help, night::reflection(case, pick));
+            assert!(book.index()[case].value.len() <= 25);
+        }
+        book.file(case, 0);
+        assert_eq!(book.resume(case), 0);
+        assert_eq!(book.page(case)[0].value, "I saw it");
+        book.file(case, 2);
+        book.select(case, 0);
+        assert_eq!(book.answer(case), 0);
+        assert_eq!(book.page(case).len(), total + 3);
+        assert_eq!(book.page(case)[0].value, "Still looking");
+    }
 }
 
 #[test]
@@ -611,6 +653,27 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(visor::poll(1, pin.id, 50).id, 0);
     press(BACK);
     assert_eq!(world(), (5, Some((9, WorldView::Case(0)))));
+    // Finish reading Grayson. The remaining case actions keep their rows.
+    keys(&[UP, UP, UP, CONFIRM, DOWN, CONFIRM, DOWN, CONFIRM, DOWN, CONFIRM]);
+    assert_eq!(world(), (5, Some((9, WorldView::Case(0)))));
+    keys(&[DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT]);
+    #[cfg(debug_assertions)]
+    preview("world-night-theory");
+    press(BACK);
+    assert_eq!(world(), (9, Some((9, WorldView::Case(0)))));
+    assert_eq!(state().as_ref().unwrap().menu.spawn.night.answer(0), 0);
+    keys(&[CONFIRM, RIGHT, CONFIRM, BACK, CONFIRM]);
+    assert_eq!(world(), (9, Some((9, WorldView::Case(0)))));
+    press(CONFIRM);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    keys(&[RIGHT, BACK]); // Cancel preserves the previous answer.
+    assert_eq!(state().as_ref().unwrap().menu.spawn.night.answer(0), 1);
+    keys(&[UP, CONFIRM]);
+    assert_eq!(world(), (0, Some((9, WorldView::CaseTravel { case: 0, row: 8 }))));
+    keys(&[BACK, UP, UP, UP, CONFIRM, BACK, CONFIRM]); // Edit last observation.
+    assert_eq!(world(), (5, Some((9, WorldView::Case(0)))));
+    assert_eq!(state().as_ref().unwrap().menu.spawn.night.answer(0), 0);
+    assert_eq!(poll().id, 0); // No plugin calls for filing or revising notes.
     keys(&[BACK, DOWN, CONFIRM]); // Another case has separate progress.
     assert_eq!(world(), (0, Some((9, WorldView::Case(1)))));
     keys(&[PREV_PAGE, NEXT_PAGE]); // Changing tabs exits the subpage.
