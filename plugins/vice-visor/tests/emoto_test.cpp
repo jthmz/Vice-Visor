@@ -39,6 +39,7 @@ struct World {
     int burnout = 0x100, water = 0x100, air = 0x100, wheels = 0x101, interior = 0;
     int hit = 0x101, ground_queries = 0, spin_queries = 0;
     float ground = 4.52f;
+    float expected_front = .63f, expected_rear = .63f;
     bool paired = false, miss_front = false;
     bool center_probe = false, unloaded = false, flooded = false;
     int patch_interior = 0, floor_interior = 0;
@@ -109,7 +110,7 @@ int GET_GAME_TIMER() { return static_cast<int>(world.ms); }
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
     if (world.paired) {
         const float offset = world.center_probe && p.y == world.bike.y ? 0.f :
-            p.y > world.bike.y ? .63f : -.63f;
+            p.y > world.bike.y ? world.expected_front : -world.expected_rear;
         CHECK(p.x == world.bike.x && std::abs(p.y - world.bike.y - world.forward.y * offset) < .00001f &&
               std::abs(p.z - world.bike.z - world.forward.z * offset) < .00001f);
     } else CHECK(p.x == world.bike.x && p.y == world.bike.y && p.z == world.bike.z);
@@ -152,7 +153,8 @@ int IS_COLLISION_MARKED_OUTSIDE(Vector3) {
 namespace PATHFIND {
 int IS_POINT_ON_ROAD(Vector3 at, Vehicle v) {
     CHECK(!v.valid() && world.missing != 0x03AC94F6EDA40B54ull);
-    CHECK(at.x == world.bike.x && std::abs(at.y - world.bike.y) <= .631f);
+    CHECK(at.x == world.bike.x && at.y - world.bike.y <= world.expected_front + .001f &&
+          world.bike.y - at.y <= world.expected_rear + .001f);
     return world.lane || (world.center_lane && at.y == world.bike.y) ? 0x101 : 0x100;
 }
 }
@@ -167,6 +169,9 @@ int GET_WATER_HEIGHT_NO_WAVES(Vector3 p, Any height) {
 #include "../emoto.hpp"
 
 // Session-only mocks, deliberately unavailable to the tracker above.
+// Independent of the runtime's selector, so a swapped slot fails the mock.
+constexpr bool expects_manchez(unsigned slot) { return slot == 2 || slot == 4; }
+
 struct Request {
     uint32_t id, op;
     uint64_t value;
@@ -188,6 +193,8 @@ struct Lab {
     unsigned calls[6]{};
     uint32_t answers[6]{1, 1, 1, 1, 1, 1};
     uint32_t expected_bike = 1;
+    uint32_t axles = 0;
+    int fit_queries = 0;
     float travelled = 0.f;
     emoto::SampleV2 sample{};
     emoto::SampleV3 road{};
@@ -236,7 +243,7 @@ int IS_ENTITY_VISIBLE_TO_SCRIPT(Vehicle v) {
 }
 int GET_ENTITY_ALPHA(Vehicle v) { CHECK(v == ride); return lab.alpha; }
 void SET_ENTITY_ALPHA(Vehicle v, int n, int skin) {
-    CHECK(v == ride && world.model == (lab.expected_bike == 2 ? ultra : light) && skin == FALSE);
+    CHECK(v == ride && world.model == (expects_manchez(lab.expected_bike) ? ultra : light) && skin == FALSE);
     if (n == 255) {
         CHECK(lab.fades && lab.resets && (lab.alpha == 0 || lab.alpha == 1));
         ++lab.full_opacity;
@@ -251,7 +258,7 @@ void SET_ENTITY_ALPHA(Vehicle v, int n, int skin) {
     if (lab.hide_with_alpha) lab.rider_visible = false;
 }
 void RESET_ENTITY_ALPHA(Vehicle v) {
-    CHECK(v == ride && lab.fades > 0 && world.model == (lab.expected_bike == 2 ? ultra : light));
+    CHECK(v == ride && lab.fades > 0 && world.model == (expects_manchez(lab.expected_bike) ? ultra : light));
     ++lab.resets;
     if (lab.allow_restore && lab.reset_accepted) {
         lab.alpha = lab.normal_alpha;
@@ -260,7 +267,7 @@ void RESET_ENTITY_ALPHA(Vehicle v) {
 }
 void SET_ENTITY_VISIBLE(Vehicle v, int state) {
     CHECK(v == ride && world.exists == 0x101 && world.vehicle == 0x101);
-    CHECK(world.model == (lab.expected_bike == 2 ? ultra : light));
+    CHECK(world.model == (expects_manchez(lab.expected_bike) ? ultra : light));
     if (state == TRUE) {
         CHECK(lab.hides > 0);
         ++lab.restores;
@@ -408,6 +415,11 @@ uint32_t publish_v3(uint32_t command, uint32_t bike, uint32_t generation,
 
 uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
                     const emoto::Sample* s, uint32_t size) {
+    if (command == 6) {
+        CHECK(!s && !size && generation == 7 && bike == lab.expected_bike && expects_manchez(bike));
+        ++lab.fit_queries;
+        return lab.axles;
+    }
     if (command == 2 || command == 3) {
         CHECK(s && size == 140);
         lab.lit = *reinterpret_cast<const emoto::SampleV5*>(s);
@@ -463,6 +475,9 @@ void binding() {
     CHECK(session.apply({7, 53, ultra, 3, 0}, player) == 5);
     CHECK(session.apply({7, 53, light ^ (1ull << 50), 3, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 4, 0}, player) == 5);
+    CHECK(session.apply({7, 53, ultra ^ (1ull << 50), 4, 0}, player) == 5);
+    CHECK(session.apply({7, 53, ultra, 5, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 5, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 0, 0}, player) == 5);
     CHECK(session.apply({0, 53, light, 1, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 1, 1}, player) == 5);
@@ -552,14 +567,75 @@ void volta_preflight() {
     CHECK(session.apply(stock, player) == 1 && lab.calls[5] == 2);
 }
 
+void ember_pack_preflight() {
+    world = {};
+    world.model = ultra;
+    world.speed = 0.f;
+    world.paired = world.center_probe = true;
+    lab = {};
+    lab.expected_bike = 4;
+    emoto::Session session;
+    session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+    const Request ember{7, 53, ultra, 4, 0};
+    const Request bee{7, 53, ultra, 2, 0};
+    for (uint32_t failure : {0u, 2u}) {
+        // Missing/invalid pack, old runner, or an unexpected return code.
+        lab.answers[0] = failure;
+        CHECK(session.apply(ember, player) == 38 && !session.active());
+        CHECK(!lab.creates && !lab.calls[1] && !lab.hides && lab.visible);
+    }
+    lab.answers[0] = 1;
+    CHECK(session.apply(ember, player) == 1 && lab.creates == 1);
+    CHECK(session.apply(bee, player) == 40 && lab.creates == 1);
+    step(session);
+    CHECK(lab.calls[2] == 1 && lab.lit.direct_light == 1.f);
+    CHECK(session.apply({8, 56, 7, 2, 0}, player) == 64 && !lab.seat_calls);
+    CHECK(!session.light_trial(player).valid() && !session.ultra_trial(player).valid());
+    CHECK(session.apply(stock, player) == 1 && lab.calls[5] == 1);
+    lab.expected_bike = 2;
+    CHECK(session.apply(bee, player) == 1 && lab.creates == 2);
+    CHECK(session.apply({8, 56, 7, 4, 0}, player) == 64 && !lab.seat_calls);
+    CHECK(session.apply(stock, player) == 1 && lab.calls[5] == 2);
+}
+
+void calibrated_ground_pair() {
+    for (const auto id : {2u, 4u}) {
+        world = {};
+        lab = {};
+        world.speed = 0.f;
+        world.model = ultra;
+        world.paired = world.center_probe = true;
+        world.grade = .05f;
+        world.normal = {0.f, -.049938f, .998752f};
+        world.expected_front = id == 4 ? .772f : .700f;
+        world.expected_rear = id == 4 ? .715f : .680f;
+        lab.axles = id == 4 ? 772u | (715u << 16) : 700u | (680u << 16);
+        lab.expected_bike = id;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, ultra, id, 0}, player) == 1);
+        step(session);
+        CHECK(lab.fit_queries == 1 && world.ground_queries == 2 && lab.road.grounded);
+        CHECK(std::abs(lab.road.slope - world.grade) < .00001f);
+        CHECK(std::abs(lab.sample.floor_m + .48f) < .00001f);
+        step(session);
+        CHECK(lab.fit_queries == 1 && world.ground_queries == 2);
+        world.ms += 125;
+        lab.axles = 0xffffffffu;
+        step(session);
+        CHECK(lab.fit_queries == 2 && world.ground_queries == 2 && !lab.road.grounded);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
 void exact_mount() {
-    for (uint32_t bike : {1u, 2u, 3u}) {
+    for (uint32_t bike : {1u, 2u, 3u, 4u}) {
         for (int test = 0; test < 8; ++test) {
             world = {};
             lab = {};
             wait_count = 0;
             driver_after = visible_after = -1;
-            world.model = bike == 2 ? ultra : light;
+            world.model = expects_manchez(bike) ? ultra : light;
             world.speed = 0.f;
             lab.expected_bike = bike;
             lab.script_only = bike == 2;
@@ -573,8 +649,8 @@ void exact_mount() {
             step(session);
             CHECK(!lab.visible && session.before_request(56) && !lab.restores && !lab.calls[4]);
             CHECK(session.apply({8, 56, 6, bike, 0}, player) == 64); // prior generation
-            // Slots 1 and 3 share the donor model, but must not cross-mount.
-            for (uint32_t other : {1u, 2u, 3u}) {
+            // Neither Sanchez (1/3) nor Manchez (2/4) slots may cross-mount.
+            for (uint32_t other : {1u, 2u, 3u, 4u}) {
                 if (other != bike) CHECK(session.apply({8, 56, 7, other, 0}, player) == 64);
             }
             CHECK(session.apply({8, 56, 7, bike, 1}, player) == 5);
@@ -646,7 +722,7 @@ void exact_mount() {
                 CHECK(session.apply(mount, player) == 8 && !lab.driver.valid() && lab.seat_calls == 1);
                 break;
             case 5:
-                world.model = bike == 2 ? light : ultra;
+                world.model = expects_manchez(bike) ? light : ultra;
                 CHECK(session.apply(mount, player) != 1 && !lab.seat_calls);
                 break;
             case 6:
@@ -766,12 +842,12 @@ void rider_visibility() {
 void parked_to_riding() {
     // A driver can move directly from a hidden parked donor into an
     // acknowledged trial. No intermediate stock frame can be assumed.
-    for (unsigned bike : {1u, 2u, 3u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) {
         world = {};
         lab = {};
         lab.script_only = true;
         lab.expected_bike = bike;
-        world.model = bike == 2 ? ultra : light;
+        world.model = expects_manchez(bike) ? ultra : light;
         lab.alpha = lab.normal_alpha = bike == 1 ? 0 : 255;
         lab.answers[2] = lab.answers[3] = 2;
         emoto::Session session;
@@ -786,8 +862,8 @@ void parked_to_riding() {
         lab.mounted = ride;
         step(session);
         CHECK(lab.visible && lab.restores == 1 && lab.alpha == 1 && lab.rider_visible);
-        CHECK(session.ultra_trial(player) == (bike == 2 ? ride : Vehicle{}));
-        CHECK(session.light_trial(player) == (bike != 2 ? ride : Vehicle{}));
+        CHECK(session.ultra_trial(player) == (expects_manchez(bike) ? ride : Vehicle{}));
+        CHECK(session.light_trial(player) == (!expects_manchez(bike) ? ride : Vehicle{}));
         CHECK(!session.ultra_trial(stranger).valid());
         CHECK(!session.light_trial(stranger).valid());
         lab.focused = false;
@@ -813,13 +889,13 @@ void parked_to_riding() {
 }
 
 void changing_seats() {
-    for (unsigned bike : {1u, 2u, 3u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) {
         world = {};
         world.speed = 0.f;
         world.rider = {10.6f, 20.f, 5.5f};
         lab = {};
         lab.expected_bike = bike;
-        world.model = bike == 2 ? ultra : light;
+        world.model = expects_manchez(bike) ? ultra : light;
         lab.answers[2] = lab.answers[3] = 2;
         emoto::Session session;
         session.bind(publish, publish_v2);
@@ -840,7 +916,7 @@ void changing_seats() {
         lab.mounted = ride;
         step(session);
         CHECK(lab.calls[3] == 1 && lab.fades == 1 && !lab.resets && lab.rider_visible);
-        CHECK((bike == 2 ? session.ultra_trial(player) : session.light_trial(player)) == ride);
+        CHECK((expects_manchez(bike) ? session.ultra_trial(player) : session.light_trial(player)) == ride);
 
         lab.driver = lab.mounted = {}; // Exit. No handle, still in the animation.
         for (int i = 0; i < 56; ++i) step(session);
@@ -1210,11 +1286,11 @@ void wheel_contact() {
 }
 
 void rolling_contact() {
-    for (unsigned bike : {1u, 2u, 3u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) {
         world = {};
         lab = {};
         world.paired = true;
-        world.model = bike == 2 ? ultra : light;
+        world.model = expects_manchez(bike) ? ultra : light;
         lab.expected_bike = bike;
         lab.answers[3] = 2;
         emoto::Session session;
@@ -1307,7 +1383,7 @@ void parked_spawn_support() {
         world = {};
         lab = {};
         world.speed = 0;
-        world.model = bike == 2 ? ultra : light;
+        world.model = expects_manchez(bike) ? ultra : light;
         world.ground = 4.1f;
         world.wheels = 0x100;
         world.paired = world.center_probe = true;
@@ -1321,13 +1397,13 @@ void parked_spawn_support() {
         // All later probes still use the original game coordinates.
         CHECK(world.bike.z == 5.f);
     };
-    for (unsigned bike : {1u, 2u, 3u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) {
         emoto::Session session;
         start(session, bike);
         step(session);
         CHECK(!lab.road.grounded && world.ground_queries == 3);
         read(session);
-        const float height = bike == 3 ? .485f : bike == 2 ? .44f : .36f;
+        const float height = bike == 3 ? .485f : expects_manchez(bike) ? .44f : .36f;
         CHECK(lab.road.grounded && world.ground_queries == 6);
         CHECK(close_to(lab.sample.pose.bike[2], world.ground + height));
         CHECK(close_to(lab.sample.floor_m, -height));
@@ -1764,6 +1840,8 @@ int main() {
     motion();
     binding();
     volta_preflight();
+    ember_pack_preflight();
+    calibrated_ground_pair();
     exact_mount();
     visibility_methods();
     session_ride();

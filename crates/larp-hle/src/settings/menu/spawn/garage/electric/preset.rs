@@ -16,6 +16,7 @@ fn path(ini: &Path, bike: Bike) -> PathBuf {
         Bike::Light => "light-bee-x-fit.txt",
         Bike::Ultra => "ultra-bee-fit.txt",
         Bike::Volta => "volta-72-fit.txt",
+        Bike::Ember => "ember-mx-fit.txt",
     })
 }
 
@@ -106,9 +107,14 @@ mod tests {
         front_in: 21, rear_in: 16, ground_cm: -2, style: 1,
     };
 
+    const EMBER: Fit = Fit {
+        bike: Bike::Ember, percent: 100, forward_cm: 0, height_cm: 0,
+        front_in: 21, rear_in: 19, ground_cm: 0, style: 0,
+    };
+
     #[test]
     fn fits_are_bounded_versioned_and_cannot_smuggle_trial_or_sound() {
-        for f in [LIGHT, ULTRA, VOLTA] {
+        for f in [LIGHT, ULTRA, VOLTA, EMBER] {
             let text = encode(f);
             assert_eq!(decode(f.bike, &text), Some(f));
             assert_eq!(decode(f.bike, &text.replace('\n', "\r\n")), Some(f));
@@ -119,6 +125,9 @@ mod tests {
         assert_eq!(decode(Bike::Light, &encode(ULTRA)), None);
         assert_eq!(decode(Bike::Light, &encode(VOLTA)), None);
         assert_eq!(decode(Bike::Volta, &encode(LIGHT)), None);
+        assert_eq!(decode(Bike::Ember, &encode(ULTRA)), None);
+        assert_eq!(decode(Bike::Ultra, &encode(EMBER)), None);
+        assert_eq!(decode(Bike::Ultra, &encode(Fit { rear_in: 19, ..ULTRA })), None);
         assert_eq!(decode(Bike::Light, &"0".repeat(LIMIT + 1)), None);
         for line in [
             "NaN 0 -20 19 16 0 0", "101 61 -20 19 16 0 0", "101 0 -101 19 16 0 0",
@@ -139,11 +148,14 @@ mod tests {
         save_fit(&ini, ULTRA).unwrap();
         assert!(load_fit(&ini, Bike::Volta).is_err());
         save_fit(&ini, VOLTA).unwrap();
+        assert!(load_fit(&ini, Bike::Ember).is_err());
+        save_fit(&ini, EMBER).unwrap();
         let tuned = Fit { style: 1, ..LIGHT };
         save_fit(&ini, tuned).unwrap();
         assert_eq!(load_fit(&ini, Bike::Light), Ok(tuned));
         assert_eq!(load_fit(&ini, Bike::Ultra), Ok(ULTRA));
         assert_eq!(load_fit(&ini, Bike::Volta), Ok(VOLTA));
+        assert_eq!(load_fit(&ini, Bike::Ember), Ok(EMBER));
         let broken = path(&ini, Bike::Light);
         std::fs::write(&broken, "damaged").unwrap();
         assert_eq!(save_fit(&ini, LIGHT), Err(BAD));
@@ -153,6 +165,7 @@ mod tests {
         std::fs::remove_file(&broken).unwrap();
         std::fs::remove_file(path(&ini, Bike::Ultra)).unwrap();
         std::fs::remove_file(path(&ini, Bike::Volta)).unwrap();
+        std::fs::remove_file(path(&ini, Bike::Ember)).unwrap();
         std::fs::remove_dir(broken.parent().unwrap()).unwrap();
         std::fs::remove_dir(base).unwrap();
     }

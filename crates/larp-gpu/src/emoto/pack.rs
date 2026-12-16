@@ -40,6 +40,7 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
         Bike::Light => "light-bee-x.vvbike",
         Bike::Ultra => "ultra-bee.vvbike",
         Bike::Volta => "volta-72.vvbike",
+        Bike::Ember => "ember-mx.vvbike",
     };
     let data = read(&dir.join(name), CAP).map_err(|issue| match issue {
         ReadIssue::Missing => "Model not installed",
@@ -62,6 +63,11 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
     let mut asset = parse(&data, bike).ok_or("Invalid bike or fit")?;
     // Only validated, opaque data reaches the in-memory fit and shading passes.
     // Keep the decoder and the authenticated file byte-for-byte faithful.
+    // Only this complete manual rig was measured. A pack with similar
+    // axle locations, a repaint or a missing flag keeps its normal fit.
+    asset.ultra_1380 = bike == Bike::Ultra && asset.mode == Mode::Manual
+        && sum.eq_ignore_ascii_case("c83981cd0585c60d82f996261f4344d72a8a19671917d10985ae28ce46fad312")
+        && std::env::var("VICE_VISOR_ULTRA_1380").as_deref() == Ok("1");
     super::fitting::rider_contacts(&mut asset, bike);
     body::fit(&mut asset, bike);
     ambient::bake(&mut asset, bike);
@@ -180,5 +186,5 @@ fn parse(data: &[u8], bike: Bike) -> Option<Asset> {
     if !c.0.is_empty() {
         return None;
     }
-    Some(Asset { parts: parts.try_into().ok()?, rig, fit, mode })
+    Some(Asset { parts: parts.try_into().ok()?, rig, fit, mode, ultra_1380: false })
 }

@@ -79,6 +79,105 @@ fn walking_speed_seat_change_only_keeps_the_picture_until_a_new_positive() {
 }
 
 #[test]
+fn a_fresh_parked_readback_can_continue_the_picture_but_never_approve_a_mount() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for bike in [Bike::Light, Bike::Ultra] {
+        for case in 0..18 {
+            let mut s = session(bike, Mode::Manual);
+            s.fit.trial = true;
+            let mut first = s.update(parked(), false, at(0)).unwrap();
+            first.contact = case != 1;
+            s.frame = Some(first.clone());
+            s.frame = s.update(parked(), false, at(33));
+            s.acknowledge(&first, at(60));
+            assert!(s.status(at(66)).drawing);
+            s.confirmed = true;
+            // Script updates continue at 33ms. The parked proof itself
+            // remains timestamped to the original sample for all authority.
+            for tick in [66, 99] {
+                s.frame = s.update(parked(), false, at(tick));
+            }
+            let mut next = s.update(parked(), false, at(132)).unwrap();
+            next.contact = true;
+            match case {
+                2 => next.contact = false,
+                3 => next.camera[0] += 0.2,
+                4 => next.transforms[2][12] += 0.07,
+                5 => next.transforms[0][4] += 0.2,
+                6 => next.speed_mps = 0.11,
+                7 => next.travel_m = 0.02,
+                8 => next.mounted = true,
+                9 => next.generation += 1,
+                10 => s.confirmed = false,
+                11 => s.fit.stock = true,
+                12 => s.fit.trial = false,
+                13 => s.fit.occluded = true,
+                14 => s.last_sample = None,
+                15 => next.fov_deg += 2.,
+                _ => {}
+            }
+            s.frame = Some(next.clone());
+            if case == 16 { s.missed(&next, at(133), "occluded"); }
+            if case == 17 { s.skipped(&next, "missing guide"); }
+            assert_eq!(s.continuing_parked_view(at(134)), case == 0, "case {case}");
+            assert!(!s.status(at(134)).drawing && !s.approve_mount(bike, 7, at(134)));
+            if case == 0 {
+                assert!(s.continuing_parked_view(at(180)));
+                assert!(!s.continuing_parked_view(at(181))); // readback age 121ms
+                let view = s.acknowledged.as_mut().unwrap().view.as_mut().unwrap();
+                view.observed = at(110);
+                assert!(s.continuing_parked_view(at(200)));
+                assert!(!s.continuing_parked_view(at(201))); // original pose age 201ms
+                assert!(!s.accepts(&first, at(201)));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_late_still_guide_can_finish_without_ever_renewing_its_proof() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for mounted in [true, false] {
+        let mut s = session(Bike::Light, Mode::Manual);
+        s.fit.trial = true;
+        let mut first = s.update(parked(), mounted, at(0)).unwrap();
+        first.contact = true;
+        s.frame = Some(first.clone());
+        s.frame = s.update(parked(), mounted, at(50));
+        s.acknowledge(&first, at(60));
+        s.confirmed = true;
+        let mut next = s.update(parked(), mounted, at(130)).unwrap();
+        next.contact = true;
+        s.frame = Some(next.clone());
+        assert!(!s.accepts(&first, at(150)));
+        assert!(s.continuing_still_view(at(150), Some(&first)));
+        assert_eq!(s.continuing_parked_view(at(150)), !mounted);
+        s.acknowledge(&first, at(150));
+        assert!(!s.continuing_still_view(at(181), Some(&first)));
+        assert!(!s.status(at(181)).drawing);
+        for case in 0..6 {
+            let mut bad = first.clone();
+            match case {
+                0 => bad.contact = false,
+                1 => bad.burnout = true,
+                2 => bad.camera[0] += 0.2,
+                3 => bad.mounted = !mounted,
+                4 => bad.speed_mps = 0.2,
+                _ => bad.generation += 1,
+            }
+            assert!(!s.continuing_still_view(at(150), Some(&bad)));
+        }
+        s.frame.as_mut().unwrap().travel_m = 0.02;
+        assert!(!s.continuing_still_view(at(150), Some(&first)));
+        s.frame = Some(next.clone());
+        s.missed(&next, at(151), "zero");
+        assert!(!s.continuing_still_view(at(152), Some(&first)));
+    }
+}
+
+#[test]
 fn only_the_last_paired_picture_survives_a_stopped_seat_change() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
@@ -436,6 +535,133 @@ fn motor_mix_cycles_in_both_directions_without_invalidating_the_ride() {
     }
 }
 
+fn ember_rig() -> Asset {
+    let mut asset = pack::tests::fixture(Bike::Ember, Mode::Manual);
+    asset.rig.steering_axis = [0., 0.8910065, -0.4539905];
+    let p = &mut asset.rig.parts;
+    p.front.pivot = [0., 0.347, 0.745];
+    p.front.radius = Some(0.347);
+    p.rear.pivot = [0., 0.340, -0.742];
+    p.rear.radius = Some(0.340);
+    p.steering.pivot = [0., 0.9948094, 0.3902335];
+    asset
+}
+
+#[test]
+fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_street_filter() {
+    let bike = Bike::Ember;
+    assert_eq!(Bike::from_id(4), Some(bike));
+    assert_eq!(bike.model(), Bike::Ultra.model());
+    assert_eq!(bike.label(), "Ember MX");
+    let mut changed = ember_rig();
+    assert_eq!(Status::new(Bike::Ultra, &changed).front_in, 0);
+    changed.rig.parts.steering.pivot[2] += 0.002;
+    assert_eq!(Status::new(bike, &changed).front_in, 0);
+    let fit = profile::Fit {
+        bike, percent: 86, forward_cm: 0, height_cm: -47, front_in: 21, rear_in: 19, ground_cm: 0, style: 0,
+    };
+    assert!(fit.valid());
+    for other in [Bike::Light, Bike::Ultra, Bike::Volta] {
+        assert!(!(profile::Fit { bike: other, ..fit }).valid());
+    }
+    let now = Instant::now();
+    let mut s = Session::new(bike, 4, Arc::new(ember_rig()));
+    let original = s.update(parked(), false, now).unwrap();
+    assert_eq!((original.front_in, original.rear_in), (21, 19));
+    assert_ne!(s.fit.motor_sound, MotorMix::Street);
+    for _ in 0..6 {
+        s.edit(Adjustment::MotorSound, 1, now).unwrap();
+        assert_ne!(s.fit.motor_sound, MotorMix::Street);
+    }
+    for (step, expected) in [(1,16), (1,17), (1,19), (-1,17), (-1,16), (-1,19)] {
+        s.edit(Adjustment::RearRim, step, now).unwrap();
+        let next = s.update(parked(), false, now).unwrap();
+        assert_eq!(next.rear_in, expected);
+        assert_eq!(next.transforms, original.transforms);
+    }
+}
+
+#[test]
+fn axle_queries_follow_only_the_two_reviewed_long_fits() {
+    let mut stock = ultra_rig();
+    let mut s = Session::new(Bike::Ultra, 19, Arc::new(ultra_rig()));
+    assert_eq!(fitting::axle_offsets(&s), 0);
+    stock.ultra_1380 = true;
+    s = Session::new(Bike::Ultra, 20, Arc::new(stock));
+    assert_eq!(fitting::axle_offsets(&s), 700 | (680 << 16));
+    s.fit.stock = true;
+    assert_eq!(fitting::axle_offsets(&s), 0);
+    let mut e = Session::new(Bike::Ember, 21, Arc::new(ember_rig()));
+    assert_eq!(fitting::axle_offsets(&e), 772 | (715 << 16));
+    e.fit.forward_cm = 60;
+    assert_eq!(fitting::axle_offsets(&e), u32::MAX);
+    e.fit.forward_cm = -2;
+    e.fit.percent = 86;
+    assert_eq!(fitting::axle_offsets(&e), 621 | (658 << 16));
+}
+
+#[test]
+fn ember_length_tracks_both_hubs_without_moving_the_seat_or_scaling_tires() {
+    let now = Instant::now();
+    let mut s = Session::new(Bike::Ember, 6, Arc::new(ember_rig()));
+    for percent in (86..=100).rev() {
+        if percent != 100 { s.edit(Adjustment::Scale, -1, now).unwrap(); }
+        let f = s.update(parked(), false, now).unwrap();
+        let [body, fork, front, rear] = f.transforms;
+        let span = 1.487 * percent as f32 * 0.01;
+        assert!((front[13] - rear[13] - span).abs() < 2e-6);
+        let pair = fitting::axle_offsets(&s);
+        assert!((front[13] - 10. - (pair & 0xffff) as f32 * 0.001).abs() < 0.00051);
+        assert!((10. - rear[13] - (pair >> 16) as f32 * 0.001).abs() < 0.00051);
+        assert_eq!(s.status(now).wheelbase_mm, (span * 1000.).round() as u32);
+        assert!((body[13] - body[9] * 0.196 - (10. - 0.196 * 0.86)).abs() < 2e-6);
+        assert!((body[14] + body[6] * 0.986 - body[10] * 0.196 - 1.37796).abs() < 2e-6);
+        let crown = s.asset.rig.parts.steering.pivot;
+        let tip = s.asset.rig.parts.front.pivot;
+        for i in 0..3 {
+            let hub = fork[12+i] + fork[4+i] * (tip[1] - crown[1]) + fork[8+i] * (tip[2] - crown[2]);
+            assert!((hub - front[12+i]).abs() < 2e-6);
+        }
+        for wheel in [front, rear] {
+            assert_eq!(wheel[0].abs(), 1.);
+            assert!((wheel[6].abs() - 1.).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn ember_retains_both_tire_contacts_through_load_and_turn() {
+    let mut assets = vec![Arc::new(ember_rig())];
+    if let Some(dir) = std::env::var_os("VICE_VISOR_TEST_EMBER_DIR") {
+        let asset = pack::load(std::path::Path::new(&dir), Bike::Ember).expect("manual Ember MX pack");
+        assert_eq!(asset.parts.iter().map(|p| p.vertices.len()).sum::<usize>(), 53_179);
+        assert_eq!(asset.parts.iter().map(|p| p.indices.len()).sum::<usize>(), 115_020);
+        assets.push(asset);
+    }
+    let sample = SampleV2 { floor_m: -0.482, ..parked().into() };
+    let start = Instant::now();
+    for asset in assets {
+        let mut s = Session::new(Bike::Ember, 8, asset);
+        assert_eq!((s.fit.percent, s.fit.height_cm), (100, -47));
+        s.fit.trial = true;
+        let loaded = parked().bike[2] - 0.47 + 0.86 * 0.986;
+        for ms in (0..=810).step_by(30) {
+            let mut pose = sample;
+            pose.pose.steer_rad = if ms < 60 { 0. } else { 0.48 * (ms as f32 / 110.).sin() };
+            let now = start + Duration::from_millis(ms);
+            let f = s.update_road(pose, Some((1., 0.)), ms > 0, now).unwrap();
+            assert_eq!((f.front_in, f.rear_in), (21, 19));
+            assert!(f.transforms.iter().flatten().all(|x| x.is_finite()));
+            wheel_contact(&f, sample.floor_m);
+            let m = f.transforms[0];
+            let seat = m[14] + 0.986 * m[6] - 0.196 * m[10];
+            if ms == 0 { assert!((seat - loaded - 0.062).abs() < 0.0001); }
+            if ms >= 420 { assert!((seat - loaded).abs() < 0.0006); }
+            s.frame = Some(f);
+        }
+    }
+}
+
 fn volta_rig() -> Asset {
     let mut asset = pack::tests::fixture(Bike::Volta, Mode::Manual);
     let p = &mut asset.rig.parts;
@@ -456,7 +682,7 @@ fn volta_uses_its_own_saddle_wheel_contact_and_manual_identity() {
         Arc::new(volta_rig())
     };
     assert_eq!(Bike::from_id(3), Some(bike));
-    assert_eq!(Bike::from_id(4), None);
+    assert_eq!(Bike::from_id(5), None);
     assert_eq!(Status::new(Bike::Light, &asset).front_in, 0);
     let mut s = Session::new(bike, 3, asset);
     let now = Instant::now();
@@ -481,7 +707,7 @@ fn volta_seat(frame: &Frame) -> f32 {
     m[14] + 0.821 * m[6] - 0.113 * m[10]
 }
 
-fn volta_contact(frame: &Frame, floor_m: f32) {
+fn wheel_contact(frame: &Frame, floor_m: f32) {
     assert!(frame.contact);
     let parts = frame.asset.rig.parts;
     for (i, wheel) in [(2, parts.front), (3, parts.rear)] {
@@ -509,7 +735,7 @@ fn volta_loads_on_mount_and_rebounds_without_lifting_either_wheel() {
         s.fit.trial = true;
         let empty = s.update_road(sample, road, false, start).unwrap();
         assert!((volta_seat(&empty) - loaded - 0.062).abs() < 0.0001);
-        volta_contact(&empty, sample.floor_m);
+        wheel_contact(&empty, sample.floor_m);
         let mut height = volta_seat(&empty);
         s.frame = Some(empty);
         for (mounted, offset, rate) in [(true, 30, 18_f32), (false, 860, 12.)] {
@@ -517,7 +743,7 @@ fn volta_loads_on_mount_and_rebounds_without_lifting_either_wheel() {
                 let now = start + Duration::from_millis(offset + ms);
                 let f = s.update_road(sample, road, mounted, now).unwrap();
                 assert_eq!(f.mounted, mounted);
-                volta_contact(&f, sample.floor_m);
+                wheel_contact(&f, sample.floor_m);
                 let t = rate * ms as f32 / 1000.;
                 let residual = (1. + t) * (-t).exp();
                 let lift = 0.062 * if mounted { residual } else { 1. - residual };
@@ -552,7 +778,7 @@ fn volta_sag_respects_steering_extension_stops_and_missing_ground() {
         let sample = SampleV2 { floor_m: pose.floor_m, ..moving.into() };
         let now = start + Duration::from_millis((i as u64 + 1) * 30);
         let frame = s.update_road(sample, road, true, now).unwrap();
-        volta_contact(&frame, sample.floor_m);
+        wheel_contact(&frame, sample.floor_m);
         s.frame = Some(frame);
     }
 
@@ -562,7 +788,7 @@ fn volta_sag_respects_steering_extension_stops_and_missing_ground() {
     let mut s = fresh();
     let pair = SampleV2 { floor_m: -0.515, ..turned.into() };
     let limited = s.update_road(pair, road, false, start).unwrap();
-    volta_contact(&limited, pair.floor_m);
+    wheel_contact(&limited, pair.floor_m);
     assert!((volta_seat(&limited) - loaded - 0.03236).abs() < 0.0001);
     s.frame = Some(limited);
     let lost = s.update_road(turned.into(), road, false, start + Duration::from_millis(250)).unwrap();

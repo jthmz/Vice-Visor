@@ -20,7 +20,7 @@ impl Plate {
     pub(super) fn chassis(self) -> &'static str {
         match self.bike {
             Bike::Light | Bike::Volta => "SANCHEZ CHASSIS",
-            Bike::Ultra => "MANCHEZ CHASSIS",
+            Bike::Ultra | Bike::Ember => "MANCHEZ CHASSIS",
         }
     }
 
@@ -201,6 +201,11 @@ mod tests {
         assert_eq!(ultra.chassis(), "MANCHEZ CHASSIS");
         assert_eq!(volta.chassis(), light.chassis());
         assert_ne!(light.key(), volta.key());
+        let ember = Plate { bike: Bike::Ember, ..light };
+        assert_eq!(ember.bike.label(), "Ember MX");
+        assert_eq!(ember.chassis(), ultra.chassis());
+        assert_ne!(ember.key(), ultra.key());
+        assert_ne!(ember.key(), volta.key());
     }
 
     #[test]

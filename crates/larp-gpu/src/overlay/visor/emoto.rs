@@ -12,7 +12,7 @@ fn field(row: &Row, col: u16) -> &str {
 // each row so scrolling never changes a control's icon.
 fn icon(row: &Row) -> Icon {
     match first(row) {
-        "Wheelbase" => Icon::Ruler,
+        "Wheelbase" | "Length" => Icon::Ruler,
         "Forward" => Icon::Dial,
         "Height" => Icon::Seat,
         "Front rim" | "Rear rim" => Icon::Wheel,
@@ -89,16 +89,15 @@ fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row], rims: (u8, u8)) {
 }
 
 /// Show the same bike silhouette and rim proportions used by the garage.
-/// The two bikes have their own enamel and sunset colours.
+/// The brand and accent follow the selected pack, not the chassis.
 pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
-    let large = plate.bike == crate::emoto::Bike::Ultra;
-    let volta = plate.bike == crate::emoto::Bike::Volta;
-    let (accent, sunset) = if volta {
-        ([73, 228, 209], [255, 99, 30])
-    } else if large {
-        ([255, 184, 85], [255, 80, 121])
-    } else {
-        ([91, 240, 221], [154, 114, 255])
+    use crate::emoto::Bike;
+    let large = matches!(plate.bike, Bike::Ultra | Bike::Ember);
+    let (brand, accent, sunset) = match plate.bike {
+        Bike::Light => ("SURRON", [91, 240, 221], [154, 114, 255]),
+        Bike::Ultra => ("SURRON", [255, 184, 85], [255, 80, 121]),
+        Bike::Volta => ("VICE VISOR", [73, 228, 209], [255, 99, 30]),
+        Bike::Ember => ("VICE VISOR", [255, 134, 96], [255, 204, 88]),
     };
     let sky = [36, 28, 67];
     let ink = [12, 13, 31];
@@ -123,7 +122,7 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     badge(c, accent, large, &[], (plate.front, plate.rear));
     c.rect(0, 0, 5, 116, accent);
     c.poly([(28,11), (38,11), (31,19), (38,19), (23,33), (27,23), (21,23)], accent);
-    c.text(if volta { "VICE VISOR" } else { "SURRON" }, 46, 9, 155, 24, 17, 800, accent, LEFT);
+    c.text(brand, 46, 9, 155, 24, 17, 800, accent, LEFT);
     let title = plate.bike.label();
     let mut size = 38;
     while size > 24 && c.measure(title, size, 900) > 197 {
@@ -179,8 +178,11 @@ fn fit_controls(c: &mut Canvas, s: Style, prompts: super::Prompts, action: &str,
 pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     let s = Style::new(menu);
     let p = s.p;
-    let large = field(menu.intro,128) == "2";
-    let accent = if large { [255,173,80] } else { [90,236,231] };
+    let (large, accent) = match field(menu.intro,128) {
+        "2" => (true, [255,173,80]),
+        "4" => (true, [255,134,96]),
+        _ => (false, [90,236,231]),
+    };
     c.fill(0,0,428,646,0,p.bg_elevated,p.bg);
     c.fill(0,0,428,88,0,blend(s.sky,p.bg,0.58),p.bg);
     c.text("E-MOTO   /   FITTING BAY",22,11,176,22,14,700,accent,LEFT);
@@ -301,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn both_bike_headers_and_ordinary_garage_are_distinct() {
+    fn bike_headers_and_ordinary_garage_are_distinct() {
         let mut panel = example("Garage","","Coast");
         let span = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
         panel.rows[1].spans[0].text = "Light Bee X".into();
@@ -320,6 +322,14 @@ mod tests {
         panel.rows[1].spans[0].text = "Ultra Bee".into();
         let ultra = render(&panel,Look::menu(1)).unwrap();
         assert!(light.pixels[..90*428] != ultra.pixels[..90*428]);
+        panel.rows[1].spans.last_mut().unwrap().text = "4".into();
+        panel.rows[1].spans[0].text = "Ember MX".into();
+        assert_eq!(dock_size(&panel),Some(SIZE));
+        let ember = render(&panel,Look::menu(1)).unwrap();
+        assert!((0..88).any(|y| {
+            let badge = y*428+259..y*428+408;
+            ultra.pixels[badge.clone()] != ember.pixels[badge]
+        }), "Ember keeps its own fitting badge even with the same chassis");
         panel.rows[1].spans.retain(|v| v.column!=127);
         assert!(dock_size(&panel).is_none());
     }

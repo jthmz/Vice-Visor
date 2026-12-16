@@ -113,6 +113,7 @@ fn asset() -> Arc<Asset> {
             radius: None,
         };
         Arc::new(Asset {
+            ultra_1380: false,
             parts: geometry(),
             rig: pose::Rig {
                 schema: 1,

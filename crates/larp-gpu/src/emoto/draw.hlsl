@@ -30,16 +30,17 @@ struct Varyings {
     float3 lightSpace : TEXCOORD5;
 };
 
-// Hub-local YZ radius. The largest rotor stops at 120.4 mm. The two
-// Volta rims each have a narrower and smaller metal band than the Bees.
+// Hub-local YZ radius. Leave Ember's 135 mm rotor and 128 mm sprocket
+// untouched, including the hardware on the rotor's outer edge.
 void fitRim(inout float3 p, inout float3 n, float r, float2 band) {
     float delta = normalX.w;
     float endRadius = normalY.w;
-    if (delta == 0.0 || r <= .125 || r >= endRadius) return;
-    float spokes = (r - .125) / (band.x - .125);
+    float inner = normalZ.w > 20.5 ? .136 : .125;
+    if (delta == 0.0 || r <= inner || r >= endRadius) return;
+    float spokes = (r - inner) / (band.x - inner);
     float sidewall = (endRadius - r) / (endRadius - band.y);
     float stretch = 1.0 + delta * saturate(min(spokes, sidewall)) / r;
-    float slope = r < band.x ? delta / (band.x - .125)
+    float slope = r < band.x ? delta / (band.x - inner)
                 : r > band.y ? -delta / (endRadius - band.y) : 0.0;
     // Inverse transpose along the radial and tangential directions.
     float2 axis = p.yz / r;
@@ -50,6 +51,14 @@ void fitRim(inout float3 p, inout float3 n, float r, float2 band) {
 
 void fitBars(inout float3 p, inout float3 n) {
     float lift = jitterAndReverse.w;
+    if (normalZ.w > 20.5) {
+        // Z reach instead of Y lift. Move both grips and the controls as
+        // a single unit, fading to zero at the rigid head tube.
+        float t = saturate((p.y - .025) / .125);
+        p.z += lift * t * t * (3.0 - 2.0 * t);
+        n.y -= n.z * lift * (6.0 / .125) * t * (1.0 - t);
+        return;
+    }
     if (lift < 0.0) {
         // The Light's switches, levers and grips move as one beyond
         // 255 mm. Bend the bare bars, leaving the clamps and lamp fixed.
@@ -91,35 +100,37 @@ void stabilizeControls(inout float3 p, inout float3 n) {
 // Ramp the correction from the crown to the underside of the blade.
 void clearFrontTire(inout float3 p, inout float3 n) {
     bool light = jitterAndReverse.w < 0.0;
-    float tread = light ? .3113 : .3213;
-    float drop = light ? .5602695 : .62748;
-    float underside = light ? .118 : .139;
+    bool ember = normalZ.w > 20.5;
+    float tread = ember ? .347 : (light ? .3113 : .3213);
+    float drop = ember ? .6478094 : (light ? .5602695 : .62748);
+    float underside = ember ? .11 : (light ? .118 : .139);
     float lift = max(0.0, (tread + .013) * length(normalY.xyz) - (drop - underside));
-    float t = (p.z - .025) / .205;
+    float run = ember ? .105 : .205;
+    float t = (p.z - (ember ? .095 : .025)) / run;
     p.y += lift * saturate(t);
-    if (t > 0.0 && t < 1.0) n.z -= (lift / .205) * n.y;
+    if (t > 0.0 && t < 1.0) n.z -= (lift / run) * n.y;
 }
 
-// Cancel the variable frame shear around Volta's seat and steering head.
-// Keep the swingarm pinned at Z=-147 mm and the chain at the drive pinion.
-// The spring runs from the fixed bridge to a clevis 102 mm down the arm.
-void fitVolta(inout float3 p, inout float3 n, float joint) {
+// Reverse the shear about each shell's seat-to-crown line in fitting::place.
+// Follow the sprocket, pinion, arm pivot and lower clevis in source metres.
+void fitShell(inout float3 p, inout float3 n, float joint, bool ember) {
     float2 rate = 0.0;
     float follow = joint;
     if (joint == -1.0 || joint == -2.0) {
-        float pivot = joint == -1.0 ? -.147 : -.026;
-        rate.y = rcp(-.630 - pivot);
+        float pivot = ember ? (joint == -1.0 ? -.204 : -.114) : (joint == -1.0 ? -.147 : -.026);
+        rate.y = rcp((ember ? -.742 : -.630) - pivot);
         follow = (p.z - pivot) * rate.y;
     } else if (joint == -3.0) {
-        rate.x = (.102 / .483) / -.316;
-        follow = (p.y - .660) * rate.x;
+        rate.x = ember ? (.081 / .538) / -.367 : (.102 / .483) / -.316;
+        follow = (p.y - (ember ? .799 : .660)) * rate.x;
     }
-    float slope = .07251016;
-    float axle = -.49208368;
+    float slope = ember ? .01502710 : .07251016;
+    float intercept = ember ? .98894531 : .82919365;
+    float axle = ember ? -.63779520 : -.49208368;
     float change = normalX.w;
     float dy = 1.0 + change * (1.0 - axle * rate.x);
     float dz = change * (-slope - axle * rate.y);
-    p.y += change * (p.y - slope * p.z - .82919365 - axle * follow);
+    p.y += change * (p.y - slope * p.z - intercept - axle * follow);
     n.y /= dy;
     n.z -= dz * n.y;
 }
@@ -389,19 +400,42 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         v.paint = 0.0;
         return v;
     }
-    bool volta = normalZ.w > 12.5;
-    bool afterDark = normalZ.w > 16.5;
-    float part = volta ? normalZ.w - (afterDark ? 16.0 : 12.0)
+    bool ember = normalZ.w > 20.5;
+    bool integrated = normalZ.w > 12.5;
+    bool afterDark = normalZ.w > (ember ? 24.5 : 16.5);
+    float part = integrated ? normalZ.w - (ember ? 20.0 : 12.0) - (afterDark ? 4.0 : 0.0)
                        : (normalZ.w > 4.5 ? normalZ.w - 4.0 : normalZ.w);
     float r = 0.0;
-    if ((volta || normalZ.w < 8.5) && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
+    if ((integrated || normalZ.w < 8.5) && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
         r = length(objectPos.yz);
-        float2 band = volta ? (part == 3.0 ? float2(.212,.238) : float2(.190,.216))
+        float2 band = ember ? (part == 3.0 ? float2(.248,.278) : float2(.222,.253))
+                            : integrated ? (part == 3.0 ? float2(.212,.238) : float2(.190,.216))
                             : float2(.222,.248);
         fitRim(objectPos, n, r, band);
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
-    if (volta) {
+    if (ember) {
+        // The second palette turns the scarlet body into deep blue with
+        // an ice flash. Keep plate numbers and both rotor finishes intact.
+        uint3 id = (uint3)round(tint.rgb * 255.0);
+        bool red = all(id == uint3(235,22,36));
+        bool heat = all(id == uint3(255,55,48));
+        bool darkRed = all(id == uint3(154,16,33));
+        bool enamel = red || heat || darkRed || all(id == uint3(248,245,236));
+        if (afterDark && red) tint.rgb = float3(.056,.292,.79);
+        if (afterDark && heat) tint.rgb = float3(.18,.87,.99);
+        if (afterDark && darkRed) tint.rgb = float3(.055,.106,.285);
+        bool alloy = all(id == uint3(197,206,209)) || all(id == uint3(147,150,152))
+                  || all(id == uint3(206,147,81)) || all(id == uint3(233,191,116))
+                  || all(id == uint3(135,145,155)) || all(id == uint3(82,91,99));
+        bool matte = all(id == uint3(40,40,42)) || all(id == uint3(53,52,55))
+                  || all(id == uint3(28,30,34)) || all(id == uint3(52,54,57));
+        bool screen = all(id == uint3(69,223,190));
+        v.paint.zw = matte ? float2(.023,.13) : (enamel ? float2(.34,.63) : float2(.16,.36));
+        v.finish = alloy ? float4(81.,.72,0.,.25) :
+            (matte ? float4(14.,0.,0.,.012) :
+            (screen ? float4(70.,0.,.42,.22) : float4(61.,.10,0.,.26)));
+    } else if (integrated) {
         // Authored sRGB IDs. Keep the ivory plate, 72 and machined edges
         // neutral as the second livery shifts the panels to ultraviolet.
         uint3 id = (uint3)round(tint.rgb * 255.0);
@@ -431,7 +465,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     } else if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
     if (part == 1.0 && normalY.w < 0.0) {
-        if (volta) fitVolta(objectPos, n, joint);
+        if (integrated) fitShell(objectPos, n, joint, ember);
         else fitRider(objectPos, n, v.paint.y == 4.0, joint);
     }
     // Grip lift is optional. All matched steering assemblies still need
