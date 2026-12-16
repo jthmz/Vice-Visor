@@ -81,6 +81,14 @@ pub fn load_lab() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(parent) = exe.parent() else { return };
     let root = parent.join("e-moto");
+    // Do the lab's device-independent shader work before the game starts
+    // streaming poses. A cold compile can outlast the entire freshness window.
+    // The normal path can retry on demand if the compiler is unavailable here.
+    let start = Instant::now();
+    match draw::shaders() {
+        Ok(_) => tracing::info!(ms = start.elapsed().as_millis() as u64, "E-Moto shaders ready"),
+        Err(error) => tracing::warn!(?error, "E-Moto shader preparation deferred"),
+    }
     PACKS.get_or_init(|| [Bike::Light, Bike::Ultra].map(|bike| {
         let result = pack::load(&root, bike);
         match &result {

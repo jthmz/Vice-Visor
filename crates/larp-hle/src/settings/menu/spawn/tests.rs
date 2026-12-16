@@ -743,6 +743,27 @@ fn offline_menu_to_plugin_and_back() {
         state().as_ref().unwrap().menu.spawn.garage.theme(),
         "Sunset"
     );
+    // Garage > Up, even with saved builds. One request binds the tune to
+    // the spawned scooter, never the next vehicle polled by the plugin.
+    const FAN: u64 = 0x8EA8_FC10_3C51_3F9A;
+    poll();
+    keys(&[UP, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, RIGHT, UP, CONFIRM]);
+    let fan = poll();
+    assert_eq!((fan.value, fan.flags, fan.reserved), (FAN, 32 | 16 | 4 | 2, 0));
+    ack(fan, 1);
+    assert!(visor::status().contains("72V armed"));
+    keys(&[CONFIRM, PREV_PAGE, CONFIRM]);
+    let park = poll();
+    assert_eq!((park.value, park.flags, park.reserved), (FAN, 32, 0));
+    ack(park, 1);
+    assert!(visor::status().contains("parked stock"));
+    press(RECALL_KEY);
+    let stock = poll();
+    assert_eq!((stock.value, stock.flags, stock.reserved), (FAN, 0, 0));
+    ack(stock, 1);
+    assert_eq!(page(), GARAGE);
     press(UP);
     #[cfg(debug_assertions)]
     preview("collection");

@@ -140,7 +140,20 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
         Entity out{};
         PedVisibility check{};
         StreamReport stream{};
-        const int result = create_streamed(r, p, &out, &check, stream);
+        // Only the explicit Garage scooter shortcut may set this bit.
+        // Keep the ordinary creation and parking path, then use its actual
+        // returned handle on this tick. A failed seat never queues a tune.
+        const bool fan = r.op == 1 && (r.flags & visor::Controls::fan_spawn);
+        Request spawn = r;
+        if (fan) {
+            if (!visor::Controls::valid_fan_spawn(r.value, r.flags, r.reserved)) return 5;
+            spawn.flags &= ~visor::Controls::fan_spawn;
+        }
+        const int result = create_streamed(spawn, p, &out, &check, stream);
+        if (fan && result == 1 && (spawn.flags & 16)) {
+            if (local_player() != p) return 8;
+            return controls.arm_spawned_fan(p, out);
+        }
         if (stream.wildlife) {
             char data[160]{};
             std::snprintf(data, sizeof(data),
@@ -213,7 +226,8 @@ void story() {
             done = r.id;
             const auto started = GetTickCount64();
             result = ready ? dispatch(r, p, controls, vitals, scenes) : 39;
-            if (r.op == 32 || r.op == 13) report(local_player(), controls, vitals);
+            const bool fan = r.op == 1 && (r.flags & visor::Controls::fan_spawn) && (r.flags & 16);
+            if (r.op == 32 || r.op == 13 || fan) report(local_player(), controls, vitals);
             char status[100]{};
             if (r.op == 13 && result == 1 &&
                 (r.value == visor::Controls::live_cvt || r.value == visor::Controls::extended_cvt))
@@ -226,6 +240,8 @@ void story() {
             else if (r.op == 13 && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
+            else if (fan && result == 1)
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 1 / result 1 / FAN-E 72V armed / 68 mph assist", r.id);
             else if (r.op == 1 || r.op == 41)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d / vehicle %llu ms",
                               r.id, r.op, result, static_cast<unsigned long long>(GetTickCount64() - started));

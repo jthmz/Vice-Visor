@@ -1,7 +1,7 @@
 //! An additive, rider-only FAN-E footboard. The stock wheels, stem, deck,
 //! rider and collision stay in the world. No private pack or bike-lab flag.
 use super::{Asset, FRESH, Frame, Mode, Part, SampleV2, Vertex, pose};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -194,6 +194,17 @@ impl Ride {
 static RIDE: Mutex<Ride> = Mutex::new(Ride::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
+// The optional replay log reports stages once per process. A sample,
+// submission or query does not prove that any mesh pixels survived.
+pub(super) fn probe(stage: u32, reason: &'static str) {
+    static REPORTED: AtomicU32 = AtomicU32::new(0);
+    let bit = 1u32 << stage;
+    if *super::RIDE_PROBE && REPORTED.load(Ordering::Relaxed) & bit == 0 &&
+        REPORTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        tracing::info!(stage, reason, "FAN-E deck probe");
+    }
+}
+
 /// The plugin verifies the exact tuned model, visibility and driver on
 /// every tick. Reject malformed samples immediately, including on remount.
 pub fn publish(sample: Option<SampleV2>) -> bool {
@@ -204,8 +215,14 @@ pub fn publish(sample: Option<SampleV2>) -> bool {
     {
         ride.update(s, m, Instant::now());
         ACTIVE.store(true, Ordering::Release);
+        probe(0, "pose accepted");
         true
     } else {
+        if sample.is_some() {
+            probe(1, if next.is_none() { "unsafe pose" } else if super::bike_view() {
+                "bike active"
+            } else { "renderer unavailable" });
+        }
         ride.last = None;
         ACTIVE.store(false, Ordering::Release);
         false
@@ -218,6 +235,7 @@ pub(super) fn frame() -> Option<Frame> {
     if !active() { return None; }
     let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(frame) = ride.fresh(Instant::now()) { return Some(frame.clone()); }
+    probe(6, "pose expired before dispatch");
     ride.last = None;
     ACTIVE.store(false, Ordering::Release);
     None
@@ -325,10 +343,16 @@ mod tests {
         assert!(!ride.accepts(&donor, now));
         let stale = now + FRESH + Duration::from_millis(1);
         assert!(ride.fresh(stale).is_none() && !ride.accepts(&f, stale));
+        let warm = now + Duration::from_millis(1507);
+        ride.update(s, m, warm);
+        let replacement = ride.fresh(warm).unwrap().clone();
+        assert_ne!(replacement.generation, f.generation);
+        assert!(!ride.accepts(&f, warm));
+        assert!(ride.accepts(&replacement, warm));
         ride.last = None;
-        assert!(!ride.accepts(&f, now));
-        ride.update(s, m, now);
-        assert!(!ride.accepts(&f, now));
+        assert!(!ride.accepts(&replacement, warm));
+        ride.update(s, m, warm);
+        assert!(!ride.accepts(&replacement, warm));
         assert!(Arc::ptr_eq(&f.asset, &ride.last.unwrap().asset));
     }
 }

@@ -82,6 +82,126 @@ std::vector<Item> story_appearance(vise::NativeHandle me)
 {
     return story_read_appearance(me, nullptr);
 }
+// The primary companion can arrive already damaged with no editor mirror,
+// no observed cut and no dress callback. Only use live collections. Never
+// request OrigGuard, overwrite a mirror or persist a reconstructed outfit.
+struct ViceCompanion {
+    vv_arrival::Companion key, finished;
+    std::vector<Item> before, appearance, want;
+    WdPut request;
+    double since = 0, last = 0, steady = 0;
+    void reset(bool finish = false) {
+        request.drop();
+        if (finish) finished = key;
+        key = {};
+        before.clear();
+        appearance.clear();
+        want.clear();
+    }
+} g_vv_companion;
+
+void vv_companion_absent()
+{
+    if (g_vv_companion.key.actor) g_vv_companion.reset();
+}
+
+bool vv_companion_tick(uintptr_t player, uintptr_t p, vise::NativeHandle h,
+                       uint64_t actor, uint64_t event, const WorldSelf& world)
+{
+    auto& f = g_vv_companion;
+    const vv_arrival::Companion key{player, actor, event, g_load_over_gen, g_wd_gen, world.gen};
+    if (f.key.actor && !f.key.stable(key, g_now - f.last, true)) f.reset();
+    if (f.finished.same(key)) return false;
+    const auto current = [&] {
+        return !g_cfg.enabled && !head_on() && !g_load_now && !g_wheel_picked &&
+            g_bs.st == BodySwap::Off && !ch_hold() && !orig_busy() && !g_story_fix.put.st &&
+            !g_wd_kind_slots.empty() && g_pool_ok && g_req_ok && !garment::pending() &&
+            !g_wd_exact.who && !full_pending(PERSCHAR_LUCIA) &&
+            !(body_preset::active.id.who == PERSCHAR_LUCIA && body_preset::active.id.body) &&
+            wself_safe(player, p, h) && g_load_over_gen == key.load && g_wd_gen == key.wardrobe &&
+            world.gen == key.mirror && g_other_dresses.last(p) == event;
+    };
+    if (!current()) { f.reset(); return false; }
+    bool live_ok = false, app_ok = false;
+    std::vector<Item> worn;
+    if (const auto c = coll_new(); coll_valid(c)) {
+        if (coll_capture(c,h)) worn = coll_items(c,&live_ok);
+        coll_release(c);
+    }
+    const auto app = story_read_appearance(h,&app_ok);
+    const bool reading = live_ok && app_ok && !worn.empty();
+    if (!f.key.actor) {
+        f.key = key;
+        f.since = f.last = f.steady = g_now;
+        f.before = worn;
+        f.appearance = app;
+    }
+    // An interruption, however brief, invalidates a pending request. During
+    // settling only, allow an incomplete read to recover for up to 5 seconds.
+    const double elapsed = g_now - f.since;
+    const bool same = reading && f.before == worn && f.appearance == app;
+    if (!f.key.stable(key,g_now - f.last,same)) {
+        if (f.request.st || elapsed >= 5) {
+            logf("vice companion: discarded changed or incomplete row actor=%llu read=%d/%d",
+                 (unsigned long long)actor, live_ok, app_ok);
+            f.reset(true);
+        } else {
+            f.before = worn;
+            f.appearance = app;
+            f.last = f.steady = g_now;
+        }
+        return false;
+    }
+    f.last = g_now;
+    if (!f.request.st) {
+        if (g_now - f.steady < 1.5) return false;
+        const auto body = story_body::inspect(worn);
+        const auto separate = story_body::inspect(app);
+        const auto invalid = [](const Item& i) { return !i.h || in(zt::CHILD_ITEMS,i.h); };
+        if (!vv_arrival::candidate(PERSCHAR_LUCIA,worn.size(),body,separate,1,255) ||
+            std::any_of(worn.begin(),worn.end(),invalid) || std::any_of(app.begin(),app.end(),invalid) ||
+            std::none_of(worn.begin(),worn.end(),gt_preview_piece)) {
+            if (vv_arrival::empty_core(body))
+                logf("vice companion: skipped actor=%llu equipped=%zu appearance=%zu empty=%d mixed=%d/%d",
+                     (unsigned long long)actor,worn.size(),app.size(),vv_arrival::empty_core(separate),
+                     body.mixed(PERSCHAR_LUCIA),separate.mixed(PERSCHAR_LUCIA));
+            f.reset(true);
+            return false;
+        }
+        const auto layers = vv_arrival::companion_layers(worn,app,story_body::place);
+        if (layers.empty()) {
+            logf("vice companion: skipped ambiguous layers actor=%llu equipped=%zu appearance=%zu",
+                 (unsigned long long)actor,worn.size(),app.size());
+            f.reset(true);
+            return false;
+        }
+        f.want = vv_arrival::supplement(layers,story_body::lucia,story_body::essential);
+        if (f.want.empty() || !story_body::own(PERSCHAR_LUCIA,story_body::inspect(f.want)) ||
+            !gt_same_clothes(layers,f.want) || !current() || !f.request.ask(f.want,nullptr) ||
+            (!f.request.req.first && !f.request.req.second)) {
+            logf("vice companion: request refused actor=%llu kept=%zu",(unsigned long long)actor,layers.size());
+            f.reset(true);
+            return false;
+        }
+        logf("vice companion: requested four native parts actor=%llu event=%llu kept=%zu appearance=%zu",
+             (unsigned long long)actor,(unsigned long long)event,layers.size(),app.size());
+        return false;
+    }
+    if (g_now - f.request.at > 10) {
+        logf("vice companion: request expired actor=%llu",(unsigned long long)actor);
+        f.reset(true);
+        return false;
+    }
+    if (!request_loaded(f.request.req)) return false;
+    bool complete = false;
+    const auto loaded = coll_items(f.request.coll,&complete);
+    const bool exact = complete && loaded == f.want;
+    const bool applied = exact && current() && apply_request(h,f.request.req);
+    logf("vice companion: actor=%llu loaded=%zu exact=%d applied=%d",
+         (unsigned long long)actor,loaded.size(),exact,applied);
+    f.reset(true);
+    return applied; // ask the existing world observer for a delayed readback
+}
 void story_repair_tick()
 '@
 Update-WardrobeAnchor '        f.arm(changed ? 1.5 : 0.65);' @'
@@ -208,3 +328,31 @@ Update-WardrobeAnchor '        if (!want.empty() && f.put.ask(want, &why)) {' @'
         if (!want.empty() && f.put.ask(want, &why)) {
 '@
 [IO.File]::WriteAllText($repair, $code, $utf8)
+
+$code = [IO.File]::ReadAllText($creator)
+Update-WardrobeAnchor 'void wself_tick()' @'
+// See story_repair.inc. A skipped tick, even on an early return, must
+// release the request for a companion no longer in this frame.
+void vv_companion_absent();
+bool vv_companion_tick(uintptr_t, uintptr_t, vise::NativeHandle, uint64_t, uint64_t, const WorldSelf&);
+void wself_tick()
+'@
+Update-WardrobeAnchor '    next = g_now + 0.25;
+    const uint32_t real = g_subj.on ? g_subj.real_who : g_who_played;' @'
+    next = g_now + 0.25;
+    struct CompanionFrame {
+        bool visited = false;
+        ~CompanionFrame() { if (!visited) vv_companion_absent(); }
+    } companion;
+    const uint32_t real = g_subj.on ? g_subj.real_who : g_who_played;
+'@
+Update-WardrobeAnchor '            if (companion_tick(other,p,h,cut,sn.actor) || w.ctl.empty()) {' @'
+            const bool selected = companion_tick(other,p,h,cut,sn.actor);
+            if (!selected && !cut && !editing && other == PERSCHAR_LUCIA && actors.size() == 1 &&
+                !sn.gap.event && !coll_valid(sn.pending) && (w.items.empty() || (stock && !sn.dress.inspect))) {
+                companion.visited = true;
+                if (vv_companion_tick(mine,p,h,sn.actor,observed,w)) sn.sample_at = g_now + 1.5;
+            }
+            if (selected || w.ctl.empty()) {
+'@
+[IO.File]::WriteAllText($creator, $code, $utf8)

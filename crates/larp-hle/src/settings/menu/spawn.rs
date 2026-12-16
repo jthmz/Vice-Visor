@@ -243,7 +243,7 @@ const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
 const BIKE_CVT: u32 = 700;
 const FAN_E: u32 = 701;
-const FAN_HELP: &str = "Ride the standing FAN-E from Spawn > Vehicles > Bicycles & scooters. Switch on 72V for a 68 mph assist target. F9 shows actual speed.";
+const FAN_HELP: &str = "Need a stand-up scooter? Open Garage and press Up for FAN-E / 72V. Already riding one? Switch on the 68 mph assist here. F9 shows speed.";
 const FAN_ON: &str = "Pause on flat ground for the wide deck. Roll straight at 75% throttle or more. Turning, braking or jumping pauses the pull.";
 const FAN_OFF: &str = "Turn off 72V and resume your previous power tune. Dismounting or choosing another acceleration tune also ends 72V.";
 const CVT_HELP: &str = "Stack CVT with any one power tune. Ultra Bee adds 15 mph to both assist ranges. F9 shows the combination. Getting off ends CVT.";
@@ -744,7 +744,8 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     continue;
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
-                    1 if m.code == "eboost" => "Standing electric scooter. Spawn it here, get on and choose Vehicle > FAN-E scooter / 72V for an optional 68 mph target.",
+                    1 if m.code == "eboost" => "Stand-up electric scooter. Spawn stock here or open Garage and press Up for Ride + 72V. Vehicle > FAN-E scooter / 72V changes it on the road.",
+                    1 if m.code == "mobilityscooter" => "Seated mobility scooter. For the stand-up FAN-E / 72V, open Garage and press Up.",
                     1=>"Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite.",
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
                     _=>"{select} reviews placement. Press again to spawn. {pin} toggles a favorite."

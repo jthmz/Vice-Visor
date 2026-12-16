@@ -19,7 +19,7 @@ pub(super) const CUSTOMS: &[Special] = &[
     Special("Blue Note", "fcr", [5,3,0,0,0], "Midnight blue and gold on a cafe bike with factory rims."),
     Special("Manchez / Supermoto", "manchez", [5,3,0,0,0], "Navy and gold, Streamlines graphics and Sport 2x. Experimental road-bike tread may leave tires stock."),
     Special("Sanchez / Supermoto", "sanchez", [6,1,0,0,0], "Blue and silver, Signature graphics and Sport 2x. Experimental road-tire cross-fit may leave tires stock."),
-    Special("Aisle 5 / NOS", "mobilityscooter", [7,3,0,0,0], "Hold gas for sustained power. Tap, release, then hold for NOS. Keep holding to carry speed through recharge."),
+    Special("Aisle 5 / NOS", "mobilityscooter", [7,3,0,0,0], "Seated Boomazoom. Tap, release, then hold gas for NOS. For the 72V stand-up scooter, go back to Garage and press Up."),
 ];
 
 // (Skyline and the other movie cars are available through individual bays.)

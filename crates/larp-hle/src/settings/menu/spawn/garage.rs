@@ -370,6 +370,7 @@ enum Edit {
     Part(usize, usize),
     Theme(usize),
     Spawn,
+    FanRide,
     RideTrial,
     MountBike(u32), // original spawn generation
     Boarding(u32), // separate one-shot request ID
@@ -463,6 +464,10 @@ impl Garage {
         }
         self.edit = None;
     }
+    // Append after saved slots. Garage then Up always lands on this shortcut.
+    fn fan_row(&self) -> usize {
+        SAVED + self.data.cars.len()
+    }
     fn preview(&self, at: usize) -> Option<Build> {
         match self.view {
             View::Home if at == 0 => CUSTOMS.first()?.build(),
@@ -470,6 +475,10 @@ impl Garage {
             View::Home if at == 2 => FILMS.first()?.build(),
             View::Home if at == 3 => MOVIE_BIKES.first()?.build(),
             View::Home if at == 6 => recent(),
+            View::Home if at == self.fan_row() => {
+                let model = *MODELS.iter().find(|m| m.kind == 1 && m.code == "eboost")?;
+                Some(Build { model, style: 0 })
+            }
             View::Home => self.data.cars.get(at.checked_sub(SAVED)?).copied(),
             View::Movies => FILMS.get(at)?.build(),
             View::MovieBikes => MOVIE_BIKES.get(at).and_then(Special::build)
@@ -641,8 +650,14 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
     }
     if let Some(build) = ride {
         group = build.model.group;
-        specs::describe(spans, build, b, s.menu.page == SPAWN);
-        for (i, value) in build.specs().into_iter().enumerate() {
+        let fan = s.menu.page == GARAGE && matches!(g.view, View::Home) && at == g.fan_row()
+            && b.parking.is_none_or(|p| p[2] == 1);
+        let mut specs = build.specs();
+        if fan {
+            specs[0] = "72V";
+        }
+        specs::describe(spans, build, b, s.menu.page == SPAWN, specs[0]);
+        for (i, value) in specs.into_iter().enumerate() {
             spans.push(span(80 + i as u16, value, Tone::Dim));
         }
         if build.slot(0) > 0 {
@@ -714,6 +729,28 @@ pub(super) fn act(s: &mut State, a: u32) {
                 s.menu.spawn.parking = None;
             }
             Edit::Spawn => s.menu.spawn.aim(a),
+            Edit::FanRide if yes => {
+                g.cancel();
+                let ride = g.preview(at).filter(|r| at == g.fan_row() && r.model.code == "eboost");
+                let b = &mut s.menu.spawn;
+                s.menu.note = ride.ok_or("FAN-E unavailable. Reopen Garage.").and_then(|ride| {
+                    let flags = b.flags(ride.model);
+                    // A single transaction. Never queue a tune against whatever
+                    // vehicle happens to be current when a second request runs.
+                    let label = if flags & 16 != 0 { "FAN-E 72V" } else { "FAN-E" };
+                    visor::vehicle(ride.model.key, flags | visor::FAN_RIDE, 0, label)
+                }).err().map(String::from);
+                b.parking = None;
+            }
+            Edit::FanRide => {
+                if a & (PREV_PAGE | NEXT_PAGE) != 0 {
+                    if let Some(spot) = &mut s.menu.spawn.parking {
+                        spot[2] ^= 1;
+                    }
+                } else {
+                    s.menu.spawn.aim(a);
+                }
+            }
             Edit::Delete if yes => {
                 g.cancel();
                 if let View::Studio(_, Some(i)) = g.view
@@ -737,7 +774,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     let view = g.view;
     let len = match view {
-        View::Home => SAVED + g.data.cars.len(),
+        View::Home => g.fan_row() + 1,
         View::Movies => FILMS.len(),
         View::MovieBikes => movie_bike_count(),
         View::Electric(_) => return,
@@ -784,6 +821,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
         }
         View::Home if at == 4 => g.edit = Some(Edit::Theme(g.data.theme)),
+        View::Home if at == g.fan_row() => {
+            g.edit = Some(Edit::FanRide);
+            // Local to this review. Never alter the regular Spawn preference.
+            let [side, dist, _] = s.menu.spawn.placement;
+            s.menu.spawn.parking = Some([side, dist, 1]);
+        }
         View::Dream if at == 6 => enter(s, View::Home, 1),
         View::Dream => s.menu.note = g.choose_display(at),
         View::Home | View::Movies | View::MovieBikes | View::Customs => {
@@ -835,6 +878,7 @@ pub(super) fn act(s: &mut State, a: u32) {
 pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_PAD,
+        Some(Edit::FanRide) => "LB/RB Ride/Park   Left/Right Side   Up/Down Distance   A Spawn   B Cancel",
         Some(Edit::Delete) => "A Remove   B Cancel",
         Some(Edit::MountBike(_)) => "A Confirm & mount   B Cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
@@ -850,6 +894,7 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
 pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_KEYS,
+        Some(Edit::FanRide) => "PgUp/PgDn Ride/Park   Arrows Place   Enter Spawn   Esc Cancel",
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
         Some(Edit::MountBike(_)) => "Enter/A confirm & mount    Esc/B cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
@@ -903,16 +948,32 @@ pub(super) fn show(s: &State) {
                     "edit",
                 ));
             }
-            help=match at{
-                0=>"Try a supermoto Manchez or Sanchez, mix finishes or send your favorite to a showroom bay.",
+            let review = matches!(g.edit, Some(Edit::FanRide));
+            let [side, dist, seat] = b.parking.unwrap_or([0, 0, 1]);
+            let action = if seat == 1 { "Ride + 72V" } else { "Park stock" };
+            rows.push((
+                "FAN-E / 72V".into(),
+                if review { action } else { "Stand-up scooter" }.into(),
+                if review { "SPAWN?" } else { "review" },
+            ));
+            help = if review {
+                let tip = if seat == 1 {
+                    "Arms only in this driver's seat at low speed. Roll straight, then hold gas."
+                } else {
+                    "Stay on foot. To add 72V later, board and choose Vehicle > FAN-E 72V."
+                };
+                format!("{action}   /   {}   /   {}\n{tip}", SIDE[side], DISTANCE[dist])
+            } else { match at {
+                0=>"Up for the FAN-E 72V stand-up scooter. Open Midnight Customs for supermotos, paint and showroom builds.",
                 1=>"Pick three builds. Stand in a wide, empty lot and open your own walkable display. Take any car out for a drive.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
                 3=>"Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike.",
                 4=>"Preview seven palettes with Left or Right. Try Contrast for brighter text. Confirm to save.",
                 5=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
                 6=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
+                n if n == g.fan_row() => "Stand on foot in the open. Choose Ride + 72V or Park stock. Assist targets 68 mph. F9 shows actual speed.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
-            }.into();
+            }.into() };
         }
         View::Dream => {
             title = "Garage / Dream Garage".into();

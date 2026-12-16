@@ -721,6 +721,17 @@ class FanDeck {
     bool capable_ = false, sent_ = false, measured_ = false, prior_ = false;
     float floor_ = 0.f;
     uint64_t next_ = 0;
+    // An accepted pose is not a GPU visibility result. Count each drop
+    // at the source and log once at dismount, never on every script tick.
+    unsigned accepted_ = 0, declined_ = 0, camera_ = 0, hidden_ = 0, invalid_ = 0;
+    void summarize() const {
+        if (!measured_) return;
+        char msg[200]{};
+        std::snprintf(msg, sizeof(msg),
+            "Vice Visor / FAN-E deck / poses accepted=%u declined=%u camera=%u hidden=%u invalid=%u",
+            accepted_, declined_, camera_, hidden_, invalid_);
+        logLine(msg);
+    }
 
     bool calibrate(Vehicle car, const detail::Pose& p, float speed, uint64_t now) {
         using namespace detail;
@@ -763,15 +774,22 @@ class FanDeck {
         const auto window = GetForegroundWindow();
         if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId() ||
             !(MISC::GET_FRAME_TIME() > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
-            !(CAM::IS_SCREEN_FADED_IN() & 0xff) || (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff) ||
-            (ENTITY::IS_ENTITY_DEAD(car) & 0xff) || (ENTITY::IS_ENTITY_OCCLUDED(car) & 0xff) ||
+            !(CAM::IS_SCREEN_FADED_IN() & 0xff) || (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff)) {
+            ++camera_;
+            return false;
+        }
+        if ((ENTITY::IS_ENTITY_DEAD(car) & 0xff) || (ENTITY::IS_ENTITY_OCCLUDED(car) & 0xff) ||
             (!(ENTITY::IS_ENTITY_VISIBLE(car) & 0xff) &&
-             !(ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(car) & 0xff))) return false;
+             !(ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(car) & 0xff))) {
+            ++hidden_;
+            return false;
+        }
         Pose p, view;
         auto& s = out.pose;
-        if (!chassis(car, p) || !camera(p.pos, view, s.fov_deg)) return false;
+        if (!chassis(car, p)) { ++invalid_; return false; }
+        if (!camera(p.pos, view, s.fov_deg)) { ++camera_; return false; }
         s.speed_mps = ENTITY::GET_ENTITY_SPEED(car);
-        if (!(s.speed_mps >= 0.f && s.speed_mps <= 220.f)) return false;
+        if (!(s.speed_mps >= 0.f && s.speed_mps <= 220.f)) { ++invalid_; return false; }
         if (!measured_ && !calibrate(car, p, s.speed_mps, now)) return false;
         store(s.bike, p.pos); store(s.right, p.right); store(s.forward, p.forward); store(s.up, p.up);
         store(s.camera, view.pos); store(s.camera_right, view.right);
@@ -786,6 +804,7 @@ public:
         if (!send) return;
         if (ride_ != car) {
             if (sent_) send(nullptr, 0);
+            summarize();
             *this = FanDeck{};
             ride_ = car;
             capable_ = car.valid() && detail::supported() &&
@@ -797,6 +816,8 @@ public:
         SampleV2 pose{};
         if (sample(car, now, pose)) {
             sent_ = send(&pose, sizeof(pose)) == 1;
+            if (sent_) ++accepted_;
+            else ++declined_;
         } else if (sent_) {
             send(nullptr, 0);
             sent_ = false;

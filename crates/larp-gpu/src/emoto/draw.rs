@@ -6,7 +6,8 @@ use crate::dlssfg::{BikeInputs, View, INPUT_REST};
 use crate::host::{Host, transition};
 use crate::hostmem::Pool;
 use crate::resource::HostTexture;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
+use std::time::{Duration, Instant};
 use windows::core::{Result, s};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::{Direct3D::ID3DBlob, Direct3D12::*, Dxgi::Common::*};
@@ -33,6 +34,19 @@ struct Pass {
     root: ID3D12RootSignature,
     pipeline: ID3D12PipelineState,
     caster: ID3D12PipelineState,
+}
+
+// DXBC is device and resolution independent. A remount or a changed
+// backbuffer may need new resources but must not recompile these shaders.
+pub(super) fn shaders() -> Result<&'static [Vec<u8>; 3]> {
+    static CODE: OnceLock<[Vec<u8>; 3]> = OnceLock::new();
+    if let Some(code) = CODE.get() { return Ok(code); }
+    let code = [
+        crate::host::compile(SHADER, s!("projectBike"), s!("vs_5_1"))?,
+        crate::host::compile(SHADER, s!("shadeBike"), s!("ps_5_1"))?,
+        crate::host::compile(SHADER, s!("castBike"), s!("ps_5_1"))?,
+    ];
+    Ok(CODE.get_or_init(|| code))
 }
 
 impl Pass {
@@ -86,9 +100,7 @@ impl Pass {
             let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
             device.CreateRootSignature(0, bytes)?
         };
-        let vs = crate::host::compile(SHADER, s!("projectBike"), s!("vs_5_1"))?;
-        let ps = crate::host::compile(SHADER, s!("shadeBike"), s!("ps_5_1"))?;
-        let cast = crate::host::compile(SHADER, s!("castBike"), s!("ps_5_1"))?;
+        let [vs, ps, cast] = shaders()?;
         let bytecode = |bytes: &[u8]| D3D12_SHADER_BYTECODE {
             pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len(),
         };
@@ -121,8 +133,8 @@ impl Pass {
         let (pipeline, caster) = unsafe {
             let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
-                VS: bytecode(&vs),
-                PS: bytecode(&ps),
+                VS: bytecode(vs),
+                PS: bytecode(ps),
                 InputLayout: D3D12_INPUT_LAYOUT_DESC {
                     pInputElementDescs: layout.as_ptr(),
                     NumElements: layout.len() as u32,
@@ -151,7 +163,7 @@ impl Pass {
             let pipeline = device.CreateGraphicsPipelineState(&desc)?;
             // Same vertex fitting, but write coverage and tallest blocker
             // once per texel regardless of the number of overlapping parts.
-            desc.PS = bytecode(&cast);
+            desc.PS = bytecode(cast);
             desc.RTVFormats[0] = CAST_FORMAT;
             desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
             desc.DepthStencilState.DepthEnable = false.into();
@@ -970,6 +982,13 @@ struct Renderer {
     // Keep a prepared upload even if the first pose is offscreen. Only
     // transfer the mesh on the first flight that will actually draw it.
     mesh: Option<(Arc<Mesh>, Option<ID3D12Resource>)>,
+    // A cold PSO can stall the script longer than FRESH. Never carry the
+    // pose across that gap, just give a new sample a warm surface to use.
+    deck_touch: Option<Instant>,
+}
+
+fn can_retire(idle: bool, active: bool, deck_touch: Option<Instant>, now: Instant) -> bool {
+    idle && !active && deck_touch.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(2))
 }
 
 // Flight slots are reused out of index order. A newer zero must beat
@@ -988,7 +1007,7 @@ impl Renderer {
     fn new(host: &Host) -> Result<Self> {
         // SAFETY: initial value zero, signalled only on our graphics queue.
         let fence = unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE)? };
-        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None })
+        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None, deck_touch: None })
     }
 
     fn reap(&mut self, opportunistic: bool) -> Result<bool> {
@@ -1006,6 +1025,9 @@ impl Renderer {
                         Some(_) => Ok(()),
                         None => Err("visibility readback failed"),
                     };
+                    if pose.bike.is_none() && let Err(reason) = visible {
+                        super::deck::probe(5, reason);
+                    }
                     if !super::complete(pose, visible, opportunistic) {
                         // Script tick in progress. Leave the slot for the normal reap.
                         return Ok(false);
@@ -1125,6 +1147,9 @@ pub(crate) fn after_present() {
 
 pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
     format: DXGI_FORMAT, inputs: Option<BikeInputs>) -> Option<Arc<HostTexture>> {
+    if inputs.is_none() && super::deck::active() {
+        super::deck::probe(2, "no depth or camera dispatch for the current pose");
+    }
     if DISABLED.load(Ordering::Acquire) || (inputs.is_none() && !RESIDENT.load(Ordering::Acquire)) {
         return None;
     }
@@ -1141,9 +1166,17 @@ pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
         let Some(renderer) = guard.as_mut() else { return Ok(None) };
         let idle = renderer.reap(false)?;
         if let Some(inputs) = inputs {
-            return renderer.draw(host, scene, size, format, inputs, &mut hint);
+            let deck = inputs.frame.bike.is_none();
+            let drawn = renderer.draw(host, scene, size, format, inputs, &mut hint)?;
+            // Start the grace period *after* the potentially slow device work.
+            renderer.deck_touch = deck.then(Instant::now);
+            if deck {
+                if drawn.is_some() { super::deck::probe(4, "submitted to graphics queue"); }
+                else { super::deck::probe(3, hint); }
+            }
+            return Ok(drawn);
         }
-        if idle && !super::active() {
+        if can_retire(idle, super::active(), renderer.deck_touch, Instant::now()) {
             *guard = None;
             RESIDENT.store(false, Ordering::Release);
             crate::dlssfg::release_nr_inputs();
@@ -1531,10 +1564,23 @@ mod tests {
     }
 
     #[test]
+    fn deck_can_publish_a_fresh_pose_after_a_cold_surface_expires_the_old_one() {
+        let first_pose = Instant::now();
+        let warm = first_pose + Duration::from_millis(1507);
+        assert!(warm - first_pose > super::super::FRESH);
+        let last = Some(warm);
+        assert!(!can_retire(true, false, last, warm + Duration::from_millis(530)));
+        assert!(!can_retire(true, true, last, warm + Duration::from_secs(3)));
+        assert!(!can_retire(false, false, last, warm + Duration::from_secs(3)));
+        assert!(can_retire(true, false, last, warm + Duration::from_secs(2)));
+        assert!(can_retire(true, false, None, warm));
+    }
+
+    #[test]
     fn rigid_bike_shaders_compile_with_the_host_compiler() {
-        for (entry, profile) in [(s!("projectBike"), s!("vs_5_1")), (s!("shadeBike"), s!("ps_5_1")),
-                                 (s!("castBike"), s!("ps_5_1"))] {
-            let blob = crate::host::compile(SHADER, entry, profile).unwrap();
+        let code = shaders().unwrap();
+        assert!(std::ptr::eq(code, shaders().unwrap()));
+        for blob in code {
             assert!(blob.starts_with(b"DXBC"));
         }
     }

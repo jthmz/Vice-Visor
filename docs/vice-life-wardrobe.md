@@ -14,6 +14,10 @@ The regular wardrobe is an opt-in local setup. The launcher checks the editor fi
 
 After switching to Lucia, stand on foot in free play and let the character finish loading. A wardrobe-enabled session can restore missing body pieces. The bike-only test profile has no editor and cannot perform that repair.
 
+**When Lucia is beside you** · In a December 15 test we could see her clothes and mouth while Jason was the active character. The game reported a visible actor, but the four main body pieces were missing. The earlier check only covered the character you controlled. An absent face by itself doesn't tell us whether the story save is damaged.
+
+The experimental companion check waits for a single stable Lucia in free roam. It compares her clothes and appearance for at least 1.5 seconds. If all four body parts are absent, it requests the native meshes and checks the loaded wardrobe against the expected result. A character switch, an outfit change, a save in progress or conflicting layers can cancel the attempt. The check leaves your saved editor looks alone. The game can still autosave a live change. Verify the result before saving over a good slot.
+
 On December 14 we saw the same four empty slots on a switch and a fresh load. The face, head, upper and lower body were missing even though the outfit had 44 or 50 pieces. Both times the previous editor waited about 2.07 seconds to request the repair. Its live check passed. That check alone says nothing about what your next save will load.
 
 The wardrobe checks Lucia in free roam as soon as her story model and street outfit are ready. Two readings at least 100 ms apart must match on the same character. A missing face alone, an incomplete read, a different look or a new outfit request cannot trigger the faster path. Ambiguous cases keep the regular delayed check. The existing live outfit repair leaves the stored appearance alone.

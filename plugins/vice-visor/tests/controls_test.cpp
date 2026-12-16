@@ -848,6 +848,45 @@ void scooter_setup(Controls& c, uint64_t model = Controls::mobility_scooter, flo
 void fan_e_activation() {
     static_assert(Controls::fan_on == 0x103 && Controls::fan_off == 0x104);
     static_assert(visor::FanEDrive::model == 0x8EA8FC103C513F9Aull);
+    static_assert(Controls::fan_spawn == 32);
+    {
+        constexpr auto model = visor::FanEDrive::model;
+        CHECK(Controls::valid_fan_spawn(model, 32, 0)); // Park, no arming
+        CHECK(Controls::valid_fan_spawn(model, 48 | 4 | 2, 0));
+        CHECK(!Controls::valid_fan_spawn(Controls::mobility_scooter, 48, 0));
+        CHECK(!Controls::valid_fan_spawn(model, 48, 7u << 20));
+        for (const auto flags : {0u, 16u, 51u, 60u, 112u})
+            CHECK(!Controls::valid_fan_spawn(model, flags, 0));
+        Controls quick;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = model;
+        CHECK(quick.arm_spawned_fan(joe, {}) == 8);
+        CHECK(quick.arm_spawned_fan(joe, van) == 8); // same ID, different generation
+        scene.driver = other;
+        CHECK(quick.arm_spawned_fan(joe, coupe) == 8);
+        scene.driver = joe;
+        scene.dismount = true;
+        CHECK(quick.arm_spawned_fan(joe, coupe) == 8);
+        scene.dismount = false;
+        scene.model = Controls::mobility_scooter;
+        CHECK(quick.arm_spawned_fan(joe, coupe) == 41);
+        scene.model = model;
+        scene.missing_native = 0x5ACC207E04945AEFull;
+        CHECK(quick.arm_spawned_fan(joe, coupe) == 42);
+        scene.missing_native = 0;
+        for (float v : {-1.f, 1.01f, 22.f, std::numeric_limits<float>::quiet_NaN()}) {
+            scene.speed = v;
+            CHECK(quick.arm_spawned_fan(joe, coupe) == 44);
+        }
+        scene.speed = 0.f;
+        quick.tick(joe);
+        CHECK(!quick.active() && !quick.fan_ride().valid()); // never deferred
+        CHECK(quick.arm_spawned_fan(joe, coupe) == 1 && quick.power_sample() == 214);
+        scene.ride = van;
+        quick.tick(joe);
+        CHECK(!quick.active() && scene.rates.empty() && scene.nudges.empty());
+    }
     Controls c;
     scene = {};
     CHECK(c.apply(13, Controls::fan_on, joe) == 3);

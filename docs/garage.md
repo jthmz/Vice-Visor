@@ -66,6 +66,10 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 
 **Experimental source build.** Use a matching runner and plugin. This option is for the standing **FAN-E**. The seated **Boomazoom** has its own [Aisle 5 boost](midnight.md#aisle-5--nos). No private model pack is required for the FAN-E.
 
+**Quick start on foot** · Open **Garage** and press **Up** once from the first row. Select **FAN-E / 72V**, review the placement and confirm **Ride + 72V**. The assist starts only after the game confirms you're driving that scooter at rest. Choose **Park stock** with the bumpers to leave a standard scooter nearby. Your normal spawn settings stay the same.
+
+**If you already have a scooter or prefer to spawn it yourself**
+
 1. On foot, choose **F10 → Spawn → Vehicles → Bicycles & scooters → FAN-E**. Confirm placement and get on. Already riding one? **Vehicle → Inspect this ride** should show **FAN-E**.
 2. Open **F10 → Vehicle → FAN-E scooter / 72V** just below **Bike CVT**. Choose **On / 68 mph target** and confirm. **68 mph is the assist target.** The game decides how fast you actually go.
 3. Close F10 and stay still briefly on flat pavement in third person. Keep both wheels in view while the wider deck lines up with the road.

@@ -28,6 +28,9 @@ pub(super) const RESET_CVT_TUNE: u64 = 0x101;
 pub(super) const EXTENDED_CVT_TUNE: u64 = 0x102;
 pub(super) const FAN_ON: u64 = 0x103;
 pub(super) const FAN_OFF: u64 = 0x104;
+// Op 1 only. This one-shot intent never goes into Garage's saved build.
+// Seat bit 16 selects Ride + 72V. Without it the same shortcut parks stock.
+pub(super) const FAN_RIDE: u32 = 32;
 
 fn same_ride(a: Request, b: Request) -> bool {
     a.op == 1 && b.op == 1 && (a.value, a.flags, a.reserved) == (b.value, b.flags, b.reserved)
@@ -262,7 +265,9 @@ impl Link {
                 if p.request.op == 53 {
                     self.last_bike = Some(now);
                 }
-                if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning) {
+                let fan_ride = p.request.op == 1 && p.request.flags & FAN_RIDE != 0;
+                if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning
+                    || (fan_ride && matches!(result, 41 | 42 | 44))) {
                     self.recent = Some((p.request, now));
                 }
                 if p.request.op == 40 && result == 1 {
@@ -326,10 +331,16 @@ impl Link {
                         "NOS Burst selected. Tap gas, release, then hold. F9 shows recharge.".into(),
                     1 if p.request.op == 13 && p.request.value == 6 =>
                         "10x power selected. NOS Burst is off.".into(),
-                    1 if fan && p.request.value == FAN_ON =>
+                    1 if fan_ride && p.request.flags & 16 == 0 =>
+                        "FAN-E parked stock. Board, then choose Vehicle > FAN-E 72V.".into(),
+                    5 if fan_ride => "Update ViceVisor.asi to spawn the 72V scooter.".into(),
+                    8 | 41 if fan_ride => "FAN-E seat unconfirmed. 72V off. Board and use Vehicle > FAN-E 72V.".into(),
+                    42 if fan_ride => "FAN-E spawned stock. 72V unavailable on this build.".into(),
+                    44 if fan_ride => "FAN-E spawned stock. Stop and use Vehicle > FAN-E 72V.".into(),
+                    1 if fan_ride || (fan && p.request.value == FAN_ON) =>
                         "72V armed. Roll straight, then hold gas. Watch F9 for 72V PULL.".into(),
                     1 if fan => "72V off. Previous tune restored.".into(),
-                    41 if fan => "Ride a FAN-E from Spawn > Vehicles > Bicycles & scooters.".into(),
+                    41 if fan => "Try Garage > FAN-E / 72V or Spawn > Vehicles > Bicycles & scooters.".into(),
                     42 if fan => "72V assist unavailable on this game build.".into(),
                     43 if fan => "72V already off. Power unchanged.".into(),
                     2 | 5 if fan => "Update ViceVisor.asi to use FAN-E 72V.".into(),
@@ -1078,6 +1089,30 @@ mod tests {
             assert_eq!(l.exchange(1, request.id, result, now).id, 0);
             assert!(l.message.contains(message), "{}", l.message);
             assert!(l.work.is_none());
+        }
+    }
+
+    #[test]
+    fn fan_shortcut_never_queues_a_followup_tune() {
+        let now = Instant::now();
+        for (result, message) in [
+            (1, "72V armed"), (5, "Update ViceVisor.asi"), (8, "seat unconfirmed"),
+            (30, "No clear space"), (41, "72V off"), (42, "unavailable"), (44, "Stop"),
+        ] {
+            let mut link = Link::default();
+            link.exchange(1, 0, 0, now);
+            let ride = Request { op: 1, value: 0x8EA8_FC10_3C51_3F9A,
+                flags: FAN_RIDE | 16, ..Request::default() };
+            link.submit(ride, None, "FAN-E 72V", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_eq!((sent.op, sent.flags), (1, 48));
+            assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
+            assert!(link.message.contains(message), "{}", link.message);
+            assert!(link.work.is_none());
+            if matches!(result, 1 | 8 | 41 | 42 | 44) {
+                link.submit(ride, None, "FAN-E 72V", now).unwrap();
+                assert_eq!(link.exchange(1, 0, 0, now).id, 0);
+            }
         }
     }
 

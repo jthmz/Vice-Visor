@@ -16,6 +16,7 @@ pub(super) fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
         "hermes" | "hustler" | "slamvan" => ("Classic", [2, 2, 2]),
         "manchez" | "sanchez" | "enduro" => ("Dirt bike", [3, 4, 5]),
         "mobilityscooter" => ("Mobility scooter", [1, 1, 4]),
+        "eboost" => ("Stand-up scooter", [1, 2, 5]),
         _ => match model.group {
             "Sports & supercars" => ("Sports", [4, 4, 5]),
             "Sports classics" => ("Sports classic", [4, 3, 3]),
@@ -57,7 +58,7 @@ fn profile(model: Model, class: &str) -> String {
 
 // Hidden columns follow the three showroom models (90..=95). The fallback
 // text grid clips these just like the existing 80..=82 settings.
-pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, spawn: bool) {
+pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, spawn: bool, power: &str) {
     let guide = class_guide(build.model);
     let label = guide.map_or(build.model.group, |(name, _)| name);
     spans.push(span(96, profile(build.model, label), Tone::Dim));
@@ -81,6 +82,8 @@ pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, s
                 SIDE[side].to_lowercase()
             )
         }
+    } else if power == "72V" {
+        "68 mph target  /  F9 for speed".into()
     } else if build.scooter_nos() {
         "Drive + NOS  /  3s boost  /  6s recharge".into()
     } else if build.style & NITROUS != 0 {
@@ -101,7 +104,7 @@ pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, s
         for (index, rating) in ratings.into_iter().enumerate() {
             spans.push(span(104 + index as u16, rating.to_string(), Tone::Dim));
         }
-        spans.push(span(107, build.specs()[0], Tone::Dim));
+        spans.push(span(107, power, Tone::Dim));
     }
 }
 
@@ -126,6 +129,7 @@ mod tests {
                 ..Default::default()
             },
             spawn,
+            build.specs()[0],
         );
         spans
     }
@@ -166,6 +170,37 @@ mod tests {
             assert!((1..=5).contains(&rating));
             rating
         })
+    }
+
+    #[test]
+    fn fan_shortcut_wraps_past_saved_slots_and_separates_ride_from_park() {
+        let mut s = menu(GARAGE);
+        let scooter = stock("eboost");
+        let old = [stock("mobilityscooter"), scooter];
+        s.menu.spawn.garage.data.cars.extend(old);
+        s.menu.spawn.placement = [2, 1, 0];
+        act(&mut s, UP);
+        assert_eq!(s.menu.cursor[GARAGE], SAVED + old.len());
+        assert_eq!(selected(&s, "72V"), [1, 2, 5]);
+        act(&mut s, CONFIRM);
+        assert_eq!(s.menu.spawn.parking, Some([2, 1, 1]));
+        act(&mut s, UP);
+        act(&mut s, LEFT);
+        act(&mut s, NEXT_PAGE);
+        assert_eq!(s.menu.spawn.parking, Some([0, 2, 0]));
+        assert_eq!(selected(&s, "1x"), [1, 2, 5]);
+        act(&mut s, PREV_PAGE);
+        assert_eq!(selected(&s, "72V"), [1, 2, 5]);
+        act(&mut s, BACK);
+        assert!(!s.menu.spawn.busy());
+        assert_eq!(s.menu.spawn.parking, None);
+        assert_eq!(s.menu.spawn.placement, [2, 1, 0]);
+        act(&mut s, UP);
+        assert_eq!(s.menu.cursor[GARAGE], SAVED + 1);
+        assert_eq!(selected(&s, "1x"), [1, 2, 5]);
+        act(&mut s, UP);
+        assert_eq!(selected(&s, "1x"), [1, 1, 4]);
+        assert_eq!(s.menu.spawn.garage.data.cars, old);
     }
 
     #[test]

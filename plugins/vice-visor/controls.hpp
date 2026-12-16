@@ -30,6 +30,11 @@ struct Controls {
     static constexpr uint32_t reset_all_power = 0x101;
     static constexpr uint32_t extended_cvt = 0x102;
     static constexpr uint32_t fan_on = 0x103, fan_off = 0x104;
+    static constexpr uint32_t fan_spawn = 32; // Op 1 only. Bit 16 still selects Enter.
+    static bool valid_fan_spawn(uint64_t model, uint32_t flags, uint32_t style) {
+        return model == FanEDrive::model && !style && (flags & ~31u) == fan_spawn &&
+               (flags & 3u) != 3u && (flags & 12u) != 12u;
+    }
     enum class Tune : unsigned { Normal = 1, Sport, Quick, Smooth, Burst, Seven, Ten };
     static constexpr uint32_t parts[8][14] = {
         {0x1E999670, 0xBD7415B9, 0x05F909B9, 0x61474F9A,
@@ -142,6 +147,14 @@ struct Controls {
     // Read only after tick, without yielding. The seated rider, model key
     // and generation have been checked on that same story frame.
     Vehicle fan_ride() const { return fan_.armed() ? ride_ : Vehicle{}; }
+    // Called once, straight after spawn/entry. Never remember a request
+    // for the next seat, even on a different FAN-E with the same model key.
+    int arm_spawned_fan(Ped player, Vehicle spawned) {
+        if (!player.valid() || !spawned.valid() || player == spawned) return 8;
+        select_player(player);
+        const int result = vehicle_action(13, fan_on, player, spawned);
+        return result == 3 || result == 6 ? 8 : result;
+    }
     // Read the selected tune, independent of a Burst timer, Smooth's
     // instantaneous multiplier, or any previously requested cosmetics.
     unsigned selected_tune(Ped player, Vehicle car) const {
@@ -511,7 +524,7 @@ private:
         burst_mode_ = burst;
     }
 
-    int vehicle_action(uint32_t op, uint64_t value, Ped player) {
+    int vehicle_action(uint32_t op, uint64_t value, Ped player, Vehicle spawned = {}) {
         if (op < 10 || op > 19) return 5;
         const bool cvt = op == 13 && (value == live_cvt || value == extended_cvt ||
                                      value == restore_cvt_tune || value == reset_all_power);
@@ -523,6 +536,7 @@ private:
             if (field < 0 || value >= sizes[field]) return 5;
         }
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        if (spawned.valid() && car != spawned) return 8;
         if (!car.valid() || car == player || !(ENTITY::DOES_ENTITY_EXIST(car) & 0xff)) return 3;
         if (!(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) ||
             VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) return 6;
@@ -545,6 +559,10 @@ private:
             // Use the same validated motion and pedal natives as Bike CVT.
             // Pause the selected acceleration tune. Garage saves retain it.
             if (!BikeCvt::supported()) return 42;
+            if (spawned.valid()) {
+                const float speed = ForwardMotion::speed(car);
+                if (!(speed >= 0.f && speed <= 1.f)) return 44;
+            }
             if (current) return 1;
             if (active()) reset();
             ride_ = car;
