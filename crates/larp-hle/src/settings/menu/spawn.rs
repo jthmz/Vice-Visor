@@ -881,6 +881,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
                 teleport::OP => visor::submit(teleport::OP, at as u64, 0, row.name),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
+                night::MOOD => night::stage(i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
                 SCENE.. => set_scene((op - SCENE) as usize + i),
                 PLACE.. => {
@@ -1021,6 +1022,10 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.choice = Some(match op {
                 FAN_E => usize::from(overlay::perf::fan_e_enabled()),
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
+                night::MOOD => match b.world_root {
+                    Some((_, WorldView::Case(case))) if page == WORLD => case,
+                    _ => 0,
+                },
                 SCENE.. => 0,
                 PLACE.. => b.placement[(op - PLACE) as usize],
                 20 => match b.world_root {

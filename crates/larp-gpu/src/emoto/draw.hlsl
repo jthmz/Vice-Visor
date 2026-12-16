@@ -417,8 +417,10 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         if (volta) fitVolta(objectPos, n, joint);
         else fitRider(objectPos, n, v.paint.y == 4.0, joint);
     }
-    if (jitterAndReverse.w != 0.0) {
-        fitBars(objectPos, n);
+    // Grip lift is optional. All matched steering assemblies still need
+    // crown compensation, including Volta with its zero static lift.
+    if (part == 2.0 && normalY.w > 0.0) {
+        if (jitterAndReverse.w != 0.0) fitBars(objectPos, n);
         stabilizeControls(objectPos, n);
         if (joint == 4.0) clearFrontTire(objectPos, n);
     }

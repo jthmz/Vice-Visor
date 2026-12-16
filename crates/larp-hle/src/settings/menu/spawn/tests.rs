@@ -73,6 +73,7 @@ fn all_positions_and_option_ranges_fit() {
                     21 => 7,
                     31 => 4,
                     NOW => 1,
+                    night::MOOD => 5,
                     teleport::OP => 1,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
@@ -100,8 +101,8 @@ fn night_cases_reveal_one_lead_without_marking_it_and_fit_the_panel() {
         let total = [6, 3, 3, 2][case];
         for i in 0..total {
             let before = book.page(case);
-            // Previously read clues, one spoiler cover, hour and travel.
-            assert_eq!(before.len(), i + 3);
+            // Previously read clues, one spoiler cover, hour, scene and travel.
+            assert_eq!(before.len(), i + 4);
             assert_eq!(book.tag(case, i), "reveal");
             assert!(matches!(before[i].action, Action::Clue(id) if id == case));
             if case == 0 && i == 0 {
@@ -113,14 +114,15 @@ fn night_cases_reveal_one_lead_without_marking_it_and_fit_the_panel() {
             assert_eq!(book.tag(case, i), "mark");
             assert_eq!(after[i].value, "Still looking");
             assert!(after.len() <= VISIBLE);
-            assert!(matches!(after[after.len()-2].action, Action::Option(20, opts) if opts == HOURS));
+            assert!(matches!(after[after.len()-3].action, Action::Option(20, opts) if opts == HOURS));
+            assert!(matches!(after[after.len()-2].action, Action::Option(night::MOOD, opts) if opts.len() == 5));
             assert!(matches!(after.last().unwrap().action, Action::Teleport));
             for item in before.iter().chain(after.iter()) {
                 assert!(item.name.len() <= 31 && item.value.len() <= 25);
                 assert!(wrap(item.help, 74).len() <= 3);
             }
         }
-        assert_eq!(book.page(case).len(), total + 2);
+        assert_eq!(book.page(case).len(), total + 3);
         for i in (0..total).rev() {
             book.select(case, i);
             assert_eq!(book.tag(case, i), "unmark");
@@ -130,11 +132,11 @@ fn night_cases_reveal_one_lead_without_marking_it_and_fit_the_panel() {
         book.select(case, 0);
         assert_eq!(book.page(case)[0].value, "Still looking");
         assert_eq!(book.page(case)[1].value, "I saw it");
-        assert_eq!(book.page(case).len(), total + 2);
+        assert_eq!(book.page(case).len(), total + 3);
     }
     assert_eq!(book.page(0)[4].name, "Pet Cemetery");
     assert_eq!(book.page(0)[5].name, "One last light");
-    assert_eq!(night::Book::default().page(0).len(), 3);
+    assert_eq!(night::Book::default().page(0).len(), 4);
 }
 
 #[test]
@@ -586,15 +588,29 @@ fn offline_menu_to_plugin_and_back() {
     let hour = poll();
     assert_eq!((hour.value, hour.flags), (22, 0));
     ack(hour, 20);
+    keys(&[DOWN, CONFIRM, RIGHT, BACK]);
+    assert_eq!(poll().id, 0); // No effects while browsing.
+    keys(&[CONFIRM, CONFIRM]);
+    let clock = poll();
+    assert_eq!((clock.op, clock.value), (20, 22));
+    assert_eq!(poll().id, 0);
+    let fog = visor::poll(1, clock.id, 1);
+    assert_eq!((fog.op, fog.value), (21, 4));
+    ack(fog, 21);
+    keys(&[CONFIRM, LEFT, CONFIRM]);
+    let release = poll();
+    assert_eq!((release.op, release.value), (21, 0));
+    ack(release, 21);
+    assert_eq!(poll().id, 0);
     keys(&[DOWN, CONFIRM]); // Open travel without jumping or arming auto travel.
-    assert_eq!(world(), (0, Some((9, WorldView::CaseTravel { case: 0, row: 4 }))));
+    assert_eq!(world(), (0, Some((9, WorldView::CaseTravel { case: 0, row: 5 }))));
     assert_eq!(poll().id, 0);
     keys(&[DOWN, DOWN, CONFIRM, CONFIRM]); // Mark this spot keeps opcode 55 and index 2.
     let pin = poll();
     assert_eq!((pin.op, pin.value, pin.flags), (55, 2, 0));
     assert_eq!(visor::poll(1, pin.id, 50).id, 0);
     press(BACK);
-    assert_eq!(world(), (4, Some((9, WorldView::Case(0)))));
+    assert_eq!(world(), (5, Some((9, WorldView::Case(0)))));
     keys(&[BACK, DOWN, CONFIRM]); // Another case has separate progress.
     assert_eq!(world(), (0, Some((9, WorldView::Case(1)))));
     keys(&[PREV_PAGE, NEXT_PAGE]); // Changing tabs exits the subpage.

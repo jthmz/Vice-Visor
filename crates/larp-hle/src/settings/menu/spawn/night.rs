@@ -1,8 +1,28 @@
 //! Original field notes for offline free roam. These are player reports,
 //! never game objectives. Reading and marking a clue makes no game request.
-use super::{Action, HOURS, Item};
+use super::{Action, HOURS, Item, visor};
 
 pub(super) const GUIDE: &str = "Open a case to reveal one clue at a time. Notes last this session.";
+
+// A menu selector only. The plugin receives the same clock and weather
+// commands as World. Releasing the weather must never reset the clock.
+pub(super) const MOOD: u32 = 702;
+const LOOKS: &[&str] = &[
+    "22:00 / Fog",
+    "01:00 / Thunderstorm",
+    "02:00 / Clear",
+    "10:00 / Sunny",
+    "Automatic weather",
+];
+const STAGING: [(u64, u64); 4] = [(22, 4), (1, 6), (2, 2), (10, 1)];
+
+pub(super) fn stage(i: usize) -> Result<(), &'static str> {
+    if i == STAGING.len() {
+        return visor::submit(21, 0, 0, LOOKS[i]);
+    }
+    let &(hour, weather) = STAGING.get(i).ok_or("Choose a scene first.")?;
+    visor::submit_pair((20, hour), (21, weather), LOOKS[i])
+}
 
 struct Case {
     name: &'static str,
@@ -120,7 +140,7 @@ impl Book {
     pub(super) fn page(&self, case: usize) -> Vec<Item> {
         let n = &self.notes[case];
         let clues = CASES[case].clues;
-        let mut rows = Vec::with_capacity(clues.len() + 2);
+        let mut rows = Vec::with_capacity(clues.len() + 3);
         for (i, &(name, help)) in clues[..n.revealed].iter().enumerate() {
             rows.push(Item {
                 name,
@@ -144,6 +164,12 @@ impl Book {
             value: format!("Try {}", HOURS[hour(case)]),
             help: "Choose an hour with Left or Right. Confirm to set the clock or press {back} to cancel the preview. Time keeps running. Weather stays as it is.",
             action: Action::Option(20, HOURS),
+        });
+        rows.push(Item {
+            name: "Set the scene",
+            value: LOOKS[case].into(),
+            help: "For atmosphere only. Choose a clock and weather pair, then confirm. Automatic weather clears the effect and leaves time running. No sighting is triggered.",
+            action: Action::Option(MOOD, LOOKS),
         });
         rows.push(Item {
             name: "Open travel",

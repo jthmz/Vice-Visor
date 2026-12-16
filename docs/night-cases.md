@@ -32,11 +32,12 @@ Release the button when the menu appears. A quick tap during gameplay opens the 
 
 The suggested hours are optional. These leads come from community reports. Vice Visor can't force a sighting, open a locked building or give you an in-game reward. Your build and story progress may change what you see.
 
-## Change the hour or travel
+## Stage a scene or travel
 
-The two rows below the clues need a matching Vice Visor game plugin. You can still read and mark clues without it.
+The three rows below the clues need a matching Vice Visor game plugin. You can still read and mark clues without it.
 
 - **Set the hour** opens a preview at the suggested time. Use Left / Right to choose another hour. Confirm to change the clock or go back to cancel. Time keeps running after confirmation. The weather stays the same.
+- **Set the scene** starts on a different look for each case. Try Grayson in the fog at 22:00, a thunderstorm at 01:00, clear skies at 02:00 or sunshine at 10:00. Browse with Left / Right. Confirm to set the clock, followed by the weather after the game accepts the time. These are optional looks for photos. Choose **Automatic weather** in the same row to end the override without moving the clock.
 - **Open travel** opens the existing [Teleport menu](spawn.md#teleport). It doesn't set a destination or start a jump. Use your own waypoint or a spot you marked. Go back from Teleport to return to **Open travel** in the same case.
 
 For travel, stand still on foot outdoors in offline free roam. Stay out of missions and close the wardrobe. If a custom electric bike is active, choose **Restore original** in its bike menu first. Travel leaves vehicles behind. You can also drive or walk to every lead yourself.

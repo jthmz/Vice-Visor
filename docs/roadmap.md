@@ -1,35 +1,40 @@
 # Vice Visor development board
 
-The [Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) shows footage and measured runs. Check [Releases](https://github.com/jthmz/Vice-Visor/releases/latest) for what ships in regular Play. Items here can depend on an experimental Windows build.
-
-## Electric garage
-
-- [x] Give Light Bee X and Ultra Bee separate fit profiles, wheel choices, paint, motor voices and a name card on mount.
-- [x] Record rolling speeds with matched rider and road-contact evidence. Keep the individual tune and build beside every result.
-- [x] Add an independent [Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) model, source converter and pack ID. Verify a missing Volta leaves existing slots intact.
-- [ ] Check both Surrons through repeated slow camera orbits. Check the tires while parked, turning, accelerating and braking. Record any visible stock bike or missing frame.
-- [ ] Match saddle, hands and feet for both rider rigs. Verify steering at opposite locks, rear wheel spin, directional shadows on grades and the original model on dismount and restore.
-- [ ] Validate each Volta wheel size and paint option on a live ride. Confirm the new suspension and hands stay together at full lock.
-- [ ] Capture matched rolling pulls and completed 0–60 runs. Repeat with the same route and tune. Check F9 and the recorded speeds agree.
-- [ ] Isolate just the original engine sound. Keep dialogue, city noise, music and tires audible. The current Whine only setting affects the entire game mix.
-- [ ] Verify the wider FAN-E deck through a turn and over a curb, then repeat the 72V cruise test.
-
-## After midnight
-
-- [ ] Review Leonida's player-facing features against the existing F10 controls. Map each useful action to a supported offline operation or an explicit research item.
-- [ ] Prototype **Cemetery After Hours** with time and weather selection, a short paranormal investigation, optional clues and a clear exit. Keep it separate from story progress. Give the player a way back to the previous scene.
-- [ ] Check marker, automatic waypoint and objective travel independently. Verify return, unavailable destinations and interrupted requests. Keep the rider and vehicle together where supported.
+Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/latest) for regular Play. Checked items below describe work completed in the named build or test. The [street test](https://jthmz.github.io/Vice-Visor/street-test/) shows development footage.
 
 ## Vice Life
 
-- [x] Verify two paid jobs, purchase review, a saved balance and walking from the street into the existing shared lobby. A private apartment interior remains separate work.
-- [ ] Check first-load faces, missing outfit pieces, undo, saved looks and random outfits for both leads. Recheck that editor input cannot start a nearby vehicle interaction.
-- [ ] Finish controller-first creation, nails, hair and wardrobe previews. Review thumbnail rights before shipping galleries.
-- [ ] Repeat a new resident's first evening in one uninterrupted session. Verify the save, return through the street door, add furnishing and continue household stories.
+- [x] **Signed 0.4.0** includes a resident portrait, jobs and homes under **F10 → Life**. [Dedicated Vice Life](vice-life.md) uses separate saves. Its latest creator shortcuts, work display and guided door check need a development build. The optional [3D wardrobe](vice-life-wardrobe.md) needs Modmee and VISE.
+- [x] [Walk back through the front door](https://jthmz.github.io/Vice-Visor/street-test/#door). Two jobs took Luca from $450 to $1,250. Buying Sunset Courts saved a $50 balance and an address in an existing shared lobby. The purchase and return used separate game-save copies with the same Life wallet.
+- [ ] Record one continuous first evening from character creation to purchase. Try a locked door, cancel for free, buy once and return after restarting. Private apartment interiors, furnishing and household stories need more work.
+- [ ] Check first-load faces, missing pieces, undo, saved looks and random outfits for both leads. Verify controller input stays in the editor near parked vehicles. Finish hair, nails and wardrobe previews with cleared image rights.
+
+## Electric garage
+
+- [x] [Watch the Light Bee X and Ultra Bee](https://jthmz.github.io/Vice-Visor/street-test/#bees) in the private [Windows fitting bay](e-moto.md). Each has its own fit, wheels, paint, sound and name card. The [public Garage presets](https://github.com/jthmz/Vice-Visor-EMoto) use stock bikes. The Surron models require separate licenses.
+- [x] [Download the Volta 72 model (GLB)](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/volta-72.glb?raw=true) or [watch the first fit](https://jthmz.github.io/Vice-Visor/street-test/#volta). Open the model in Blender. To ride it, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/README.md#make-an-optional-bike-pack) for a compatible Windows lab with its own Volta slot.
+- [x] [Separate rolling runs](https://jthmz.github.io/Vice-Visor/street-test/#bikes) showed 101.5 mph on the Ultra Bee and 88.0 mph on the Light Bee X, with rider and road contact confirmed. The builds and tunes differed. F9 timed a later Ultra Bee start at 2.02 seconds to 60 mph.
+- [ ] Repeat both starts and rolling runs with matched settings and route. Check F9 against the logs. The recorded peaks don't establish top speeds.
+- [ ] Recheck the stock bike flashing through after traffic passes and the brief rider offset at speed. Verify tire contact, steering lock, rear wheel spin, shadows on slopes and stock appearance after dismount.
+- [ ] Close the gap under the Volta rider’s shoes. Check hands, saddle, suspension, each rim size and both paint options on a live ride.
+- [ ] Isolate the original engine while keeping dialogue, traffic and tires audible. **Whine only** currently mutes the rest of the game mix.
+- [ ] Repeat the [FAN-E 72V cruise](https://jthmz.github.io/Vice-Visor/street-test/#fan-e) with the wider deck through a turn and over a curb. The 67.4 mph clip shows the narrow deck.
+
+## After midnight
+
+- [x] We reviewed Leonida Menu’s version notes and player-facing labels. Vice Visor covers selected travel, garage and wardrobe features on Windows. Full parity and a dedicated cemetery menu in Leonida remain unverified.
+- [x] **Development build** · [F10 → World → Night cases](night-cases.md) has four original investigations. Follow six clues in **Missing in Grayson**, mark sightings for this session, preview an hour or open travel. Community leads can't guarantee encounters or award collectibles.
+- [ ] Play through each case on a controller, including canceling a clock change and returning from travel. Check the Grayson clues against an actual visit.
+- [ ] Recheck [on-foot Teleport](spawn.md#teleport) with manual and automatic markers, eight queued stops, Return and blocked landings. Vehicles stay behind. Automatic story-objective detection still lacks a verified source.
+
+## Garage and wildlife
+
+- [ ] Recheck repeated spawns in crowded places, vehicle spacing, alarms, tracker behavior, movie paint and street tires. Compare [Garage](garage.md) part summaries with fitted parts and F9 readings.
+- [ ] Check every [wildlife spawn](animal-storm.md) on screen, including the polar bear and mixed groups. Verify Photo Mode captures the same custom bike seen in play.
 
 ## Delivery
 
-- [ ] Recheck VODKA version discovery, easy build and rollback, runtime setup and launcher updates independently from the signed game plugin. Keep user-selected graphics settings on update.
-- [ ] Verify optional dual-GPU mode on two physical cards, test DualSense controls and feedback on Windows, and document platform limits. Windows controller support does not imply a console port.
-- [ ] Exercise optional mod removal and the LarpCity path with isolated saves.
+- [ ] Repeat [first-time setup](install.md), the guided tour, runtime repair and the optional NVIDIA profile. Check VODKA version discovery and source builds separately from [signed game and dashboard updates](desktop-updates.md). Verify rollback and preserve player graphics choices.
+- [ ] Benchmark [dual-GPU mode](dual-gpu.md) on two cards. Retest DualSense buttons, lights and sound on Windows hardware. A native PS5 build and cross-platform saves remain unavailable.
+- [ ] Exercise [Mandy removal](mods-manager.md#updates-repair-and-removal) and the LarpCity path with isolated saves.
 - [ ] Refresh [player footage and vertical cuts](demo-shoot.md) with clean rides. Label Blender renders and measured game footage separately. Keep the Lovable player site and the public project links in sync.

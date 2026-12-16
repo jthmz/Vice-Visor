@@ -10,10 +10,29 @@ use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 struct Scene<T> {
     frame: u64,
     source: Weak<T>,
+    composite: bool,
     hdr: bool,
 }
 
 impl<T> Scene<T> {
+    fn select(frame: u64, base: &Arc<T>, selected: Option<&Arc<T>>, visible: bool, hdr: bool) -> Self {
+        // Retain the old title plane for ordinary, NR-only and private probe frames.
+        let bike = selected.filter(|_| visible);
+        Self {
+            frame,
+            source: Arc::downgrade(bike.unwrap_or(base)),
+            composite: bike.is_some(),
+            hdr,
+        }
+    }
+
+    fn before_bike_draw(&mut self) {
+        // Preserve the frame watermark but retire the reusable color surface.
+        if self.composite {
+            self.source = Weak::new();
+        }
+    }
+
     fn live(&self, now: u64) -> Option<Arc<T>> {
         // A present already in progress can have incremented the counter.
         if now.wrapping_sub(self.frame) > 1 {
@@ -24,18 +43,28 @@ impl<T> Scene<T> {
 }
 
 // No swap-chain buffer, texture allocation or title handle is kept alive
-// between frames. The scene is the title's base plane, before extra UI planes,
-// the Vice Visor overlay, host frame generation and desktop composition.
+// between frames. A visible bike or scooter deck is part of the scene.
+// Extra UI planes, host frame generation and desktop composition are excluded.
 static LAST: Mutex<Option<Scene<HostTexture>>> = Mutex::new(None);
 
-pub(crate) fn presented(frame: u64, source: &Arc<HostTexture>) {
+// A hidden probe can overwrite the previous visible bike's texture. Invalidate
+// before submitting any draw. A reader that already upgraded the Weak holds
+// host.submitted, so its copy precedes the draw. Release LAST before submission.
+pub(super) fn before_bike_draw() {
+    if let Some(scene) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        scene.before_bike_draw();
+    }
+}
+
+pub(super) fn presented(
+    frame: u64,
+    base: &Arc<HostTexture>,
+    selected: Option<&Arc<HostTexture>>,
+    visible: bool,
+) {
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if last.as_ref().is_none_or(|prev| prev.frame <= frame) {
-        *last = Some(Scene {
-            frame,
-            source: Arc::downgrade(source),
-            hdr: crate::hdr::hdr_active(),
-        });
+        *last = Some(Scene::select(frame, base, selected, visible, crate::hdr::hdr_active()));
     }
 }
 
@@ -49,6 +78,10 @@ pub fn screenshot_png() -> io::Result<Vec<u8>> {
     // actual layouts. Unlike a present, this can run on an arbitrary thread.
     // Keep the submission lock from layout sampling through queue submission
     // so another list cannot change those layouts between the two.
+    // A present can be drawing into the previous photo surface. Wait for
+    // its decision (visible composite or base scene), in the presenter's
+    // own lock order. Never wait for a present while holding submitted.
+    let presenter = host.presenter.lock().unwrap_or_else(|e| e.into_inner());
     let submitted = host.submitted.lock().unwrap_or_else(|e| e.into_inner());
     let (scene, hdr) = {
         let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
@@ -56,6 +89,8 @@ pub fn screenshot_png() -> io::Result<Vec<u8>> {
             .and_then(|s| s.live(crate::queue::presented()).map(|t| (t, s.hdr)))
             .ok_or_else(|| io::Error::other("no current game scene"))?
     };
+    // The submission lock now orders the copy before the next reuse.
+    drop(presenter);
     // SAFETY: the upgraded Arc owns the texture for the entire copy.
     let desc = unsafe { scene.texture.GetDesc() };
     if desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
@@ -99,11 +134,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shutter_includes_only_visible_bikes_and_never_a_reused_probe() {
+        let (base, nr, color) = (Arc::new(1), Arc::new(2), Arc::new(3));
+        for enhanced in [None, Some(&nr)] {
+            for (probe, draw, expected) in [
+                (false, None, 1),
+                (true, Some(&color), 1),
+                (false, Some(&color), 3),
+            ] {
+                let (shown, submitted) = crate::emoto::select_scene(probe, draw, enhanced);
+                let mut scene = Scene::select(14, &base, shown, submitted && !probe, false);
+                assert_eq!(scene.live(14).as_deref(), Some(&expected));
+                assert_eq!(Arc::strong_count(&color), 1);
+                scene.before_bike_draw();
+                // The next draw may still be pending or fail after reusing the surface.
+                assert_eq!(scene.live(15).as_deref(), (expected == 1).then_some(&1));
+            }
+        }
+    }
+
+    #[test]
     fn photo_does_not_pin_textures_or_use_an_old_scene() {
         let owner = Arc::new(123);
         let scene = Scene {
             frame: 14,
             source: Arc::downgrade(&owner),
+            composite: false,
             hdr: false,
         };
         assert_eq!(Arc::strong_count(&owner), 1);

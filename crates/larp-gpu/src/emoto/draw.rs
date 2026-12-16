@@ -311,7 +311,9 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
     // Keep the entire grip adjustment in the conservative steering box.
     bounds[0][1] += c[9][3].min(0.);
     bounds[1][1] += c[9][3].max(0.);
-    if c[9][3] != 0. {
+    // Steering slots 14 and 18 are the two Volta liveries. A compressed
+    // fork can raise their compensated grips even without a static lift.
+    if c[9][3] != 0. || c[6][3] == 14. || c[6][3] == 18. {
         bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
     }
     let mut inside = [false; 6];
@@ -1505,7 +1507,7 @@ mod tests {
     #[test]
     fn steering_travel_stays_below_the_hands_at_any_rider_scale() {
         // Control centres after the static reach adjustment in fitting.rs.
-        for (height, bar) in [(0.174_f32, -0.028), (0.206, 0.078)] {
+        for (height, bar) in [(0.174_f32, -0.028), (0.206, 0.078), (0.179299, 0.)] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for travel in [0.73, 0.88, 1., 1.18, 1.5] {
                     let mut m = [0.; 16];
@@ -1525,6 +1527,25 @@ mod tests {
                 let derivative = 1. + (ratio - 1.) * t * t * (9. - 8. * t);
                 assert!(derivative > 0.3);
             }
+        }
+    }
+
+    #[test]
+    fn volta_grips_remain_visible_under_compression_without_static_lift() {
+        // Bottom of the view at Y=-1. A 25% crown correction moves the
+        // top edge from -1.02 to -0.97 without moving the fork base.
+        let bounds = [[-0.36, -0.59, -0.14], [0.36, 0.20, 0.40]];
+        let mut c = [[0.; 4]; 10];
+        c[1][1] = 1.;
+        c[3] = [0., -1.22, 0.5, 1.];
+        c[5][3] = 1.25;
+        for slot in [14., 18.] {
+            c[6][3] = slot;
+            assert!(in_frustum(bounds, &c));
+        }
+        for slot in [0., 10., 13., 15., 17., 19.] {
+            c[6][3] = slot;
+            assert!(!in_frustum(bounds, &c));
         }
     }
 

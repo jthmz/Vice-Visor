@@ -16095,11 +16095,12 @@ impl Host {
     /// diagnostics builds, whether the frame was black.
     pub(crate) fn present(
         &self,
-        shown: &crate::resource::HostTexture,
+        base: &std::sync::Arc<crate::resource::HostTexture>,
         over: &[std::sync::Arc<crate::resource::HostTexture>],
         frame: u64,
     ) -> Option<bool> {
         let _zone = larp_tracy::zone!("present: copy and Present");
+        let shown = base.as_ref();
         let texture = &shown.texture;
         // SAFETY: a live resource.
         let desc = unsafe { texture.GetDesc() };
@@ -16217,8 +16218,11 @@ impl Host {
         let probe_only = bike.as_ref().is_some_and(|b| b.probe_only);
         let enhanced = crate::dlss::nr::present(self, shown, size, format);
         let scene = enhanced.as_deref().unwrap_or(shown);
+        if bike.is_some() { photo::before_bike_draw(); }
         let bike_scene = crate::emoto::draw::present(self, scene, size, format, bike);
         let (enhanced, bike_submitted) = crate::emoto::select_scene(probe_only, bike_scene, enhanced);
+        // Publish under the presenter lock and only after a successful present.
+        let remember_photo = || photo::presented(frame, base, enhanced.as_ref(), bike_submitted && !probe_only);
         let shown = enhanced.as_deref().unwrap_or(shown);
         let texture = &shown.texture;
         // Frame generation shows the frame itself, behind the frames it
@@ -16232,6 +16236,7 @@ impl Host {
         if dlssfg_presented {
             if bike_submitted { crate::emoto::draw::after_present(); }
             p.meter.frame(p.hwnd);
+            remember_photo();
             return Some(false);
         }
         // SAFETY: our swap chain, list and a live source texture.
@@ -16400,6 +16405,7 @@ impl Host {
             }
             if bike_submitted { crate::emoto::draw::after_present(); }
             p.meter.frame(p.hwnd);
+            remember_photo();
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));
             #[cfg(not(feature = "diagnostics"))]
