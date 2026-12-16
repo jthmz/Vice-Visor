@@ -34,6 +34,10 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 | **Lucia** | Your regular progress | **F10 → Life → Change clothes** or **F5** |
 | **Mandy** | A one-time copy of your regular saves and settings, then her own progress | **F10 → Player → Mandy’s outfit** or the [fitting room](vice-life.md#see-your-outfit-in-the-world) |
 
+**Seeing floating clothes or a missing face?** While controlling Mandy, go to **F10 → Player → Mandy’s outfit**. Choose a different preset and confirm. Wait until she is visible, then select your original outfit again. Check the result before saving. In our VODKA 0.7.6 test, changing 01 to 02 and back to 01 restored the missing body. Switching just the wardrobe setting during play left the incomplete look on screen.
+
+**Next launcher build.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
+
 Switching back resumes the selected story. Later saves never merge. The dashboard reads RAM Assist and changes Dual GPU for the selected profile. Studio, dedicated Vice Life and any separate Americas Launcher installation keep their own setup. If **Americas Launcher settings** appears, it manages an existing swap in that other installation.
 
 **Need to get back to Lucia?** Use the dashboard switch. The in-game **Play Lucia as** row only edits the active mod’s settings. If you turned Mandy off there, select **Lucia**, then **Mandy** in the dashboard to resume her separate copy. No repeat setup is needed for a healthy copy.

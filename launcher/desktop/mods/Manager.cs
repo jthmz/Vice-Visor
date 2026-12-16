@@ -603,7 +603,7 @@ namespace ViceVisorMods
             Arcade.Stamp(g,Arcade.Shades,49,301,2);
             Coast.Label(g,"Choose your character",92,289,22,Coast.Light);
             Coast.Label(g,useMandy ? "Mandy Love  /  Separate saves" : "Lucia  /  Full clothes editor",49,426,19,accent);
-            Coast.Label(g,useMandy ? "Mandy replaces Lucia. Switch back to use the full clothes editor." :
+            Coast.Label(g,useMandy ? "Mandy replaces Lucia. Pick a look in F10 → Player → Mandy’s outfit." :
                 "Mandy is off. Press F5 in the game to change Lucia’s clothes.",49,456,14,Coast.Light,"Segoe UI");
             Coast.Label(g,"Your progress",49,497,15,Coast.Light);
             bool prepared=state.MandyPrepared || state.MandyInPlay;

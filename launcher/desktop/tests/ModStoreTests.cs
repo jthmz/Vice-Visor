@@ -431,7 +431,12 @@ namespace ViceVisorMods
             f.Store.SwitchPlay(first,true,s=>{});
             Check(f.Requests==0 && MandyPlay.Selected(home) && f.Profiles.Verify(home,runner,true)==target,
                 "verified local ASI reused with fresh independent settings");
-            Check(SwapSettings.Read(Path.Combine(target,@"mods\protagonist-swap.ini")).Look==0 &&
+            string separateIni=MandyPlay.Settings(target);
+            SwapSettings defaults=SwapSettings.Read(separateIni);
+            Check(defaults.Enabled && defaults.Look==0 && !defaults.Wardrobe && !defaults.LuciaClothes &&
+                defaults.SwapPlaces && !defaults.WasSwapped,
+                "new private Mandy starts with a full preset even when copied outfits have no body");
+            Check(File.ReadAllText(separateIni).Contains("wardrobe = off") &&
                 File.ReadAllText(Path.Combine(source,"protagonist-swap.ini"))==Existing,
                 "never copy or edit a different installation's selection");
             Check(File.ReadAllText(saved)=="original save" && File.ReadAllText(settings)=="player settings" &&
@@ -486,7 +491,9 @@ namespace ViceVisorMods
             Snapshot on=f.Store.Scan();
             Check(on.CanSwitch && on.MandyInPlay && on.MandyPrepared && !on.Active && !on.Ready,
                 "separate Mandy is never reported as a primary mod");
-            f.Store.SwitchPlay(on,false,s=>{});
+            byte[] custom=defaults.Render(true,4,true,false,true);
+            File.WriteAllBytes(separateIni,custom);
+            f.Store.SwitchPlay(f.Store.Scan(),false,s=>{});
             Check(!MandyPlay.Selected(home) && f.Store.Scan().MandyPrepared &&
                 File.ReadAllText(f.Save)=="Lucia progress" && File.ReadAllText(editor)=="fixture editor",
                 "Lucia selection changes only the active marker");
@@ -496,6 +503,9 @@ namespace ViceVisorMods
                 File.ReadAllText(settings)=="Mandy settings" &&
                 Directory.GetDirectories(f.Store.Backups,"before-mandy-*").Length==1,
                 "second selection resumes without a download, backup or save reset");
+            Check(Convert.ToBase64String(File.ReadAllBytes(separateIni))==Convert.ToBase64String(custom) &&
+                SwapSettings.Read(separateIni).Wardrobe,
+                "a returning player keeps their existing choice of wardrobe and outfit");
             string swap=Path.Combine(target,@"mods\protagonist-swap.ini");
             string paused="; private note\nmod=off\nlucia=lucia\nlucia_look=7\nwardrobe=off\n"+
                 "lucia_clothes=on\nswap_places=off\nlucia_was_swapped=yes\n";
