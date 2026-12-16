@@ -4,7 +4,7 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## Vice Life
 
-- [x] **Signed 0.4.0** includes a resident portrait, jobs and homes under **F10 → Life**. [Dedicated Vice Life](vice-life.md) uses separate saves. Its latest creator shortcuts, work display and guided door check need a development build. The optional [3D wardrobe](vice-life-wardrobe.md) needs Modmee and VISE.
+- [x] **Vice Visor 0.4.1** adds guided home tours and return directions to regular **F10 → Life**. [Dedicated Vice Life](vice-life.md) adds separate saves, Side gigs, live job progress and Starter address. The [3D wardrobe](vice-life-wardrobe.md) requires a separate editor.
 - [x] [Walk back through the front door](https://jthmz.github.io/Vice-Visor/street-test/#door). Two jobs took Luca from $450 to $1,250. Buying Sunset Courts saved a $50 balance and an address in an existing shared lobby. The purchase and return used separate game-save copies with the same Life wallet.
 - [x] [Nova's first home](https://jthmz.github.io/Vice-Visor/street-test/#nova). In one session on a fresh Life profile we chose a violet portrait, earned $800, cancelled a free tour, bought the address and followed the guide home. A free meal raised Food from 62 to 100. The clip shows the doorway walks.
 - [x] After a normal shutdown and a rebuild, we walked Nova from the park back into Vice City Heights Apartments. **At your entrance** changed to **Welcome home**. The Life profile matched byte for byte with two jobs, $50 and both saved locations.
@@ -24,13 +24,13 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 - [ ] Recheck the stock bike flashing through after traffic passes and the brief rider offset at speed. Verify tire contact, steering lock, rear wheel spin, shadows on slopes and stock appearance after dismount.
 - [x] Reduced rear travel under the Volta rider and stabilized the handlebars. [Compare the updated fit](https://jthmz.github.io/Vice-Visor/street-test/#fit) to the [first spin](https://jthmz.github.io/Vice-Visor/street-test/#volta).
 - [ ] Check hands, footrests, saddle and suspension for both leads, each rim size and both paint options during a ride.
-- [ ] Isolate the original engine while keeping dialogue, traffic and tires audible. **Whine only** currently mutes the rest of the game mix.
+- [ ] Test **[Electric + street](e-moto.md#motor-sound)** on both measured bikes in the private lab. Check the stock motor, horn, dialogue and passing traffic together. **Whine only** mutes the rest of the game.
 - [ ] Repeat the [FAN-E 72V cruise](https://jthmz.github.io/Vice-Visor/street-test/#fan-e) with the wider deck through a turn and over a curb. The 67.4 mph clip shows the narrow deck.
 
 ## After midnight
 
 - [x] We reviewed Leonida Menu’s version notes and player-facing labels. Vice Visor covers selected travel, garage and wardrobe features on Windows. Full parity and a dedicated cemetery menu in Leonida remain unverified.
-- [x] **Development build** · [F10 → World → Night cases](night-cases.md) has four original investigations. Follow six clues in **Missing in Grayson**, mark sightings for this session, preview an hour or open travel. Each case has three personal endings. Editing an observation reopens the case. Community leads can't guarantee encounters or award collectibles.
+- [x] **Vice Visor 0.4.1** · [F10 → World → Night cases](night-cases.md) has four original investigations. Follow six clues in **Missing in Grayson**, mark sightings for this session, preview an hour or open travel. Each case has three personal endings. Editing an observation reopens the case. Community leads can't guarantee encounters or award collectibles.
 - [x] Opened the Grayson clues on the controller, marked one and returned from travel without jumping. All four cases accepted their clock and weather settings in a Windows test. Cleared the weather override afterwards.
 - [ ] Check all four cases at the reported places. Record any differences between the reports and a live encounter.
 - [ ] Recheck [on-foot Teleport](spawn.md#teleport) with manual and automatic markers, eight queued stops, Return and blocked landings. Vehicles stay behind. Automatic story-objective detection still lacks a verified source.
@@ -42,7 +42,7 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## Delivery
 
-- [x] Restored **Update source** downloads in the 1.2.2 dashboard. The installed downloader unpacked 1,425 files from [the corrected snapshot](https://github.com/jthmz/Vice-Visor/commit/e63f88b46d9eafc08a2d01ace7497250fcee9893) with no website films. [CI checks source archive limits and notices](https://github.com/jthmz/Vice-Visor/actions/workflows/source-archive.yml).
+- [x] Restored **Update source** downloads for dashboard 1.2.2. In 1.2.3, **Check VODKA** compares the installed engine with the [upstream release](desktop-updates.md#is-my-vodka-version-current). The installed downloader unpacked 1,425 files from [the corrected snapshot](https://github.com/jthmz/Vice-Visor/commit/e63f88b46d9eafc08a2d01ace7497250fcee9893) with no website films. [CI checks source archive limits and notices](https://github.com/jthmz/Vice-Visor/actions/workflows/source-archive.yml).
 - [ ] Repeat [first-time setup](install.md), the guided tour, runtime repair and the optional NVIDIA profile. Check VODKA version discovery and source builds separately from [signed game and dashboard updates](desktop-updates.md). Verify rollback and preserve player graphics choices.
 - [ ] Benchmark [dual-GPU mode](dual-gpu.md) on two cards. Retest DualSense buttons, lights and sound on Windows hardware. A native PS5 build and cross-platform saves remain unavailable.
 - [ ] Exercise [Mandy removal](mods-manager.md#updates-repair-and-removal) and the LarpCity path with isolated saves.

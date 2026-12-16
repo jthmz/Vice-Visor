@@ -1,12 +1,12 @@
 # Midnight Customs and Dream Garage
 
-**Midnight Customs and Dream Garage are included in Vice Visor 0.4.0.** These images come from the F10 renderer with simulated game replies. In a separate outdoor story test, Neon coast filled three bays and cleared them again. Parking still depends on nearby traffic and objects. Use the matching Windows runner and story plugin.
+**Midnight Customs and Dream Garage are available from Vice Visor 0.4.0 onward.** These images come from the F10 renderer with simulated game replies. In a separate outdoor story test, Neon coast filled three bays and cleared them again. Parking still depends on nearby traffic and objects. Use the matching Windows runner and story plugin.
 
 ## Design a ride
 
 ![Midnight Customs showing Violet Hour](midnight/midnight.png)
 
-1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 14 designs in 0.4.0. Newer source builds add a fifteenth design for the scooter. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
+1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 15 designs in 0.4.1, including Aisle 5 for the Boomazoom. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
 2. Try **Finish kits**. Use **Left / Right** to preview a new look. **Enter / A** accepts it into your draft. **Esc / B** puts the previous colors back. On motorcycles, kits and remixes keep the bike's fittings.
 3. Choose **Remix this build** for a fresh color combination. Roll again with the arrows. The acceleration and headlight settings stay put.
 4. Choose **Add to Garage** to keep a build in a regular slot. **Send to Dream Garage** saves an independent copy in the left, center or right display bay. These are separate saves. Editing one leaves the other alone.
@@ -17,7 +17,7 @@ The F10 drawings use vehicle silhouettes, paint samples and stylized reflections
 
 ## Aisle 5 / NOS
 
-**Source builds after 0.4.0** · Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS**. Look for the violet and gold Boomazoom with the blue bottle in the Garage illustration. On an existing scooter, **Vehicle → Nitrous → NOS Burst 5x** selects the same tune.
+**New in 0.4.1** · Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS**. Look for the violet and gold Boomazoom with the blue bottle in the Garage illustration. On an existing scooter, **Vehicle → Nitrous → NOS Burst 5x** selects the same tune.
 
 | To do this | Use the accelerator (RT on Xbox, R2 on PlayStation) |
 | --- | --- |
@@ -36,7 +36,7 @@ For a factory scooter, use **Spawn → Vehicles → Bicycles & scooters → Boom
 
 In **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic.
 
-Road rubber is part of the look. For a real-world reference, [Suzuki’s DR-Z4SM](https://suzukicycles.com/SuperMoto/2026/DR-Z4SM) has 17-inch wheels and sport tires. In this source preview, both presets start at **Sport 2×** and request **Street tires (test)**. The game keeps the original wheel dimensions and positions. Existing saves keep their settings.
+Road rubber is part of the look. For a real-world reference, [Suzuki’s DR-Z4SM](https://suzukicycles.com/SuperMoto/2026/DR-Z4SM) has 17-inch wheels and sport tires. In 0.4.1, both presets start at **Sport 2×** and request **Street tires (test)**. The game keeps the original wheel dimensions and positions. Existing saves keep their settings.
 
 The [Movie bikes](garage.md#movie-cars-and-night-rides) menu adds the same setup to **Manchez / Night Shift**, **Sanchez / Dust Devil** and **Enduro / Sun Chaser**. The Enduro uses its own custom mudguards and handlebars.
 

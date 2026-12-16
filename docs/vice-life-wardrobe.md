@@ -32,9 +32,9 @@ The panel highlights your current tab in mint. The three segments on the preview
 
 **Why the editor could take 20 seconds.** When Jason had his original appearance, the loading screen could wait for an alternate look that was never going to arrive. That wait could follow you back to Lucia. The preview now checks who is loading and whether Jason actually has a look pending. It still waits for genuine clothing requests and hidden models. You can close with **B** or **Esc** if a preview stalls.
 
-## Go straight to a 3D feature and save a look (unreleased)
+## Go straight to a 3D feature and save a look (separate wardrobe)
 
-These controls need the **matching local runner and wardrobe core**. They are prepared in source and still need a build and in-game verification. They apply to the editor on Windows, including a connected PlayStation controller.
+These controls need the **matching local runner and wardrobe core**. Vice Visor 0.4.1 includes the runner changes. The wardrobe core needs a separate build and verification in your own setup. They apply to the editor on Windows, including a connected PlayStation controller.
 
 1. In the Life character creator, highlight **3D appearance**. Press **Left/Right** to choose **Clothes**, **Face**, **Body**, **Hair**, **Makeup**, **Nails**, **Accessories**, **Surprise me**, **Outfits** or **Save look**. From **Clothes**, one press left goes straight to **Save look**.
 2. Press **Enter**, **A** or **Cross** to open that page. Browsing leaves your appearance alone. The editor stays on your current character. If the section is unavailable, confirm again to close F10. If Clothes stays closed, press **F5** or hold **RB / R1** and tap **D-pad Right** from gameplay.

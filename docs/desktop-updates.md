@@ -1,10 +1,10 @@
 # Vice Visor desktop shortcut and automatic updates
 
-**Close VODKA and choose Updates → Check for updates.** Confirm **Install update** if offered. Select **Play Vice Visor** for your regular offline game. Check the version on the [latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Vice Visor **0.4.0** uses **VODKA 0.7.3** and offers a separate signed **Windows launcher 1.2.2**. You can skip **Advanced** and all build steps.
+**Close VODKA and choose Updates → Check for updates.** Confirm **Install update** if offered. Select **Play Vice Visor** for your regular offline game. Check the version on the [latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Vice Visor **0.4.1** uses **VODKA 0.7.3** and offers a separate signed **Windows launcher 1.2.3**. You can skip **Advanced** and all build steps.
 
 **Story mode** shows the verified game release and whether updates are paused. Regular Play updates the runner and story plugin together. **The launcher also checks for its own signed updates.** If your shortcut predates launcher 1.1.0, [install the new dashboard once](#install-the-shortcut) to get this feature.
 
-**Vice Life** opens in regular Play with **F10 → Life**. The 0.4.0 release includes the runner and story plugin, the launcher, their signed manifests, source and notices. Optional native mods and the full wardrobe are separate. Existing [Studio](vice-life-research.md#install-a-local-studio) installations use copied saves. Dedicated `studio-life` remains private and outside the public update channels.
+**Vice Life** opens in regular Play with **F10 → Life**. The 0.4.1 release includes the runner and story plugin, the launcher, their signed manifests, source and notices. Optional native mods and the full wardrobe are separate. Existing [Studio](vice-life-research.md#install-a-local-studio) installations use copied saves. Dedicated `studio-life` remains private and outside the public update channels.
 
 > **Which version matters?** Check the game version on the Story mode card. Vice Life and the controller shortcut arrived in [0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0). An older 0.3.1 game still needs **F10** even after the dashboard updates.
 
@@ -28,7 +28,7 @@ Double-click **Vice Visor** and choose **Play Vice Visor**. The shortcut uses yo
 
 ![The Vice Visor launcher with Play, Mods Manager and a sample memory reading](art/vice-visor-launcher.png)
 
-The 0.4.0 installer opens the dashboard. The original 0.3.1 shortcut starts the game directly. To skip the dashboard, run `.\scripts\Install-ViceVisorShortcut.ps1 -DirectPlay`. Running it again without that flag restores the dashboard.
+The current installer opens the dashboard. The original 0.3.1 shortcut starts the game directly. To skip the dashboard, run `.\scripts\Install-ViceVisorShortcut.ps1 -DirectPlay`. Running it again without that flag restores the dashboard.
 
 The available RAM reading refreshes when the window regains focus. RAM Assist and Dual GPU reflect your saved game profile. For a first [Dual GPU comparison](dual-gpu.md), close VODKA and select **Dual GPU → Test → Save Test**. Regular Play reads the setting on the next launch. The mascot walks, waves and leaves after 2.76 seconds. Clicking or pressing a key skips it. The animation respects Windows animation preferences and high contrast. It has no in-game timer.
 
@@ -56,7 +56,7 @@ Select **Runtime** for a local SHA-256 check. The example shows one missing depe
 
 To check **DLSS 2×**, open **F10 → Performance** and highlight **Frame generation**. The value is your saved request. The recent average shows what DLSS actually presented once samples arrive. **Frame generator** on its default setting prefers DLSS where available. Regular Play and Studio keep separate settings.
 
-In dashboard source builds after 1.2.2, Play checks the installed DLSS and FidelityFX libraries against the catalog and passes their folders to VODKA at launch. It respects custom runtime paths. If the log says a folder is unset, open **Runtime** and check the files in the installation you launched. Changing runtime files requires a restart. Play leaves the FPS limit, generator and multiplier under your control.
+In dashboard 1.2.3, Play checks the installed DLSS and FidelityFX libraries against the catalog and passes their folders to VODKA at launch. It respects custom runtime paths. If the log says a folder is unset, open **Runtime** and check the files in the installation you launched. Changing runtime files requires a restart. Play leaves the FPS limit, generator and multiplier under your control.
 
 ### Signed updates and local builds
 
@@ -66,7 +66,7 @@ In dashboard source builds after 1.2.2, Play checks the installed DLSS and Fidel
 
 ### Is my VODKA version current?
 
-**Dashboard source builds after 1.2.2** show two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
+**Dashboard 1.2.3** shows two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
 
 For example, Play can run engine 0.7.3 while VODKA lists 0.7.5. Your signed Vice Visor installation can still be current. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
 
@@ -93,7 +93,7 @@ Signed builds come from GitHub Releases. Development sources come from GitHub, a
 
 ### Play a local preview
 
-Vice Visor 0.4.0 incorporates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s changes. **0.7.3** identifies the VODKA engine. **0.4.0** identifies the signed Vice Visor release.
+Vice Visor 0.4.1 incorporates the runner, shaders and runtime scripts from [skuza-oss/vodka v0.7.3 at `8ae22b0`](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7) with Vice Visor’s changes. **0.7.3** identifies the VODKA engine. **0.4.1** identifies the signed Vice Visor release.
 
 On older game releases, the dashboard shows **Play Life preview** or **Local preview · 0.7.3 · Story saves** when it recognizes a separate local installation under `%LOCALAPPDATA%\ViceVisor\preview`. This folder has its own runner, matching shaders and runtime packages, `mods\ViceVisor.asi` and [`mods\ViceHook.dll`](install.md#verify-vicehook-090). Regular Play and the preview share the game path, settings and story saves. Optional mods installed for one runtime stay in that runtime’s `mods` folder.
 
@@ -127,7 +127,7 @@ The current launcher checks the staged file again before installing it. A tempor
 
 ### Studio updates
 
-**0.4.0 has no Studio download.** These optional controls apply to a separately installed [Studio](vice-life-research.md#install-a-local-studio) on VODKA 0.7.3 with Modmee 0.31.21 and VISE 0.5.2. They only install a matching signed Studio package when one is published. A normal update cannot add the editor or create a private Life profile.
+**0.4.1 has no Studio download.** These optional controls apply to a separately installed [Studio](vice-life-research.md#install-a-local-studio) on VODKA 0.7.3 with Modmee 0.31.21 and VISE 0.5.2. They only install a matching signed Studio package when one is published. A normal update cannot add the editor or create a private Life profile.
 
 1. Close VODKA. In the dashboard choose **Vice Life guide → Enable updates**. The Studio card shows **AUTO**. Return to the guide to pause or resume.
 2. Choose **Start Vice Life** or **Continue Vice Life**. Each start checks GitHub for a newer signed Studio build. If you are offline or the release has no Studio files, you can keep playing your existing build.

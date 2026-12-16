@@ -2,7 +2,7 @@
 
 **Experimental · Windows · Off by default**
 
-Dual GPU is included in the [0.4.0 release](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0). The [dashboard](desktop-updates.md#install-the-shortcut) can save a mode for your next **Play Vice Visor** launch. Studio copies the settings once at setup. Once in Studio, use **F10 → R → ↓** to change its own mode.
+Dual GPU has been available since the [0.4.0 release](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0). The [dashboard](desktop-updates.md#install-the-shortcut) can save a mode for your next **Play Vice Visor** launch. Studio copies the settings once at setup. Once in Studio, use **F10 → R → ↓** to change its own mode.
 
 The main card still draws the game. When the game reads a texture, it sometimes has to rearrange small blocks of pixels into straight rows. The main card already handles many of those jobs. A second card can try some of the work that would otherwise fall to the CPU. The catch is travel time. Sending the blocks to another card and copying the answer back can take longer than doing the work locally.
 

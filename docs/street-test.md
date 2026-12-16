@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Nova Cruz started with $450, earned $800 and bought a $1,200 address. We did it all on one fresh Vice Life profile, then walked back in for a free meal.</p>
     </div>
-    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Electric rides</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Electric rides</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <section id="nova" class="spread" aria-labelledby="nova-title">
     <div>
@@ -83,7 +83,7 @@ street_test: true
         <li>In a dedicated <strong>Play Vice Life</strong> setup, choose <strong>3D appearance</strong>. Save the look in the editor and close it. Return with <strong>F10</strong>, hold <strong>Menu</strong> on Xbox or hold <strong>Options</strong> on a PlayStation controller.</li>
         <li>On the new creator, choose <strong>Name</strong>, <strong>Trait</strong> and <strong>Career</strong>. Pick <strong>Foot courier</strong>. Press Down twice to skip the optional portrait, then confirm <strong>Begin life</strong>.</li>
         <li>Choose <strong>Side gigs → Market delivery</strong>. After collecting, choose <strong>Life → Start shift</strong>. Finish both on foot.</li>
-        <li>In the new source build, try <strong>Homes → Starter address</strong> for a free compass guide. The door may be locked in your world. Walk through a real opening both ways before you review a purchase.</li>
+        <li>In dedicated Vice Life, try <strong>Homes → Starter address</strong> for a free compass guide. The door may be locked in your world. Walk through a real opening both ways before you review a purchase.</li>
       </ol>
       <p><a href="{{ '/vice-life.html' | relative_url }}#your-first-night-in-vice-life">Full walkthrough and controls</a></p>
     </div>
@@ -155,7 +155,7 @@ street_test: true
       <p class="label">FAN-E &nbsp; / &nbsp; 72V street test</p>
       <h2 id="fan-e-title">67.4 mph on a standing scooter</h2>
       <p>Joe Martin took the FAN-E down a residential street with <strong>72V assist</strong> aiming for 68 mph. The highest speed in this clip was <strong>67.4 mph</strong>, about a second and a half in. Joe was already moving when recording started.</p>
-      <p>The scooter has its original narrow deck. You can try this tune in the <a href="https://github.com/jthmz/Vice-Visor/commit/bbc4e21cca1c5348665aa222905d723ab9a0e628">development build we tested</a> without a private model pack. Open <strong>F10 → Vehicle → FAN-E scooter / 72V</strong> while riding.</p>
+      <p>The scooter has its original narrow deck. The footage came from the <a href="https://github.com/jthmz/Vice-Visor/commit/bbc4e21cca1c5348665aa222905d723ab9a0e628">development build we tested</a>. In 0.4.1, try the tune without a private model pack. Open <strong>F10 → Vehicle → FAN-E scooter / 72V</strong> while riding.</p>
       <p class="data"><strong>What about 79.9 mph?</strong> Joe held that speed for a second on a different scooter, the seated Boomazoom, with NOS. We have no video of that run.</p>
       <p><a href="{{ '/gta-6-garage-car-customization/' | relative_url }}#fan-e-scooter-72v">Set up the standing FAN-E</a></p>
     </div>
@@ -193,6 +193,23 @@ street_test: true
     <p>The new F9 timer logged <strong>0–60 mph in 2.02 seconds</strong> on that last Ultra Bee start with Sport 2× and Extended CVT. It measures elapsed PC time and interpolates between speed samples. The two rolling records below came from other rides.</p>
     <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Ride settings and records</a></p>
   </section>
+  <section id="street-sound" aria-labelledby="street-sound-title">
+    <p class="label">Private bike lab &nbsp; / &nbsp; Sound check</p>
+    <h2 id="street-sound-title">Can you still hear the street?</h2>
+    <p>We repeated the same throttle input on the fitted Light Bee X and Ultra Bee with DLSS frame generation set to 2×. <strong>Strong</strong> adds the electric whine over the original engine. <strong>Electric + street</strong> tries to quiet that engine while keeping nearby sounds.</p>
+    <div class="spread">
+      <figure>
+        <a href="{{ '/art/light-bee-pull.png' | relative_url }}"><img class="plot" src="{{ '/art/light-bee-pull.png' | relative_url }}" width="1920" height="1080" loading="lazy" decoding="async" alt="Open the full game capture of the black Light Bee X pulling away from the gas station, seen from the front corner."></a>
+        <figcaption><strong>Light Bee X</strong> · Gold forks and the new headlamp surround in daylight. Original game capture · PNG · 4.0 MB.</figcaption>
+      </figure>
+      <figure>
+        <a href="{{ '/art/ultra-bee-rolling.png' | relative_url }}"><img class="plot" src="{{ '/art/ultra-bee-rolling.png' | relative_url }}" width="1920" height="1080" loading="lazy" decoding="async" alt="Open the full game capture of the white Ultra Bee rolling past the pumps, with the rider and both wheels in profile."></a>
+        <figcaption><strong>Ultra Bee</strong> · The same rider crossing the forecourt on the longer frame. Original game capture · PNG · 3.8 MB.</figcaption>
+      </figure>
+    </div>
+    <p><strong>The horn and nearby voices stayed audible.</strong> The audio log recorded zero blocks in Solo mode. That means the test never muted the entire game to make the whine stand out. A short burst of starter noise can still come through. We haven’t verified complete separation of the engine from every other sound.</p>
+    <p class="data">The two stills show the bikes during the road test. The sound observations come from listening and checking the mixer log. <a href="{{ '/e-moto.html#motor-sound' | relative_url }}">Compare all five sound settings</a>.</p>
+  </section>
   <section id="fit" class="spread" aria-labelledby="fit-title">
     <div>
       <p class="label">The fitting room &nbsp; / &nbsp; Three rides</p>
@@ -218,6 +235,7 @@ street_test: true
       <h2 id="volta-title">Volta 72</h2>
       <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. The public model has its own slot in the experimental fitting bay.</p>
       <p>The first ride exposed a gap under the rider’s shoes. We limited how far the frame follows the rear axle and stabilized the grips. Compare the <a href="#fit">three-bike view</a> with the first fit, then watch the rear tire start to smoke outside the gas station.</p>
+      <p><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice">Volta 72 Solstice</a> is a public rally body with stacked headlights and sunset panels. It shares the Volta slot. The film shows the original body.</p>
       <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">First fit · 2.67 s</a> <a href="{{ '/art/volta-action.mp4' | relative_url }}">Burnout · 5.23 s</a></p>
     </div>
     <figure>
@@ -238,7 +256,7 @@ street_test: true
       <p>Change the front and rear rims independently and choose a livery. Try Sport 2× with Extended CVT. The multiplier changes power assistance. It doesn't double the bike's speed.</p>
       <p>Both model cards appeared for six seconds during separate mounts in a 4K test. Look in the upper right for the electric model. The smaller game label names the original motorcycle.</p>
       <p>To <strong>Save my fit</strong> or <strong>Apply my fit</strong>, park, get off and end the ride trial in the fitting bay.</p>
-      <p><strong>Whine only</strong> fades the entire game mix. Use <strong>Strong</strong> if you want to hear traffic and the donor engine.</p>
+      <p><a href="#street-sound">Electric + street</a> filters the original engine when the mixer can identify it. <strong>Whine only</strong> mutes the entire game mix while riding.</p>
       <figure id="ultra-smoke">
         <div class="footage">
           <video controls playsinline preload="none" width="1024" height="576" aria-label="Ultra Bee rear tire smoke, silent" aria-describedby="ultra-smoke-caption" poster="{{ '/art/ultra-bee-smoke.jpg' | relative_url }}">
@@ -285,7 +303,7 @@ street_test: true
       <details>
         <summary>See the F10 panel with the first two clues open</summary>
         <a href="{{ '/art/night-cases.jpg' | relative_url }}"><img class="plot" src="{{ '/art/night-cases.jpg' | relative_url }}" width="952" height="637" loading="lazy" alt="Grayson notebook with one clue marked, another open and a fog option."></a>
-        <p>Windows menu test. Notes last for one session. The signed 0.4.0 build predates this menu.</p>
+        <p>Windows menu test. Notes last for one session. Night cases is available in 0.4.1.</p>
       </details>
     </div>
   </section>
@@ -324,7 +342,7 @@ street_test: true
     <h2 id="play-title">What can I play?</h2>
     <div class="channels">
       <div><h3>Signed release</h3><p>Regular Play includes F9, Garage and F10 → Life with jobs and homes from 0.4.0 onward. Use your own game files for offline story mode.</p><a href="{{ '/install/' | relative_url }}">Install on Windows</a></div>
-      <div><h3>Dedicated Life</h3><p>The creator shortcuts, job card and Starter address guide use a development build. The separate 3D wardrobe needs Modmee and VISE. Back up your saves before setup.</p><a href="{{ '/vice-life-research.html' | relative_url }}#install-a-local-studio">Set up Studio</a></div>
+      <div><h3>Dedicated Life</h3><p>The live job card and Starter address guide use a private setup with separate saves. The separate 3D wardrobe needs Modmee and VISE. Back up your saves before setup.</p><a href="{{ '/vice-life-research.html' | relative_url }}#install-a-local-studio">Set up Studio</a></div>
       <div><h3>Electric bikes</h3><p>The public E-Moto project provides presets and creator tools. The Light Bee X and Ultra Bee in these clips use private adaptations of the <a href="https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab">MAXAPACITY Sur-Ron 3D Model Pack</a>. Riding them requires a separate lab and your own licensed models.</p><a href="https://github.com/jthmz/Vice-Visor-EMoto">Explore E-Moto</a></div>
     </div>
   </section>

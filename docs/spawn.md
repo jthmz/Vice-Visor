@@ -35,14 +35,14 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
-| Vehicles | 205 in 0.4.0, 206 in newer source | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| Vehicles | 206 in 0.4.1 | Sports cars, classics, pickups, 17 motorcycles and city cars |
 | Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
 **Looking for the standing scooter?** On foot, open **F10 → Spawn → Vehicles → Bicycles & scooters → FAN-E**. Confirm placement and get on. It starts with standard power. The **Boomazoom scooter** in the same list is the seated model.
 
-**Experimental 72V mode** needs a matching source build. While riding the FAN-E, open **F10 → Vehicle → FAN-E scooter / 72V → On / 68 mph target**. Close F10 and wait briefly in third person on level pavement for the wider deck. It sits over the original footboard, which can still show through. Roll straight and hold at least three-quarters throttle. **F9** shows actual speed. Braking, turning or leaving the ground pauses the assist. Dismounting ends it. [See how the target, deck and previous tune work](garage.md#fan-e-scooter-72v).
+**Experimental 72V mode** needs the 0.4.1 runner and plugin. While riding the FAN-E, open **F10 → Vehicle → FAN-E scooter / 72V → On / 68 mph target**. Close F10 and wait briefly in third person on level pavement for the wider deck. It sits over the original footboard, which can still show through. Roll straight and hold at least three-quarters throttle. **F9** shows actual speed. Braking, turning or leaving the ground pauses the assist. Dismounting ends it. [See how the target, deck and previous tune work](garage.md#fan-e-scooter-72v).
 
 **Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
 
@@ -101,7 +101,7 @@ The six scenes are also together under **World → Leonida scene**. To go back, 
 
 The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them independently with its own Windows plugin and landing checks.
 
-**Experimental Windows source build** · Requires a matching runner and Vice Visor plugin. Try it in offline free roam with a backed-up save. Stay out of missions. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting.
+**Experimental option in Windows 0.4.1** · Requires a matching runner and Vice Visor plugin. Try it in offline free roam with a backed-up save. Stay out of missions. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting.
 
 1. Stand still on foot outdoors on level ground. On the game map, set a waypoint on a nearby open street. Close the map.
 2. Open **F10 → World → Teleport → Map waypoint**. Press **Enter / A / Cross** to review, then press again to confirm. **Esc / B / Circle** cancels the review. Vehicles stay behind.

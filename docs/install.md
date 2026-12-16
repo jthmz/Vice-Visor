@@ -2,7 +2,7 @@
 
 **Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update**. You can leave **Advanced** closed. No source build is needed for regular Play.
 
-**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. For example, Vice Visor **0.4.0** pairs dashboard **1.2.2** with VODKA **0.7.3**. Americas Launcher manages its own VODKA build separately.
+**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. Vice Visor **0.4.1** pairs dashboard **1.2.3** with VODKA **0.7.3**. Americas Launcher manages its own VODKA build separately.
 
 > **Check the game version on the Story mode card.** Vice Life and the controller shortcut arrived in 0.4.0. On 0.3.1, press **F10** and update the game through the dashboard to get both features.
 
@@ -32,7 +32,7 @@ Setup creates a single **Vice Visor** desktop shortcut. It backs up the old, unm
 
 The installer uses Windows’ built-in .NET tools and the public release key bundled with the source. Signed downloads come in two sets. `vice-visor.json` verifies `vodka.exe` and `ViceVisor.asi` together. `launcher.json` verifies `ViceVisor-Launch.exe` independently. The release also supplies source and third-party notices.
 
-**Still using the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once](desktop-updates.md#install-the-shortcut) from the 0.4.0 ZIP. Newer launchers check for [signed dashboard updates](desktop-updates.md#dashboard-updates) in the background. Reopen the shortcut with VODKA closed to apply a staged update.
+**Still using the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once](desktop-updates.md#install-the-shortcut) from the latest release ZIP. Newer launchers check for [signed dashboard updates](desktop-updates.md#dashboard-updates) in the background. Reopen the shortcut with VODKA closed to apply a staged update.
 
 ## Using the new dashboard
 
@@ -45,7 +45,7 @@ The installer uses Windows’ built-in .NET tools and the public release key bun
 | Play Vice Life | Choose **Play Vice Visor → F10 → Life** for jobs, homes and resident profiles on your regular save. |
 | Try menu lights and chimes | Choose [Controller → DualSense FX](desktop-updates.md#dualsense-fx) before launch. USB speaker cues require one supported wired pad, no headset and a separate default Windows audio device. |
 
-**Optional appearance tools** require separate installation. The stable update leaves existing mods in place. It does not install Mandy Love, VISE, Modmee or the full wardrobe. Keep Mandy and the full editor in different runtimes. [Studio](vice-life-research.md#install-a-local-studio) copies saves and settings into its own folder. The dedicated `studio-life` profile is a separate private install. Neither is included in 0.4.0.
+**Optional appearance tools** require separate installation. The stable update leaves existing mods in place. It does not install Mandy Love, VISE, Modmee or the full wardrobe. Keep Mandy and the full editor in different runtimes. [Studio](vice-life-research.md#install-a-local-studio) copies saves and settings into its own folder. The dedicated `studio-life` profile is a separate private install. Neither is included in 0.4.1.
 
 **Before changing runtimes**, back up your saves. A developer preview shares regular saves and settings. Americas Launcher can replace an executable in its own folder during a rebuild. [Keep your Vice Visor runtime separate](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 

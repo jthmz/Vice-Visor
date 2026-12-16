@@ -10,7 +10,7 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 [Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
 
-> **Life and the controller shortcut shipped in [Vice Visor 0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0).** Press **F10** or hold **Menu / Options** for 0.6 seconds. For the newest signed game and dashboard, use [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest). Features marked **source** or **private lab** need separate setup.
+> **[Vice Visor 0.4.1 for Windows](https://github.com/jthmz/Vice-Visor/releases/latest)** · Press **F10** or hold **Menu / Options** for 0.6 seconds. Try [Night cases](docs/night-cases.md), [Bike CVT](docs/garage.md#bike-cvt) or a [free home tour](docs/vice-life.md#find-your-place). The full wardrobe, dedicated Vice Life world and custom bike models need separate setup.
 
 ## Street test · Two jobs, one home and a pair of electric bikes
 
@@ -48,7 +48,7 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the fi
 
 **[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md)
 
-**After dark in Grayson** · A missing-pet poster starts a six-clue trail. Open **F10 → World → [Night cases](docs/night-cases.md)** in the Windows development build. Pick your own hour or try the fog at 10 PM. Read all six clues and mark one observation to file your own theory. Across four cases, there are twelve ways to close the notebook.
+**After dark in Grayson** · A missing-pet poster starts a six-clue trail. Open **F10 → World → [Night cases](docs/night-cases.md)** in 0.4.1. Pick your own hour or try the fog at 10 PM. Read all six clues and mark one observation to file your own theory. Across four cases, there are twelve ways to close the notebook.
 
 ## Which download do I need?
 
@@ -61,7 +61,7 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the fi
 | **Get the dashboard** | The launcher has its own signed update. If your old shortcut skips the dashboard, [install it once](#the-vice-visor-launcher). |
 | **Edit a character in 3D on a separate save** | [Set up Vice Life Studio](docs/vice-life-research.md#install-a-local-studio) with separately obtained Modmee and VISE. Create your resident **in the game**. |
 
-**Three version numbers, one Play button.** Vice Visor **0.4.0** uses [VODKA **0.7.3**](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7). Launcher **1.2.2** manages updates separately. Use **Play Vice Visor** for your regular saves. Americas Launcher has its own VODKA build controls, which can overwrite a shared runtime. [Keep the two installations separate](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
+**Three version numbers, one Play button.** Vice Visor **0.4.1** uses [VODKA **0.7.3**](https://github.com/skuza-oss/vodka/commit/8ae22b02f19c15bf0da60a8f0d4fb076004e88f7). Launcher **1.2.3** manages updates separately. Use **Play Vice Visor** for your regular saves. Americas Launcher has its own VODKA build controls, which can overwrite a shared runtime. [Keep the two installations separate](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 
 ## Install with Americas Launcher on Windows
 
@@ -125,7 +125,7 @@ Open the **Vice Visor** desktop shortcut. Look below the name for the launcher v
 
 - **The dashboard** checks for a signed launcher download in the background. You can close the window. After the download finishes, reopen Vice Visor with VODKA closed. The launcher checks the new copy before and after replacement and restores the old one if startup verification fails.
 - **Play Vice Visor** checks the signed release and updates `vodka.exe` and `ViceVisor.asi` together. Choose **Updates → Check for updates** to review an update without playing.
-- **Optional editors stay separate.** The 0.4.0 release includes the two signed update pairs, matching source and notices. It doesn’t install ViceHook, Mandy Love, VISE, Modmee, the full wardrobe or Studio. [Opt-in Studio updates](docs/desktop-updates.md#studio-updates) require a separate Studio package. Dedicated `studio-life` remains a private installation.
+- **Optional editors stay separate.** The 0.4.1 release includes the two signed update pairs, matching source and notices. It doesn’t install ViceHook, Mandy Love, VISE, Modmee, the full wardrobe or Studio. [Opt-in Studio updates](docs/desktop-updates.md#studio-updates) require a separate Studio package. Dedicated `studio-life` remains a private installation.
 - **Local preview** keeps your own build. Saves, game archives and ViceHook stay in place across updates. Starting the game in Americas Launcher skips Vice Visor’s checks.
 
 **Check for a signed dashboard update without starting the game**
@@ -196,10 +196,10 @@ The Lucia, Jason and Mandy profiles track separate progress. Choosing a profile 
 | :---: | :---: |
 | ![F10 Homes with Sunset Courts, Marina Lofts and Palma House price tiers](docs/art/vice-life-homes.png) | ![Vice Life menu with work and home activities](docs/art/vice-life-today.png) |
 
-**Vice Visor 0.4.0** lets you mark a door and confirm from inside. **Source builds after 0.4.0** add a [guided return trip](docs/vice-life.md#find-your-place) and [ten in-game appearance shortcuts](docs/vice-life-wardrobe.md). The shortcuts need the separately installed wardrobe.
+**Vice Visor 0.4.1** adds a free door check and a [guided return trip](docs/vice-life.md#find-your-place). The [ten 3D appearance shortcuts](docs/vice-life-wardrobe.md) need a separately updated wardrobe.
 
-1. **Pick a door.** Find a room you can enter again. Outside, choose **F10 → Life → Homes → Sunset Courts**. Before your first purchase, the dedicated source build also offers **Starter address** for a free compass guide to a possible entrance. In 0.4.0, close F10 and walk inside. If the menu closes automatically and a guide appears, follow it through the same door in, out and back in. You have five minutes.
-2. **Check the price.** Reopen the same listing inside the room. In the guided build, wait for **Door checked** first. Review the $1,200 purchase and confirm. That leaves $250 in classic Studio or $75 after two market deliveries in dedicated Vice Life. The listings set the price tier for the place you found. A purchase leaves locked doors and story ownership unchanged.
+1. **Pick a door.** Find a room you can enter again. On foot outside, choose **F10 → Life → Homes → Sunset Courts**. Follow the guide in, out and back in through the same entrance within five minutes. Before your first purchase in dedicated Vice Life, **Starter address** can point you to a possible entrance.
+2. **Check the price.** Wait for **Door checked**, then reopen the same listing inside. Review the $1,200 purchase and confirm. That leaves $250 in classic Studio or $75 after two market deliveries in dedicated Vice Life. The listings set the price tier for the place you found. A purchase leaves locked doors and story ownership unchanged.
 3. **Take a shift.** Choose **Career → Foot courier** and **Start shift** on foot. Walk at least 100 m away, then reopen **Life → Finish shift** on foot. The game measures the distance between your two check-ins. A lap back to the front door pays nothing.
 
 [Tour rules and moving](docs/vice-life.md#find-your-place) · [Careers and home upgrades](docs/vice-life.md#your-first-afternoon) · [Back up your progress](docs/vice-life.md#your-progress)
@@ -320,12 +320,12 @@ Vice Visor 0.4.0 marks its new vehicles as player-owned, clears the stolen flag 
 | :---: | :---: |
 | ![Silver Rush with a 5x power setting, race wheels, blue glow and speed, acceleration and handling bars](docs/art/vehicle-stats.png) | ![Dream Garage preview with three display bays and an open showroom option](docs/midnight/dream-neon.png) |
 
-The [Class Guide](docs/garage.md#read-the-performance-bars) estimates speed, acceleration and handling by vehicle class. Version **0.4.0** includes 205 vehicles and 14 **Midnight Customs** designs. Remix a build or send it to a **Dream Garage** bay. The [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos) is an extra design in source builds after 0.4.0.
+The [Class Guide](docs/garage.md#read-the-performance-bars) compares acceleration, speed and handling across vehicle classes. **0.4.1** includes 206 vehicles. Try the new [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos), remix a Midnight Customs design or send a build to **Dream Garage**.
 
 - **F10 → Spawn → Movie bikes** starts with the Manchez, Sanchez and Enduro supermotos. All three use Sport 2x and request **Street tires (test)**. The game may keep the original tires. In earlier previews, find the [Manchez and Sanchez in Midnight Customs](docs/midnight.md#build-a-supermoto-pair).
-- **Source builds after 0.4.0** · [Bike CVT](docs/garage.md#bike-cvt) gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
-- **[Surron fitting bay](docs/e-moto.md)** is a separate Windows experiment. We've ridden the Light Bee X and Ultra Bee using private models. The current source separates suspension travel from rider contact points, shades the tires and motor against the road, and adds a **Whine only** sound option. That option mutes the rest of the game while you ride. The public download includes no branded models. [Creator tools and credits](https://github.com/jthmz/Vice-Visor-EMoto#for-creators)
-- **[FAN-E scooter 72V](docs/garage.md#fan-e-scooter-72v)** is a source experiment for the standing scooter. It adds a wider deck and an optional acceleration assist without private models. The 68 mph setting is a target. Check actual speed with F9.
+- **In 0.4.1** · [Bike CVT](docs/garage.md#bike-cvt) gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
+- **[Surron fitting bay](docs/e-moto.md)** requires a separate Windows lab and licensed models. On the measured Light Bee X and Ultra Bee builds, [Electric + street](docs/e-moto.md#motor-sound) tries to lower the stock motor while keeping the world audible. **Whine only** mutes all other game sound while you ride. [Creator tools and credits](https://github.com/jthmz/Vice-Visor-EMoto#for-creators)
+- **[FAN-E scooter 72V](docs/garage.md#fan-e-scooter-72v)** is an experimental 0.4.1 option for the standing scooter. It adds a wider deck and an optional acceleration assist without private models. The 68 mph setting is a target. Check actual speed with F9.
 - **F10 → Vehicle → [Inspect this ride](docs/garage.md#power-nitrous-and-shop-parts)** reads fitted parts. Check it before and after a shop visit. **Acceleration** now goes up to an experimental **10×**. That number describes requested power. **F9** measures actual mph and km/h.
 - **Vehicle → Nitrous → NOS Burst 5x** gives you a short boost. Tap the gas, release and hold the second press. Watch the three-second countdown and six-second recharge on F9. The same menu offers a separate game kit on 29 catalog-listed rides.
 - **[Smooth 2-1x](docs/garage.md#when-a-bike-sounds-stuck-in-gear)** is optional for any vehicle. Choose **F10 → Vehicle → Acceleration** and watch the gold multiplier on **F9**. Boost eases from 2× to 1× between 22 and 56 mph (36–90 km/h). The gears stay the same.
@@ -394,7 +394,7 @@ For [in-game fittings](docs/vice-life.md#see-your-outfit-in-the-world), use **Pl
 
 ## Common questions
 
-**The game closed. Why is Play still busy?** Let the game finish closing. The dashboard rechecks while it’s visible. If another launch or update is finishing, wait for it to complete. In launcher **1.2.2**, you can keep the exit message open to copy the log path while you retry. If the entire PC lost power, investigate that first.
+**The game closed. Why is Play still busy?** Let the game finish closing. The dashboard rechecks while it’s visible. If another launch or update is finishing, wait for it to complete. From dashboard **1.2.2** onward, you can keep the exit message open to copy the log path while you retry. If the entire PC lost power, investigate that first.
 
 **I updated the launcher. Where is Life?** Check the Story mode card for **0.4.0 or later**. Choose **Play Vice Visor → F10 → Life**. If you still see **0.3.1**, close VODKA and use **Updates → Check for updates**. For the optional full editor and separate saves, see [Vice Life Studio](#vice-life-studio).
 
@@ -458,7 +458,7 @@ Tips support development and testing. All features are free.
 | [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor), [VISE by letilav0 and contributors](https://github.com/letilav0/VISE), KLVS and Z-ROX | Studio’s optional editor and script extender, research and item tables. [Versions and licenses](docs/vice-life-research.md#credits) · [Wardrobe changes and notices](docs/vice-life-wardrobe.md#credit-and-source) |
 | Microsoft, SDL contributors, NVIDIA, AMD, Intel, [sdli1995](https://github.com/sdli1995/dlssg_for_sm86) and [dashdogy](https://github.com/dashdogy/MFG-Unlocker) | Separately sourced runtime files, including the INT8 accelerator and MFG-Unlocker. [Publisher links and checksums](scripts/get-runtimes.ps1) |
 
-[Kerosene](https://github.com/ACDevkit/Kerosene) and [savegarage.dev](https://savegarage.dev/) also inspired our planning for cross-save workflows. Vice Visor 0.4.0 supports local Windows play. It does not convert or sync saves between platforms, or run on PS5.
+[Kerosene](https://github.com/ACDevkit/Kerosene) and [savegarage.dev](https://savegarage.dev/) also inspired our planning for cross-save workflows. Vice Visor 0.4.1 supports local Windows play. It does not convert or sync saves between platforms, or run on PS5.
 
 Vice Visor’s pixel mascot and skyline are original artwork. The illustrated car scenes are AI-generated concept art. Interface examples use sample readings and simulated game responses. No general gameplay FPS gain has been established.
 

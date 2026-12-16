@@ -13,13 +13,13 @@ We verified Lucia riding both bikes solo after changing clothes. The first Light
 
 Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
 
-**Which bike did I mount?** In the latest lab source, look near the upper right for a six-second card with the electric model, its chassis and your rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's smaller label names the chassis. That's Sanchez for the Light Bee X and Volta 72, or Manchez for the Ultra Bee. Missed the card? Look beside **Peak** in F9 while riding.
+**Which bike did I mount?** In the private lab, look near the upper right for a six-second card with the electric model, its chassis and your rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's smaller label names the chassis. That's Sanchez for the Light Bee X and Volta 72, or Manchez for the Ultra Bee. Missed the card? Look beside **Peak** in F9 while riding.
 
 If a menu or another display leaves too little room, the card can wait up to 8 seconds to start. Once it starts, covering it won't pause the timer. Dismounting clears it. A brief camera interruption won't replay it.
 
 [Compare the three bikes from the side](https://jthmz.github.io/Vice-Visor/street-test/#fit) or [step through the two steering tests](https://jthmz.github.io/Vice-Visor/art/bee-steering.html). The chart compares separate left-to-right turns at low speed. Steering angles are estimates from vehicle motion. Watch the heading trace to see whether the bike actually changed direction.
 
-**Want just the electric whine?** On either measured Surron or the manual-fit Volta 72, scroll to **Motor sound** and press **Left** once from **Off**. **Whine only** silences the entire game soundtrack while riding, including traffic and dialogue. Press **Left** again for **Strong** to hear the world alongside the electric motor. [Compare all four sound settings](#motor-sound).
+**Want to hear the street?** In **Motor sound**, select **Electric + street** on either measured Bee to try filtering the stock motor. Select **Strong** to hear both motors with the world. For just the electric whine, select **Whine only**. It silences traffic, tires, dialogue and other game audio during the ride. [Compare sound settings](#motor-sound).
 
 ## Real-world comparison
 
@@ -38,7 +38,7 @@ In the game the fit controls change appearance while the underlying motorcycle s
 
 ## Time your ride in F9
 
-The latest development build shows your model and **Peak** in both F9 panels once the renderer confirms a fitted ride. Stop completely, then accelerate through 60 mph. **Best 0–60 mph** appears after a complete pull. Stop and try again to beat it. Dismounting resets the ride.
+The private lab shows your model and **Peak** in both F9 panels once the renderer confirms a fitted ride. Stop completely, then accelerate through 60 mph. **Best 0–60 mph** appears after a complete pull. Stop and try again to beat it. Dismounting resets the ride.
 
 Timing uses elapsed PC time from the last near-stationary sample. The clock estimates the 60 mph crossing between two readings. Reversing, spinning the tire, long gaps between samples and lost camera confirmation cancel an incomplete attempt. An empty result means the timer still needs a clean run.
 
@@ -46,7 +46,9 @@ Timing uses elapsed PC time from the last near-stationary sample. The clock esti
 
 The [public model and pack guide](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) include Joe Martin's electric conversion with wheels and fork adapted from [tevy's CC0 dirt bike](https://tevy.dev/models/dirt-bike). The model has independent steering and front and rear wheels, a sprung rear assembly and a numbered ivory plate.
 
-In a compatible development build, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time. The public Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit` in the separate lab. A parked pack cannot switch modes in F10.
+The public [Solstice rally body](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice) has twin projector lamps, a high tail and sunset panels. Choose one Volta body per lab. Both use the same pack filename and ride slot.
+
+In a compatible private lab, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time. The public Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit` in the separate lab. A parked pack cannot switch modes in F10.
 
 ## Fit a bike
 
@@ -86,7 +88,7 @@ Scroll past **Ride trial** to see the extra rows. You can change **Motor sound**
 | --- | --- |
 | Front rim / Rear rim | Mix either front (19 or 21 inches) with either rear (16 or 17 inches). **Reset fit** restores **21/17** on the Ultra Bee and **19/16** on the Light Bee X. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
-| Motor sound | Select or press Right to cycle **Off → Soft → Strong → Whine only → Off**. Press Left to go back. |
+| Motor sound | Select or press Right to cycle **Off → Soft → Strong → Electric + street → Whine only → Off** on a supported Bee. Press Left to go back. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
 
 ### Save your fit
@@ -105,6 +107,8 @@ On the next spawn, choose **Apply my fit**. Keep the parked bike in view until t
 
 ### Motor sound
 
+[See the two bikes and the matched throttle test](https://jthmz.github.io/Vice-Visor/street-test/#street-sound). The horn and nearby voices remained audible with **Electric + street**. You may still hear the starter.
+
 Open **F10 → Garage → Movie bikes**, return to your active Surron and scroll to **Motor sound**. The same controls work on the D-pad. You can compare sounds mid-ride without restarting the trial.
 
 | Setting | What you hear |
@@ -112,11 +116,12 @@ Open **F10 → Garage → Movie bikes**, return to your active Surron and scroll
 | **Off** | The original gas engine and the rest of the game. |
 | **Soft** | A higher whine on the Light Bee X or a deeper hum on the Ultra Bee, over the original game sounds. |
 | **Strong** | A bright winding tone on throttle pickup settles into a steady motor and chain sound. Lift off for a deeper coast tone. The gas engine and surrounding sounds remain audible. |
-| **Whine only** | The electric motor alone. The game sends engine, tires, traffic, music and dialogue together, so this setting mutes them all. |
+| **Electric + street** | Experimental on the measured Light Bee X and Ultra Bee. The filter tries to lower the stock motor while keeping other game sounds audible. It skips uncertain audio. |
+| **Whine only** | The electric motor alone. This option mutes the entire native game mix while riding. |
 
 **Whine only** takes effect when you mount the custom bike and the electric sound is ready. The fitting bay reads **Other game audio muted** while it is active. If it reads **Game audio still on**, check that you're riding the custom model and that your default Windows playback device works. The game sound returns when you get off, switch to another sound, show the original model or lose the live ride or audio feed. Windows volume and other apps stay unchanged.
 
-Manual-fit bikes normally start **Off**. If the runner lacks audio isolation, the control skips **Whine only**. Fixed and parked-only packs keep their original sound.
+In the private lab, measured Bee packs start on **Electric + street** when audio isolation is available, unless you explicitly request **Whine only**. Check the fitting bay for **Bike filter active** or **Stock audio until motor detected**. The filter can miss the engine or affect shared sounds. Choose **Strong** to keep the original mix. Volta 72 skips the filter. Fixed and parked-only packs retain stock sound.
 
 **Sound references.** Strong and Whine only use an original synthesizer inspired by [Stark Future's onboard VARG ride](https://www.youtube.com/watch?v=6nBO6CeRR3k). We used [Stark's sprocket options](https://starkfuture.com/parts-and-accessories/product/rear-sprocket) and [an independent primary reduction estimate](https://www.electricmotiontech.com/home/stark-varg) to model a 14/47 drive. The pitch and mix are artistic choices. No recording from the video ships with Vice Visor.
 
@@ -162,7 +167,7 @@ The renderer draws four separate parts onto a private copy of the scene before t
 
 The V5 renderer projects the fitted mesh along an estimated sun direction onto the local road slope. One shared mask keeps the frame, fork and wheels from darkening the same spot several times. The estimate uses story time, weather and interior checks. Older plugins and unavailable readings fall back to contact shadows. Compare a clear morning with late afternoon and night on the same patch of road.
 
-In the current source build, the bike can also shade itself. Watch the side of the battery behind the fork. When a higher part blocks direct sun, that patch should lose the bright sun highlight but keep the softer sky reflection. The bike reuses the road silhouette's height channel for this. It needs a current daytime cast and a usable road reading. Tiny details closer than a few centimeters can still blend together.
+In the private lab, the bike can also shade itself. Watch the side of the battery behind the fork. When a higher part blocks direct sun, that patch should lose the bright sun highlight but keep the softer sky reflection. The bike reuses the road silhouette's height channel for this. It needs a current daytime cast and a usable road reading. Tiny details closer than a few centimeters can still blend together.
 
 For calibration, we parked at one spot and compared the rider's shadow at six times between 10 a.m. and 5 p.m. The current arc reaches its highest point around 1:20 p.m. Outside those hours the angle is an estimate. Check for a detached front wheel shadow on a bank, a fading shadow at sunset and a clipped tail on a low camera. The road can drop out under the wheels on uneven terrain.
 
@@ -192,7 +197,7 @@ e-moto/
 
 Use the matching [story plugin and ViceHook runtime](spawn.md) with a separate save profile. Set `VICE_VISOR_BIKE_LAB=1` only for the test process. This switch enables the lab in that process. Save isolation is a separate step. Keep other replacement tools disabled there. Without the switch the lab stays off. Never include private models, game data or runtime binaries in source control.
 
-To start the measured Light Bee X, Ultra Bee or manual-fit Volta 72 with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to start **Off**. This option requires a runner with audio isolation.
+To start the measured Light Bee X, Ultra Bee or manual-fit Volta 72 with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to use the normal pack settings. This option requires a runner with audio isolation.
 
 For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release. For audio, compare **Strong** and **Whine only** while stopped near traffic and again under acceleration. Check that the traffic sound returns on dismount and when you switch back to **Strong**.
 
@@ -200,7 +205,7 @@ For a live check, repeat the route above for each model. Check an ordinary bike 
 
 ### Comparing engine sounds in a private test
 
-**Whine only** fades the entire native game mix during a confirmed ride. **Strong** leaves the street audible alongside both motors. A new experiment tests whether a specific signal can be lowered while the horn, voices and traffic stay audible. This is a diagnostic in the source build. There is no verified engine-only mute in the signed release.
+**Electric + street** is a private lab option on the measured Bees. The separate diagnostic below compares a candidate audio signal with the rest of the mix. It does not establish that engine sound can always be removed independently.
 
 On an isolated lab copy with the ride replay enabled, the optional `VICE_VISOR_BIKE_METERS=1` switch collects channel levels and tone summaries, without storing PCM. Keep logs local. The group numbers change between rides, and a passing vehicle can reuse an old number.
 

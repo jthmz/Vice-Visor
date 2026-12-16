@@ -2,7 +2,7 @@
 
 To change what you're wearing, open **F10 → Life → Change clothes** in a session with the full wardrobe. You can dress the character you're playing before creating a resident.
 
-> **In development** · The ten appearance shortcuts, keyboard naming, work HUD and guided door check below are source changes after 0.4.0. They need a rebuilt runner, matching Vice Visor plugin and, for direct editor links, the updated [optional wardrobe](vice-life-wardrobe.md). The ten-section creator below shows the new layout. Other screens may show earlier builds. A standard signed update leaves your optional wardrobe installation alone.
+> **Regular Play in 0.4.1** includes guided home tours and return directions. **Dedicated Vice Life** adds a separate save, Side gigs, a live job card and Starter address. That private setup is outside regular updates. The ten appearance shortcuts require a matching [optional wardrobe](vice-life-wardrobe.md). Some screenshots show earlier builds.
 
 | On the dashboard | What you play | Save location |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ The first time you return from the editor in a new story, the menu highlights **
 
 **Prefer a shorter walk back?** With **Foot courier** as your career, finish one market delivery, go back from **Side gigs** and select **Start shift**. Confirm, close the menu and walk 100 m away. When ready, reopen **Life → Finish shift** and confirm. Your first delivery raised Social from 65 to 75, so the $320 shift gets an $80 bonus. You have **$1,250**, enough for the same home with **$50** left.
 
-**Crossing the bay?** The updated development plugin blocks on-foot check-ins while you're swimming. If the card says **Finish on foot**, climb onto a dock or the shore. Stay beyond the job's distance target and wait for **READY** before collecting. Your job stays active.
+**Crossing the bay?** The 0.4.1 plugin blocks on-foot check-ins while you're swimming. If the card says **Finish on foot**, climb onto a dock or the shore. Stay beyond the job's distance target and wait for **READY** before collecting. Your job stays active.
 
 ### Turn a doorway into your home
 
@@ -215,7 +215,7 @@ Each completed shift raises pay by $45 for that career, up to six raises. A Soci
 
 ## Add spending money
 
-In the development build, open **F10 → Life** or hold **Menu / Options** and switch to **Life** with the shoulder buttons. From the first row press **Up** once to reach **Add Life money**.
+In 0.4.1, open **F10 → Life** or hold **Menu / Options** and switch to **Life** with the shoulder buttons. From the first row press **Up** once to reach **Add Life money**.
 
 1. Choose **$250**, **$1,000**, **$5,000**, **$25,000**, **$100,000** or **$1,000,000**.
 2. Check the resident's name and the balance before and after the deposit. Back out to cancel or press **Enter / A / Cross** again to save.

@@ -55,7 +55,7 @@ Choose **Updates → Check for updates**. The dashboard also manages runtime fil
 
 ### Edit your character in 3D
 
-The regular Life tab includes a resident portrait. Install Studio separately for the experimental 3D editor with Modmee and VISE. The dedicated **Your story** profile starts with $450 and its own copy of your saves.
+The regular Life tab includes a resident portrait. Install Studio separately for the experimental 3D editor with Modmee and VISE. The $450 **Your story** profile shown in the street test uses a private installation.
 
 [Compare Life options](vice-life.md) · [Studio setup](vice-life-research.md#install-a-local-studio)
 
@@ -117,7 +117,7 @@ Choose **Play Vice Visor** for the signed game. With Studio installed, **Start V
 
 The dashboard checks signed updates for regular Play and for the launcher separately. Close VODKA and reopen the dashboard to apply a staged launcher update.
 
-[Vice Visor 0.4.0](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.0) pairs VODKA 0.7.3 with dashboard 1.2.2. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
+[Vice Visor 0.4.1](https://github.com/jthmz/Vice-Visor/releases/latest) pairs VODKA 0.7.3 with dashboard 1.2.3. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
 
 [How updates work](desktop-updates.md#dashboard-updates) · [Runtime files and NVIDIA profile](desktop-updates.md#runtime-files-and-nvidia-profile)
 
@@ -175,9 +175,9 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 ### F10 · Take the long way home
 
-Browse [10 movie cars and four movie bikes](garage.md#movie-cars-and-night-rides) in version 0.4.0. Dial in paint and acceleration, then save up to 32 builds. The [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
+Browse [10 movie cars and four movie bikes](garage.md#movie-cars-and-night-rides) in [Midnight Customs](midnight.md). Dial in paint and acceleration, then save up to 32 builds. The [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The [0.4.0 spawner](spawn.md) includes **285 models**, with 205 vehicles and 32 animals. Try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md). Newer [source builds](catalog.md) add the Boomazoom scooter.
+The [0.4.1 spawner](spawn.md) includes **286 models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
 
 Choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
 
