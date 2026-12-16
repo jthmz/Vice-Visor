@@ -663,6 +663,7 @@ export const runtimeHighlights: Record<string, string> = {
   agility: 'Core D3D12',
   sdl: 'Window & Input',
   dlss: 'RTX Upscaling',
+  'dlss-latewarp': 'RTX Reflex 2 Frame Warp',
   'dlss-rr': 'RTX Ray Reconstruction',
   'dlss-int8': 'RTX 20/30 INT8 Acceleration',
   fsr: 'Universal FSR',

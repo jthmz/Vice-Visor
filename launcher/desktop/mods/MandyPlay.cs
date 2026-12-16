@@ -252,7 +252,8 @@ namespace ViceVisorMods
                 string path=Path.Combine(root,name);
                 allowed.Add(path);
                 Required(path,128*MiB);
-                if (exact) Matches(path,Digest(Path.Combine(runner,name),128*MiB));
+                if (exact) Need(Digest(path)==Digest(Path.Combine(runner,name),128*MiB),
+                    "Mandy's "+Path.GetFileName(path)+" differs from regular Play. Choose Play to recheck and sync the verified pair. Saves stay separate.");
             }
             allowed.Add(Path.Combine(root,Hook));
             allowed.Add(Path.Combine(root,Binary));

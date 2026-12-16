@@ -57,11 +57,13 @@ test('busy state prevents changes but leaves browsing and refresh available', ()
   assert.match(renderMods({ ...list, vise: null, mods: [] }, '', false, false), /No native mods found/)
 })
 
-const packages = ['agility', 'sdl', 'dlss', 'dlss-int8', 'dlss-rr', 'streamline', 'mfg', 'fsr', 'xess']
+const packages = ['agility', 'sdl', 'dlss', 'dlss-int8', 'dlss-rr', 'streamline', 'mfg', 'fsr', 'xess', 'dlss-latewarp']
   .map(id => ({ id, status: 'Verified' }))
 const settings = { upscaler: 'default', generator: 'default', generation: 'off', int8: false, rr: 'off', unlocker: false }
 test('only recommend packages needed by the selected GPU and features', () => {
   const plan = (vendorId, overrides) => runtimePlan(packages, { vendorId }, { ...settings, ...overrides }).recommended.map(p => p.id)
+  assert.deepEqual(plan(0x10de, { frameWarp: 'on' }), ['agility', 'sdl', 'dlss', 'dlss-latewarp'])
+  assert.deepEqual(plan(0x1002, { frameWarp: 'on' }), ['agility', 'sdl', 'fsr'])
   assert.deepEqual(plan(0x1002), ['agility', 'sdl', 'fsr'])
   assert.deepEqual(plan(0x1002, { upscaler: 'dlss', generator: 'dlss', generation: '2x', unlocker: true }), ['agility', 'sdl', 'fsr'])
   assert.deepEqual(plan(0x8086, { upscaler: 'xess' }), ['agility', 'sdl', 'xess'])

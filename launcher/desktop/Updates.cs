@@ -351,6 +351,15 @@ internal sealed partial class Updates
     // descriptors and binaries if the player later confirms installation.
     internal string Check()
     {
+        Version ignored;
+        return Check(out ignored);
+    }
+
+    // The offered engine belongs to a verified descriptor. Keep it distinct
+    // from the installed pair until both binaries and the startup check pass.
+    internal string Check(out Version offeredEngine)
+    {
+        offeredEngine=null;
         if (Interrupted) return "Recovery pending";
         if (File.Exists(Path.Combine(home,"updates-off"))) return "Updates paused.";
         var version=File.Exists(current)
@@ -359,13 +368,17 @@ internal sealed partial class Updates
         var local=Path.Combine(home,"pending",Descriptor);
         if (File.Exists(local)) {
             var staged=Authenticate(ReadLimited(local,MaxDescriptor));
-            if (new Version(staged.version)>version) return "Available "+staged.version+" (staged).";
+            if (new Version(staged.version)>version) {
+                if (staged.engine!=null) offeredEngine=new Version(staged.engine);
+                return "Available "+staged.version+" (staged).";
+            }
         }
         var bytes=fetch(Releases+"latest/download/"+Descriptor,MaxDescriptor);
         if (bytes==null) return "No stable release published.";
         var next=Authenticate(bytes);
-        return new Version(next.version)>version
-            ? "Available "+next.version+" from GitHub." : CurrentStory(version);
+        if (new Version(next.version)<=version) return CurrentStory(version);
+        if (next.engine!=null) offeredEngine=new Version(next.engine);
+        return "Available "+next.version+" from GitHub.";
     }
 
     // Only the explicit installer can add a first plugin. A missing plugin in

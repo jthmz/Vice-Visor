@@ -1,6 +1,17 @@
 // Full Korean (ko) launcher translations for VODKA.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "RTX Reflex 2 Frame Warp": "RTX Reflex 2 Frame Warp",
+  "Reduces camera input latency on RTX cards (optional).": "RTX 그래픽 카드에서 카메라 입력 지연을 줄입니다(선택 사항).",
+  "Always": "항상",
+  "HDR peak brightness": "HDR 최대 밝기",
+  "HDR black level": "HDR 검은색 레벨",
+  "HDR brightness": "HDR 밝기",
+  "HDR HUD brightness": "HDR HUD 밝기",
+  "Reflex 2 Frame Warp": "Reflex 2 프레임 워프",
+  "Frame Warp reach": "프레임 워프 최대 회전각",
+  "Rain Fix override (F10)": "비 효과 수정 설정 재정의 (F10)",
+  "Perf Alerts": "성능 알림",
   "Dual GPU": "듀얼 GPU",
   "Test": "테스트",
   "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "테스트 모드는 두 번째 GPU와 CPU의 텍스처 처리 성능을 비교하고 CPU의 결과를 유지합니다. 자동 모드는 두 번째 GPU가 더 빠르고 결과가 동일할 때만 해당 GPU를 사용합니다. 두 GPU의 VRAM은 별도로 유지됩니다.",

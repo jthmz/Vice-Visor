@@ -1,6 +1,17 @@
 // Traduction française du lanceur VODKA.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "RTX Reflex 2 Frame Warp": "RTX Reflex 2 Frame Warp",
+  "Reduces camera input latency on RTX cards (optional).": "Réduit la latence d’entrée de la caméra sur les cartes RTX (facultatif).",
+  "Always": "Toujours",
+  "HDR peak brightness": "Luminosité maximale HDR",
+  "HDR black level": "Niveau de noir HDR",
+  "HDR brightness": "Luminosité HDR",
+  "HDR HUD brightness": "Luminosité du HUD en HDR",
+  "Reflex 2 Frame Warp": "Reflex 2 Frame Warp",
+  "Frame Warp reach": "Amplitude de Frame Warp",
+  "Rain Fix override (F10)": "Priorité du réglage de pluie (F10)",
+  "Perf Alerts": "Alertes de performances",
   "Dual GPU": "Deux GPU",
   "Test": "Test",
   "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "Le test compare le traitement des textures par le second GPU et le processeur, puis conserve le résultat du processeur. Le mode automatique utilise le second GPU uniquement s’il est plus rapide à résultat identique. Chaque GPU garde sa propre VRAM.",

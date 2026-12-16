@@ -1,5 +1,16 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
+  "RTX Reflex 2 Frame Warp": "RTX Reflex 2 帧扭曲",
+  "Reduces camera input latency on RTX cards (optional).": "降低 RTX 显卡上的镜头输入延迟（可选）。",
+  "Always": "始终显示",
+  "HDR peak brightness": "HDR 峰值亮度",
+  "HDR black level": "HDR 黑色电平",
+  "HDR brightness": "HDR 亮度",
+  "HDR HUD brightness": "HDR 界面亮度",
+  "Reflex 2 Frame Warp": "Reflex 2 帧变换",
+  "Frame Warp reach": "帧变换最大旋转角度",
+  "Rain Fix override (F10)": "覆盖降雨修复设置（F10）",
+  "Perf Alerts": "性能提醒",
   "Dual GPU": "双显卡",
   "Test": "测试",
   "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "测试模式会比较第二块显卡与 CPU 处理纹理的速度，并保留 CPU 的结果。自动模式仅在第二块显卡速度更快且结果完全一致时才使用它。两块显卡的显存相互独立。",

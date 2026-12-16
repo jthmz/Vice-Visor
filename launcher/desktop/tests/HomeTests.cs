@@ -870,6 +870,8 @@ internal static class HomeTests
         CheckStudio(dir,args);
         CheckSourceChoice(dir);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.3.1"),"Install update","update-confirm",args);
+        CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.4.2","1.2.5 with VODKA 0.7.6",true),
+            "Install update","update-engine",args);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"No signed receipt"),"Install update","update-unknown",args);
         CheckPrompt(RuntimePrompt.ForUpdate(true,"Recovery pending"),"Recover files","update-recover",args);
         CheckPrompt(RuntimePrompt.ForBuild(@"C:\Code\Games & Projects\"+new string('V',150)),

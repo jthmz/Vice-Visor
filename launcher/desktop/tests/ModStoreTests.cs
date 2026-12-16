@@ -451,6 +451,17 @@ namespace ViceVisorMods
             string old=File.ReadAllText(updated);
             File.WriteAllText(update,"new verified runner");
             File.WriteAllText(Path.Combine(runner,@"mods\ViceVisor.asi"),"new verified plugin");
+            // A manual update changes regular Play first. The read-only check
+            // must refuse stale code, leave the profile alone and explain why.
+            try {
+                f.Profiles.Verify(home,runner,true);
+                throw new Exception("A stale Mandy runner passed verification");
+            } catch (InvalidDataException e) {
+                Check(e.Message.Contains("vodka.exe") && e.Message.Contains("Choose Play"),
+                    "pre-sync check explains the next step");
+            }
+            Check(File.ReadAllText(updated)==old && File.ReadAllText(saved)=="Mandy progress",
+                "read-only pre-sync check does not change code or saves");
             Refused(()=>f.Profiles.Sync(home,runner,()=>"No signed receipt",()=>false),"untrusted update");
             Refused(()=>f.Profiles.Sync(home,runner,()=>"Verified stable 1.0.0",()=>true),"busy game");
             Check(File.ReadAllText(updated)==old,"blocked update leaves both files alone");

@@ -147,18 +147,21 @@ internal static class UpdateTests
     private static void ReadOnlyCheck()
     {
         var f=new Fixture();
-        Check(f.Open().Check()=="Available 1.2.3 from GitHub.","signed check");
+        Version offered;
+        Check(f.Open().Check(out offered)=="Available 1.2.3 from GitHub." && offered==null,
+            "Original signed check has no engine information");
         Check(f.Manifests==1 && f.Runners+f.Plugins+f.Probes==0,"check ran an install");
         f.Verify(OldRunner,OldPlugin);
         f.Publish("1.2.4",true);
         try { f.Open().Check(); throw new Exception("invalid signature accepted"); }
         catch (InvalidDataException) { }
-        f.Publish("1.2.5");
+        f.Publish("1.2.5",engine:"0.7.6");
         f.Stage();
-        Check(f.Open().Check()=="Available 1.2.5 (staged).","local release");
+        Check(f.Open().Check(out offered)=="Available 1.2.5 (staged)." && offered==new Version(0,7,6),
+            "The staged offer identifies its engine without installing");
         Check(f.Manifests==2 && f.Runners+f.Plugins+f.Probes==0,"staged check fetched binaries");
         File.WriteAllText(f.Pause,"");
-        Check(f.Open().Check()=="Updates paused." && f.Manifests==2,"paused check");
+        Check(f.Open().Check(out offered)=="Updates paused." && offered==null && f.Manifests==2,"paused check");
         f.Verify(OldRunner,OldPlugin);
     }
 
@@ -209,6 +212,10 @@ internal static class UpdateTests
         Check(f.Open().InstalledState(out engine)=="Verified stable 0.4.2" && engine==null,
             "Original signed receipts do not require an engine field");
         f.Publish("1.2.5",engine:"0.7.6");
+        Check(f.Open().Check(out engine)=="Available 1.2.5 from GitHub." && engine==new Version(0,7,6),
+            "Check identifies the offered engine before downloading any binaries");
+        Check(f.Open().InstalledState(out engine)=="Verified stable 0.4.2" && engine==null &&
+            f.Runners==1 && f.Plugins==1,"A newer offer does not relabel the installed game");
         var envelope=Json.Deserialize<System.Collections.Generic.Dictionary<string,string>>(
             Encoding.UTF8.GetString(f.NewGameDescriptor()));
         var old=Json.Deserialize<OldRelease>(Encoding.UTF8.GetString(Convert.FromBase64String(envelope["payload"])));

@@ -268,6 +268,8 @@ namespace ViceVisorMods
         private Bitmap panorama;
         private RuntimeFiles.Row[] rows=new RuntimeFiles.Row[0];
         private bool busy,showUpdates,paused,showAdvanced,managed,playReady,playing;
+        private const string NoNewer="No newer signed update found";
+        private const string Installed="Update installed. Ready for Play";
         private string checkSummary;
         private readonly bool preview;
         private string installed="Could not verify installed pair";
@@ -723,11 +725,12 @@ namespace ViceVisorMods
             if(installed=="Recovery pending") { UpdatePair(true); return; }
             CheckVodka();
             checkSummary=null;
+            Version offeredEngine=null;
             Run("Checking signed Vice Visor releases for regular Play…",delegate(Action<string> progress) {
                 string exe=RuntimeFiles.Runner(home);
                 var updater=Updates.ForDesktop(Path.GetDirectoryName(exe),home,Playing);
                 RefreshActive(updater,exe);
-                string result=updater.Check();
+                string result=updater.Check(out offeredEngine);
                 if(result.StartsWith("Current version ",StringComparison.Ordinal) && !Signed)
                     return "No newer signed release found. Local files remain unchanged.";
                 return result;
@@ -735,11 +738,12 @@ namespace ViceVisorMods
                 if(result=="Recovery pending") { installed=result; ControlsState(); return; }
                 if(result.StartsWith("Current version ",StringComparison.Ordinal) ||
                     result.StartsWith("No newer signed release",StringComparison.Ordinal)) {
-                    checkSummary="No newer signed update found";
+                    checkSummary=NoNewer;
                 } else if(result.StartsWith("Local story build.",StringComparison.Ordinal)) {
                     checkSummary="Local story build kept. No newer signed update found";
                 } else if(result.StartsWith("Available ",StringComparison.Ordinal)) {
                     string version=result.Split(' ')[1];
+                    if(offeredEngine!=null) version+=" with VODKA "+offeredEngine;
                     checkSummary="Signed release "+version+" available";
                     // An enrolled story build has a verified local pin. An
                     // unregistered engine stamp alone never permits a swap.
@@ -780,7 +784,7 @@ namespace ViceVisorMods
             },delegate(string result) {
                 if(recovery) checkSummary="Recovery complete";
                 else if(Signed && result.StartsWith("Installed ",StringComparison.Ordinal))
-                    checkSummary="Update installed. Ready for Play";
+                    checkSummary=Installed;
                 ControlsState();
             });
         }
@@ -1037,6 +1041,8 @@ namespace ViceVisorMods
                 playing ? "Close VODKA and check again before installing an update." :
                 paused ? "You can play the installed version. See Activity for how to resume updates." :
                 local ? "You can check for new releases. This updater leaves your custom game files in place." :
+                Signed && checkSummary==NoNewer ? "You can keep playing. Play checks for signed Vice Visor updates automatically." :
+                Signed && checkSummary==Installed ? "Choose Play Vice Visor to try the updated game." :
                 "Choose Check for updates, then Install update if offered. No separate build is needed.";
             string copy=installed=="Could not verify installed pair" ? "The active VODKA and plugin files could not be verified." :
                 managed ? "Play uses its own VODKA copy. Building in Americas Launcher won’t update this copy." :
