@@ -16,7 +16,7 @@ The story plugin fits the trim first, then applies paint and cleans the new car.
 
 ## Read the performance bars
 
-The **Class Guide** covers all 206 vehicles in 0.4.2. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
+The **Class Guide** covers all 206 vehicles in 0.4.3. Five segments compare typical speed, acceleration and handling for a vehicle class. Two models in the same class can share a rating. Fitting a body kit or selecting a higher power multiplier leaves that guide unchanged.
 
 | Movie build | Stock motorcycle |
 | --- | --- |

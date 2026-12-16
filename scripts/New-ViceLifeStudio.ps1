@@ -239,8 +239,7 @@ function Copy-StudioRuntime {
     # Ignore every unlisted DLL, local mod, screenshot and log in the preview.
     $catalog = "$repo\launcher\desktop\RuntimeFiles.cs"
     Assert-StudioPath $catalog
-    $members = [regex]::Matches([IO.File]::ReadAllText($catalog), '(?m)^\s*new Member\("([a-zA-Z0-9._/-]+)",\s*"([A-Fa-f0-9]{64})"')
-    if ($members.Count -ne 36) { throw 'The runtime catalog has changed. Review it before staging.' }
+    $members = @(& "$PSScriptRoot\Get-ViceLifeStudioRuntime.ps1" -CatalogText ([IO.File]::ReadAllText($catalog)))
     foreach ($member in $members) {
         $name = $member.Groups[1].Value.Replace('/', '\')
         if ($name -notmatch '^(?:(?:D3D12|dlss|dlss-int8|fsr|streamline|mfg|xess)\\(?:[\w-]+\\)*[\w.-]+|SDL3\.dll|sdl3-license\.txt)$' -or

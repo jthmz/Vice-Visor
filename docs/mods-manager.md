@@ -18,7 +18,7 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 ## Switch between Lucia and Mandy
 
-**Launcher 1.2.4 and later.** Open your main **Vice Visor** shortcut. If it still says 1.2.3, let the [signed launcher update](desktop-updates.md#dashboard-updates) finish, then reopen the shortcut with VODKA closed. The new switch needs an existing [private Play installation](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) with the registered regular [clothes editor](vice-life-wardrobe.md). A separate Studio or Vice Life installation alone does not enable it.
+**Launcher 1.2.4 and later.** For the new outfit default, open your main **Vice Visor** shortcut. If it shows an earlier version than 1.2.5, let the [signed launcher update](desktop-updates.md#dashboard-updates) finish, then reopen the shortcut with VODKA closed. The switch needs an existing [private Play installation](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds) with the registered regular [clothes editor](vice-life-wardrobe.md). A separate Studio or Vice Life installation alone does not enable it.
 
 [![The launcher with Lucia selected, Regular saves highlighted and Mandy available on the right. Open the Mandy example.](art/play-lucia.png)](art/play-mandy.png)
 
@@ -36,7 +36,7 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 **Seeing floating clothes or a missing face?** While controlling Mandy, go to **F10 → Player → Mandy’s outfit**. Choose a different preset and confirm. Wait until she is visible, then select your original outfit again. Check the result before saving. In our VODKA 0.7.6 test, changing 01 to 02 and back to 01 restored the missing body. Switching just the wardrobe setting during play left the incomplete look on screen.
 
-**Next launcher build.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
+**New in dashboard 1.2.5.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
 
 Switching back resumes the selected story. Later saves never merge. The dashboard reads RAM Assist and changes Dual GPU for the selected profile. Studio, dedicated Vice Life and any separate Americas Launcher installation keep their own setup. If **Americas Launcher settings** appears, it manages an existing swap in that other installation.
 
@@ -49,7 +49,7 @@ Switching back resumes the selected story. Later saves never merge. The dashboar
 - **Hide mods** in the dashboard hides the shortcut. **Show mods** restores it.
 - **Hide character mod** in Mods Manager hides the character page and Mandy album while leaving the Lucia and Jason albums, backups and folder available. **Show character mod** restores them.
 - **Americas Launcher mod…** appears when your regular Play uses a private runtime and the separate Americas Launcher folder already contains Mandy. Choose this button to review that copy. When restoring Lucia, start VODKA from Americas Launcher so the game reads the settings you changed. **Done** returns to the manager without starting a game.
-- Hiding shortcuts leaves your saves and the selected character unchanged. In 1.2.4 either hide option also hides **Switch character**. To restore it, choose **Show mods**, then **Show character mod** in the manager if needed.
+- Hiding shortcuts leaves your saves and the selected character unchanged. From 1.2.4 onward, either hide option also hides **Switch character**. To restore it, choose **Show mods**, then **Show character mod** in the manager if needed.
 - To remove a recognized standalone swap, first show the character page and disable the swap. Restore your usual character in the game before saving. Close the game, choose **Uninstall…** and review the confirmation for the selected runtime. [Check your backups](#backups-and-troubleshooting) if you saved an outfit while the swap was active. Selecting Lucia on the new switch leaves the private Mandy profile available.
 
 Launcher 1.2.3 opens the separate manager installed by [Windows setup](#getting-the-manager). From 1.2.4 onward, the manager opens inside the launcher and updates with it. An old standalone shortcut can still open the earlier manager.
@@ -147,6 +147,6 @@ For a read-only status report in PowerShell, use the command for your dashboard.
 | Version | Command |
 | --- | --- |
 | **1.2.3** with the standalone manager | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Mods.exe" --check \| Out-String` |
-| **1.2.4** with the built-in manager | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-mods \| Out-String` |
+| **1.2.4 or later** with the built-in manager | `& "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-mods \| Out-String` |
 
 On a registered wardrobe setup the built-in manager reports the selected Play character and whether you can switch. To run the offline manager tests from this source tree, use `.\scripts\Test-ViceVisorMods.ps1`.

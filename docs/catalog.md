@@ -1,6 +1,6 @@
 # Vice Visor spawn catalog
 
-Open **F10 → Spawn** in offline story mode. **Vice Visor 0.4.2** includes **286 models** across 206 vehicles, 32 animals, 36 civilian NPCs and 12 props. Boomazoom is the extra scooter since 0.4.0. The earlier 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
+Open **F10 → Spawn** in offline story mode. **Vice Visor 0.4.3** includes **286 models** across 206 vehicles, 32 animals, 36 civilian NPCs and 12 props. Boomazoom is the extra scooter since 0.4.0. The earlier 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
 
 ## Find a motorcycle
 

@@ -6,7 +6,7 @@
 
 ![Midnight Customs showing Violet Hour](midnight/midnight.png)
 
-1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 15 designs in 0.4.2, including Aisle 5 for the Boomazoom. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
+1. Press **F10**, then **G**. On a [controller](vice-visor.md#controller-shortcuts), hold **Menu ☰** or **Options** until Vice Visor opens, then press **LT / L2**. Choose **Midnight Customs** and open one of 15 designs in 0.4.3, including Aisle 5 for the Boomazoom. To start from a different vehicle, highlight a model in **Spawn** and press **V** or **RT / R2**.
 2. Try **Finish kits**. Use **Left / Right** to preview a new look. **Enter / A** accepts it into your draft. **Esc / B** puts the previous colors back. On motorcycles, kits and remixes keep the bike's fittings.
 3. Choose **Remix this build** for a fresh color combination. Roll again with the arrows. The acceleration and headlight settings stay put.
 4. Choose **Add to Garage** to keep a build in a regular slot. **Send to Dream Garage** saves an independent copy in the left, center or right display bay. These are separate saves. Editing one leaves the other alone.

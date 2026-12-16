@@ -14,7 +14,7 @@ The character on screen is the starting point. The launcher picks a save and sta
 
 ### Why use a separate editor
 
-[Modmee’s release documentation](https://github.com/Modmee/modmee-character-editor/tree/v0.31.21) describes character previews, face controls and a wardrobe. Its authors report gameplay checks on VODKA 0.6.3. This project uses 0.7.3. Hair, face and clothing support can differ between characters and builds. Back up your saves even if you only plan to try one look.
+[Modmee’s release documentation](https://github.com/Modmee/modmee-character-editor/tree/v0.31.21) describes character previews, face controls and a wardrobe. Its authors report gameplay checks on VODKA 0.6.3. Studio uses 0.7.3. Regular Play in Vice Visor 0.4.3 uses 0.7.6. Hair, face and clothing support can differ between characters and builds. Back up your saves even if you only plan to try one look.
 
 The [Modmee creator input code](https://github.com/Modmee/modmee-character-editor/blob/v0.31.21/source/src/creator.inc#L11982-L11996) handles a foreground hotkey. We found no supported external command for setting sliders. Vice Visor handles **F5** by releasing F10 input and keeping the draft. Modmee receives the player’s own hotkey. On controller, select **3D appearance** to release F10 first, then use the editor’s shortcut. This keeps the two menus from driving each other. Studio reserves F5 for Modmee, leaving VODKA’s normal F5 behavior available in other sessions.
 
@@ -58,7 +58,7 @@ The driveway also exposed an overlap between the building bounds and outdoor pav
 
 This is optional developer setup for Windows x64. The stable release and launcher updater do not contain or install the two third-party native mods. Review both projects before installing. Separate saves reduce accidental overlap, but native plugins still run with your Windows account’s access.
 
-1. Close the game. Have the current dashboard, verified runtime files, ViceHook 0.9.0 and existing story saves. Use either a matching [dashboard build](desktop-updates.md#signed-updates-and-local-builds) from this checkout or a working [local preview](desktop-updates.md#play-a-local-preview).
+1. Close the game. Have the current dashboard, verified runtime files, ViceHook 0.9.0 and existing story saves. Studio needs a separate **VODKA 0.7.3** build. Keep your working Studio copy if you already have one. A regular Play build from 0.4.3 uses 0.7.6 and will fail this check.
 2. Download the two original archives from [VISE 0.5.2](https://github.com/letilav0/VISE/releases/tag/v0.5.2) and [Modmee 0.31.21](https://github.com/Modmee/modmee-character-editor/releases/tag/v0.31.21) to one folder. Leave them zipped.
 
 | Archive | SHA-256 checked by the setup script |
@@ -66,7 +66,7 @@ This is optional developer setup for Windows x64. The stable release and launche
 | `VISE-Runner-Bundle-0.5.2-windows-x64.zip` | `715c8f97e31bfd4db2ae50a44c9996ab4cdf128b8e2601503694243ea89fef4e` |
 | `ModmeeCharacterEditor-0.31.21.zip` | `f197bf17dcd0de3af202c95d06bd4aae7bca78d8473840c0be33b07e6e475f9a` |
 
-**Using Updates → Build.** In the launcher, choose **Updates → Choose folder** and select this checkout. After **Build** finishes, choose **Open builds** and copy the full path of the completed build folder containing `vodka.exe`. Open PowerShell in this checkout. The example assumes Downloads contains the two archives. If a story save already contains a swapped character, append `-SaveSource 'D:\Backups\before-swap\saves'` to the setup command using your own earlier backup.
+**Build a compatible Studio pair.** Extract the [0.4.2 source ZIP](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.2) into a separate folder. In the dashboard, choose **Updates → Advanced → Choose folder**, select that folder and check for **VODKA 0.7.3**. After **Build** finishes, choose **Open builds** and copy the full path of the completed build folder containing `vodka.exe`. Open PowerShell in the current Vice Visor checkout to run setup. Keep the completed build and its `test-engine.txt` together. The example assumes Downloads contains the two archives. If a story save already contains a swapped character, append `-SaveSource 'D:\Backups\before-swap\saves'` to the setup command using your own earlier backup.
 
 ```powershell
 $build = (Read-Host 'Path to the completed build').Trim('"')
@@ -76,13 +76,11 @@ $build = (Read-Host 'Path to the completed build').Trim('"')
 
 Setup takes the executable, story plugin and shaders from the selected build. It looks for verified dependencies in the existing preview, otherwise in the private runtime or stock installation. Use `-RuntimeDirectory` to specify the folder that contains your runtime DLLs, bindings and `mods\ViceHook.dll`.
 
-**Using an installed development preview.** If the installed preview already has matching replacement shaders, you can build the two binaries directly instead.
+**Using an installed development preview.** If your preview already has the matching 0.7.3 replacement shaders, you can use the original [0.4.2 runner and plugin](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.2). Keep the two files in a separate folder. Setup checks both hashes. Run these commands in the current checkout.
 
 ```powershell
-cargo build --locked --release -p larp --bin vodka
-if ($LASTEXITCODE) { throw 'Runner build failed' }
-.\scripts\build-vice-visor-plugin.ps1
-.\scripts\New-ViceLifeStudio.ps1 -ArchiveDirectory "$HOME\Downloads" -RunnerPath .\target\release\vodka.exe -PluginPath .\target\vice-visor\ViceVisor.asi
+$pair = (Read-Host 'Folder containing the original 0.4.2 runner and plugin').Trim('"')
+.\scripts\New-ViceLifeStudio.ps1 -ArchiveDirectory "$HOME\Downloads" -RunnerPath (Join-Path $pair vodka.exe) -PluginPath (Join-Path $pair ViceVisor.asi)
 & "$env:LOCALAPPDATA\ViceVisor\ViceVisor-Launch.exe" --check-studio | Out-String
 ```
 

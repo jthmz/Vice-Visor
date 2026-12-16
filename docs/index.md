@@ -117,7 +117,7 @@ Choose **Play Vice Visor** for the signed game. With Studio installed, **Start V
 
 The dashboard checks signed updates for regular Play and for the launcher separately. Close VODKA and reopen the dashboard to apply a staged launcher update.
 
-[Vice Visor 0.4.2](https://github.com/jthmz/Vice-Visor/releases/latest) pairs VODKA 0.7.3 with dashboard 1.2.4. Mods Manager now updates with the signed dashboard. This release has no Studio download. A separately installed Studio can [opt into updates](desktop-updates.md#studio-updates) when a matching signed package is available.
+Check [Latest release](https://github.com/jthmz/Vice-Visor/releases/latest) for **0.4.3** or later before updating. Vice Visor **0.4.3** brings VODKA **0.7.6** to regular Play. On dashboard **1.2.5**, choose [Updates → Check for updates](desktop-updates.md#is-my-vodka-version-current) to see which engine you can install. Reopen the dashboard after its own download finishes. [Studio](desktop-updates.md#studio-updates) stays on its separate 0.7.3 installation.
 
 Curious about the release? [Community Pulse](pulse/) shows GitHub stars and downloads for each file in the latest stable release. One player can download several files, so these counts can’t tell you how many people play.
 
@@ -149,7 +149,7 @@ The controls for DeathWeaver’s **Mandy Love** are in the game menu. The mod ne
 
 **Full wardrobe installed?** Save once and close VODKA. On a registered private Play setup, use [Switch character](mods-manager.md#switch-between-lucia-and-mandy) to choose Lucia with your regular saves or Mandy with a one-time copy. Select **Close Mods**, check the Story card and press Play.
 
-With Mandy Love installed and active, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
+New [separate Mandy stories](mods-manager.md#switch-between-lucia-and-mandy) start with her own complete outfit. With Mandy Love active, [try nine outfits](vice-life.md#see-your-outfit-in-the-world) with the character still in view. Back up your main story saves before changing looks. The game can autosave clothing changes.
 
 Vice Visor saves [Photo Mode shots](mods-manager.md#photo-mode) as local PNGs in `%LOCALAPPDATA%\ViceVisor\Photos`. Use **Choose file** in the gallery to add a shot to an album.
 
@@ -181,7 +181,7 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 Browse [10 movie cars and four movie bikes](garage.md#movie-cars-and-night-rides) in [Midnight Customs](midnight.md). Dial in paint and acceleration, then save up to 32 builds. The [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The [0.4.2 spawner](spawn.md) includes **286 models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
+The [0.4.3 spawner](spawn.md) includes **286 models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
 
 **Electric workshop** · In the optional 3D setup, the [Volta 72 suspension](e-moto.md#rider-weight-on-the-volta) responds when the rider gets on or off. [Electric + street](e-moto.md#motor-sound) tries to quiet the first burst of engine noise on the two fitted Bee models. Custom models require separate setup.
 

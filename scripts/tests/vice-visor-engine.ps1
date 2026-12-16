@@ -54,4 +54,17 @@ try {
     foreach ($file in $runner,$plugin,$manifest,$stamp) { [IO.File]::Delete($file) }
     [IO.Directory]::Delete($dir,$false)
 }
-Write-Output 'Vice Visor engine checks passed.'
+# Use production catalog data, without running setup or loading any native DLL.
+$catalog = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\launcher\desktop\RuntimeFiles.cs'))
+$filter = Join-Path $PSScriptRoot '..\Get-ViceLifeStudioRuntime.ps1'
+$members = @(& $filter -CatalogText $catalog)
+$names = @($members | ForEach-Object { $_.Groups[1].Value })
+if ($names.Count -ne 36 -or $names -contains 'dlss/nvngx_latewarp.dll' -or
+    $names -notcontains 'dlss/nvngx_dlss.dll' -or $names -notcontains 'SDL3.dll') {
+    throw 'Studio must still stage the reviewed 0.7.3 catalog.'
+}
+try {
+    $null = & $filter -CatalogText $catalog.Replace('dlss/nvngx_latewarp.dll','dlss/new-unreviewed.dll')
+    throw 'An unrelated catalog entry replaced the reviewed exclusion.'
+} catch { if ($_.Exception.Message -notmatch 'runtime catalog has changed') { throw } }
+Write-Output 'Vice Visor engine and Studio catalog checks passed.'

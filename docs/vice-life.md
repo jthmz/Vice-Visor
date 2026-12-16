@@ -10,7 +10,7 @@ To change what you're wearing, open **F10 → Life → Change clothes** in a ses
 | **Start Vice Life** or **Continue Vice Life** under **Studio** | Experimental character editing with [Modmee and VISE](vice-life-research.md#install-a-local-studio). The button appears after local setup. | A copy of story saves and settings, with a fresh Life wallet |
 | **Local preview** or **Play Life preview** | Vice Life and the optional Mandy Love fitting room | Regular story saves and settings |
 | **Play Vice Visor** with the wardrobe shortcut or **Lucia · Regular saves** | Local build with the full editor enabled and Mandy Love inactive | Regular story saves and settings |
-| **Mandy · Separate saves** in the [1.2.4 dashboard](mods-manager.md#switch-between-lucia-and-mandy) | Mandy replaces Lucia in a separate copy without the full editor | One-time copy of regular saves and settings, then independent progress |
+| **Mandy · Separate saves** in the [dashboard from 1.2.4 onward](mods-manager.md#switch-between-lucia-and-mandy) | Mandy replaces Lucia in a separate copy without the full editor | One-time copy of regular saves and settings, then independent progress |
 | **Play Vice Visor** with the default Story profile | **F10 → Life** from 0.4.0 onward. Includes a resident portrait, jobs and homes. The full 3D editor is optional. | Regular story saves and settings |
 
 [Signed game updates](desktop-updates.md#game-updates) can update both Story profiles. If you use the Lucia / Mandy switch, check the label above Play to see whose saves will open.
@@ -78,7 +78,7 @@ The card appears during a shift or gig in dedicated Vice Life while the menu is 
 
 When you return, open the menu. Life highlights your active gig or shift. Between jobs it suggests Side gigs, Homes or a new shift based on your wallet and home ownership. An unfinished job still measures from its original starting point.
 
-A local developer install uses `New-ViceLifeStudio.ps1 -LifeStory` with the matching dashboard build, the verified VISE and Modmee archives and the [custom wardrobe core](vice-life-wardrobe.md). It requires a new folder named `studio-life`. Use `ViceVisor-Launch.exe --check-life` to validate the launch plan without launching the game. The separate local build stays outside Studio updates. Original Studio remains available through `--studio`.
+A local developer install uses `New-ViceLifeStudio.ps1 -LifeStory` with a [matching 0.7.3 dashboard build](vice-life-research.md#install-a-local-studio), the verified VISE and Modmee archives and the [custom wardrobe core](vice-life-wardrobe.md). It requires a new folder named `studio-life`. Use `ViceVisor-Launch.exe --check-life` to validate the launch plan without launching the game. The separate local build stays outside Studio updates. Original Studio remains available through `--studio`.
 
 ### Find a section in 3D appearance
 

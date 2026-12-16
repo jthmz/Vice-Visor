@@ -35,7 +35,7 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
-| Vehicles | 206 in 0.4.2 | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| Vehicles | 206 in 0.4.3 | Sports cars, classics, pickups, 17 motorcycles and city cars |
 | Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
