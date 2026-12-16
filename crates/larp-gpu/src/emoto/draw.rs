@@ -1070,7 +1070,7 @@ impl Renderer {
             let flight = &self.flights[index];
             if let Some(held) = &flight.hold {
                 let pose = &held.inputs.frame;
-                if opportunistic || super::current(pose) {
+                if opportunistic || super::current(pose, false) {
                     let visible = match flight.visible_samples() {
                         Some(0) => Err("zero visible samples"),
                         Some(_) => Ok(()),
@@ -1139,7 +1139,7 @@ impl Renderer {
         let Some(surface) = self.surface.as_ref() else { return Ok(None) };
         // A first shader compilation or a scene change may have aged this
         // dispatch out. Never switch models on the strength of an old pose.
-        if !super::current(&inputs.frame) {
+        if !super::current(&inputs.frame, !inputs.probe_only) {
             *hint = "Waiting for a fresh bike position.";
             return Ok(None);
         }

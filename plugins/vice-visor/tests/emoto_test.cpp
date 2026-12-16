@@ -890,7 +890,7 @@ void changing_seats() {
 }
 
 void remount_after_hitch() {
-    for (unsigned scenario = 0; scenario < 9; ++scenario) {
+    for (unsigned scenario = 0; scenario < 13; ++scenario) {
         world = {};
         world.speed = 0.f;
         world.rider = world.bike;
@@ -921,6 +921,12 @@ void remount_after_hitch() {
         case 6: world.ms += 220; break;
         case 7: lab.focused = false; break;
         case 8: world.occluded = 0x101; break;
+        // A restored donor must remain visible when a rider or bike has
+        // moved during the gap, even if the queued draw succeeded.
+        case 9: world.speed = 1.1f; break;
+        case 10: world.air = 0x101; break;
+        case 11: world.rider.x += 2.1f; break;
+        case 12: world.rider.z += 1.6f; break;
         }
         lab.answers[2] = 2;
         step(session);

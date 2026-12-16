@@ -617,7 +617,7 @@ namespace ViceVisorMods
             using(var brush=new SolidBrush(playChoice.Enabled ? Coast.Mint : Coast.Peach))
                 g.DrawString(SwitchHint,font,brush,new RectangleF(49,573,560,50));
             Arcade.Stamp(g,Arcade.Cartridge,677,296,2);
-            Coast.Label(g,"When you press Play",715,292,20,Coast.Light);
+            Coast.Label(g,"When you play",715,292,20,Coast.Light);
             Coast.Label(g,useMandy ? "Mandy takes Lucia’s place." : "Lucia stays in your story.",677,349,18,accent);
             Coast.Label(g,"Jason stays Jason.",677,381,14,Coast.Light,"Segoe UI");
             if(other!=null) Coast.Label(g,"Americas Launcher is separate.",677,405,14,Coast.Soft,"Segoe UI");

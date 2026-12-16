@@ -252,7 +252,8 @@
     byId("recent").textContent = byId("reach").textContent = "—";
     delete badge.dataset.feed;
     badge.textContent = "No visitor feed";
-    byId("world-note").textContent = offlineNote;
+    byId("world-note").textContent = byId("participation").hidden ? offlineNote :
+      "Visitor counts are temporarily unavailable. The globe shows geography only. Your check-in choice still applies.";
     if (!summary || summary.schema !== 1 || summary.windowSeconds !== 300 ||
         !count(summary.asOf) || summary.asOf > Date.now() || Date.now()-summary.asOf >= 120000 ||
         !count(summary.active) || !summary.dailyBySurface || !summary.regionBands) return redraw();

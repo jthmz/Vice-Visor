@@ -79,6 +79,58 @@ fn walking_speed_seat_change_only_keeps_the_picture_until_a_new_positive() {
 }
 
 #[test]
+fn only_the_last_paired_picture_survives_a_stopped_seat_change() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for bike in [Bike::Light, Bike::Ultra] {
+        for mounted in [true, false] {
+            let mut s = session(bike, Mode::Manual);
+            s.fit.trial = true;
+            let first = s.update(parked(), mounted, at(0)).unwrap();
+            s.frame = Some(first.clone());
+            s.acknowledge(&first, at(20));
+            s.confirmed = true;
+            let prior = s.update(parked(), mounted, at(33)).unwrap();
+            s.frame = Some(prior.clone());
+            let next = s.update(parked(), !mounted, at(66)).unwrap();
+            s.frame = Some(next.clone());
+            assert!(s.same_seat_view(at(66)));
+            assert!(!s.finishing_seat_guide(&prior, at(66)));
+            s.confirmed = true;
+            assert!(s.finishing_seat_guide(&prior, at(69)));
+            assert!(!s.finishing_seat_guide(&first, at(69)));
+            assert!(!s.finishing_seat_guide(&prior, at(154)));
+            assert!(!s.accepts(&prior, at(70)));
+            s.acknowledge(&prior, at(71));
+            assert!(!s.status(at(72)).drawing);
+            assert!(!s.approve_mount(bike, 7, at(72)));
+            let mut stale = prior.clone();
+            stale.generation += 1;
+            assert!(!s.finishing_seat_guide(&stale, at(73)));
+            for case in 0..5 {
+                let mut moved = next.clone();
+                match case {
+                    0 => moved.speed_mps = 0.11,
+                    1 => moved.travel_m = 0.02,
+                    2 => moved.transforms[0][4] += 0.2, // roll
+                    3 => moved.transforms[2][12] += 0.08,
+                    _ => moved.camera[0] += 1.,
+                }
+                s.frame = Some(moved);
+                assert!(!s.finishing_seat_guide(&prior, at(74)), "case {case}");
+            }
+            s.frame = Some(next.clone());
+            assert!(s.finishing_seat_guide(&prior, at(75)));
+            s.acknowledge(&next, at(80));
+            assert!(s.status(at(81)).drawing);
+            assert!(!s.finishing_seat_guide(&prior, at(81)));
+            s.missed(&prior, at(83), "late prior query");
+            assert!(s.status(at(84)).drawing);
+        }
+    }
+}
+
+#[test]
 fn seat_overlap_cannot_bridge_a_camera_cut_motion_or_a_lost_draw() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);

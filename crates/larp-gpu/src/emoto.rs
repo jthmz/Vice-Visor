@@ -784,6 +784,36 @@ impl Session {
         let probe_only = self.asset.mode != Mode::Parked && !self.confirmed;
         Some(Guide { frame: frame.clone(), probe_only })
     }
+    // The upscaler can dispatch the last seated pose just before a script
+    // tick retires it. Present that guide only with its own depth/camera,
+    // never as proof for the next phase. No older sequence is eligible.
+    fn finishing_seat_guide(&self, f: &Frame, now: Instant) -> bool {
+        if !self.confirmed || !self.fit.trial || self.fit.stock || self.fit.occluded
+            || self.asset.mode != Mode::Manual || f.sequence != self.revision
+            || f.bike != Some(self.bike) || f.generation != self.generation
+            || !Arc::ptr_eq(&f.asset, &self.asset) || !self.same_seat_view(now)
+        { return false; }
+        let Some(live) = &self.frame else { return false };
+        if f.mounted == live.mounted || f.taken > live.taken || now < live.taken
+            || now.duration_since(f.taken) > FRESH
+            || !self.seat_view.is_some_and(|view| view.matches(f, now))
+        { return false; }
+        // During dismount a ground probe can miss for a tick. Allow the
+        // existing suspension tolerance, but neither rolling nor tipping.
+        let stopped = |x: &Frame| x.speed_mps <= 0.10 && x.travel_m.abs() <= 0.01;
+        let up = |x: &Frame| {
+            let m = &x.transforms[0];
+            let axis = [m[4], m[5], m[6]];
+            let length = dot(axis, axis).sqrt();
+            axis.map(|v| v / length)
+        };
+        let (a, b) = (up(f), up(live));
+        stopped(f) && stopped(live) && a[2] >= 0.90 && b[2] >= 0.90 && dot(a, b) >= 0.9986
+            && SeatView::hubs(f).into_iter().zip(SeatView::hubs(live)).all(|(p, q)| {
+                let (x, y) = (p[0] - q[0], p[1] - q[1]);
+                x*x + y*y <= 0.05 * 0.05
+            })
+    }
     fn accepts(&self, f: &Frame, now: Instant) -> bool {
         if !self.belongs(f) { return false; }
         let age = now.saturating_duration_since(f.taken);
@@ -911,10 +941,18 @@ fn skipped(f: &Frame, hint: &'static str) {
         live.skipped(f, hint);
     }
 }
-fn current(f: &Frame) -> bool {
+fn current(f: &Frame, displaying: bool) -> bool {
     if f.bike.is_none() { return deck::current(f); }
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    guard.as_ref().is_some_and(|s| s.frame.is_some() && s.accepts(f, Instant::now()))
+    let Some(s) = guard.as_ref().filter(|s| s.frame.is_some()) else { return false };
+    let now = Instant::now();
+    if s.accepts(f, now) { return true; }
+    if !displaying || !s.finishing_seat_guide(f, now) { return false; }
+    if *RIDE_PROBE {
+        tracing::info!(bike=?s.bike, sequence=f.sequence, mounted=f.mounted,
+            "E-Moto retained final seat guide for presentation only");
+    }
+    true
 }
 pub fn status(bike: Bike) -> Option<Status> {
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
