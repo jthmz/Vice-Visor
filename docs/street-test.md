@@ -14,18 +14,42 @@ street_test: true
   <div class="heading">
     <div>
       <h1>Can two jobs buy a home?</h1>
-      <p class="lede">Yes. Luca Sol started with $450, made a market delivery and worked a courier shift. We walked through a pair of glass doors, bought the address for $1,200 in Vice Life and saved with $50 left.</p>
+      <p class="lede">Yes. Nova Cruz started with $450, earned $800 and bought a $1,200 address. We did it all on one fresh Vice Life profile, then walked back in for a free meal.</p>
     </div>
-    <p class="tags"><a href="#bees">Electric rides</a> <a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Electric rides</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
-  <figure>
+  <section id="nova" class="spread" aria-labelledby="nova-title">
+    <div>
+      <p class="label">Vice Life &nbsp; / &nbsp; One profile, two launches</p>
+      <h2 id="nova-title">Nova's first home</h2>
+      <p>We picked Nova Cruz and a violet portrait in the <a href="https://github.com/jthmz/Vice-Visor/commit/8b0f389e5935868b68593b1f6361aee90b18ff0d">Windows development build</a>. The portrait appears on Life cards. We skipped the 3D editor, so the same male story character appears throughout.</p>
+      <p><strong>$450 → $850 → $1,250.</strong> We collected $400 for a 125 m Market delivery. On the 100 m Foot courier shift, <strong>READY</strong> appeared too early while we swam across the bay. We waited until we were on the dock to collect the next $400.</p>
+      <p><strong>Two tours, one payment.</strong> We chose <strong>Homes → Starter address</strong> and cancelled the first tour. We still had $1,250. The second time, we walked in from the street, stepped outside and went back in. After <strong>Door checked</strong>, we paid $1,200 for the Sunset Courts address and saved with $50.</p>
+    </div>
+    <figure>
+      <div class="footage">
+        <video controls playsinline preload="none" width="1920" height="1080" aria-label="Nova walks through the street entrance of a shared lobby" aria-describedby="nova-caption" poster="{{ '/art/nova-home.jpg' | relative_url }}">
+          <source src="{{ '/art/nova-home.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/nova-home.mp4' | relative_url }}">Watch Nova's doorway test</a>
+        </video>
+      </div>
+      <figcaption>
+        <p id="nova-caption"><strong>Four crossings · 15 seconds · silent.</strong> Watch the glass doors open from both sides. The purchase happened between the third and fourth shots. We checked the wallet after both jobs and again after buying.</p>
+        <p><strong>Guide me home</strong> led us back to the door. Stepping inside brought up <strong>Welcome home</strong>. A free meal raised Food from 62 to 100.</p>
+        <p><strong>After the film</strong> we closed the game and installed <a href="https://github.com/jthmz/Vice-Visor/commit/fbbd03e657592c85908aa1721679dba6f3ae546f">the next build</a>. We started at the park, followed the compass northwest and walked back through the glass doors at Vice City Heights Apartments. <strong>Welcome home</strong> appeared again. The saved profile still matched byte for byte, with two jobs, one address and $50.</p>
+        <p class="tags"><a href="{{ '/art/nova-home.mp4' | relative_url }}">Open MP4</a><a href="{{ '/art/nova-home.jpg' | relative_url }}">Doorway photo</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/vice-life.md#turn-a-doorway-into-your-home">Try the walk</a></p>
+      </figcaption>
+    </figure>
+  </section>
+
+  <figure id="highlights">
     <div class="footage">
       <video controls playsinline preload="none" width="1280" height="720" aria-label="Vice Visor gameplay highlights, silent with captions" aria-describedby="film-caption" poster="{{ '/art/street-test.jpg' | relative_url }}">
         <source src="{{ '/art/street-test.mp4' | relative_url }}" type="video/mp4">
         <a href="{{ '/art/street-test.mp4' | relative_url }}">Open the gameplay highlights</a>
       </video>
     </div>
-    <figcaption id="film-caption"><strong>Gameplay highlights · 20 seconds.</strong> We combined real in-game stills and measurements from separate development tests. The sequence is silent and skips time between scenes.</figcaption>
+    <figcaption id="film-caption"><strong>Earlier tests · 20 seconds.</strong> These highlights combine stills and readings from Luca Sol's first jobs and separate bike tests. The sequence is silent and skips time between scenes.</figcaption>
   </figure>
   <p class="tags"><a href="{{ '/art/street-test.mp4' | relative_url }}">Open MP4 · 2.8 MB</a><a href="{{ '/art/street-test.gif' | relative_url }}">View looping GIF · 1.1 MB</a><a href="{{ '/art/street-test.jpg' | relative_url }}">Still cover · 296 KB</a></p>
   <details>
@@ -45,7 +69,7 @@ street_test: true
 
   <section id="life" class="spread" aria-labelledby="life-title">
     <div>
-      <p class="label">01 &nbsp; / &nbsp; Vice Life</p>
+      <p class="label">01 &nbsp; / &nbsp; Luca Sol's earlier run</p>
       <h2 id="life-title">Enough for Sunset Courts</h2>
       <p><strong>$450 → $850.</strong> The market pays $400. We got 109 m from the start, then doubled back. The distance dropped all the way to zero. The game counts how far away you are, so walking in circles won't finish the job.</p>
       <p>We reached 125 m in a vehicle. The card still said <strong>Finish on foot</strong>. Once we got out, it offered <strong>Deliver on foot</strong>. We opened Side gigs and collected.</p>
@@ -66,7 +90,7 @@ street_test: true
 
   <section id="door" class="spread" aria-labelledby="door-title">
     <div>
-      <p class="label">Sunset Courts &nbsp; / &nbsp; Walk-in test</p>
+      <p class="label">Sunset Courts &nbsp; / &nbsp; Luca's walk-in test</p>
       <h2 id="door-title">Back through the glass doors</h2>
       <p>The sign on the wall says <strong>Vice City Heights</strong>. That's the building we chose. <strong>Sunset Courts</strong> is the $1,200 price tier in Vice Life.</p>
       <p><strong>$1,250 → $50.</strong> We chose <strong>Homes → Starter address</strong>, walked into the lobby, stepped outside and walked back in. When <strong>Door checked</strong> appeared, we confirmed the price. Life saved the entrance and a spot inside as Luca's home. The lobby stays shared.</p>

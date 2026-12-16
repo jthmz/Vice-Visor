@@ -6,7 +6,11 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 - [x] **Signed 0.4.0** includes a resident portrait, jobs and homes under **F10 → Life**. [Dedicated Vice Life](vice-life.md) uses separate saves. Its latest creator shortcuts, work display and guided door check need a development build. The optional [3D wardrobe](vice-life-wardrobe.md) needs Modmee and VISE.
 - [x] [Walk back through the front door](https://jthmz.github.io/Vice-Visor/street-test/#door). Two jobs took Luca from $450 to $1,250. Buying Sunset Courts saved a $50 balance and an address in an existing shared lobby. The purchase and return used separate game-save copies with the same Life wallet.
-- [ ] Record one continuous first evening from character creation to purchase. Try a locked door, cancel for free, buy once and return after restarting. Private apartment interiors, furnishing and household stories need more work.
+- [x] [Nova's first home](https://jthmz.github.io/Vice-Visor/street-test/#nova). In one session on a fresh Life profile we chose a violet portrait, earned $800, cancelled a free tour, bought the address and followed the guide home. A free meal raised Food from 62 to 100. The clip shows the doorway walks.
+- [x] After a normal shutdown and a rebuild, we walked Nova from the park back into Vice City Heights Apartments. **At your entrance** changed to **Welcome home**. The Life profile matched byte for byte with two jobs, $50 and both saved locations.
+- [ ] Try a locked door. Private interiors, furnishing and household stories remain open.
+- [x] Added [waterfront bridge directions and swimming checks](https://github.com/jthmz/Vice-Visor/commit/fbbd03e657592c85908aa1721679dba6f3ae546f) after **READY** appeared in the water. The original payout was collected on the dock.
+- [ ] Retest Foot courier on both sides of the waterline in the updated game and follow the bridge hints from the east bank.
 - [ ] Check first-load faces, missing pieces, undo, saved looks and random outfits for both leads. Verify controller input stays in the editor near parked vehicles. Finish hair, nails and wardrobe previews with cleared image rights.
 
 ## Electric garage

@@ -14,11 +14,13 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 ## Street test · Two jobs, one home and a pair of electric bikes
 
-[![Vice Visor PC street test. Open the 20-second sequence of gameplay stills and measurements](docs/art/street-test.jpg)](https://jthmz.github.io/Vice-Visor/street-test/)
+[![Vice Visor PC street test. Open the 20-second sequence of gameplay stills and measurements](docs/art/street-test.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#highlights)
 
-**[Watch the 20-second highlights](https://jthmz.github.io/Vice-Visor/street-test/)** · [MP4 · 2.8 MB](docs/art/street-test.mp4) · [Looping GIF · 1.1 MB](docs/art/street-test.gif)
+**[Watch the 20-second highlights](https://jthmz.github.io/Vice-Visor/street-test/#highlights)** · [MP4 · 2.8 MB](docs/art/street-test.mp4) · [Looping GIF · 1.1 MB](docs/art/street-test.gif)
 
 These highlights combine real gameplay stills with measurements from separate Windows development tests. The bike readings come from an earlier build than the ride pictures. The edit skips time between scenes.
+
+**[Watch Nova come home · 15 seconds](https://jthmz.github.io/Vice-Visor/street-test/#nova)** · We started fresh, cancelled a tour for free and bought the address on the second try. Follow Nova through the glass doors four times in the same session. On the fourth crossing, Vice Life welcomed us home. The lobby stays shared.
 
 In a dedicated Vice Life development build, one [market delivery](docs/art/street-test-work.csv) and a [Foot courier shift](docs/art/street-test-courier.csv) took Luca Sol's wallet from **$450 to $1,250**. After walking in, out and back through the same glass doors, we reviewed the price and bought the address at the **$1,200 Sunset Courts** tier. The saved Life balance was **$50**.
 
@@ -36,7 +38,7 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
 
 [![Light Bee X at a city intersection. Play the two-bike street film.](docs/art/bee-rides.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#bees)
 
-**[Watch both bikes · 10.9 seconds at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [MP4](docs/art/bee-rides.mp4) · [Development board](docs/roadmap.md)
+**[Watch both bikes · 10.9 seconds at 30 fps](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [MP4](docs/art/bee-rides.mp4) · [Ultra Bee burnout · 6 seconds](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Development board](docs/roadmap.md)
 
 [Compare the fit of all three electric bikes](https://jthmz.github.io/Vice-Visor/street-test/#fit) · [Explore the two S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html) · [View the GIF](docs/art/electric-trio.gif)
 

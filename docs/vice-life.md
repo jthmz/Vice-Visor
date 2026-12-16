@@ -48,16 +48,24 @@ The first time you return from the editor in a new story, the menu highlights **
 
 **Prefer a shorter walk back?** With **Foot courier** as your career, finish one market delivery, go back from **Side gigs** and select **Start shift**. Confirm, close the menu and walk 100 m away. When ready, reopen **Life → Finish shift** and confirm. Your first delivery raised Social from 65 to 75, so the $320 shift gets an $80 bonus. You have **$1,250**, enough for the same home with **$50** left.
 
+**Crossing the bay?** The updated development plugin blocks on-foot check-ins while you're swimming. If the card says **Finish on foot**, climb onto a dock or the shore. Stay beyond the job's distance target and wait for **READY** before collecting. Your job stays active.
+
 ### Turn a doorway into your home
 
 **Sunset Courts is the $1,200 price tier.** You choose the building. Find an entrance you can walk through in free play. A locked or boarded door stays closed.
 
 **Need a place to start?** Before your first purchase, go to **Life → Homes** and press **Up** from Sunset Courts to find **Starter address**. Select it for a free 15-minute compass guide to an apartment entrance. Park outside, get out, and return to **Starter address** on foot at street level. When it says **Tour free**, select it and continue with step 2. Access depends on your story. Press **Back** in Homes to stop directions and try another building.
 
+**At the waterfront**, watch for **Bridge access**. Head north to the road, then follow the bridge west. On this crossing, **Road**, **Ramp** and **Exit** show the distance to the next landmark. Outside that stretch the compass points straight toward the door. Follow open streets around obstacles.
+
+**Look for the sign that says Vice City Heights Apartments.** The working glass doors sit beside a green dumpster. After restarting, you may begin somewhere else in the story. Open **Homes → Sunset Courts → Guide me home**. Wait for **At your entrance** outside and walk through until you see **Welcome home**. The guide is free.
+
 1. Stand outside on foot. From the first row in **Side gigs**, press **Up** once to reach **Homes**, or open **Life → Homes**. Select **Sunset Courts** once to start the free five-minute tour.
 2. Walk inside until **Inside** appears, walk back out through the same door until **Last step**, then walk back in. Take a few steps past the threshold each time. Starting indoors also works if you can walk out and return. [Read the door prompts](#find-your-place) if the guide gets stuck.
 3. At **Door checked**, stay inside by the entrance. Reopen the menu, select **Sunset Courts** to review, then confirm to pay. Two deliveries leave you **$75** after the purchase. To leave without buying, back out of the review and choose **Cancel tour**.
 4. While **At home** appears, try **Grab a bite** for free. Select **Sleep until morning** and confirm to begin the next Life day with full energy. The story clock stays the same.
+
+[Watch Nova Cruz walk through the lobby](https://jthmz.github.io/Vice-Visor/street-test/#nova). In one session we cancelled a free tour, tried again and bought the address with $50 left. The clip shows the doorway crossings. The lobby stays shared.
 
 ### Read the work card
 
