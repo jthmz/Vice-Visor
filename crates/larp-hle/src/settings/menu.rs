@@ -748,7 +748,7 @@ impl Menu {
         let at = self.cursor[self.page];
         let page = PAGE_NAMES[self.page];
         let focus = match (self.page, intro) {
-            (GARAGE, "Light Bee X" | "Ultra Bee" | "Garage / Movie bikes")
+            (GARAGE, "Light Bee X" | "Ultra Bee" | "Volta 72" | "Garage / Movie bikes")
             | (RIDE, "Vehicle / Live studio") =>
                 format!("{intro} / row {} / {label} / {value}", at + 1),
             (GARAGE, _) if intro.starts_with("Garage / ") && intro.ends_with(" saved") && at < 4 =>

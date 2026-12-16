@@ -15,6 +15,7 @@ fn path(ini: &Path, bike: Bike) -> PathBuf {
     ini.with_file_name("ram-assist").join(match bike {
         Bike::Light => "light-bee-x-fit.txt",
         Bike::Ultra => "ultra-bee-fit.txt",
+        Bike::Volta => "volta-72-fit.txt",
     })
 }
 
@@ -100,10 +101,14 @@ mod tests {
         ground_cm: 8,
         style: 1,
     };
+    const VOLTA: Fit = Fit {
+        bike: Bike::Volta, percent: 100, forward_cm: 0, height_cm: 0,
+        front_in: 21, rear_in: 16, ground_cm: -2, style: 1,
+    };
 
     #[test]
     fn fits_are_bounded_versioned_and_cannot_smuggle_trial_or_sound() {
-        for f in [LIGHT, ULTRA] {
+        for f in [LIGHT, ULTRA, VOLTA] {
             let text = encode(f);
             assert_eq!(decode(f.bike, &text), Some(f));
             assert_eq!(decode(f.bike, &text.replace('\n', "\r\n")), Some(f));
@@ -112,6 +117,8 @@ mod tests {
             assert_eq!(decode(f.bike, &text.replace("FIT-1", "FIT-2")), None);
         }
         assert_eq!(decode(Bike::Light, &encode(ULTRA)), None);
+        assert_eq!(decode(Bike::Light, &encode(VOLTA)), None);
+        assert_eq!(decode(Bike::Volta, &encode(LIGHT)), None);
         assert_eq!(decode(Bike::Light, &"0".repeat(LIMIT + 1)), None);
         for line in [
             "NaN 0 -20 19 16 0 0", "101 61 -20 19 16 0 0", "101 0 -101 19 16 0 0",
@@ -130,10 +137,13 @@ mod tests {
         assert!(load_fit(&ini, Bike::Ultra).is_err());
         save_fit(&ini, LIGHT).unwrap();
         save_fit(&ini, ULTRA).unwrap();
+        assert!(load_fit(&ini, Bike::Volta).is_err());
+        save_fit(&ini, VOLTA).unwrap();
         let tuned = Fit { style: 1, ..LIGHT };
         save_fit(&ini, tuned).unwrap();
         assert_eq!(load_fit(&ini, Bike::Light), Ok(tuned));
         assert_eq!(load_fit(&ini, Bike::Ultra), Ok(ULTRA));
+        assert_eq!(load_fit(&ini, Bike::Volta), Ok(VOLTA));
         let broken = path(&ini, Bike::Light);
         std::fs::write(&broken, "damaged").unwrap();
         assert_eq!(save_fit(&ini, LIGHT), Err(BAD));
@@ -142,6 +152,7 @@ mod tests {
         assert!(!ini.exists());
         std::fs::remove_file(&broken).unwrap();
         std::fs::remove_file(path(&ini, Bike::Ultra)).unwrap();
+        std::fs::remove_file(path(&ini, Bike::Volta)).unwrap();
         std::fs::remove_dir(broken.parent().unwrap()).unwrap();
         std::fs::remove_dir(base).unwrap();
     }

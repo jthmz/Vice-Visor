@@ -6,6 +6,7 @@ mod fitting;
 mod motor;
 mod pack;
 mod pose;
+mod sprint;
 pub mod profile;
 
 use crate::overlay::nameplate;
@@ -14,19 +15,20 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
-pub enum Bike { Light = 1, Ultra = 2 }
+pub enum Bike { Light = 1, Ultra = 2, Volta = 3 }
 
 impl Bike {
     pub fn from_id(id: u32) -> Option<Self> {
         match id {
             1 => Some(Self::Light),
             2 => Some(Self::Ultra),
+            3 => Some(Self::Volta),
             _ => None,
         }
     }
     pub fn model(self) -> u64 {
         match self {
-            Self::Light => 0x10D3_23D5_55AC_74DB,
+            Self::Light | Self::Volta => 0x10D3_23D5_55AC_74DB,
             Self::Ultra => 0x5021_84DC_CEAD_EC47,
         }
     }
@@ -34,6 +36,7 @@ impl Bike {
         match self {
             Self::Light => "Light Bee X",
             Self::Ultra => "Ultra Bee",
+            Self::Volta => "Volta 72",
         }
     }
 }
@@ -63,7 +66,7 @@ pub(crate) struct Asset {
 }
 
 type Pack = Result<Arc<Asset>, &'static str>;
-static PACKS: OnceLock<[Pack; 2]> = OnceLock::new();
+static PACKS: OnceLock<[Pack; 3]> = OnceLock::new();
 static LIVE: Mutex<Option<Session>> = Mutex::new(None);
 // Keep GPU resources resident when a bound bike is paused. Only an
 // explicit suspension (command 4) yields that pass to a tuned FAN-E.
@@ -73,6 +76,9 @@ const SUSPENDED: u8 = 2;
 static SOURCE: AtomicU8 = AtomicU8::new(UNBOUND);
 fn bike_view() -> bool { SOURCE.load(Ordering::Acquire) == BIKE_VIEW }
 const FRESH: Duration = Duration::from_millis(120);
+// The depth guide, camera and bike pose travel together through the render
+// queue. Keep the existing hard dispatch limit independent of script liveness.
+pub(crate) const GUIDE_WINDOW: Duration = Duration::from_millis(200);
 
 pub fn load_lab() {
     if std::env::var_os("VICE_VISOR_BIKE_LAB").as_deref() != Some(std::ffi::OsStr::new("1")) {
@@ -89,7 +95,10 @@ pub fn load_lab() {
         Ok(_) => tracing::info!(ms = start.elapsed().as_millis() as u64, "E-Moto shaders ready"),
         Err(error) => tracing::warn!(?error, "E-Moto shader preparation deferred"),
     }
-    PACKS.get_or_init(|| [Bike::Light, Bike::Ultra].map(|bike| {
+    PACKS.get_or_init(|| [Bike::Light, Bike::Ultra, Bike::Volta].map(|bike| {
+        if bike == Bike::Volta && !root.join("volta-72.vvbike").exists() {
+            return Err("Optional Volta 72 pack absent");
+        }
         let result = pack::load(&root, bike);
         match &result {
             Ok(asset) => tracing::info!(?bike, mode=?asset.mode, "E-Moto model ready"),
@@ -287,11 +296,16 @@ impl Status {
             && mm(parts.front.pivot) == [0, 311, 628]
             && mm(parts.rear.pivot) == [0, 311, -628]
             && mm(parts.steering.pivot) == [0, 872, 312];
-        // These are the fitting bay presets. Both source rigs still have
-        // a 19-inch bead. Leave other rigs and fixed packages untouched.
+        // The compact electric uses its own axle and crown measurements.
+        // It shares only the Sanchez physics with the Light Bee.
+        let volta = bike == Bike::Volta && mode == Mode::Manual
+            && mm(parts.front.pivot) == [0, 297, 630]
+            && mm(parts.rear.pivot) == [0, 291, -630]
+            && mm(parts.steering.pivot) == [0, 853, 326];
+        // Leave other rigs and fixed packages untouched.
         let (front_in, rear_in) = if tested_ultra {
             (21, 17)
-        } else if tested_light {
+        } else if tested_light || volta {
             (19, 16)
         } else {
             (0, 0)
@@ -305,7 +319,7 @@ impl Status {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: MotorMix::initial(tested_ultra || tested_light, solo_available(),
+            motor_sound: MotorMix::initial(tested_ultra || tested_light || volta, solo_available(),
                 std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1")),
             style: 0,
             forward_cm: 0,
@@ -330,7 +344,24 @@ static RIDE_PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
         && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
 });
 
+#[derive(Clone, Copy)]
+struct Visibility {
+    sequence: u64,
+    sampled: Instant,
+    proved: Instant,
+}
+
+impl Visibility {
+    fn live(self, now: Instant, continuing: bool) -> bool {
+        // The first handoff always needs both a fresh pose and a fresh proof.
+        let limit = if continuing { GUIDE_WINDOW } else { FRESH };
+        now.saturating_duration_since(self.proved) <= FRESH
+            && now.saturating_duration_since(self.sampled) <= limit
+    }
+}
+
 struct Session {
+    sprint: sprint::Sprint,
     floor_m: Option<f32>,
     road: Option<RoadPlane>,
     reported: u8,
@@ -346,7 +377,7 @@ struct Session {
     sequence: u64,
     revision: u64,
     last_sample: Option<Instant>,
-    acknowledged: Option<(u64, Instant)>,
+    acknowledged: Option<Visibility>,
 }
 
 const ORIGIN: pose::Placement = pose::Placement {
@@ -360,6 +391,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 impl Session {
     fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
         Self {
+            sprint: sprint::Sprint::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
             interruptions: [0; 5], confirmed: false, announced: false,
@@ -390,8 +422,9 @@ impl Session {
     }
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
-        if !self.confirmed || !*RIDE_PROBE { return; }
-        self.confirmed = false;
+        self.sprint.interrupt();
+        // The handoff state matters even with the optional probe disabled.
+        if !std::mem::take(&mut self.confirmed) || !*RIDE_PROBE { return; }
         let count = self.interruptions[reason].saturating_add(1);
         self.interruptions[reason] = count;
         // Preserve evidence of recurring faults, without logging each frame.
@@ -400,6 +433,7 @@ impl Session {
         }
     }
     fn invalidate(&mut self) {
+        self.sprint.interrupt();
         self.confirmed = false;
         self.road = None;
         self.frame = None;
@@ -417,9 +451,7 @@ impl Session {
         state.wheelbase_mm = (length * state.percent as f32 * 10.).round() as u32;
         state.observed = self.last_sample.is_some_and(|t| now.saturating_duration_since(t) <= FRESH);
         state.stationary &= state.observed;
-        state.drawing = state.observed && self.acknowledged.is_some_and(|(_, t)| {
-            now.saturating_duration_since(t) <= FRESH
-        });
+        state.drawing = state.observed && self.acknowledged.is_some_and(|ack| ack.live(now, self.confirmed));
         if draw::unavailable() {
             state.drawing = false;
             state.occluded = false;
@@ -528,7 +560,10 @@ impl Session {
         // The parked pass can hide the whole donor. The ridden pass only
         // fades its chassis. Require a new draw before either handoff, even
         // on a remount with the same fit, and retire pending GPU readbacks.
-        if self.frame.as_ref().is_some_and(|prev| prev.mounted != mounted) {
+        // A silent script followed by a new pose is also a new handoff.
+        // Do not let the first tick back revive an older in-flight query.
+        if self.frame.as_ref().is_some_and(|prev| prev.mounted != mounted
+            || now.saturating_duration_since(prev.taken) > FRESH) {
             self.invalidate();
             self.fit.waiting = if mounted { "Waiting for the rider view" } else { "Waiting for the parked bike" };
         }
@@ -627,16 +662,34 @@ impl Session {
             camera_up: s.camera_up, fov_deg: s.fov_deg,
         })
     }
-    fn accepts(&self, f: &Frame, now: Instant) -> bool {
-        f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
+    fn belongs(&self, f: &Frame) -> bool {
+        f.bike == Some(self.bike) && f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
             && f.sequence > self.revision && f.sequence <= self.sequence
-            && now.saturating_duration_since(f.taken) <= FRESH
+    }
+    fn accepts(&self, f: &Frame, now: Instant) -> bool {
+        if !self.belongs(f) { return false; }
+        let age = now.saturating_duration_since(f.taken);
+        if age <= FRESH { return true; }
+        // A slow present can be three or four script ticks behind. Keep
+        // *its own* pose with that picture, never paste a newer pose over
+        // old depth. Only continue an already confirmed ride with live
+        // script samples and positive GPU evidence. A stale frame cannot
+        // initiate a handoff, resume a lost ride or extend its own proof.
+        age <= GUIDE_WINDOW && f.mounted && self.confirmed
+            && self.acknowledged.is_some_and(|ack| ack.sequence < f.sequence && ack.live(now, self.confirmed))
+            && self.frame.as_ref().is_some_and(|live| live.mounted && live.sequence > f.sequence
+                && now.saturating_duration_since(live.taken) <= FRESH)
     }
     fn acknowledge(&mut self, f: &Frame, now: Instant) {
         if self.accepts(f, now)
-            && self.acknowledged.is_none_or(|(prev, _)| f.sequence > prev)
+            && self.acknowledged.is_none_or(|ack| f.sequence > ack.sequence)
         {
-            self.acknowledged = Some((f.sequence, f.taken));
+            // A positive mounted GPU result proves visibility at readback.
+            // Charge queue time to the guide limit, not twice against the
+            // 120 ms watchdog. Parked selection retains its strict pose age.
+            self.acknowledged = Some(Visibility {
+                sequence: f.sequence, sampled: f.taken, proved: if f.mounted { now } else { f.taken },
+            });
             // Once parked per spawn, then mounted and moving per trial.
             // Use the submitted sample paired with a positive GPU result,
             // never a later driver tick.
@@ -658,10 +711,11 @@ impl Session {
         // Completion order of separate allocator slots is not necessarily
         // their submission order. A late zero must not cancel a newer draw.
         if self.accepts(f, now)
-            && self.acknowledged.is_none_or(|(prev, _)| f.sequence >= prev)
+            && self.acknowledged.is_none_or(|ack| f.sequence >= ack.sequence)
         {
             self.acknowledged = None;
             self.revision = f.sequence;
+            self.sprint.interrupt();
             self.fit.occluded = true;
             self.fit.waiting = hint;
         }
@@ -669,15 +723,13 @@ impl Session {
     fn skipped(&mut self, f: &Frame, hint: &'static str) {
         // A missing guide or busy frame isn't evidence of occlusion. Revoke
         // the last positive result, without rejecting newer in-flight work.
-        if self.generation != f.generation || !Arc::ptr_eq(&self.asset, &f.asset)
-            || f.sequence <= self.revision || f.sequence > self.sequence
-            || self.acknowledged.is_some_and(|(seq, _)| seq > f.sequence)
+        if !self.belongs(f) || self.acknowledged.is_some_and(|ack| ack.sequence > f.sequence)
         { return; }
         self.fit.waiting = hint;
         self.fit.occluded = false;
-        if let Some((seq, _)) = self.acknowledged {
-            self.acknowledged = None;
-            self.revision = self.revision.max(seq);
+        self.sprint.interrupt();
+        if let Some(ack) = self.acknowledged.take() {
+            self.revision = self.revision.max(ack.sequence);
         }
     }
 }
@@ -687,6 +739,19 @@ impl Session {
 pub(crate) fn active() -> bool {
     SOURCE.load(Ordering::Acquire) != UNBOUND || deck::active()
 }
+
+/// F9 may skip a refresh rather than wait for the game thread or a GPU query.
+pub(crate) fn ride_result() -> Option<(Bike, f32, Option<f32>)> {
+    if !bike_view() { return None; }
+    let guard = LIVE.try_lock().ok()?;
+    let s = guard.as_ref()?;
+    let frame = s.frame.as_ref()?;
+    if !s.confirmed || !s.fit.trial || !frame.mounted || !s.status(Instant::now()).drawing {
+        return None;
+    }
+    let (peak, elapsed) = s.sprint.result()?;
+    Some((s.bike, peak, elapsed))
+}
 pub(crate) fn frame() -> Option<Frame> {
     if !bike_view() {
         return deck::frame();
@@ -695,7 +760,7 @@ pub(crate) fn frame() -> Option<Frame> {
     let f = guard.as_ref()?.frame.as_ref()?;
     (f.taken.elapsed() <= FRESH).then(|| f.clone())
 }
-// Only a contended post-present poll defers a result. Both paths recheck
+// Only a contended opportunistic poll defers a result. Both paths recheck
 // generation, revision and the original pose age after GPU readback.
 fn complete(f: &Frame, visible: Result<(), &'static str>, opportunistic: bool) -> bool {
     if f.bike.is_none() {
@@ -811,6 +876,9 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     if session.dismiss_ride(command) {
         nameplate::clear();
     }
+    if command == 2 {
+        session.sprint = sprint::Sprint::default();
+    }
     let now = Instant::now();
     session.last_sample = None;
     if matches!(command, 2 | 3)
@@ -845,6 +913,15 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             session.confirmed = true;
             if command == 3 && session.first_ride_draw(now) {
                 nameplate::announce(bike, session.fit.front_in, session.fit.rear_in, now);
+            }
+            if command == 3 && session.fit.trial && let Some(f) = &session.frame {
+                let before = session.sprint.result().and_then(|r| r.1);
+                session.sprint.record(now, f.speed_mps, f.travel_m, f.burnout);
+                if *RIDE_PROBE && let Some((_, Some(seconds))) = session.sprint.result()
+                    && before != Some(seconds)
+                {
+                    tracing::info!(?bike, seconds, "E-Moto best 0-60 mph this ride");
+                }
             }
             // Serialize the command with release, replacement and live edits.
             // The audio worker never locks LIVE.
@@ -888,7 +965,7 @@ fn ride_title_needs_a_confirmed_replacement_and_rearms_only_after_dismount() {
         camera_right: [1., 0., 0.], camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],
         fov_deg: 65., steer_rad: 0., travel_m: 0., speed_mps: 0.,
     };
-    for bike in [Bike::Light, Bike::Ultra] {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
         let asset = Arc::new(pack::tests::fixture(bike, Mode::Manual));
         let mut s = Session::new(bike, 9, asset);
         let parked = s.update(pose, false, now).unwrap();

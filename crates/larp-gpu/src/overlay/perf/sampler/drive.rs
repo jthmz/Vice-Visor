@@ -149,7 +149,17 @@ fn cvt_ink(neon: [u8; 3]) -> [u8; 3] {
 pub(super) fn rows(rows: &mut Vec<Row>) {
     let sample = DRIVE.load(Ordering::Relaxed);
     if sample != 0 {
-        append(rows, sample, now_ms());
+        let now = now_ms();
+        append(rows, sample, now);
+        if fresh_power(sample, now).is_some()
+            && let Some((bike, peak, best)) = crate::emoto::ride_result()
+        {
+            let label = format!("{}  /  Peak", bike.label());
+            rows.push(line(&label, format!("{peak:.1} mph"), Tone::Rgb(cvt_ink(READY))));
+            if let Some(seconds) = best {
+                rows.push(line("Best 0-60 mph", format!("{seconds:.2} s"), Tone::Rgb(cvt_ink(PULL))));
+            }
+        }
     }
 }
 

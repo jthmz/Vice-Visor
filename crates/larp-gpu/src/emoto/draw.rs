@@ -336,6 +336,7 @@ const _: () = assert!(size_of::<DrawVertex>() == 32);
 // triangles. Classify whole connected components once instead, including
 // duplicates at hard normal seams. Only called after index validation.
 fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) {
+    if bike == super::Bike::Volta { return; }
     fn root(parent: &mut [usize], mut i: usize) -> usize {
         while i != parent[i] {
             parent[i] = parent[parent[i]];
@@ -368,6 +369,7 @@ fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) 
     let (drive, rear) = match bike {
         super::Bike::Light => (-0.122, -0.6275),
         super::Bike::Ultra => (-0.166, -0.690),
+        super::Bike::Volta => return,
     };
     for (i, v) in vertices.iter_mut().enumerate() {
         let [lo,hi,top] = bounds[root(&mut parent, i)];
@@ -555,6 +557,7 @@ fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
     match bike {
         super::Bike::Light => [change.clamp(-0.34, 0.60), -scale],
         super::Bike::Ultra => [change.clamp(-0.29, 0.36), -2. * scale],
+        super::Bike::Volta => [0., 0.],
     }
 }
 
@@ -569,7 +572,11 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
     // Session gates these choices on the two supported manual rigs. The
     // four spare W lanes preserve the existing 40-word part constants.
     if frame.front_in != 0 && frame.rear_in != 0 {
-        let first = if frame.style == 1 { 1. } else { 5. };
+        // Shading 1..8 is the two original packs, 9..12 is the FAN-E,
+        // and 13..20 is Volta. Each palette uses four consecutive parts.
+        let first = if bike == super::Bike::Volta {
+            if frame.style == 1 { 17. } else { 13. }
+        } else if frame.style == 1 { 1. } else { 5. };
         for (i, c) in parts.iter_mut().enumerate() {
             c[6][3] = first + i as f32; // body, steering, front, rear
         }
@@ -584,6 +591,7 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
             // In the front and low side checks the open throttle hand sat
             // about 30 mm above the 45 mm lift at the 92% rider scale.
             super::Bike::Ultra => 0.078,
+            super::Bike::Volta => 0.,
         };
     }
     let rig = &frame.asset.rig.parts;

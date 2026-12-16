@@ -39,6 +39,7 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
     let name = match bike {
         Bike::Light => "light-bee-x.vvbike",
         Bike::Ultra => "ultra-bee.vvbike",
+        Bike::Volta => "volta-72.vvbike",
     };
     let data = read(&dir.join(name), CAP).map_err(|issue| match issue {
         ReadIssue::Missing => "Model not installed",

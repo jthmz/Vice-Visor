@@ -191,6 +191,44 @@ fn motor_mix_cycles_in_both_directions_without_invalidating_the_ride() {
     }
 }
 
+fn volta_rig() -> Asset {
+    let mut asset = pack::tests::fixture(Bike::Volta, Mode::Manual);
+    let p = &mut asset.rig.parts;
+    p.front.pivot = [0., 0.29743, 0.630];
+    p.front.radius = Some(0.29743);
+    p.rear.pivot = [0., 0.29143, -0.630];
+    p.rear.radius = Some(0.29143);
+    p.steering.pivot = [0., 0.853, 0.326];
+    asset
+}
+
+#[test]
+fn volta_uses_its_own_saddle_wheel_contact_and_manual_identity() {
+    let bike = Bike::Volta;
+    let asset = if let Some(dir) = std::env::var_os("VICE_VISOR_VOLTA_CHECK_DIR") {
+        pack::load(std::path::Path::new(&dir), bike).expect("real Volta 72 conversion")
+    } else {
+        Arc::new(volta_rig())
+    };
+    assert_eq!(Bike::from_id(3), Some(bike));
+    assert_eq!(Bike::from_id(4), None);
+    assert_eq!(Status::new(Bike::Light, &asset).front_in, 0);
+    let mut s = Session::new(bike, 3, asset);
+    let now = Instant::now();
+    let f = s.update(parked(), false, now).unwrap();
+    assert_eq!(f.bike, Some(bike));
+    assert_eq!((f.front_in, f.rear_in), (19, 16));
+    let parts = s.asset.rig.parts;
+    let floor = |i: usize, radius: f32| f.transforms[i][14] - radius;
+    assert!((floor(2, parts.front.radius.unwrap()) - 0.64).abs() < 0.001);
+    assert!((floor(3, parts.rear.radius.unwrap()) - 0.64).abs() < 0.001);
+    assert!(f.transforms.iter().flatten().all(|x| x.is_finite()));
+    s.fit.trial = true;
+    let pose = Sample { steer_rad: 0.42, travel_m: 0.5, speed_mps: 12., ..parked() };
+    let m = s.update(pose, true, now + Duration::from_millis(40)).unwrap();
+    assert!(m.mounted && m.transforms[2] != f.transforms[2] && m.transforms[3] != f.transforms[3]);
+}
+
 fn ultra_rig() -> Asset {
     let mut asset = pack::tests::fixture(Bike::Ultra, Mode::Manual);
     let parts = &mut asset.rig.parts;
@@ -215,6 +253,7 @@ fn measured_bikes_cycle_four_independent_rim_pairs_and_reset_to_their_own_fit() 
     for (bike, mut asset, start, other) in [
         (Bike::Light, light, (19, 16), (21, 17)),
         (Bike::Ultra, ultra_rig(), (21, 17), (19, 16)),
+        (Bike::Volta, volta_rig(), (19, 16), (21, 17)),
     ] {
         for mode in [Mode::Aligned, Mode::Parked] {
             asset.mode = mode;
@@ -540,6 +579,94 @@ fn delayed_render_cannot_hide_the_wrong_bike_or_renew_a_stale_frame() {
     assert!(s.edit(Adjustment::Trial, 0, late).is_err());
     s.invalidate();
     assert!(!s.accepts(&f, now));
+}
+
+#[test]
+fn slow_present_keeps_the_confirmed_rider_with_the_matching_picture() {
+    let start = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        s.fit.trial = true;
+        let mut frames = Vec::new();
+        // Warm up the first handoff with a fresh GPU result, then simulate
+        // a 144-frame capture where the upscaler pose is three ticks old.
+        // At 42 ms/present the pose is 126 ms old and the previous proof
+        // is for a sample taken 168 ms ago, but the proof itself is fresh.
+        for tick in 0..148 {
+            let now = start + Duration::from_millis(42 * tick as u64);
+            let next = s.update(parked(), true, now).unwrap();
+            s.frame = Some(next.clone());
+            frames.push(next);
+            if tick == 2 {
+                s.acknowledge(&frames[0], now);
+                assert!(s.status(now).drawing);
+                s.confirmed = true;
+            }
+            if tick >= 3 {
+                assert!(s.status(now).drawing, "{bike:?} lost its handoff on {tick}");
+            }
+            if tick >= 4 {
+                let paired = &frames[tick - 3];
+                assert!(s.accepts(paired, now));
+                s.acknowledge(paired, now);
+                assert_eq!(s.acknowledged.unwrap().sequence, paired.sequence);
+            }
+        }
+    }
+}
+
+#[test]
+fn queued_visibility_requires_uninterrupted_ride_pose_and_positive_results() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let ready = |mounted: bool| {
+        let mut s = session(Bike::Ultra, Mode::Manual);
+        s.fit.trial = true;
+        let first = s.update(parked(), mounted, at(0)).unwrap();
+        s.frame = Some(first.clone());
+        let queued = s.update(parked(), mounted, at(40)).unwrap();
+        s.frame = Some(queued.clone());
+        s.acknowledge(&first, at(80));
+        s.confirmed = true;
+        let current = s.update(parked(), mounted, at(120)).unwrap();
+        s.frame = Some(current);
+        (s, first, queued)
+    };
+    let (parked_bike, _, parked_frame) = ready(false);
+    assert!(!parked_bike.status(at(121)).drawing);
+    assert!(!parked_bike.accepts(&parked_frame, at(168)));
+
+    let (mut s, first, queued) = ready(true);
+    s.confirmed = false;
+    assert!(!s.status(at(168)).drawing);
+    assert!(!s.accepts(&queued, at(168)));
+    s.confirmed = true;
+    assert!(s.accepts(&queued, at(168)));
+    // A repeat of the same positive cannot keep the handoff alive.
+    s.acknowledge(&first, at(168));
+    assert!(!s.status(at(201)).drawing && !s.accepts(&queued, at(201)));
+    s.acknowledge(&queued, at(201));
+    assert!(!s.status(at(201)).drawing);
+
+    for skip in [false, true] {
+        let (mut s, _, queued) = ready(true);
+        if skip { s.skipped(&queued, "missing guides"); }
+        else { s.missed(&queued, at(168), "zero visible samples"); }
+        s.acknowledge(&queued, at(169));
+        assert!(!s.status(at(169)).drawing);
+        assert_eq!(s.status(at(169)).occluded, !skip);
+    }
+    let (mut s, _, queued) = ready(true);
+    s.acknowledge(&queued, at(168));
+    // Absolute age limit wins even when the readback and rider are recent.
+    let recent = s.update(parked(), true, at(200)).unwrap();
+    s.frame = Some(recent);
+    assert!(s.status(at(240)).drawing);
+    assert!(!s.status(at(241)).drawing);
+    let resumed = s.update(parked(), true, at(321)).unwrap();
+    s.frame = Some(resumed);
+    assert!(s.acknowledged.is_none());
+    assert!(!s.accepts(&queued, at(321)));
 }
 
 #[test]

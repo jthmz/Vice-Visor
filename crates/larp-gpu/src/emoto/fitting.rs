@@ -6,7 +6,7 @@ use super::{Asset, Bike, Mode, Part, Session, Status, Vertex, pose::{ImportOrigi
 // flattened the Ultra by 14.6% to reach the pegs. Fit the chassis around
 // the fixed saddle/crown line instead. Only the hangers span the difference.
 pub(super) fn chassis_ratio(bike: Bike) -> f32 {
-    match bike { Bike::Light => 1.075, Bike::Ultra => 0.980 }
+    match bike { Bike::Light => 1.075, Bike::Ultra => 0.980, Bike::Volta => 1.0 }
 }
 
 // Return the calibrated platform to its measured rider height after the
@@ -17,6 +17,7 @@ fn shoe_datum(bike: Bike, position: &mut [f32; 3], normal: Option<&mut [f32; 3]>
     let (original, intercept, slope) = match bike {
         Bike::Light => (1.220, 0.8395207, 0.1025908),
         Bike::Ultra => (0.854, 0.9216862, 0.0725577),
+        Bike::Volta => return,
     };
     let ratio = original / chassis_ratio(bike);
     let hinge = intercept + slope*position[2];
@@ -39,6 +40,7 @@ pub(super) fn front_blade(bike: Bike, v: &Vertex) -> bool {
         Bike::Light => matches!(v.rgba, [38,39,49,_]) && x.abs() < 0.063
             && !(x.abs() < 0.020 && z < 0.160 && y > -0.064),
         Bike::Ultra => matches!(v.rgba, [246,246,248,_] | [255,232,27,_]) && x.abs() < 0.089,
+        Bike::Volta => false,
     }
 }
 
@@ -52,6 +54,7 @@ fn shape_blade(bike: Bike, v: &mut Vertex) {
     let (extra, lift) = match bike {
         Bike::Light => (0.230, -0.045),
         Bike::Ultra => (0.135, 0.082),
+        Bike::Volta => return,
     };
     v.position[1] += lift * reach;
     v.position[2] += extra * reach;
@@ -223,6 +226,7 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
     let (inner, outer, reach) = match bike {
         Bike::Light => (0.122, 0.255, [0.035, -0.014, 0.042]),
         Bike::Ultra => (0.146, 0.262, [0., 0.006, 0.012]),
+        Bike::Volta => return, // Original pegs, grips and saddle authored for this chassis.
     };
     for v in &mut asset.parts[1].vertices {
         shape_blade(bike, v);
@@ -234,6 +238,7 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
     let (waist, base, shift, extension) = match bike {
         Bike::Light => (0.946, [0.082, 0.348, -0.1625], [0.043,-0.024,0.0895], [0.020,-0.016,0.038]),
         Bike::Ultra => (0.920, [0.097, 0.418, -0.1900], [0.051,-0.110,0.0720], [0.023,-0.010,0.032]),
+        Bike::Volta => return,
     };
     let rigid_pegs = fit_platforms(asset, bike, base, shift);
     let [mount, heel_y, heel_z] = base;
@@ -277,6 +282,7 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
     let (fallback, seat_y, seat_z) = match s.bike {
         Bike::Light => (-0.36, 0.830031, -0.0925),
         Bike::Ultra => (-0.44, 0.910077, -0.16),
+        Bike::Volta => (-0.36, 0.821, -0.113),
     };
     let (datum, slope) = s.road.map_or((s.floor_m.unwrap_or(fallback), 0.), |p| (p.height, p.slope));
     let floor = datum + s.fit.ground_cm as f32 * 0.01;
@@ -293,7 +299,7 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
     // 25 cm of travel. Leave room for steering, but cap the extension even
     // on a scaled-up rig. No extra reach from a parked fallback or in air.
     let droop = match (measured, s.bike) {
-        (true, Bike::Light) => -0.28 / base.scale.max(1.),
+        (true, Bike::Light | Bike::Volta) => -0.28 / base.scale.max(1.),
         (true, Bike::Ultra) => -0.20,
         (false, _) => -0.15,
     };
@@ -373,6 +379,7 @@ mod tests {
         let (previous, base, slope) = match bike {
             Bike::Light => (1.220, 0.8395207, 0.1025908),
             Bike::Ultra => (0.854, 0.9216862, 0.0725577),
+            Bike::Volta => unreachable!("integrated peg mounts"),
         };
         let height = |[x, y, z]: [f32; 3], ratio: f32| {
             let mid = base + slope*z;
@@ -590,6 +597,7 @@ mod tests {
             let mut asset = pack::tests::fixture(bike, Mode::Manual);
             let mounts = &mut asset.rig.parts;
             let (grip, cap, saddle, peg, heel, reach, width, edge) = match bike {
+                Bike::Volta => unreachable!("integrated controls"),
                 Bike::Light => {
                     mounts.front.pivot = [0., 0.3113, 0.6275];
                     mounts.rear.pivot = [0., 0.3113, -0.6275];

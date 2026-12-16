@@ -23,7 +23,8 @@ const QUEUE: u32 = RATE / 40; // at most 25 ms ahead
 static WORKER: OnceLock<Option<(Instant, Thread)>> = OnceLock::new();
 static LATEST: AtomicU64 = AtomicU64::new(0);
 const SOLO: u64 = 1 << 19;
-const STAMP: u32 = 20;
+const VOLTA: u64 = 1 << 20;
+const STAMP: u32 = 21;
 // A fresh rider sample alone is insufficient. The independent electric
 // output must also be successfully accepting buffers, even at a standstill.
 static SUBMITTED: AtomicU64 = AtomicU64::new(0);
@@ -55,6 +56,7 @@ fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
     }
     Some((if mix == MotorMix::Solo { SOLO } else { 0 })
         | (u64::from(matches!(mix, MotorMix::Strong | MotorMix::Solo)) << 18)
+        | (u64::from(bike == Bike::Volta) * VOLTA)
         | (u64::from(bike == Bike::Ultra) << 17) | (u64::from(spin) << 16)
         | (speed * 100.).round() as u64)
 }
@@ -84,7 +86,8 @@ fn unpack(value: u64, ms: u64) -> Option<(Input, bool, u32)> {
     if value == 0 { return None; }
     let age = (ms + 1).saturating_sub(value >> STAMP);
     let remaining = FRESH.as_millis().saturating_sub(age as u128) as u32 * (RATE / 1000);
-    let bike = if value & (1 << 17) != 0 { Bike::Ultra } else { Bike::Light };
+    let bike = if value & VOLTA != 0 { Bike::Volta }
+        else if value & (1 << 17) != 0 { Bike::Ultra } else { Bike::Light };
     let input = (bike, (value & 0xffff) as f32 * 0.01, value & (1 << 16) != 0);
     (remaining > 0).then_some((input, value & (1 << 18) != 0, remaining))
 }
@@ -257,6 +260,7 @@ impl Voice {
         let rollout = match bike {
             Bike::Light => 1.92,
             Bike::Ultra => 2.14,
+            Bike::Volta => 1.85,
         };
         // Match the plugin's visual rear-wheel speed during a burnout.
         let rear_mps = if burnout { speed.max(14.) } else { speed };
@@ -275,6 +279,7 @@ impl Voice {
             let (ratio, depth) = match bike {
                 Bike::Light => (3.84, 0.),
                 Bike::Ultra => (3.96, 1.),
+                Bike::Volta => (4.12, 0.45),
             };
             let turns = (speed * ratio).max(if burnout { 72. } else { 0. });
             let fixed = Self::fixed_drive_hz(bike, speed, burnout);
@@ -427,7 +432,7 @@ mod tests {
     #[test]
     fn motor_notes_keep_their_mix_and_expire_together() {
         let ms = 8192;
-        for bike in [Bike::Light, Bike::Ultra] {
+        for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
             assert!(note_bits((bike, 29., false), MotorMix::Off).is_none());
             for speed in [f32::NAN, -1., 0., 0.15, 221.] {
                 assert!(note_bits((bike, speed, false), MotorMix::Strong).is_none());

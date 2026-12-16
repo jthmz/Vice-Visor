@@ -16375,6 +16375,10 @@ impl Host {
                 retire(panel);
             }
             if let Some((buffer, footprint)) = capture {
+                // The synchronous copy just waited for the graphics queue.
+                // Collect the bike's visibility *before* CPU readback and
+                // PNG staging. A contended poll can retry after Present.
+                if bike_submitted { crate::emoto::draw::after_present(); }
                 crate::capture::save_read_back(frame, &buffer, &footprint);
             }
             {

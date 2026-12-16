@@ -355,7 +355,7 @@ impl Link {
                     43 if p.request.op == 13 && p.request.value == RESTORE_CVT_TUNE =>
                         "No active CVT on this bike. Power unchanged.".into(),
                     41 if bike_cvt =>
-                        "Bike CVT needs a motorcycle from the catalog or a fitted Surron.".into(),
+                        "Bike CVT needs a motorcycle from the catalog or a fitted e-moto.".into(),
                     42 if bike_cvt =>
                         "Bike CVT unavailable on this game build.".into(),
                     2 | 5 if bike_cvt =>
@@ -1315,6 +1315,27 @@ mod tests {
             assert_eq!(link.message, expected);
             assert!(link.work.is_none());
             assert_eq!(link.exchange(1, 0, 0, later).id, 0);
+        }
+    }
+
+    #[test]
+    fn light_and_volta_cannot_bind_to_each_others_sanchez_request() {
+        use larp_gpu::emoto::Bike;
+        assert_eq!(Bike::Light.model(), Bike::Volta.model());
+        let now = Instant::now();
+        for (selected, other) in [(Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light)] {
+            let mut link = Link::default();
+            let spawn = Request {
+                op: 53, flags: selected as u32, value: selected.model(), ..Request::default()
+            };
+            link.exchange(1, 0, 0, now);
+            link.submit(spawn, None, selected.label(), now).unwrap();
+            let id = link.exchange(1, 0, 0, now).id;
+            assert!(link.bike_requested(id, selected, now));
+            assert!(!link.bike_requested(id, other, now));
+            link.exchange(1, id, 1, now);
+            assert!(!link.bike_requested(id, selected, now));
+            assert!(link.message.contains(&format!("{} parked", selected.label())));
         }
     }
 

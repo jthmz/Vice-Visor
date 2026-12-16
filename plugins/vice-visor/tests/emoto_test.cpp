@@ -41,7 +41,8 @@ struct World {
     float ground = 4.52f;
     bool paired = false, miss_front = false;
     bool center_probe = false, unloaded = false, flooded = false;
-    int patch_interior = 0;
+    int patch_interior = 0, floor_interior = 0;
+    bool lane = false, outside = false, near_floor_unloaded = false;
     float step_front = 0.f, grade = 0.f;
     Vector3 normal{0, 0, 1};
     uint32_t ms = 100;
@@ -64,7 +65,9 @@ int IS_ENTITY_DEAD(Vehicle) { return world.dead; }
 int IS_ENTITY_OCCLUDED(Vehicle) { ++world.occlusion_queries; return world.occluded; }
 int IS_ENTITY_IN_WATER(Vehicle v) { CHECK(v == ride); return world.water; }
 int IS_ENTITY_IN_AIR(Vehicle v) { CHECK(v == ride); return world.air; }
-int HAS_COLLISION_LOADED_AROUND_POSITION(Vector3) { return world.unloaded ? 0x100 : 0x101; }
+int HAS_COLLISION_LOADED_AROUND_POSITION(Vector3 at) {
+    return world.unloaded || (world.near_floor_unloaded && at.z < world.bike.z) ? 0x100 : 0x101;
+}
 float GET_ENTITY_SPEED(Vehicle) { return world.speed; }
 Vector3 GET_ENTITY_COORDS(Vehicle v, int flag) {
     CHECK(flag == FALSE);
@@ -122,7 +125,18 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
 namespace INTERIOR {
 int GET_INTERIOR_FROM_ENTITY(Vehicle v) { CHECK(v == ride); return world.interior; }
 int GET_INTERIOR_AT_COORDS(Vector3) { return world.patch_interior; }
-int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
+int GET_INTERIOR_FROM_COLLISION(Vector3) { return world.floor_interior; }
+int IS_COLLISION_MARKED_OUTSIDE(Vector3) {
+    CHECK(world.missing != 0xAE81DA4D0D6EC694ull);
+    return world.outside ? 0x101 : 0x100;
+}
+}
+namespace PATHFIND {
+int IS_POINT_ON_ROAD(Vector3 at, Vehicle v) {
+    CHECK(!v.valid() && world.missing != 0x03AC94F6EDA40B54ull);
+    CHECK(at.x == world.bike.x && std::abs(at.y - world.bike.y) <= .631f);
+    return world.lane ? 0x101 : 0x100;
+}
 }
 namespace WATER {
 int GET_WATER_HEIGHT_NO_WAVES(Vector3 p, Any height) {
@@ -202,7 +216,7 @@ int IS_ENTITY_VISIBLE_TO_SCRIPT(Vehicle v) {
 }
 int GET_ENTITY_ALPHA(Vehicle v) { CHECK(v == ride); return lab.alpha; }
 void SET_ENTITY_ALPHA(Vehicle v, int n, int skin) {
-    CHECK(v == ride && world.model == (lab.expected_bike == 1 ? light : ultra) && skin == FALSE);
+    CHECK(v == ride && world.model == (lab.expected_bike == 2 ? ultra : light) && skin == FALSE);
     if (n == 255) {
         CHECK(lab.fades && lab.resets && (lab.alpha == 0 || lab.alpha == 1));
         ++lab.full_opacity;
@@ -215,7 +229,7 @@ void SET_ENTITY_ALPHA(Vehicle v, int n, int skin) {
     if (lab.hide_with_alpha) lab.rider_visible = false;
 }
 void RESET_ENTITY_ALPHA(Vehicle v) {
-    CHECK(v == ride && lab.fades > 0 && world.model == (lab.expected_bike == 1 ? light : ultra));
+    CHECK(v == ride && lab.fades > 0 && world.model == (lab.expected_bike == 2 ? ultra : light));
     ++lab.resets;
     if (lab.allow_restore && lab.reset_accepted) {
         lab.alpha = lab.normal_alpha;
@@ -224,7 +238,7 @@ void RESET_ENTITY_ALPHA(Vehicle v) {
 }
 void SET_ENTITY_VISIBLE(Vehicle v, int state) {
     CHECK(v == ride && world.exists == 0x101 && world.vehicle == 0x101);
-    CHECK(world.model == (lab.expected_bike == 1 ? light : ultra));
+    CHECK(world.model == (lab.expected_bike == 2 ? ultra : light));
     if (state == TRUE) {
         CHECK(lab.hides > 0);
         ++lab.restores;
@@ -421,7 +435,10 @@ void binding() {
     session.publish = publish;
     CHECK(session.apply({7, 53, ultra, 1, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 2, 0}, player) == 5);
-    CHECK(session.apply({7, 53, light, 3, 0}, player) == 5);
+    CHECK(session.apply({7, 53, ultra, 3, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light ^ (1ull << 50), 3, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 4, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 0, 0}, player) == 5);
     CHECK(session.apply({0, 53, light, 1, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 1, 1}, player) == 5);
     CHECK(session.apply({7, 54, light, 0, 0}, player) == 5);
@@ -486,14 +503,38 @@ void visibility_methods() {
     CHECK(session.apply(spawn, player) == 39 && lab.hides == 0);
 }
 
+void volta_preflight() {
+    world = {};
+    world.speed = 0.f;
+    world.paired = world.center_probe = true;
+    lab = {};
+    lab.expected_bike = 3;
+    lab.answers[0] = 0; // old runner, missing model or invalid private pack
+    emoto::Session session;
+    session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+    const Request volta{7, 53, light, 3, 0};
+    CHECK(session.apply(volta, player) == 38 && !session.active());
+    CHECK(lab.calls[0] == 1 && !lab.calls[1] && !lab.creates);
+    lab.answers[0] = 1;
+    CHECK(session.apply(volta, player) == 1 && lab.creates == 1);
+    CHECK(session.apply(spawn, player) == 40 && lab.creates == 1);
+    step(session);
+    CHECK(lab.calls[2] == 1 && lab.lit.direct_light == 1.f);
+    CHECK(!session.light_trial(player).valid() && !session.ultra_trial(player).valid());
+    CHECK(session.apply(stock, player) == 1 && lab.calls[5] == 1);
+    lab.expected_bike = 1;
+    CHECK(session.apply(spawn, player) == 1 && lab.creates == 2);
+    CHECK(session.apply(stock, player) == 1 && lab.calls[5] == 2);
+}
+
 void exact_mount() {
-    for (uint32_t bike : {1u, 2u}) {
+    for (uint32_t bike : {1u, 2u, 3u}) {
         for (int test = 0; test < 8; ++test) {
             world = {};
             lab = {};
             wait_count = 0;
             driver_after = visible_after = -1;
-            world.model = bike == 1 ? light : ultra;
+            world.model = bike == 2 ? ultra : light;
             world.speed = 0.f;
             lab.expected_bike = bike;
             lab.script_only = bike == 2;
@@ -507,7 +548,10 @@ void exact_mount() {
             step(session);
             CHECK(!lab.visible && session.before_request(56) && !lab.restores && !lab.calls[4]);
             CHECK(session.apply({8, 56, 6, bike, 0}, player) == 64); // prior generation
-            CHECK(session.apply({8, 56, 7, 3u - bike, 0}, player) == 64);
+            // Slots 1 and 3 share the donor model, but must not cross-mount.
+            for (uint32_t other : {1u, 2u, 3u}) {
+                if (other != bike) CHECK(session.apply({8, 56, 7, other, 0}, player) == 64);
+            }
             CHECK(session.apply({8, 56, 7, bike, 1}, player) == 5);
             CHECK(session.apply(mount, stranger) == 7);
             lab.focused = false;
@@ -577,7 +621,7 @@ void exact_mount() {
                 CHECK(session.apply(mount, player) == 8 && !lab.driver.valid() && lab.seat_calls == 1);
                 break;
             case 5:
-                world.model = bike == 1 ? ultra : light;
+                world.model = bike == 2 ? light : ultra;
                 CHECK(session.apply(mount, player) != 1 && !lab.seat_calls);
                 break;
             case 6:
@@ -697,12 +741,12 @@ void rider_visibility() {
 void parked_to_riding() {
     // A driver can move directly from a hidden parked donor into an
     // acknowledged trial. No intermediate stock frame can be assumed.
-    for (unsigned bike = 1; bike <= 2; ++bike) {
+    for (unsigned bike : {1u, 2u, 3u}) {
         world = {};
         lab = {};
         lab.script_only = true;
         lab.expected_bike = bike;
-        world.model = bike == 1 ? light : ultra;
+        world.model = bike == 2 ? ultra : light;
         lab.alpha = lab.normal_alpha = bike == 1 ? 0 : 255;
         lab.answers[2] = lab.answers[3] = 2;
         emoto::Session session;
@@ -718,7 +762,7 @@ void parked_to_riding() {
         step(session);
         CHECK(lab.visible && lab.restores == 1 && lab.alpha == 1 && lab.rider_visible);
         CHECK(session.ultra_trial(player) == (bike == 2 ? ride : Vehicle{}));
-        CHECK(session.light_trial(player) == (bike == 1 ? ride : Vehicle{}));
+        CHECK(session.light_trial(player) == (bike != 2 ? ride : Vehicle{}));
         CHECK(!session.ultra_trial(stranger).valid());
         CHECK(!session.light_trial(stranger).valid());
         lab.focused = false;
@@ -1005,11 +1049,11 @@ void wheel_contact() {
 }
 
 void rolling_contact() {
-    for (unsigned bike : {1u, 2u}) {
+    for (unsigned bike : {1u, 2u, 3u}) {
         world = {};
         lab = {};
         world.paired = true;
-        world.model = bike == 1 ? light : ultra;
+        world.model = bike == 2 ? ultra : light;
         lab.expected_bike = bike;
         lab.answers[3] = 2;
         emoto::Session session;
@@ -1116,7 +1160,7 @@ void parked_spawn_support() {
         // All later probes still use the original game coordinates.
         CHECK(world.bike.z == 5.f);
     };
-    for (unsigned bike : {1u, 2u}) {
+    for (unsigned bike : {1u, 2u, 3u}) {
         emoto::Session session;
         start(session, bike);
         step(session);
@@ -1200,6 +1244,42 @@ void parked_spawn_support() {
         for (int n = 0; n < 4; ++n) read(shoulder);
         CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
         CHECK(shoulder.apply(stock, player) == 1);
+    }
+
+    // Replay the two observed axle drops at the intersection. The original
+    // trace stopped before the center, so exercise both ambiguous flags
+    // independently. Neither can be resolved by a road hit alone.
+    for (unsigned bike : {1u, 2u}) {
+        for (int fault = 0; fault < 8; ++fault) {
+            emoto::Session session;
+            start(session, bike);
+            world.ground = 5.f - 1.0905f;
+            world.grade = .055f / 1.26f;
+            world.normal = {0.f, -.04361f, .99905f};
+            world.lane = world.outside = true;
+            world.near_floor_unloaded = fault % 2 == 0;
+            world.patch_interior = world.near_floor_unloaded ? 0 : 42;
+            read(session);
+            read(session);
+            CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
+            read(session);
+            CHECK(lab.road.grounded && close_to(lab.road.slope, world.grade));
+            CHECK(close_to(lab.sample.pose.bike[2] + lab.sample.floor_m, world.ground));
+            CHECK(close_to(lab.sample.floor_m, bike == 2 ? -.44f : -.36f));
+            switch (fault) {
+            case 0: world.unloaded = true; break;
+            case 1: world.outside = false; break;
+            case 2: world.missing = 0x03AC94F6EDA40B54ull; break;
+            case 3: world.missing = 0xAE81DA4D0D6EC694ull; break;
+            case 4: world.flooded = true; break;
+            case 5: world.floor_interior = 42; break;
+            case 6: world.lane = false; break;
+            case 7: world.patch_interior = -1; break;
+            }
+            for (int n = 0; n < 4; ++n) read(session);
+            CHECK(!lab.road.grounded && !lab.sample.floor_m && lab.sample.pose.bike[2] == 5.f);
+            CHECK(session.apply(stock, player) == 1);
+        }
     }
 
     for (int fault = 0; fault < 13; ++fault) {
@@ -1442,6 +1522,7 @@ int main() {
     visibility();
     motion();
     binding();
+    volta_preflight();
     exact_mount();
     visibility_methods();
     session_ride();

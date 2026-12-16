@@ -348,14 +348,36 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         v.paint = 0.0;
         return v;
     }
-    float part = normalZ.w > 4.5 ? normalZ.w - 4.0 : normalZ.w;
+    bool volta = normalZ.w > 12.5;
+    bool afterDark = normalZ.w > 16.5;
+    float part = volta ? normalZ.w - (afterDark ? 16.0 : 12.0)
+                       : (normalZ.w > 4.5 ? normalZ.w - 4.0 : normalZ.w);
     float r = 0.0;
-    if (normalZ.w < 8.5 && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
+    if ((volta || normalZ.w < 8.5) && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
         r = length(objectPos.yz);
         fitRim(objectPos, n, r);
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
-    if (normalZ.w > 8.5) {
+    if (volta) {
+        // Authored sRGB IDs. Keep the ivory plate, 72 and machined edges
+        // neutral as the second livery shifts the panels to ultraviolet.
+        uint3 id = (uint3)round(tint.rgb * 255.0);
+        bool shell = all(id == uint3(8,96,94)) || all(id == uint3(18,148,138))
+                  || all(id == uint3(7,59,65));
+        bool slash = all(id == uint3(255,99,30));
+        if (afterDark && shell) tint.rgb = tint.g * float3(.93,.52,1.70);
+        if (afterDark && slash) tint.rgb = float3(.24,.95,.80);
+        bool metal = all(id == uint3(115,125,130)) || all(id == uint3(174,185,187))
+                  || all(id == uint3(147,155,159)) || all(id == uint3(181,134,70));
+        bool rubber = all(id == uint3(40,40,42)) || all(id == uint3(49,49,51))
+                   || all(id == uint3(33,36,42)) || all(id == uint3(37,39,44));
+        v.paint.zw = rubber ? float2(.024,.14) :
+            (shell || slash ? float2(.29,.62) : float2(.13,.33));
+        bool lamp = all(id == uint3(191,255,255)) || all(id == uint3(246,52,43));
+        v.finish = metal ? float4(73.,.62,0.,.25) :
+            (rubber ? float4(15.,0.,0.,.01) :
+            (lamp ? float4(72.,0.,.82,.41) : float4(53.,0.,0.,.22)));
+    } else if (normalZ.w > 8.5) {
         // FAN-E: satin alloy, matte traction pad, raised heels and narrow
         // diffusers. Only the diffusers keep their colour at night.
         bool pad = normalZ.w == 10.0;

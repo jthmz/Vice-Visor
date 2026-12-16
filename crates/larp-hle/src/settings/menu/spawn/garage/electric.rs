@@ -1,10 +1,10 @@
-//! The two private models appear only in the lab. Saved builds and stock
-//! spawns never request a replacement, including ordinary Sanchez/Manchez.
+//! The two private models have permanent lab slots. Optional conversions
+//! appear only after validation. Stock and saved spawns stay unchanged.
 use super::*;
 use larp_gpu::emoto::{self, Adjustment, Bike, Mode, MotorMix, Status};
 mod preset;
 
-const BIKES: [Bike; 2] = [Bike::Light, Bike::Ultra];
+const BIKES: [Bike; 3] = [Bike::Light, Bike::Ultra, Bike::Volta];
 const ROWS: usize = 13;
 const WINDOW: usize = 8;
 const TRIAL: usize = 5;
@@ -17,11 +17,20 @@ fn first_visible(at: usize) -> usize {
     at.saturating_sub(WINDOW - 3).min(ROWS - WINDOW)
 }
 
-pub(super) fn count() -> usize { if emoto::enabled() { BIKES.len() } else { 0 } }
+// The runner validates packs once at startup. Never add a placeholder
+// for a missing or rejected optional pack, or shift either existing slot.
+fn lineup(enabled: bool, volta: Result<Mode, &'static str>) -> &'static [Bike] {
+    if !enabled { &[] } else if volta.is_ok() { &BIKES } else { &BIKES[..2] }
+}
+
+fn available() -> &'static [Bike] {
+    lineup(emoto::enabled(), emoto::mode(Bike::Volta))
+}
+
+pub(super) fn count() -> usize { available().len() }
 
 pub(super) fn choice(at: usize) -> Option<Bike> {
-    if !emoto::enabled() { return None; }
-    BIKES.get(at.checked_sub(MOVIE_BIKES.len())?).copied()
+    available().get(at.checked_sub(MOVIE_BIKES.len())?).copied()
 }
 
 pub(super) fn donor(bike: Bike) -> Option<Build> {
@@ -31,7 +40,12 @@ pub(super) fn donor(bike: Bike) -> Option<Build> {
 }
 
 fn name(bike: Bike) -> &'static str {
-    match bike { Bike::Light => "Sanchez", Bike::Ultra => "Manchez" }
+    match bike { Bike::Light | Bike::Volta => "Sanchez", Bike::Ultra => "Manchez" }
+}
+
+fn title(bike: Bike) -> String {
+    let brand = match bike { Bike::Light | Bike::Ultra => "Surron", Bike::Volta => "E-Moto" };
+    format!("{brand} / {}", bike.label())
 }
 
 fn mode_text(mode: Result<Mode, &'static str>) -> &'static str {
@@ -44,9 +58,9 @@ fn mode_text(mode: Result<Mode, &'static str>) -> &'static str {
 }
 
 pub(super) fn list(rows: &mut Vec<RowSpec>) {
-    for bike in BIKES {
+    for &bike in available() {
         let mode = emoto::mode(bike);
-        rows.push((format!("Surron / {}", bike.label()), mode_text(mode).into(),
+        rows.push((title(bike), mode_text(mode).into(),
             if mode.is_ok() { "lab" } else { "help" }));
     }
 }
@@ -80,9 +94,13 @@ fn setup_help(why: &str) -> &'static str {
 // Keep all eight rows of the narrow dock. Never advertise fitting controls
 // or an available spawn when the runner rejected this pack at startup.
 fn setup_rows(bike: Bike, why: &'static str, other: Option<Bike>) -> [RowSpec; WINDOW] {
-    let file = match bike { Bike::Light => "light-bee-x.vvbike", Bike::Ultra => "ultra-bee.vvbike" };
+    let file = match bike {
+        Bike::Light => "light-bee-x.vvbike",
+        Bike::Ultra => "ultra-bee.vvbike",
+        Bike::Volta => "volta-72.vvbike",
+    };
     [
-        ("Private model".into(), why.into(), "help"),
+        (if bike == Bike::Volta { "Optional model" } else { "Private model" }.into(), why.into(), "help"),
         ("Folder".into(), "e-moto".into(), "help"),
         ("Beside".into(), "vodka.exe".into(), "help"),
         ("Model file".into(), file.into(), "help"),
@@ -428,8 +446,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn volta_only_appends_a_seventh_movie_row_after_pack_validation() {
+        assert!(lineup(false, Ok(Mode::Manual)).is_empty());
+        let original = [Bike::Light, Bike::Ultra];
+        for why in ["Model not installed", "Checksum mismatch", "Invalid model"] {
+            let shown = lineup(true, Err(why));
+            assert_eq!(shown, &original);
+            assert_eq!(MOVIE_BIKES.len() + shown.len(), 6);
+        }
+        for mode in [Mode::Manual, Mode::Aligned, Mode::Parked] {
+            let shown = lineup(true, Ok(mode));
+            assert_eq!(&shown[..2], &original);
+            assert_eq!(shown[2], Bike::Volta);
+            assert_eq!(MOVIE_BIKES.len() + shown.len(), 7);
+            for (i, bike) in shown.iter().copied().enumerate() {
+                // Back from fitting uses the slot ID to restore the cursor.
+                assert_eq!(bike as usize, i + 1);
+            }
+        }
+        assert_eq!(title(Bike::Light), "Surron / Light Bee X");
+        assert_eq!(title(Bike::Ultra), "Surron / Ultra Bee");
+        assert_eq!(title(Bike::Volta), "E-Moto / Volta 72");
+    }
+
+    #[test]
+    fn back_from_volta_keeps_the_optional_row_selected() {
+        let mut s = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        enter(&mut s, View::Electric(Bike::Volta), 0);
+        fitting_action(&mut s, BACK, Bike::Volta, Mode::Manual);
+        assert!(matches!(s.menu.spawn.garage.view, View::MovieBikes));
+        assert_eq!(s.menu.cursor[GARAGE], 6);
+    }
+
+    #[test]
     fn failed_packs_offer_exact_setup_files_instead_of_fit_or_spawn() {
-        for (bike, file) in [(Bike::Light, "light-bee-x.vvbike"), (Bike::Ultra, "ultra-bee.vvbike")] {
+        for (bike, file) in [
+            (Bike::Light, "light-bee-x.vvbike"),
+            (Bike::Ultra, "ultra-bee.vvbike"),
+            (Bike::Volta, "volta-72.vvbike"),
+        ] {
             for (why, hint) in [
                 ("Model not installed", "e-moto folder beside this copy of vodka.exe"),
                 ("Model too large", "smaller VVBK"),

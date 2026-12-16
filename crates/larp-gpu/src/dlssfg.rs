@@ -913,7 +913,7 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
         &mut solo
     };
     let (frame, output) = i.bike.take()?;
-    if frame.taken.elapsed() > Duration::from_millis(200) || i.reset || output.contains(&0)
+    if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || i.reset || output.contains(&0)
         || i.render.contains(&0) || size.contains(&0)
         || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
     {

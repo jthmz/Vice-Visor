@@ -92,7 +92,10 @@ fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row], rims: (u8, u8)) {
 /// The two bikes have their own enamel and sunset colours.
 pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     let large = plate.bike == crate::emoto::Bike::Ultra;
-    let (accent, sunset) = if large {
+    let volta = plate.bike == crate::emoto::Bike::Volta;
+    let (accent, sunset) = if volta {
+        ([73, 228, 209], [255, 99, 30])
+    } else if large {
         ([255, 184, 85], [255, 80, 121])
     } else {
         ([91, 240, 221], [154, 114, 255])
@@ -120,7 +123,7 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     badge(c, accent, large, &[], (plate.front, plate.rear));
     c.rect(0, 0, 5, 116, accent);
     c.poly([(28,11), (38,11), (31,19), (38,19), (23,33), (27,23), (21,23)], accent);
-    c.text("SURRON", 46, 9, 155, 24, 17, 800, accent, LEFT);
+    c.text(if volta { "VICE VISOR" } else { "SURRON" }, 46, 9, 155, 24, 17, 800, accent, LEFT);
     let title = plate.bike.label();
     let mut size = 38;
     while size > 24 && c.measure(title, size, 900) > 197 {

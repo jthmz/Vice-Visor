@@ -668,7 +668,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             }
             rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
             rows.push(Item{name:"Movie bikes",value:format!("{} builds",garage::movie_bike_count()),help:if larp_gpu::emoto::enabled() {
-                "Open the Surron fitting lab, three supermotos or the Carbon RS."
+                "Open the E-Moto fitting lab, three supermotos or the Carbon RS."
             } else {
                 "Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike."
             },action:Action::MovieBikes});
