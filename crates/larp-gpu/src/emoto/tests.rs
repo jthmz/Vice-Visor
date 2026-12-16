@@ -136,6 +136,38 @@ fn a_fresh_parked_readback_can_continue_the_picture_but_never_approve_a_mount() 
 }
 
 #[test]
+fn a_grounded_manual_preview_can_finish_its_picture_before_the_first_mount() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for (bike, asset) in [(Bike::Ember, ember_rig()), (Bike::Ultra, ultra_rig()), (Bike::Volta, volta_rig())] {
+        let mut s = Session::new(bike, 7, Arc::new(asset));
+        let pose = SampleV2 { floor_m: -0.482, ..parked().into() };
+        let road = Some((1., 0.));
+        let first = s.update_road(pose, road, false, at(0)).unwrap();
+        assert!(first.contact && !s.fit.trial);
+        s.frame = Some(first.clone());
+        s.frame = s.update_road(pose, road, false, at(33));
+        s.acknowledge(&first, at(60));
+        assert!(s.status(at(66)).drawing);
+        s.confirmed = true;
+        for ms in [66, 99, 132] {
+            s.frame = s.update_road(pose, road, false, at(ms));
+        }
+        assert!(s.continuing_parked_view(at(134)));
+        assert!(s.continuing_still_view(at(134), Some(&first)));
+        assert!(!s.accepts(&first, at(134)));
+        assert!(!s.status(at(134)).drawing && !s.approve_mount(bike, 7, at(134)));
+        assert!(!s.fit.trial && !s.continuing_parked_view(at(181)));
+        s.frame.as_mut().unwrap().mounted = true;
+        assert!(!s.continuing_still_view(at(150), Some(&first)));
+        s.frame.as_mut().unwrap().mounted = false;
+        s.road = None;
+        assert!(!s.continuing_parked_view(at(150)));
+        assert!(!s.continuing_still_view(at(150), Some(&first)));
+    }
+}
+
+#[test]
 fn a_late_still_guide_can_finish_without_ever_renewing_its_proof() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
@@ -545,6 +577,28 @@ fn ember_rig() -> Asset {
     p.rear.radius = Some(0.340);
     p.steering.pivot = [0., 0.9948094, 0.3902335];
     asset
+}
+
+#[test]
+fn ember_overlay_requires_the_measured_manual_pack_and_remains_optional() {
+    let mut rig = ember_rig();
+    for mode in [Mode::Parked, Mode::Aligned] {
+        rig.mode = mode;
+        assert_eq!(Status::new(Bike::Ember, &rig).motor_sound, MotorMix::Off);
+    }
+    rig.mode = Mode::Manual;
+    rig.rig.parts.steering.pivot[2] += 0.002;
+    assert_eq!(Status::new(Bike::Ember, &rig).motor_sound, MotorMix::Off);
+    let now = Instant::now();
+    let mut s = Session::new(Bike::Ember, 4, Arc::new(ember_rig()));
+    s.update(parked(), false, now).unwrap();
+    assert_eq!(s.fit.motor_sound, MotorMix::Strong);
+    for expected in [MotorMix::Soft, MotorMix::Off] {
+        s.edit(Adjustment::MotorSound, -1, now).unwrap();
+        assert_eq!(s.fit.motor_sound, expected);
+    }
+    s.edit(Adjustment::Reset, 0, now).unwrap();
+    assert_eq!(s.fit.motor_sound, MotorMix::Strong);
 }
 
 #[test]

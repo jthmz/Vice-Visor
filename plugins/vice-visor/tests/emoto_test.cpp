@@ -41,6 +41,9 @@ struct World {
     float ground = 4.52f;
     float expected_front = .63f, expected_rear = .63f;
     bool paired = false, miss_front = false;
+    bool preview = false, curb = false;
+    int preview_queries = 0;
+    unsigned preview_slot = 0;
     bool center_probe = false, unloaded = false, flooded = false;
     int patch_interior = 0, floor_interior = 0;
     bool lane = false, outside = false, near_floor_unloaded = false;
@@ -108,17 +111,23 @@ float GET_RAIN_LEVEL() { return world.rain; }
 float GET_FRAME_TIME() { return world.frame; }
 int GET_GAME_TIMER() { return static_cast<int>(world.ms); }
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
-    if (world.paired) {
+    if (world.preview) {
+        CHECK(p.x == world.bike.x && p.z == world.bike.z);
+        ++world.preview_queries;
+    } else if (world.paired) {
         const float offset = world.center_probe && p.y == world.bike.y ? 0.f :
             p.y > world.bike.y ? world.expected_front : -world.expected_rear;
         CHECK(p.x == world.bike.x && std::abs(p.y - world.bike.y - world.forward.y * offset) < .00001f &&
               std::abs(p.z - world.bike.z - world.forward.z * offset) < .00001f);
     } else CHECK(p.x == world.bike.x && p.y == world.bike.y && p.z == world.bike.z);
     CHECK(height && normal && (height % 16) == 0 && (normal % 16) == 0);
-    ++world.ground_queries;
+    if (!world.preview) ++world.ground_queries;
     if (world.miss_front && p.y > world.bike.y) return 0;
     *reinterpret_cast<float*>(height) = world.ground + world.grade * (p.y - world.bike.y)
         + (p.y > world.bike.y ? world.step_front : 0.f);
+    if (world.curb)
+        *reinterpret_cast<float*>(height) = world.bike.z -
+            (p.y > world.bike.y ? 1.020f : p.y < world.bike.y ? 1.127f : .975f);
     auto* n = reinterpret_cast<float*>(normal);
     n[0] = world.normal.x;
     n[1] = world.normal.y;
@@ -153,7 +162,15 @@ int IS_COLLISION_MARKED_OUTSIDE(Vector3) {
 namespace PATHFIND {
 int IS_POINT_ON_ROAD(Vector3 at, Vehicle v) {
     CHECK(!v.valid() && world.missing != 0x03AC94F6EDA40B54ull);
-    CHECK(at.x == world.bike.x && at.y - world.bike.y <= world.expected_front + .001f &&
+    // During placement no runner has been bound. Check both Ultra footprints
+    // and the full-size Ember independently of any live fitted probes.
+    if (world.preview) {
+        const float dy = at.y - world.bike.y;
+        const auto near = [dy](float position) { return std::abs(dy - position) < .001f; };
+        CHECK(at.x == world.bike.x && (near(0.f) ||
+            (world.preview_slot == 4 ? near(.772f) || near(-.715f) :
+            near(.63f) || near(-.63f) || (world.preview_slot == 2 && (near(.700f) || near(-.680f))))));
+    } else CHECK(at.x == world.bike.x && at.y - world.bike.y <= world.expected_front + .001f &&
           world.bike.y - at.y <= world.expected_rear + .001f);
     return world.lane || (world.center_lane && at.y == world.bike.y) ? 0x101 : 0x100;
 }
@@ -223,9 +240,15 @@ bool same_spawn(Ped p, Vehicle v, uint64_t model, bool allow_driver, Vehicle ent
     return lab.owned && !lab.passengers && (lab.driver.valid() ? allow_driver && lab.driver == p :
         lab.seat_free || (allow_driver && entering == v));
 }
-int create(const Request& r, Ped p, Vehicle* out) {
+template<class CheckVehicle>
+int create_checked(const Request& r, Ped p, Vehicle* out, void*, CheckVehicle check) {
     CHECK(lab.calls[0] && r.id == 7 && r.op == 1 && r.value == world.model);
     CHECK(!r.flags && !r.reserved && p == player);
+    world.preview_slot = lab.expected_bike;
+    world.preview = true;
+    const bool allowed = check(world.bike);
+    world.preview = false;
+    if (!allowed) return 68;
     ++lab.creates;
     *out = lab.result;
     if (lab.switch_on_create) lab.actor = stranger;
@@ -598,6 +621,36 @@ void ember_pack_preflight() {
     CHECK(session.apply(stock, player) == 1 && lab.calls[5] == 2);
 }
 
+void curb_preflight() {
+    for (const auto id : {1u, 2u, 3u, 4u}) {
+        world = {};
+        lab = {};
+        world.model = expects_manchez(id) ? ultra : light;
+        lab.expected_bike = id;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        const Request request{7, 53, world.model, id, 0};
+        world.curb = true; // replay 1.020 / 1.127 / 0.975 m drops
+        CHECK(session.apply(request, player) == 68 && world.preview_queries == 3);
+        world.curb = false;
+        world.ground = 3.97f;
+        world.flooded = true;
+        CHECK(session.apply(request, player) == 68);
+        world.flooded = false;
+        world.hit = 0;
+        CHECK(session.apply(request, player) == 68);
+        world.hit = 0x101;
+        world.unloaded = true;
+        CHECK(session.apply(request, player) == 68);
+        CHECK(!session.active() && !lab.creates && !lab.calls[1] && !lab.hides && !lab.fit_queries);
+        world.unloaded = false;
+        world.preview_queries = 0;
+        CHECK(session.apply(request, player) == 1 && lab.creates == 1);
+        CHECK(world.preview_queries == (id == 2 ? 6 : 3) && !lab.fit_queries);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
 void calibrated_ground_pair() {
     for (const auto id : {2u, 4u}) {
         world = {};
@@ -684,7 +737,12 @@ void exact_mount() {
                 CHECK(session.apply(mount, player) == 66);
             }
             world.speed = 0.f;
-            for (auto pos : {Vector3{10, 13, 5}, Vector3{10, 20, 8}, Vector3{nan_value, 20, 5}}) {
+            world.rider = {10, 13.99f, 5};
+            CHECK(session.apply(mount, player) == 67);
+            world.water = 0x101;
+            CHECK(session.apply(mount, player) == 66); // too far AND unsafe
+            world.water = 0x100;
+            for (auto pos : {Vector3{10, 20, 8}, Vector3{nan_value, 20, 5}}) {
                 world.rider = pos;
                 CHECK(session.apply(mount, player) == 66);
             }
@@ -698,6 +756,7 @@ void exact_mount() {
             CHECK(!lab.seat_calls && !wait_count && !lab.restores && lab.creates == 1);
             switch (test) {
             case 0:
+                world.rider = {10, 14, 5}; // exact 6 m remains eligible
                 CHECK(session.apply(mount, player) == 1 && lab.seat_calls == 1 && wait_count == 1);
                 CHECK(lab.mounted == ride && lab.visible && lab.driver == player && lab.restores == 1);
                 CHECK(session.apply(mount, player) != 1 && lab.seat_calls == 1);
@@ -1841,6 +1900,7 @@ int main() {
     binding();
     volta_preflight();
     ember_pack_preflight();
+    curb_preflight();
     calibrated_ground_pair();
     exact_mount();
     visibility_methods();

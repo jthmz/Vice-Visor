@@ -39,6 +39,7 @@ nav a[aria-current="page"] { color:var(--sun); text-decoration:underline; text-u
 .road .spread { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); gap:var(--pad); align-items:center }
 .road section { margin-top:clamp(2rem,4vw,3.25rem); padding-top:clamp(1.25rem,3vw,2rem); border-top:1px solid var(--line) }
 .road .plot { display:block; width:100%; border:1px solid var(--line); border-radius:1rem }
+.road img.plot { height:auto }
 .road .plot:hover { border-color:var(--ice) }
 .road .trace { display:block; position:relative }
 .road #trace-position {

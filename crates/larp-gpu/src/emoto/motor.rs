@@ -534,6 +534,10 @@ mod tests {
         for bike in [Bike::Volta, Bike::Ember] {
             assert!(note_bits((bike, 3., true), MotorMix::Street).is_none());
             let bits = note_bits((bike, 3., false), MotorMix::Strong).unwrap();
+            let overlay = (now << STAMP) | bits;
+            assert!(!live_solo(overlay, now, now));
+            assert!(!live_street(overlay, now, now));
+            assert_eq!(unpack(overlay, now).unwrap().0, (bike, 3., false));
             assert!(!live_street((now << STAMP) | bits | STREET, now, now));
         }
     }

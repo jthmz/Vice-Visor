@@ -50,6 +50,10 @@ Use a separate test installation with the matching runner and story plugin from 
 
 In **F10 → Garage → Movie bikes → Ember MX**, check the side view on level ground. **Length** at 100% puts the axles 1,487 mm apart. At 86% the distance is about 1,279 mm. This range leaves rim size and the rider contact points independent of length. Check the saddle, grips and footrests, both steering stops and both tires on the ground. The front and rear terrain checks follow the fitted axle spacing. The original game collision stays the same.
 
+[Compare the two bikes on the forecourt](https://jthmz.github.io/Vice-Visor/street-test/#ember). If the selected spot crosses a curb, face a clear patch of pavement and try again. Stand within 6 m of a stopped bike before choosing **Ride this bike**.
+
+The fitted **Ember MX** starts on **Strong**. Its electric winding plays over the stock engine and street sounds while rolling or spinning the rear wheel. On **Motor sound**, press Left once for **Soft** or twice for **Off**. The Bee street filter is unavailable on Ember.
+
 For the separately licensed R12 Ultra Bee manual pack, `VICE_VISOR_ULTRA_1380=1` in the test process selects a 1,380 mm trial with 19 / 17 in rims, +1 cm forward and −52 cm height. **Reset fit** returns to that trial’s defaults. Leave the variable unset for the regular fit in the table above. Older saved fits may use different lengths.
 
 ## Volta 72
@@ -229,7 +233,7 @@ e-moto/
 
 Use the matching [story plugin and ViceHook runtime](spawn.md) with a separate save profile. Set `VICE_VISOR_BIKE_LAB=1` only for the test process. This switch enables the lab in that process. Save isolation is a separate step. Keep other replacement tools disabled there. Without the switch the lab stays off. Never include private models, game data or runtime binaries in source control.
 
-To start the measured Light Bee X, Ultra Bee or manual-fit Volta 72 with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to use the normal pack settings. This option requires a runner with audio isolation.
+To start a measured Light Bee X, Ultra Bee, Volta 72 or Ember MX manual pack with **Whine only**, pass `VICE_VISOR_ELECTRIC_SOLO=1` to the lab process at launch. Omit it to use the normal pack settings. This option requires a runner with audio isolation.
 
 For a live check, repeat the route above for each model. Check an ordinary bike of the same type nearby, then verify dismount, comparison, an obstructed camera, focus loss, restoration and a switch to the other bike. Record any clipping or disappearance before approving a release. For audio, compare **Strong** and **Whine only** while stopped near traffic and again under acceleration. Check that the traffic sound returns on dismount and when you switch back to **Strong**.
 

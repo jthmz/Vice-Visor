@@ -361,16 +361,20 @@ impl Status {
         } else {
             (percent, height_cm, 0, front_in)
         };
+        let available = solo_available();
+        let solo = std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1");
         Self {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: if (tested_light || tested_ultra) && solo_available()
-                && std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() != Ok("1") {
+            motor_sound: if (tested_light || tested_ultra) && available && !solo {
                 MotorMix::Street
+            } else if ember && !(available && solo) {
+                // Use the winding layer alone. Sharing the Manchez donor
+                // does not qualify this chassis for the Bees' Street filter.
+                MotorMix::Strong
             } else {
-                MotorMix::initial(tested_ultra || tested_light || volta || ember, solo_available(),
-                    std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1"))
+                MotorMix::initial(tested_ultra || tested_light || volta || ember, available, solo)
             },
             style: 0,
             forward_cm,
@@ -838,10 +842,13 @@ impl Session {
     // already consumed. It cannot renew that proof. While both views still
     // match, allow just the already-displaying picture with its own depth.
     fn continuing_still_view(&self, now: Instant, guide: Option<&Frame>) -> bool {
-        if !self.confirmed || !self.fit.trial || self.fit.stock || self.fit.occluded
-            || self.asset.mode != Mode::Manual
+        if !self.confirmed || self.fit.stock || self.fit.occluded || self.asset.mode != Mode::Manual
         { return false; }
         let (Some(ack), Some(f)) = (self.acknowledged, &self.frame) else { return false };
+        // A manual preview has no trial until the player confirms the seat.
+        // Require a calibrated stationary fit on a measured road before then.
+        if !self.fit.trial && (f.mounted || !self.fit.stationary || self.fit.front_in == 0 || self.road.is_none())
+        { return false; }
         if !self.belongs(f) || ack.sequence <= self.revision || ack.sequence >= f.sequence
             || self.last_sample != Some(f.taken) || now < f.taken || now.duration_since(f.taken) > FRESH
         { return false; }

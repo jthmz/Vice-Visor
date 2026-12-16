@@ -51,7 +51,8 @@ struct Session {
         if (publish(0, r.flags, r.id, nullptr, 0) != 1) return 38;
 
         Vehicle created{};
-        const int result = ::create(Request{r.id, 1, r.value, 0, 0}, p, &created);
+        const int result = ::create_checked(Request{r.id, 1, r.value, 0, 0}, p, &created, nullptr,
+            [&](Vector3 at) { return !lighting_ || preview_ground(p, at, r.flags); });
         if (result != 1) return result;
         // Creation can stream for several frames. Leave the donor exactly
         // as created on every failure, including a new driver or lost focus.
@@ -329,9 +330,10 @@ private:
             const auto b = ENTITY::GET_ENTITY_COORDS(car_, FALSE);
             const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
             const float speed = ENTITY::GET_ENTITY_SPEED(car_);
-            if (!(x*x + y*y + z*z <= 36.f && std::abs(z) <= 2.f &&
-                  speed >= 0.f && speed < .3f) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
+            if (!detail::world_point(a) || !detail::world_point(b) || std::abs(z) > 2.f ||
+                !(speed >= 0.f && speed < .3f) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
                 (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff)) return 66;
+            if (x*x + y*y + z*z > 36.f) return 67;
             return 1;
         };
         if (const int check = ready(); check != 1) return check;
@@ -447,17 +449,46 @@ private:
         return nullptr;
     }
 
+    // The spawner can hold a new donor at player elevation. Check the
+    // actual empty space BEFORE creating it, with the same parked surface,
+    // curb and water requirements. Never move, hide or delete a rejected bike.
+    bool preview_ground(Ped player, Vector3 at, uint32_t slot) const {
+        if (!nativeExists(0x9CE61954D5D63565ull) || !nativeExists(0xEC63BA54940423B9ull) ||
+            !nativeExists(0xA3B96F8F322C9361ull) || !nativeExists(0xDE705969AFAB2E5Aull) ||
+            !nativeExists(0x5D9D3FC0230C96F5ull) || !detail::world_point(at)) return false;
+        const auto origin = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(player, {});
+        const auto ahead = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(player, {0.f, 4.f, 0.f});
+        auto f = detail::scale(detail::sub(ahead, origin), .25f);
+        if (!detail::finite(f) || std::abs(f.z) > .10f ||
+            std::abs(detail::dot(f, f) - 1.f) > .03f) return false;
+        f.z = 0.f;
+        Sample probe{};
+        detail::store(probe.forward, detail::unit(f));
+        detail::store(probe.bike, at);
+        probe.up[2] = 1.f;
+        // No renderer binding exists yet. Check both supported Ultra
+        // footprints. After creation only the live fit supplies offsets.
+        auto clear = [&](uint32_t front, uint32_t rear) {
+            float height{}, slope{};
+            return axle_plane(probe, height, slope, true, false, nullptr, nullptr, nullptr,
+                              front | (rear << 16));
+        };
+        if (slot == 4) return clear(772, 715);
+        return clear(630, 630) && (slot != 2 || clear(700, 680));
+    }
+
     // V4 uses the same packet as V3. Measure near each axle in this
     // chassis pose. Compression at the back and extension at the front
     // can move in opposite directions when the throttle opens.
     bool axle_plane(const Sample& s, float& height_out, float& slope_out,
                     bool parked_probe = false, bool trace = false, bool* street = nullptr,
-                    int* verified_room = nullptr, uint32_t* footprint = nullptr) const {
+                    int* verified_room = nullptr, uint32_t* footprint = nullptr,
+                    uint32_t preview_pair = 0) const {
         int overlap = 0;
         // Query only on an existing probe tick. V5 returns the straight-ahead
         // graphics fit, never a change to game entities or handling.
-        const uint32_t pair = lighting_ && manchez_slot(bike_)
-            ? publish(6, bike_, generation_, nullptr, 0) : 0;
+        const uint32_t pair = preview_pair ? preview_pair :
+            (lighting_ && manchez_slot(bike_) ? publish(6, bike_, generation_, nullptr, 0) : 0);
         const uint32_t front_mm = pair ? (pair & 0xffffu) : 630;
         const uint32_t rear_mm = pair ? (pair >> 16) : 630;
         if (front_mm < 200 || front_mm > 1100 || rear_mm < 200 || rear_mm > 1100 ||
