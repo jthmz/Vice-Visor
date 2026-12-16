@@ -53,6 +53,9 @@ internal static class ViceVisor
         Require(Path.Combine(dir,@"mods\ViceHook.dll"));
         Require(Path.Combine(dir,@"mods\ViceVisor.asi"));
         string game=GamePath();
+        // The Americas path or the title may have changed since selection.
+        if(mandy && !ViceVisorMods.ModStore.MatchesGame(game))
+            throw new InvalidDataException("Mandy needs Xbox build 1.0.2.1. Check the game in Americas Launcher or switch back to Lucia.");
         var plan = new ProcessStartInfo(exe, "run \"" + game + "\" --execute");
         plan.WorkingDirectory = dir;
         plan.UseShellExecute = false;

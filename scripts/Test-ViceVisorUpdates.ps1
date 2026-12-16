@@ -109,6 +109,9 @@ internal static class SwapFixture
     }
 }
 namespace ViceVisorMods {
+    internal static class ModStore {
+        internal static bool MatchesGame(string game) { throw new InvalidOperationException("Unexpected character check"); }
+    }
     internal static class App {
         internal static int Main(string[] args) { throw new InvalidOperationException("Unexpected mods UI"); }
     }
