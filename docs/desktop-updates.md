@@ -72,7 +72,11 @@ Starting with dashboard 1.2.3, Play checks the installed DLSS and FidelityFX lib
 
 **Dashboard 1.2.3 and later** show two VODKA versions. **Play** is the engine in your regular Vice Visor installation. **Upstream** is the latest stable release marked by the [VODKA team](https://github.com/skuza-oss/vodka/releases/latest). Open **Updates → Check VODKA** to refresh that comparison, even with automatic updates paused. **Release notes** opens the official notes for the version found. A failed lookup leaves the latest version unknown.
 
-For example, Play can run engine 0.7.3 while VODKA lists 0.7.5. Your signed Vice Visor installation can still be current. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
+For example, signed Vice Visor 0.4.2 runs engine 0.7.3 while VODKA lists 0.7.6. Engine upgrades reach regular Play when a compatible Vice Visor update ships. Replacing just the runner with a stock download can break the menus, plugins and automatic updates.
+
+**For the next upstream release**, the [Windows comparison workflow](https://github.com/jthmz/Vice-Visor/actions/workflows/vodka-upstream.yml) checks GitHub twice daily. Run `./scripts/Test-VodkaUpstream.ps1 -Fetch -RequireCurrent` locally for the read-only comparison. It resolves the exact tag, checks the reviewed base and reports conflicts without changing your checkout.
+
+On a newer stable tag that merges cleanly in the engine paths, a separate hosted Windows machine compiles the combined source, runs the runtime tests and checks the version inside the executable. The trial runs external code on that temporary machine. It has no signing key, publication permissions or access to player installations. **Run workflow** repeats the trial on demand, even when the reviewed version matches. A newer tag keeps the review open until maintainers check dependencies, test in the game and merge the port. A successful build alone never changes Play.
 
 **Advanced** shows the engine in the selected Vice Visor source and the version in a finished test build separately. A changed source folder does not update the last build. The launcher records the built version with the hashes of both new files in `test-engine.txt`. Older or changed pairs can show an unknown version. This file has no effect on the signed Play installation.
 

@@ -5,6 +5,8 @@ Stage an offline Vice Life Studio from a dashboard build or local preview and tw
 .DESCRIPTION
 Run with VODKA closed. Uses the installed runtime files, a trusted local
 runner and matching plugin, ViceHook 0.9.0, VISE 0.5.2 and Modmee 0.31.21.
+Studio requires VODKA 0.7.3. A runner without its own engine label needs a
+matching dashboard version stamp or the original signed 0.4.2 pair.
 Creates a backup of normal story saves and settings, then a separate working
 copy with no Life progress or Mandy swap. Nothing is downloaded or launched.
 The new directory separates profiles. Native add-ons still run with your rights.
@@ -388,6 +390,7 @@ try {
         $asiHash = Copy-StudioFile $plugin "$stage\mods\ViceVisor.asi" '' 32MB
         Assert-StudioBuild "$stage\vodka.exe" $false
         Assert-StudioBuild "$stage\mods\ViceVisor.asi" $true
+        $engine = & "$PSScriptRoot\Get-ViceVisorEngine.ps1" -Studio -RunnerPath "$stage\vodka.exe" -PluginPath "$stage\mods\ViceVisor.asi" -OriginalDirectory ([IO.Path]::GetDirectoryName($runner))
 
         $count = Copy-StudioSaves "$live\saves" "$snapshot\saves"
         if (!$count) { throw 'No story saves found to back up.' }
@@ -401,7 +404,7 @@ try {
         $seedCount = Copy-StudioSaves $saves "$stage\$data\saves"
         if (!$seedCount) { throw 'The selected saves folder is empty.' }
         [void](Copy-StudioFile "$backup\settings.ini" "$stage\$data\settings.ini")
-        [IO.File]::WriteAllLines("$stage\engine-version.txt", [string[]]@('0.7.3',$exeHash,$asiHash), [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllLines("$stage\engine-version.txt", [string[]]@($engine,$exeHash,$asiHash), [Text.Encoding]::ASCII)
 
         if (Get-Process -Name vodka -ErrorAction SilentlyContinue) { throw 'VODKA started while staging. Please retry after closing it.' }
         Assert-StudioPath $stage

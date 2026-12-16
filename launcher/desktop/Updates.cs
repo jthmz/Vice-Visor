@@ -31,6 +31,7 @@ internal sealed partial class Updates
         public int schema { get; set; }
         public string channel { get; set; }
         public string version { get; set; }
+        public string engine { get; set; } // Optional for earlier signed releases.
         public string commit { get; set; }
         public string runnerSha256 { get; set; }
         public string pluginSha256 { get; set; }
@@ -141,6 +142,7 @@ internal sealed partial class Updates
         Version parsed;
         if (release.schema!=1 || release.channel!=null || !Version.TryParse(release.version,out parsed)
             || parsed.Build<0 || parsed.Revision>=0 || parsed.ToString()!=release.version
+            || (release.engine!=null && (release.engine.Length>16 || !ValidVersion(release.engine)))
             || !Regex.IsMatch(release.commit ?? "",@"\A[a-f0-9]{40}\z")
             || !Regex.IsMatch(release.runnerSha256 ?? "",@"\A[a-fA-F0-9]{64}\z")
             || !Regex.IsMatch(release.pluginSha256 ?? "",@"\A[a-fA-F0-9]{64}\z")
@@ -228,6 +230,13 @@ internal sealed partial class Updates
     // Only label the active pair as signed when *both* files match it.
     internal string InstalledState()
     {
+        Version ignored;
+        return InstalledState(out ignored);
+    }
+
+    internal string InstalledState(out Version engine)
+    {
+        engine=null;
         if (Interrupted) return "Recovery pending";
         if (!File.Exists(current)) return "No signed receipt";
         var receipt=ReadLimited(current,MaxDescriptor);
@@ -238,6 +247,7 @@ internal sealed partial class Updates
             if (LocalStory(receipt,exe,asi)) return "Local story build";
             Verify(exe,prior.runnerBytes,prior.runnerSha256);
             Verify(asi,prior.pluginBytes,prior.pluginSha256);
+            if (prior.engine!=null) engine=new Version(prior.engine);
             return "Verified stable "+prior.version;
         } catch (InvalidDataException) { return "Local files differ from "+prior.version; }
     }
@@ -341,6 +351,15 @@ internal sealed partial class Updates
     // descriptors and binaries if the player later confirms installation.
     internal string Check()
     {
+        Version ignored;
+        return Check(out ignored);
+    }
+
+    // The offered engine belongs to a verified descriptor. Keep it distinct
+    // from the installed pair until both binaries and the startup check pass.
+    internal string Check(out Version offeredEngine)
+    {
+        offeredEngine=null;
         if (Interrupted) return "Recovery pending";
         if (File.Exists(Path.Combine(home,"updates-off"))) return "Updates paused.";
         var version=File.Exists(current)
@@ -349,13 +368,17 @@ internal sealed partial class Updates
         var local=Path.Combine(home,"pending",Descriptor);
         if (File.Exists(local)) {
             var staged=Authenticate(ReadLimited(local,MaxDescriptor));
-            if (new Version(staged.version)>version) return "Available "+staged.version+" (staged).";
+            if (new Version(staged.version)>version) {
+                if (staged.engine!=null) offeredEngine=new Version(staged.engine);
+                return "Available "+staged.version+" (staged).";
+            }
         }
         var bytes=fetch(Releases+"latest/download/"+Descriptor,MaxDescriptor);
         if (bytes==null) return "No stable release published.";
         var next=Authenticate(bytes);
-        return new Version(next.version)>version
-            ? "Available "+next.version+" from GitHub." : CurrentStory(version);
+        if (new Version(next.version)<=version) return CurrentStory(version);
+        if (next.engine!=null) offeredEngine=new Version(next.engine);
+        return "Available "+next.version+" from GitHub.";
     }
 
     // Only the explicit installer can add a first plugin. A missing plugin in

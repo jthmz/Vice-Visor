@@ -43,6 +43,13 @@ jobs:
         run: node --test scripts/tests/issue-logs.test.mjs
       - name: Install pnpm
         run: npm install --global pnpm@11.21.0
+      - name: Check desktop updates, setup and engine matching
+        shell: pwsh
+        run: |
+          foreach ($test in 'Test-ViceVisorUpdates','Test-ViceVisorInstall','tests/vice-visor-build-id','tests/get-runtimes') {
+            pwsh -NoProfile -File "./scripts/$test.ps1"
+            if ($LASTEXITCODE) { throw "$test failed" }
+          }
       - name: Check runtime and launcher
         # The debug tests also save pictures of the F9 and F10 panels, drawn
         # by the real renderer, into this folder.

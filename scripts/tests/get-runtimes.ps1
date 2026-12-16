@@ -56,6 +56,7 @@ try {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($installer))
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../get-runtimes.ps1') -Destination $installer
     $pair = @('Microsoft Direct3D', 'SDL3')
+    Assert-Plan (Invoke-RuntimeFile -Arguments @('-Components', 'DLSSLATEWARP')) @('NVIDIA Reflex 2 Frame Warp 310.7')
     $plan = Invoke-RuntimeFile -Arguments @('-Components', 'D3D12,SDL3')
     Assert-Plan $plan $pair
     if (-not $plan.Contains((Join-Path $fixture 'D3D12'))) { throw "Wrong default destination:`n$plan" }

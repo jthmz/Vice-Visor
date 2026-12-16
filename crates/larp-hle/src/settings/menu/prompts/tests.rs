@@ -96,12 +96,12 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
 
     // A stick click opens the actual slider, preserving its preview and cancel.
     tap(PAD_FOV, false);
-    assert_eq!(page(), 0);
+    assert_eq!(page(), HDR_FX_PAGE);
     {
         let g = state();
         let s = g.as_ref().unwrap();
         assert_eq!(
-            s.opts[on_page(s, 0)[s.menu.cursor[0]]].def.target,
+            s.opts[on_page(s, HDR_FX_PAGE)[s.menu.cursor[HDR_FX_PAGE]]].def.target,
             Target::FirstPersonFov
         );
         assert!(s.menu.edit.is_some());

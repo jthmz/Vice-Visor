@@ -1,6 +1,17 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "RTX Reflex 2 Frame Warp": "RTX Reflex 2 影格扭曲",
+  "Reduces camera input latency on RTX cards (optional).": "降低 RTX 顯示卡上的鏡頭輸入延遲（選用）。",
+  "Always": "一律顯示",
+  "HDR peak brightness": "HDR 峰值亮度",
+  "HDR black level": "HDR 黑色層級",
+  "HDR brightness": "HDR 亮度",
+  "HDR HUD brightness": "HDR 介面亮度",
+  "Reflex 2 Frame Warp": "Reflex 2 影格變形",
+  "Frame Warp reach": "影格變形最大旋轉角度",
+  "Rain Fix override (F10)": "覆寫降雨修正設定（F10）",
+  "Perf Alerts": "效能警示",
   "Dual GPU": "雙顯示卡",
   "Test": "測試",
   "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "測試模式會比較第二張顯示卡與 CPU 處理材質的速度，並保留 CPU 的結果。自動模式只在第二張顯示卡速度較快且結果完全相同時才使用它。兩張顯示卡的視訊記憶體各自獨立。",

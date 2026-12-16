@@ -88,6 +88,8 @@ internal static class SourceBuildTests
         Check(upstream==new Version(0,7,5) && requests==1 &&
             VodkaRelease.Notes(upstream)=="https://github.com/skuza-oss/vodka/releases/tag/v0.7.5",
             "Resolve VODKA release metadata only, never a package or installer");
+        Check(VodkaRelease.Latest(delegate { return Encoding.UTF8.GetBytes(stable.Replace("0.7.5","0.7.6")); })
+            ==new Version(0,7,6),"A newer stable is detected independently of the active engine");
         foreach(string bad in new[]{"{}",stable.Replace("skuza-oss","other"),
             stable.Replace("\"draft\":false","\"draft\":true"),
             stable.Replace("\"prerelease\":false","\"prerelease\":true"),

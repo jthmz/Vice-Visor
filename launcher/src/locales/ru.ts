@@ -1,5 +1,16 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "RTX Reflex 2 Frame Warp": "RTX Reflex 2 Frame Warp",
+  "Reduces camera input latency on RTX cards (optional).": "Снижает задержку ввода камеры на видеокартах RTX (необязательно).",
+  "Always": "Всегда",
+  "HDR peak brightness": "Пиковая яркость HDR",
+  "HDR black level": "Уровень чёрного HDR",
+  "HDR brightness": "Яркость HDR",
+  "HDR HUD brightness": "Яркость интерфейса в HDR",
+  "Reflex 2 Frame Warp": "Reflex 2 Frame Warp",
+  "Frame Warp reach": "Угол поворота Frame Warp",
+  "Rain Fix override (F10)": "Настройка дождя в F10",
+  "Perf Alerts": "Предупреждения о производительности",
   "Dual GPU": "Две видеокарты",
   "Test": "Тест",
   "Test compares GPU 2 with the CPU on textures and keeps CPU results. Auto uses GPU 2 only if faster with identical output. VRAM stays separate.": "Тест сравнивает скорость обработки текстур на второй видеокарте и процессоре и сохраняет результат процессора. В режиме «Авто» вторая видеокарта используется только при большей скорости и идентичном результате. Видеопамять карт не объединяется.",

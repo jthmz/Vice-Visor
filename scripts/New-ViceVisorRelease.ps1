@@ -102,7 +102,7 @@ function Get-ViceVisorCommit {
     if ($LASTEXITCODE -ne 0 -or $changes) {
         throw 'Start from a clean Git checkout before signing a release.'
     }
-    & git -C $root ls-files --error-unmatch -- launcher/ReleaseKey.xml scripts/New-ViceVisorRelease.ps1 | Out-Null
+    & git -C $root ls-files --error-unmatch -- launcher/ReleaseKey.xml scripts/New-ViceVisorRelease.ps1 scripts/Get-ViceVisorEngine.ps1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Commit the public key and packaging script first.' }
     if ($ExpectedBuildId) {
         & git -C $root ls-files --error-unmatch -- scripts/Assert-ViceVisorBuildId.ps1 | Out-Null
@@ -161,17 +161,7 @@ function Assert-ViceVisorStudioMarkers([string]$Path, [string[]]$Markers) {
 
 function New-ViceVisorStudioMetadata([string]$Directory, [string]$EditorPath, [System.Collections.IDictionary]$Release) {
     # Keep caps and engine in sync with StudioManifest in launcher/desktop/Updates.cs.
-    # Only accept an explicit version in [package], never a dependency version.
-    $engine = $null
-    $inPackage = $false
-    foreach ($line in [IO.File]::ReadAllLines((Join-Path $root 'apps\larp\Cargo.toml'))) {
-        if ($line -cmatch '^\s*\[') {
-            $inPackage = $line -cmatch '^\s*\[package\]\s*(?:#.*)?$'
-        } elseif ($inPackage -and $line -cmatch '^\s*version\s*=\s*"([^"]+)"\s*(?:#.*)?$') {
-            $engine = $Matches[1]
-            break
-        }
-    }
+    $engine = $Release.engine
     if ($engine -cne '0.7.3') { throw 'Studio requires apps/larp/Cargo.toml [package] version 0.7.3.' }
     $file = Get-Item -LiteralPath $EditorPath
     if ($file.PSIsContainer -or $file.Name -ine 'modmee_core.dll') {
@@ -272,9 +262,11 @@ try {
         if ($ExpectedBuildId) {
             & "$PSScriptRoot\Assert-ViceVisorBuildId.ps1" -Path $runner,$plugin -ExpectedBuildId $ExpectedBuildId -Commit $commit
         }
+        $engine = & "$PSScriptRoot\Get-ViceVisorEngine.ps1" -RunnerPath $runner -ManifestPath (Join-Path $root 'apps\larp\Cargo.toml')
         $metadata = [ordered]@{
             schema = 1
             version = $Version
+            engine = $engine
             commit = $commit
             runnerSha256 = $runnerHash
             pluginSha256 = $pluginHash
@@ -308,7 +300,7 @@ try {
             [IO.Directory]::Delete($stage)
         }
     }
-    $result = [ordered]@{ Tag = "vice-visor-v$Version"; Commit = $commit; Directory = $out }
+    $result = [ordered]@{ Tag = "vice-visor-v$Version"; Commit = $commit; Directory = $out; Engine = $engine }
     if ($LauncherPath) { $result['LauncherVersion'] = $desktop.version }
     if ($StudioEditorPath) { $result['StudioEngine'] = $studio.engine }
     [pscustomobject]$result

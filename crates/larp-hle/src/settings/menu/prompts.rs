@@ -47,7 +47,7 @@ fn bindings(s: &State) -> &'static str {
         LIFE => life::keys(s, true),
         GARAGE => spawn::garage::pad_keys(&m.spawn),
         SPAWN..=PLAYER => spawn::pad_keys(s),
-        0 | 1 | QUICK => "A Edit   B Close   Y Pin   LB/RB Tabs   X Spawn   LT Garage   RS RAM",
+        PICTURE_PAGE | HDR_FX_PAGE | UNTESTED_PAGE | QUICK => "A Edit   B Close   Y Pin   LB/RB Tabs   X Spawn   LT Garage   RS RAM",
         _ => "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM",
     }
 }

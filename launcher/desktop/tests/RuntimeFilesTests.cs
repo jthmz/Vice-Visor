@@ -119,12 +119,12 @@ namespace ViceVisorMods
         private static void Manifest()
         {
             var catalog=RuntimeFiles.Catalog;
-            Assert(catalog.Length==9,"Expected nine packages");
+            Assert(catalog.Length==10,"Expected ten packages");
             var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for(int i=0;i<catalog.Length;i++)
             {
                 var p=catalog[i];
-                Assert(p.Optional==(i==3 || i==4),"Only RR and INT8 are optional");
+                Assert(p.Optional==(i==3 || i==4 || i==5),"Only RR, INT8 and Frame Warp are optional");
                 Assert(RuntimeFiles.Allowed(new Uri(p.Url)),"Unsupported publisher URL");
                 if (p.ArchiveSha!=null) Assert(p.ArchiveSha.Length==64,"Missing archive pin");
                 foreach(var file in p.Files)
@@ -133,7 +133,9 @@ namespace ViceVisorMods
                     Assert(file.Sha.Length==64 && file.Sha.Trim("0123456789ABCDEF".ToCharArray())=="","Invalid file pin");
                 }
             }
-            Assert(destinations.Count==36 && destinations.Contains("dlss-int8/dlssg_sm86.dll"),"Missing private files or licenses");
+            Assert(destinations.Count==37 && destinations.Contains("dlss-int8/dlssg_sm86.dll"),"Missing private files or licenses");
+            Assert(catalog[5].Files.Length==1 && catalog[5].Files[0].Name=="dlss/nvngx_latewarp.dll",
+                "The optional Frame Warp library belongs in the DLSS folder");
             foreach(string address in new[]{"http://github.com/x","https://github.com.evil.test/x","https://accounts@github.com/x",
                 "https://api.nuget.org:444/x","file:///C:/x","https://notgithubusercontent.com/x"})
                 Assert(!RuntimeFiles.Allowed(new Uri(address)),"Unsafe redirect");

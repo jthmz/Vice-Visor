@@ -1,0 +1,121 @@
+name: Compare VODKA releases
+
+on:
+  schedule:
+    - cron: '37 5,17 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/larp/Cargo.toml'
+      - 'scripts/Test-VodkaUpstream.ps1'
+      - '.github/workflows/vodka-upstream.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    outputs:
+      probe: ${{ steps.review.outputs.probe }}
+      base: ${{ steps.review.outputs.base }}
+      release: ${{ steps.review.outputs.release }}
+      version: ${{ steps.review.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Compare public stable VODKA to the reviewed base
+        id: review
+        shell: pwsh
+        run: |
+          $json = pwsh -NoProfile -File ./scripts/Test-VodkaUpstream.ps1 -Fetch -Json
+          $json
+          if ($LASTEXITCODE) { throw 'Unable to check VODKA' }
+          $report = $json | ConvertFrom-Json
+          if ($report.status -notin 'current','review-required') { throw 'Check the runner version and reviewed tag.' }
+          "Reviewed $($report.baseTag) · upstream $($report.latestTag) · $($report.engineFilesChanged) changed engine files · $($report.engineConflicts.Count) conflicts" >> $env:GITHUB_STEP_SUMMARY
+          if ($report.engineConflicts.Count) {
+            $report.engineConflicts
+            throw 'Resolve engine conflicts before building the new tag.'
+          }
+          if ($report.status -eq 'review-required' -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            'probe=yes' >> $env:GITHUB_OUTPUT
+            "base=$($report.baseCommit)" >> $env:GITHUB_OUTPUT
+            "release=$($report.latestCommit)" >> $env:GITHUB_OUTPUT
+            "version=$($report.latestTag)" >> $env:GITHUB_OUTPUT
+          }
+
+  review:
+    needs: compare
+    if: needs.compare.outputs.base != needs.compare.outputs.release
+    runs-on: windows-2025
+    permissions: {}
+    steps:
+      - name: Flag a new release until the port lands
+        shell: pwsh
+        run: throw 'New release. See the separate Windows trial, then review and play-test the port.'
+
+  trial:
+    needs: compare
+    if: needs.compare.outputs.probe == 'yes' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    # Candidate Cargo config, build scripts and tests can run arbitrary code
+    # with network access on this disposable hosted runner. Keep this job
+    # read-only, with no secrets, signing, cache or artifact publication.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Assemble a temporary engine from the exact checked commits
+        env:
+          BASE: ${{ needs.compare.outputs.base }}
+          RELEASE: ${{ needs.compare.outputs.release }}
+          TAG: ${{ needs.compare.outputs.version }}
+        shell: pwsh
+        run: |
+          if ($env:TAG -cnotmatch '^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\z') { throw 'Invalid stable tag' }
+          foreach ($commit in @($env:BASE,$env:RELEASE) | Select-Object -Unique) {
+            if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid commit' }
+            git -c http.followRedirects=false fetch --no-tags --depth=1 --no-recurse-submodules https://github.com/skuza-oss/vodka.git $commit
+            if ($LASTEXITCODE) { throw 'Failed to fetch the reviewed commit' }
+          }
+          $PSNativeCommandUseErrorActionPreference = $false
+          $merge = git merge-tree --write-tree --name-only --no-messages "--merge-base=$env:BASE" HEAD $env:RELEASE
+          if ($LASTEXITCODE -notin 0,1) { throw 'Cannot calculate candidate' }
+          if ($LASTEXITCODE -eq 1) {
+            # Only unrelated paths such as docs may remain in conflict.
+            $paths = @($merge | Select-Object -Skip 1)
+            $engine = '^(?:(?:apps|crates|shaders|third-party|\.cargo)(?:/|$)|Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|scripts/get-runtimes\.ps1$)'
+            if (!$paths.Count -or ($paths | Where-Object { $_.TrimStart('"') -imatch $engine })) {
+              throw 'The Windows merge has unresolved runtime paths.'
+            }
+          }
+          $tree = @($merge)[0]
+          if ($tree -cnotmatch '^[0-9a-f]{40}$') { throw 'Unexpected merge result' }
+          git diff --quiet --no-ext-diff --no-textconv $env:BASE $env:RELEASE -- scripts/get-runtimes.ps1 shaders
+          if ($LASTEXITCODE -eq 1) {
+            '::warning::Upstream shader or runtime assets changed. The trial does not verify desktop package pins or installed assets.'
+            'Manual review required for shader replacements, runtime dependencies and signed upgrade compatibility.' >> $env:GITHUB_STEP_SUMMARY
+          } elseif ($LASTEXITCODE) { throw 'Cannot check runtime asset changes' }
+          # Restrict the temporary checkout to engine paths. Keep the test scripts from this project.
+          git restore --source=$tree --worktree -- apps crates shaders third-party .cargo Cargo.toml Cargo.lock rust-toolchain.toml
+          if ($LASTEXITCODE) { throw 'Cannot extract candidate' }
+          $package = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'larp'
+          if ($LASTEXITCODE -or "v$($package.version)" -cne $env:TAG) { throw 'Unexpected candidate version' }
+          "Testing $env:TAG at $env:RELEASE with Vice Visor $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+      - name: Compile and test the combined Windows runtime
+        env:
+          TAG: ${{ needs.compare.outputs.version }}
+          CARGO_INCREMENTAL: '0'
+        shell: pwsh
+        run: |
+          ./scripts/check.ps1 -Scope Runtime
+          cargo build --locked --release -p larp --bin vodka
+          if ($LASTEXITCODE) { throw 'Release build failed' }
+          $engine = ./scripts/Get-ViceVisorEngine.ps1 -RunnerPath "$env:GITHUB_WORKSPACE/target/release/vodka.exe" -ManifestPath "$env:GITHUB_WORKSPACE/apps/larp/Cargo.toml"
+          if ("v$engine" -cne $env:TAG) { throw 'Runner engine marker does not match the tested tag.' }

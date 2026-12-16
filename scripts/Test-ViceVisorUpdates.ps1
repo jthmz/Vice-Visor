@@ -7,6 +7,7 @@ Run the Windows updater tests offline using only temporary files and a new test 
 param()
 
 $ErrorActionPreference = 'Stop'
+& "$PSScriptRoot\tests\vice-visor-engine.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $sources = @(

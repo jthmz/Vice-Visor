@@ -166,11 +166,14 @@ namespace ViceVisorMods
             return ReadEngine(Path.Combine(home,"engine-version.txt"),runner);
         }
 
-        // These exact signed pairs shipped VODKA 0.7.3. Never infer a future
-        // release's engine from the launcher version or the upstream feed.
-        internal static Version PlayEngine(string installed,string home,string runner)
+        internal static Version PlayEngine(string installed,string home,string runner,Version signedEngine=null)
         {
-            if(installed=="Verified stable 0.4.0" || installed=="Verified stable 0.4.1")
+            // Only a verified pair can supply the signed engine. Older receipts
+            // lacked this field. Never infer a new mapping from the upstream feed.
+            if(signedEngine!=null && installed.StartsWith("Verified stable ",StringComparison.Ordinal))
+                return signedEngine;
+            if(installed=="Verified stable 0.4.0" || installed=="Verified stable 0.4.1" ||
+                installed=="Verified stable 0.4.2")
                 return new Version(0,7,3);
             // Older installations stored the pair's engine stamp at the dashboard root.
             return ActiveEngine(Path.GetDirectoryName(runner),runner) ?? ActiveEngine(home,runner);
@@ -265,6 +268,8 @@ namespace ViceVisorMods
         private Bitmap panorama;
         private RuntimeFiles.Row[] rows=new RuntimeFiles.Row[0];
         private bool busy,showUpdates,paused,showAdvanced,managed,playReady,playing;
+        private const string NoNewer="No newer signed update found";
+        private const string Installed="Update installed. Ready for Play";
         private string checkSummary;
         private readonly bool preview;
         private string installed="Could not verify installed pair";
@@ -331,7 +336,7 @@ namespace ViceVisorMods
             for(int i=0;i<actions.Length;i++)
             {
                 int index=i;
-                actions[i]=Add("Install",679,179+i*40,111,31,Style.Normal,delegate {
+                actions[i]=Add("Install",679,177+i*36,111,31,Style.Normal,delegate {
                     var row=rows[index];
                     if(row.CanInstall) Install(row.Index);
                     else MessageBox.Show(this,row.Detail,row.Name,MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -573,8 +578,9 @@ namespace ViceVisorMods
 
         private void RefreshActive(Updates updater,string runner)
         {
-            string state=updater.InstalledState();
-            Version engine=SourceChoice.PlayEngine(state,home,runner);
+            Version signedEngine;
+            string state=updater.InstalledState(out signedEngine);
+            Version engine=SourceChoice.PlayEngine(state,home,runner,signedEngine);
             bool off=File.Exists(Path.Combine(home,"updates-off"));
             bool separate=IsManaged(runner);
             bool ready=File.Exists(runner) && File.Exists(Path.Combine(Path.GetDirectoryName(runner),@"mods\ViceVisor.asi"))
@@ -719,11 +725,12 @@ namespace ViceVisorMods
             if(installed=="Recovery pending") { UpdatePair(true); return; }
             CheckVodka();
             checkSummary=null;
+            Version offeredEngine=null;
             Run("Checking signed Vice Visor releases for regular Play…",delegate(Action<string> progress) {
                 string exe=RuntimeFiles.Runner(home);
                 var updater=Updates.ForDesktop(Path.GetDirectoryName(exe),home,Playing);
                 RefreshActive(updater,exe);
-                string result=updater.Check();
+                string result=updater.Check(out offeredEngine);
                 if(result.StartsWith("Current version ",StringComparison.Ordinal) && !Signed)
                     return "No newer signed release found. Local files remain unchanged.";
                 return result;
@@ -731,11 +738,12 @@ namespace ViceVisorMods
                 if(result=="Recovery pending") { installed=result; ControlsState(); return; }
                 if(result.StartsWith("Current version ",StringComparison.Ordinal) ||
                     result.StartsWith("No newer signed release",StringComparison.Ordinal)) {
-                    checkSummary="No newer signed update found";
+                    checkSummary=NoNewer;
                 } else if(result.StartsWith("Local story build.",StringComparison.Ordinal)) {
                     checkSummary="Local story build kept. No newer signed update found";
                 } else if(result.StartsWith("Available ",StringComparison.Ordinal)) {
                     string version=result.Split(' ')[1];
+                    if(offeredEngine!=null) version+=" with VODKA "+offeredEngine;
                     checkSummary="Signed release "+version+" available";
                     // An enrolled story build has a verified local pin. An
                     // unregistered engine stamp alone never permits a swap.
@@ -776,7 +784,7 @@ namespace ViceVisorMods
             },delegate(string result) {
                 if(recovery) checkSummary="Recovery complete";
                 else if(Signed && result.StartsWith("Installed ",StringComparison.Ordinal))
-                    checkSummary="Update installed. Ready for Play";
+                    checkSummary=Installed;
                 ControlsState();
             });
         }
@@ -1033,6 +1041,8 @@ namespace ViceVisorMods
                 playing ? "Close VODKA and check again before installing an update." :
                 paused ? "You can play the installed version. See Activity for how to resume updates." :
                 local ? "You can check for new releases. This updater leaves your custom game files in place." :
+                Signed && checkSummary==NoNewer ? "You can keep playing. Play checks for signed Vice Visor updates automatically." :
+                Signed && checkSummary==Installed ? "Choose Play Vice Visor to try the updated game." :
                 "Choose Check for updates, then Install update if offered. No separate build is needed.";
             string copy=installed=="Could not verify installed pair" ? "The active VODKA and plugin files could not be verified." :
                 managed ? "Play uses its own VODKA copy. Building in Americas Launcher won’t update this copy." :
@@ -1081,8 +1091,8 @@ namespace ViceVisorMods
             for(int i=0;i<rows.Length && i<actions.Length;i++)
             {
                 var row=rows[i];
-                int y=184+i*40;
-                if(i>0) using(var line=new Pen(Coast.Line)) g.DrawLine(line,47,y-10,787,y-10);
+                int y=182+i*36;
+                if(i>0) using(var line=new Pen(Coast.Line)) g.DrawLine(line,47,y-8,787,y-8);
                 int split=row.Name.LastIndexOf(' ');
                 string title=split>0 && split+1<row.Name.Length && Char.IsDigit(row.Name[split+1]) ?
                     row.Name.Substring(0,split) : row.Name;

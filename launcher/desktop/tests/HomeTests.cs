@@ -532,6 +532,19 @@ internal static class HomeTests
             "the engine display must not block signed Play updates");
         string localStamp=Path.Combine(result,"engine-version.txt");
         File.WriteAllLines(localStamp,new[]{"0.7.5",Digest(runner),Digest(plugin)});
+        Check(SourceChoice.PlayEngine("Verified stable 0.4.2",home,runner)==known,
+            "the final unversioned signed release still identifies the 0.7.3 engine");
+        Version engine=new Version(0,7,6);
+        Check(SourceChoice.PlayEngine(future,home,runner,engine)==engine &&
+            SourceChoice.PlayEngine("Local story build",home,runner,engine)!=engine,
+            "only a verified receipt can override the current pair stamp");
+        File.WriteAllText(manifest,"[package] # runner\nversion = \"0.7.6\"\n");
+        Check(SourceChoice.Load(home).NeedsBuild && SourceChoice.Load(home).Engine==engine,
+            "source has advanced again, the existing test build has not");
+        File.WriteAllLines(Path.Combine(result,SourceBuild.BuildStamp),new[]{"0.7.6",Digest(runner),Digest(plugin)});
+        Check(!SourceChoice.Load(home).NeedsBuild && SourceChoice.Load(home).BuiltEngine==engine &&
+            SourceChoice.PlayEngine("Verified stable 0.4.2",home,runner)==known,
+            "completed test build changes only the source panel, not regular Play");
         var newer=SourceChoice.PlayEngine(future,home,runner);
         Check(newer==new Version(0,7,5) && SourceChoice.PlayEngine(next,home,runner)==known &&
             RuntimePanel.CanOffer("Available 0.5.1 from GitHub.",future,newer,false),
@@ -857,6 +870,8 @@ internal static class HomeTests
         CheckStudio(dir,args);
         CheckSourceChoice(dir);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.3.1"),"Install update","update-confirm",args);
+        CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.4.2","1.2.5 with VODKA 0.7.6",true),
+            "Install update","update-engine",args);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"No signed receipt"),"Install update","update-unknown",args);
         CheckPrompt(RuntimePrompt.ForUpdate(true,"Recovery pending"),"Recover files","update-recover",args);
         CheckPrompt(RuntimePrompt.ForBuild(@"C:\Code\Games & Projects\"+new string('V',150)),
