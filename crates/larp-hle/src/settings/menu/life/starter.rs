@@ -19,6 +19,64 @@ const BEARINGS: [&str; 8] = [
     "Starter address   /   Head northwest",
 ];
 
+// The door bearing points over water at this one waterfront. These are
+// observed road samples, east to west. Use them only to suggest the next
+// landmark. Neither the player nor the target street point ever moves.
+const RAMP: Point = [40., 1129., 3.];
+const EXIT: Point = [-290., 1016., 2.1];
+const CROSSING: [Point; 7] = [
+    [180., 1166., 2.8], RAMP, [-22., 1108., 5.7], [-75., 1087., 8.6],
+    [-128., 1070., 8.1], [-215., 1037., 4.5], EXIT,
+];
+
+struct Leg {
+    tip: &'static str,
+    landmark: &'static str,
+    metres: f32,
+}
+
+// The car can report an unknown room. Match both the road strip and its
+// height so the guide doesn't mistake someone below the bridge for a rider.
+fn bridge(pos: Point, indoor: Option<bool>) -> Option<Leg> {
+    if indoor == Some(true) { return None; }
+    let [x, y, z] = pos;
+    let pair = CROSSING.windows(2).find(|p| (p[1][0]..=p[0][0]).contains(&x))?;
+    let (a, b) = (pair[0], pair[1]);
+    let t = (x - a[0]) / (b[0] - a[0]);
+    let north = a[1] + (b[1] - a[1]) * t - y;
+    let height = a[2] + (b[2] - a[2]) * t;
+    if z < 0.8 || (z - height).abs() > 2.4 { return None; }
+
+    // The small strip south of the eastern approach includes the waterfront
+    // start. Reach the road first. Once there, stay on the westbound road.
+    if x >= 90. && north > 23. && north <= 60. {
+        let tip = if north > 40. {
+            "Bridge access   /   Road 40-60 m north, then west"
+        } else {
+            "Bridge access   /   Road 20-40 m north, then west"
+        };
+        return Some(Leg { tip, landmark: "Road", metres: north });
+    }
+    if north < -17. || north > (if x > RAMP[0] { 23. } else { 17. }) {
+        return None;
+    }
+    if x > RAMP[0] + 10. {
+        return Some(Leg {
+            tip: "To the bridge   /   Follow the westbound road",
+            landmark: "Ramp", metres: range(pos, RAMP),
+        });
+    }
+    let metres = range(pos, EXIT);
+    let tip = if metres > 150. {
+        "Bridge   /   Follow the crossing west"
+    } else if metres > 50. {
+        "Bridge   /   Stay west   /   Exit within 150 m"
+    } else {
+        "Bridge   /   Stay west   /   Exit within 50 m"
+    };
+    Some(Leg { tip, landmark: "Exit", metres })
+}
+
 pub(super) struct Guide {
     poll: Instant,
     until: Instant,
@@ -42,7 +100,7 @@ fn ready(loc: Location) -> Option<bool> {
 }
 
 pub(super) fn hint(loc: Location) -> &'static str {
-    let Some((pos, mode, _)) = site(loc) else {
+    let Some((pos, mode, indoor)) = site(loc) else {
         return "Starter address   /   Waiting for your location";
     };
     let metres = range(pos, STREET);
@@ -62,6 +120,7 @@ pub(super) fn hint(loc: Location) -> &'static str {
             "Near the suggested door   /   Waiting for room data"
         };
     }
+    if let Some(leg) = bridge(pos, indoor) { return leg.tip; }
     BEARINGS[compass_index(pos, STREET)]
 }
 
@@ -69,7 +128,10 @@ fn distance(loc: Location) -> String {
     match site(loc) {
         None => "Locating".into(),
         Some((pos, _, _)) if range(pos, STREET) < 1. => "<1 m".into(),
-        Some((pos, _, _)) => heading(pos, STREET),
+        Some((pos, _, indoor)) => match bridge(pos, indoor) {
+            Some(leg) => format!("{} {} m", leg.landmark, leg.metres.ceil().max(1.)),
+            None => heading(pos, STREET),
+        },
     }
 }
 
@@ -86,7 +148,7 @@ pub(super) fn row(loc: Location, active: bool) -> Line {
         Some(true) => ("walk", "Tour free", "Select to tour Sunset Courts for free. Walk outside and back in within five minutes. Buying later is optional. Back cancels guidance."),
         Some(false) => ("walk", "Tour free", "Look west for a possible entrance. Select for a free Sunset Courts tour. Walk in, out and back in within five minutes. Back cancels guidance."),
         None if active => ("stop", "Stop", "Close the menu to follow the compass. Select again or press Back to stop. If this door is locked, try another door with any price tier."),
-        None => ("guide", "Guide", "Select for a free 15-minute compass guide. Drive or walk to this suggested door, then return here on foot for a tour. Access can vary."),
+        None => ("guide", "Guide", "Free 15-minute compass guide. At the waterfront, distances point to the road, ramp or exit. Follow open paths. Return on foot at the door to tour."),
     };
     Line("Starter address", format!("{} / {action}", distance(loc)), tag, help.into(), Pick::Starter)
 }
@@ -173,6 +235,60 @@ mod tests {
         assert_eq!(sign(inside).0, "inside");
         assert!(row(inside, true).1.ends_with("Tour free"));
         for tip in BEARINGS { assert!(tip.len() <= 66); }
+    }
+
+    #[test]
+    fn waterfront_guides_to_road_then_crossing_without_starting_a_tour() {
+        let start = Some(([141.49, 1106.26, 2.41], 1, Some(false)));
+        assert!(hint(start).contains("north, then west"));
+        assert_eq!(row(start, false).1, "Road 50 m / Guide");
+        assert_eq!(sign(start).1, "Free guide / Road 50 m");
+        let now = Instant::now();
+        let mut life = Life { life_story: true, ..Life::default() };
+        let before = life.book.clone();
+        life.starter = Some(Guide { poll: now, until: now + LIMIT, hint: hint(start) });
+        // A car reports a position without an interior reading. Include
+        // observations in both lanes and on the rising and falling deck.
+        for (i, (pos, landmark, cue)) in [
+            ([141., 1120., 2.4], "Road", "20-40 m north"),
+            ([142., 1157., 2.8], "Ramp", "westbound"),
+            ([103., 1130., 3.8], "Ramp", "westbound"),
+            ([33., 1124., 3.4], "Exit", "crossing west"),
+            ([-99., 1074., 8.4], "Exit", "crossing west"),
+            ([-186., 1050., 5.9], "Exit", "within 150 m"),
+            ([-274., 1022., 2.4], "Exit", "within 50 m"),
+        ].into_iter().enumerate() {
+            let t = now + POLL * i as u32;
+            life.track_starter(t, || Some((t, (pos, 2, None))));
+            let tip = life.walk_hint().unwrap();
+            assert!(tip.contains(cue) && tip.len() <= 66);
+            let loc = Some((pos, 2, None));
+            assert_eq!(hint(loc), tip);
+            assert!(distance(loc).starts_with(landmark));
+            assert!(row(loc, true).1.len() <= 25 && sign(loc).1.len() <= 25);
+            assert_eq!(ready(loc), None);
+        }
+        assert_eq!(life.starter.as_ref().unwrap().until, now + LIMIT);
+        assert_eq!(life.book, before);
+        assert!(life.tour.is_none() && life.pending.is_none());
+    }
+
+    #[test]
+    fn crossing_cannot_redirect_other_shores_interiors_or_the_real_door() {
+        for (p, indoor) in [
+            ([-299., 1013., 2.], None), // past the west exit
+            ([201., 1171., 2.4], None),
+            ([141., 1250., 3.], Some(false)),
+            ([141., 1106., 2.4], Some(true)),
+            ([-99., 1074., 2.], None), // below the deck
+            ([-99., 1074., 28.], None),
+            ([-99., 1042., 8.4], None),
+        ] {
+            let loc = Some((p, 1, indoor));
+            assert_eq!(hint(loc), BEARINGS[compass_index(p, STREET)]);
+            assert_eq!(distance(loc), heading(p, STREET));
+        }
+        assert!(hint(Some((STREET, 1, Some(false)))).contains("tour for free"));
     }
 
     #[test]

@@ -115,6 +115,21 @@ struct Scout {
     }
 };
 
+// IS_PED_ON_FOOT can remain set in the bay. Ask ViceHook v0.9.0 about
+// swimming only for Life foot samples. Prefer the specific flags so
+// standing in shallow water does not by itself disqualify a pedestrian.
+inline bool on_foot_for_life(Ped p) {
+    if (!p.valid()) return false;
+    const bool has_surface = nativeExists(0xED6A4B3D621CD89Cull) != 0; // IS_PED_SWIMMING
+    const bool has_submerged = nativeExists(0xAC66D0CB3FDB7965ull) != 0; // IS_PED_SWIMMING_UNDER_WATER
+    if ((has_surface && (PED::IS_PED_SWIMMING(p) & 0xff)) ||
+        (has_submerged && (PED::IS_PED_SWIMMING_UNDER_WATER(p) & 0xff))) return false;
+    if (has_surface && has_submerged) return true;
+    // Without both flags, accept a dry reading only. Never call an absent native.
+    return nativeExists(0x53BB98DC221A3EDAull) && // IS_ENTITY_IN_WATER
+           !(ENTITY::IS_ENTITY_IN_WATER(p) & 0xff);
+}
+
 struct Reporter {
     V1 v1 = nullptr;
     V2 v2 = nullptr;
@@ -122,6 +137,9 @@ struct Reporter {
     explicit operator bool() const { return v2 || v1; }
 
     void send(Ped p, Vector3 at, uint32_t mode) {
+        // Mode 3 is already "other" for both receivers. A later dry sample
+        // restores eligibility without clearing the active job or its start.
+        if (mode == 1 && !on_foot_for_life(p)) mode = 3;
         if (v2) {
             const Site here = mode == 1 ? site(p, at) : Unknown;
             v2(at.x, at.y, at.z, mode, here);

@@ -34,7 +34,29 @@ uint32_t hint(uint32_t v) {
     return advice;
 }
 uint32_t reported_mode = 0, site = 0;
-bool nativeExists(uint64_t id) { return id != missing; }
+uint64_t missing_fallback = 0;
+bool nativeExists(uint64_t id) { return id != missing && id != missing_fallback; }
+int swimming = 0x100, submerged = 0x100, water = 0x100;
+unsigned swim_calls = 0, water_calls = 0;
+namespace PED {
+int IS_PED_SWIMMING(Ped p) {
+    CHECK(p.id == player.id && p.generation == player.generation && nativeExists(0xED6A4B3D621CD89Cull));
+    ++swim_calls;
+    return swimming;
+}
+int IS_PED_SWIMMING_UNDER_WATER(Ped p) {
+    CHECK(p.id == player.id && p.generation == player.generation && nativeExists(0xAC66D0CB3FDB7965ull));
+    ++swim_calls;
+    return submerged;
+}
+}
+namespace ENTITY {
+int IS_ENTITY_IN_WATER(Ped p) {
+    CHECK(p.id == player.id && p.generation == player.generation && nativeExists(0x53BB98DC221A3EDAull));
+    ++water_calls;
+    return water;
+}
+}
 namespace INTERIOR {
 int GET_INTERIOR_FROM_ENTITY(Ped p) {
     CHECK(p.id == player.id && p.generation == player.generation);
@@ -299,5 +321,48 @@ int main() {
     scout.update(sample_point, life::Unknown);
     CHECK(locations == prior && advice == 1);
     CHECK(site == life::Inside); // suggestions never publish a player site
-    std::puts("Vice Life interior and V1/V2 reporting tests passed.");
+    // The script can report ON_FOOT at sea. Both Life APIs must reject
+    // collection there, then resume from the next pedestrian observation.
+    interior = 37;
+    ready = valid = 0x101;
+    missing = 0;
+    scouting = false;
+    life::Reporter trip;
+    trip.v1 = [](float, float, float, uint32_t mode) { reported_mode = mode; };
+    const auto check_step = [&](uint32_t input, uint32_t expected) {
+        reported_mode = site = 99;
+        trip.send(player, sample_point, input);
+        CHECK(reported_mode == expected);
+        if (trip.v2) CHECK(site == (expected == 1 ? life::Inside : life::Unknown));
+    };
+    check_step(1, 1);
+    swimming = 0x102; // any nonzero low byte
+    check_step(1, 3);
+    trip.v2 = v2;
+    const auto dry_probes = probes;
+    check_step(1, 3);
+    swimming = 0x100;
+    submerged = 0x101;
+    check_step(1, 3);
+    CHECK(probes == dry_probes);
+    submerged = 0x100;
+    water = 0x101;
+    check_step(1, 1); // shallow water alone with both direct flags clear
+    CHECK(water_calls == 0);
+    for (const auto id : {0xED6A4B3D621CD89Cull, 0xAC66D0CB3FDB7965ull}) {
+        missing = id;
+        water = 0x101;
+        check_step(1, 3);
+        water = 0x100;
+        check_step(1, 1);
+        missing_fallback = 0x53BB98DC221A3EDAull;
+        check_step(1, 3);
+        missing_fallback = 0;
+    }
+    missing = 0;
+    const auto poll_count = swim_calls;
+    for (uint32_t travel : {0u, 2u, 3u}) check_step(travel, travel);
+    CHECK(swim_calls == poll_count && water_calls == 4);
+    check_step(1, 1);
+    std::puts("Vice Life interior, swimming and V1/V2 reporting tests passed.");
 }
