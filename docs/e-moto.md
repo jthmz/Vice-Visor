@@ -1,12 +1,43 @@
-# Surron fitting bay
+# E-Moto in Vice Visor
 
-**Experimental Windows bike lab.** This is a private, offline fitting tool for a matching Vice Visor runner and plugin. The public [E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) still work with the regular Garage. Those presets contain no Surron meshes.
+**Looking for the electric bikes?** On a Windows build with the new menu and the private four-bike pack, open **F10 → Spawn → E-Moto**. The same menu works in regular Play and [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy). The signed **0.4.3** release predates this shortcut. Its [separate bike lab](#fit-a-bike) uses **Garage → Movie bikes**.
 
 [Watch Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees). We recorded separate rides with private adaptations of the [MAXAPACITY Sur-Ron 3D Model Pack](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab). For real-world riding, visit [MAXAPACITY on YouTube](https://www.youtube.com/@MAXAPACITY).
 
+## Ride in regular Play or Mandy mode
+
+1. Start **Play Vice Visor** with your usual character. Stand on foot in third person, facing a clear stretch of level pavement.
+2. Press **F10** or hold **Menu / Options** for about 0.6 seconds and release. From another page, **S / Xbox X / PlayStation Square** opens **Spawn**.
+3. Choose **E-Moto**, then **Light Bee X**, **Ultra Bee**, **Volta 72** or **Ember MX**. Look for **Ride & tune**. Select **Spawn parked**. Stay within six meters and keep the bike in view while it appears.
+4. Select **Ride this bike**, then **Confirm & mount** with **Enter / A / Cross**. The upper-right card shows the electric model. Press **F9** for your speed.
+5. To switch bikes, dismount and choose **Restore original** on the bike page. The stock motorcycle stays in the world. Choose another electric bike from the list.
+
+## Install the private four-bike pack
+
+This feature requires the locally built launcher and runner with the E-Moto menu, the [matching story plugin](spawn.md#install-the-story-plugin) and four compatible **manual-fit** models you have permission to use. The public [E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) tune stock motorcycles. They contain no Surron meshes.
+
+Close the game. Put all eight files below in one folder. From the repository root, run this command in PowerShell with your own folder path.
+
+```powershell
+.\scripts\Install-ViceVisorEMoto.ps1 -BikeDirectory 'C:\path\to\e-moto'
+```
+
+The installer copies the pack to regular Play and to Mandy if her profile already exists. Under `%LOCALAPPDATA%\ViceVisor`, regular Play reads `runtime\e-moto` and Mandy reads `mandy-play\e-moto`. If you set up Mandy later, run the same command again. Each profile keeps its own saves and mods.
+
+| Bike | Model | Matching checksum |
+| --- | --- | --- |
+| Light Bee X | `light-bee-x.vvbike` | `light-bee-x.vvbike.sha256` |
+| Ultra Bee | `ultra-bee.vvbike` | `ultra-bee.vvbike.sha256` |
+| Volta 72 | `volta-72.vvbike` | `volta-72.vvbike.sha256` |
+| Ember MX | `ember-mx.vvbike` | `ember-mx.vvbike.sha256` |
+
+**Missing E-Moto?** Check the active profile's folder and restart through the updated launcher. A missing file or mismatched checksum leaves the optional pack off for that profile. If a bike says **Preview only**, check that you used its manual-fit pack. The launcher never downloads these models.
+
+## Surron fitting bay
+
 We verified Lucia riding both bikes solo after changing clothes. The first Light Bee X test exposed a problem. Hiding the original bike also hid the rider. The current plugin keeps the vehicle visible to the game and fades its body while ridden. **Restore original** returns the bike to its stock appearance.
 
-**Fit is experimental.** Start with these settings on the two measured manual rigs. Both start at **Forward 0 cm** and **Ground 0 cm**. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
+**Fit is experimental.** The table shows the original lab fits at **Forward 0 cm** and **Ground 0 cm**. With the measured R12 Ultra Bee pack, the updated Play launcher selects the [full-length fit](#ember-mx-and-full-length-ultra-tests) instead. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
 
 | In the fitting bay | Motorcycle in the world | Wheelbase | Height | Front / rear rims |
 | --- | --- | --- | --- | --- |
@@ -15,7 +46,7 @@ We verified Lucia riding both bikes solo after changing clothes. The first Light
 
 Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
 
-**Which bike did I mount?** In the private lab, look near the upper right for a six-second card with the electric model, its chassis and your rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's smaller label names the chassis. That's Sanchez for the Light Bee X and Volta 72, or Manchez for the Ultra Bee. Missed the card? Look beside **Peak** in F9 while riding.
+**Which bike did I mount?** Look near the upper right for a six-second card with the electric model, its chassis and your rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's smaller label names the chassis. That's Sanchez for the Light Bee X and Volta 72, or Manchez for the Ultra Bee and Ember MX. Missed the card? Look beside **Peak** in F9 while riding.
 
 If a menu or another display leaves too little room, the card can wait up to 8 seconds to start. Once it starts, covering it won't pause the timer. Dismounting clears it. A brief camera interruption won't replay it.
 
@@ -40,7 +71,7 @@ In the game the fit controls change appearance while the underlying motorcycle s
 
 ## Time your ride in F9
 
-The private lab shows your model and **Peak** in both F9 panels once the renderer confirms a fitted ride. Stop completely, then accelerate through 60 mph. **Best 0–60 mph** appears after a complete pull. Stop and try again to beat it. Dismounting resets the ride.
+Both F9 panels show your model and **Peak** once the renderer confirms a fitted ride. Stop completely, then accelerate through 60 mph. **Best 0–60 mph** appears after a complete pull. Stop and try again to beat it. Dismounting resets the ride.
 
 Timing uses elapsed PC time from the last near-stationary sample. The clock estimates the 60 mph crossing between two readings. Reversing, spinning the tire, long gaps between samples and lost camera confirmation cancel an incomplete attempt. An empty result means the timer still needs a clean run.
 
@@ -88,7 +119,7 @@ The chart shows the last two actions. On the first mount, available travel cappe
 
 ## Fit a bike
 
-**Controller shortcut** — Hold Menu or Options for just over half a second, release, then squeeze LT or L2. Choose **Movie bikes → Surron → Spawn parked**. Stay on foot within 6 m of the bike on level ground and keep it in sight. On a manual build with the matching lab plugin, use **Ride this bike → Confirm & mount**. Press **A**, **Cross** or **Enter** once to review and again to mount that exact bike. No Y or Triangle press is needed.
+**Using the separate 0.4.3 lab?** Hold Menu or Options for just over half a second, release, then squeeze LT or L2 for **Garage → Movie bikes**. In [regular Play or Mandy mode](#ride-in-regular-play-or-mandy-mode), park the bike from **Spawn → E-Moto** and continue at step 3.
 
 1. Start the separate lab in offline free play. Stand on foot in an open, level area and switch to third person.
 2. Open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Pick **Surron / Light Bee X** or **Surron / Ultra Bee**, then **Spawn parked**. Wait for the model to draw. You can close the panel for a closer look before the ride.
@@ -122,7 +153,7 @@ Scroll past **Ride trial** to see the extra rows. You can change **Motor sound**
 
 | Control | What to try |
 | --- | --- |
-| Front rim / Rear rim | Mix either front (19 or 21 inches) with either rear (16 or 17 inches). **Reset fit** restores **21/17** on the Ultra Bee and **19/16** on the Light Bee X. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
+| Front rim / Rear rim | The Surrons take a 19 or 21 inch front and a 16 or 17 inch rear. **Reset fit** restores **19/16** on the Light Bee X and **19/17** on the full-length Ultra Bee (**21/17** on the original lab fit). Ember MX also offers a 19 inch rear. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
 | Motor sound | Select or press Right to cycle **Off → Soft → Strong → Electric + street → Whine only → Off** on a supported Bee. Press Left to go back. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
@@ -137,7 +168,7 @@ Stand beside the parked custom bike with the model in view. Open its fitting pan
 | Apply my fit | V | RT | R2 |
 | Undo fit once the bike redraws | V | RT | R2 |
 
-Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt` or `volta-72-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate.
+Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt`, `volta-72-fit.txt` or `ember-mx-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate.
 
 On the next spawn, choose **Apply my fit**. Keep the parked bike in view until the custom model redraws. **Undo fit** restores the previous settings on that same spawn while the applied fit is unchanged. Neither undo nor **Reset fit** erases the saved preset.
 
@@ -145,7 +176,7 @@ On the next spawn, choose **Apply my fit**. Keep the parked bike in view until t
 
 [See the two bikes and the matched throttle test](https://jthmz.github.io/Vice-Visor/street-test/#street-sound). The horn and nearby voices remained audible with **Electric + street**. You may still hear the starter.
 
-Open **F10 → Garage → Movie bikes**, return to your active Surron and scroll to **Motor sound**. The same controls work on the D-pad. You can compare sounds mid-ride without restarting the trial.
+Return to your active bike under **F10 → Spawn → E-Moto** or **Garage → Movie bikes** in the separate lab. Scroll to **Motor sound**. The same controls work on the D-pad. You can compare sounds mid-ride without restarting the trial.
 
 | Setting | What you hear |
 | --- | --- |
@@ -224,7 +255,9 @@ Use a matching source checkout and an x64 Developer PowerShell with the normal W
 
 The first command exercises synthetic models. The second uses both private manual or aligned packs. The script checks the C++ mocks, runner types, package reader, poses, shaders, render state, Garage and request handling. With the measured manual packs, it checks the lowest transformed tire vertices at 27 combinations of lean, pitch and steering per bike. A positive clearance is a gap above the test road. These checks cannot prove how the real camera, rider or graphics driver will behave.
 
-The matching [VVBK packer](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/rig-lab/VVBK.md) produces these files. Keep them inside an isolated test install next to its own runner.
+### Separate lab setup
+
+For isolated tests of the two Surrons, the [VVBK packer](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/rig-lab/VVBK.md) produces these files. Keep them next to the test runner. For regular Play, use the [four-bike setup](#install-the-private-four-bike-pack) above.
 
 ```text
 vodka.exe
@@ -257,7 +290,7 @@ Check the final output and listen for the horn, other traffic and dialogue. A ch
 
 ### Reading the ride log
 
-Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. Regular Play does not need either setting. Leave replay off during normal riding. Choose `Light` or `Ultra`. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
+Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. The launcher handles regular Play automatically and leaves replay off. Choose `Light` or `Ultra`. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
 
 ```powershell
 .\scripts\Measure-ViceVisorBikeRide.ps1 -LogPath .\ride.log -Bike Light | ConvertTo-Json

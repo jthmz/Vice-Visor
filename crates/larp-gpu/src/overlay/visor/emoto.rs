@@ -88,17 +88,22 @@ fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row], rims: (u8, u8)) {
     c.rect(259,82,148,1,blend(ink,accent,0.47));
 }
 
+pub(super) fn colors(bike: crate::emoto::Bike) -> (&'static str, Color, Color) {
+    use crate::emoto::Bike;
+    match bike {
+        Bike::Light => ("SURRON", [91, 240, 221], [154, 114, 255]),
+        Bike::Ultra => ("SURRON", [255, 184, 85], [255, 80, 121]),
+        Bike::Volta => ("VICE VISOR", [73, 228, 209], [255, 99, 30]),
+        Bike::Ember => ("VICE VISOR", [255, 134, 96], [255, 204, 88]),
+    }
+}
+
 /// Show the same bike silhouette and rim proportions used by the garage.
 /// The brand and accent follow the selected pack, not the chassis.
 pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     use crate::emoto::Bike;
     let large = matches!(plate.bike, Bike::Ultra | Bike::Ember);
-    let (brand, accent, sunset) = match plate.bike {
-        Bike::Light => ("SURRON", [91, 240, 221], [154, 114, 255]),
-        Bike::Ultra => ("SURRON", [255, 184, 85], [255, 80, 121]),
-        Bike::Volta => ("VICE VISOR", [73, 228, 209], [255, 99, 30]),
-        Bike::Ember => ("VICE VISOR", [255, 134, 96], [255, 204, 88]),
-    };
+    let (brand, accent, sunset) = colors(plate.bike);
     let sky = [36, 28, 67];
     let ink = [12, 13, 31];
     let white = [247, 249, 255];

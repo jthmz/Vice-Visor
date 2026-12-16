@@ -581,6 +581,12 @@ pub(super) struct Life {
     typing: creator::Typing,
 }
 impl Life {
+    // The standalone test copy has no wardrobe. Play's local E-Moto pack
+    // uses the same renderer, but it must not replace Mandy's outfit menu.
+    fn isolated_bike_lab(loaded: bool, play: bool) -> bool {
+        loaded && !play
+    }
+
     fn has_editor(&self) -> bool {
         self.studio_mode || self.story_editor
     }
@@ -610,7 +616,10 @@ impl Life {
         let mut l = Self {
             studio_mode: mode == visor::EditorMode::Studio,
             story_editor: mode == visor::EditorMode::Story,
-            bike_lab: larp_gpu::emoto::enabled(),
+            bike_lab: Self::isolated_bike_lab(
+                larp_gpu::emoto::enabled(),
+                std::env::var("VICE_VISOR_EMOTO").as_deref() == Ok("1"),
+            ),
             life_story: mode == visor::EditorMode::Studio && story,
             welcome: mode == visor::EditorMode::Studio,
             ..Self::default()

@@ -33,9 +33,54 @@ fn available() -> &'static [Bike] {
     lineup(emoto::enabled(), emoto::mode(Bike::Volta), emoto::mode(Bike::Ember))
 }
 
+// Spawn only offers validated packs. Garage keeps its two permanent
+// troubleshooting slots, even when one of the Surron files is missing.
+pub(super) fn installed() -> Vec<(Bike, Mode)> {
+    BIKES.into_iter().filter_map(|bike| emoto::mode(bike).ok().map(|mode| (bike, mode))).collect()
+}
+
+impl Garage {
+    pub(in crate::settings::menu::spawn) fn electric_category(&self) -> Option<Item> {
+        let count = self.electric.len();
+        if count == 0 { return None; }
+        Some(Item {
+            name: "E-Moto",
+            value: if count == 1 { "1 bike".into() } else { format!("{count} bikes") },
+            help: "Browse your installed electric bikes. Stand on level ground and choose Spawn parked. Use Restore original before switching bikes.",
+            action: Action::Open(Shelf::Electric),
+        })
+    }
+
+    pub(in crate::settings::menu::spawn) fn electric_rows(&self) -> Vec<Item> {
+        self.electric.iter().map(|&(bike, mode)| Item {
+            name: title(bike),
+            value: match mode {
+                Mode::Manual => format!("{} / Ride & tune", name(bike)),
+                Mode::Aligned => format!("{} / Fixed fit", name(bike)),
+                Mode::Parked => "Preview only".into(),
+            },
+            help: match mode {
+                Mode::Manual => "Select Spawn parked and keep the bike in view. Stand within 6 m, choose Ride this bike and confirm. Adjust rims, paint and motor sound here.",
+                Mode::Aligned => "Choose Spawn parked, wait for the fitted model, then close the menu and get on normally.",
+                Mode::Parked => "Parked preview only. Mounting shows the original motorcycle. Install a rideable pack to use this model on the road.",
+            },
+            action: Action::Electric(bike, mode),
+        }).collect()
+    }
+}
+
 // Slot numbers identify the actual asset. A missing Volta moves Ember up
 // one visible row, but never changes its ID in a spawn, preset or mount.
 fn return_to_list(s: &mut State, bike: Bike, shown: &[Bike]) {
+    if let View::Electric(_, BikeSource::Spawn { category, row }) = s.menu.spawn.garage.view {
+        // The fitting page borrows Garage's controls. Return to the original
+        // Spawn selection even if the player visited other tabs in between.
+        home(s);
+        s.menu.page = SPAWN;
+        s.menu.spawn.root = category;
+        jump(s, Shelf::Electric, row);
+        return;
+    }
     let at = shown.iter().position(|&item| item == bike).map_or(0, |i| MOVIE_BIKES.len() + i);
     enter(s, View::MovieBikes, at);
 }
@@ -56,9 +101,13 @@ fn name(bike: Bike) -> &'static str {
     match bike { Bike::Light | Bike::Volta => "Sanchez", Bike::Ultra | Bike::Ember => "Manchez" }
 }
 
-fn title(bike: Bike) -> String {
-    let brand = match bike { Bike::Light | Bike::Ultra => "Surron", Bike::Volta | Bike::Ember => "E-Moto" };
-    format!("{brand} / {}", bike.label())
+fn title(bike: Bike) -> &'static str {
+    match bike {
+        Bike::Light => "Surron / Light Bee X",
+        Bike::Ultra => "Surron / Ultra Bee",
+        Bike::Volta => "E-Moto / Volta 72",
+        Bike::Ember => "E-Moto / Ember MX",
+    }
 }
 
 fn mode_text(mode: Result<Mode, &'static str>) -> &'static str {
@@ -73,7 +122,7 @@ fn mode_text(mode: Result<Mode, &'static str>) -> &'static str {
 pub(super) fn list(rows: &mut Vec<RowSpec>) {
     for &bike in available() {
         let mode = emoto::mode(bike);
-        rows.push((title(bike), mode_text(mode).into(),
+        rows.push((title(bike).into(), mode_text(mode).into(),
             if mode.is_ok() { "lab" } else { "help" }));
     }
 }
@@ -94,8 +143,8 @@ fn pack_description(bike: Bike, mode: Result<Mode, &'static str>) -> String {
 
 fn parked_help(bike: Bike) -> &'static str {
     match bike {
-        Bike::Ember => "Parked preview only. For a rideable Ember MX, use a manual-fit pack and restart the separate bike lab.",
-        Bike::Volta => "Parked preview only. To ride Volta 72, rebuild the pack with --manual-fit and restart the separate bike lab.",
+        Bike::Ember => "Parked preview only. For a rideable Ember MX, use a manual-fit pack and restart the game.",
+        Bike::Volta => "Parked preview only. To ride Volta 72, rebuild the pack with --manual-fit and restart the game.",
         _ => "Parked preview only. Mounting shows the original bike. Use a manual-fit or aligned pack to ride the custom model.",
     }
 }
@@ -560,6 +609,78 @@ mod tests {
     }
 
     #[test]
+    fn spawn_electric_shelf_only_lists_validated_bikes_and_preserves_ids() {
+        let mut browser = Browser::default();
+        let names = |b: &Browser| items(b, SPAWN).into_iter().map(|row| row.name).collect::<Vec<_>>();
+        let base = names(&browser);
+        assert!(!base.contains(&"E-Moto"));
+        for mask in 1..=15 {
+            browser.shelf = Shelf::Main;
+            browser.garage.electric = BIKES.into_iter()
+                .filter(|bike| mask & (1 << (*bike as u32 - 1)) != 0)
+                .map(|bike| (bike, Mode::Manual))
+                .collect();
+            let mut main = names(&browser);
+            assert_eq!(main.remove(6), "E-Moto");
+            assert_eq!(main, base);
+            browser.shelf = Shelf::Electric;
+            let models = items(&browser, SPAWN);
+            assert_eq!(models.len(), browser.garage.electric.len());
+            for (item, &(bike, mode)) in models.iter().zip(&browser.garage.electric) {
+                assert_eq!(item.name, title(bike));
+                assert!(matches!(item.action, Action::Electric(id, m) if id == bike && m == mode));
+                assert!(item.value.starts_with(name(bike)));
+                assert!(item.value.len() <= 25 && item.name.len() <= 31);
+                assert!(wrap(item.help, 74).len() <= 3);
+            }
+        }
+        browser.garage.electric = vec![(Bike::Ember, Mode::Parked), (Bike::Volta, Mode::Aligned)];
+        let rows = items(&browser, SPAWN);
+        assert_eq!(rows[0].value, "Preview only");
+        assert_eq!(rows[1].value, "Sanchez / Fixed fit");
+    }
+
+    #[test]
+    fn spawn_electric_selection_and_mount_cancel_return_to_the_same_bike() {
+        let mut s = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        s.menu.open = true;
+        s.menu.page = SPAWN;
+        s.menu.spawn.garage.electric = BIKES.map(|bike| (bike, Mode::Manual)).into();
+        s.menu.spawn.placement = [2, 1, 1];
+        let tap = |s: &mut State, pad, ps| {
+            poll_devices(s, 0, pad, ps, true, &[], [0; BACK_PADS]);
+            poll_devices(s, 0, 0, ps, false, &[], [0; BACK_PADS]);
+        };
+        for _ in 0..6 { tap(&mut s, DOWN, false); }
+        #[cfg(debug_assertions)]
+        overlay::preview_menu("spawn-emoto");
+        for (row, bike) in BIKES.into_iter().enumerate() {
+            let ps = row % 2 == 1;
+            tap(&mut s, CONFIRM, ps);
+            assert!(s.menu.spawn.shelf == Shelf::Electric);
+            for _ in 0..row { tap(&mut s, DOWN, ps); }
+            #[cfg(debug_assertions)]
+            overlay::preview_menu(&format!("spawn-emoto-{}", bike as u32));
+            tap(&mut s, CONFIRM, ps);
+            assert_eq!((s.menu.page, s.menu.cursor[GARAGE]), (GARAGE, 0));
+            assert!(matches!(s.menu.spawn.garage.view, View::Electric(id, BikeSource::Spawn { .. }) if id == bike));
+            s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
+            fitting_action(&mut s, BACK, bike, Mode::Manual, &BIKES);
+            assert!(s.menu.spawn.garage.edit.is_none() && s.menu.page == GARAGE);
+            fitting_action(&mut s, BACK, bike, Mode::Manual, &BIKES);
+            assert!(s.menu.open && s.menu.spawn.shelf == Shelf::Electric);
+            assert_eq!((s.menu.page, s.menu.cursor[SPAWN]), (SPAWN, row));
+            tap(&mut s, PAD_BACK, ps);
+            assert!(s.menu.spawn.shelf == Shelf::Main);
+            assert_eq!(s.menu.cursor[SPAWN], 6);
+            assert_eq!(s.menu.spawn.placement, [2, 1, 1]);
+        }
+    }
+
+    #[test]
     fn back_from_fitting_tracks_available_rows_not_slot_ids() {
         let mut s = State {
             path: Default::default(), file: crate::settings::file::File::parse(""),
@@ -573,7 +694,7 @@ mod tests {
             (no, no, Bike::Ultra, 5),
         ] {
             let shown = lineup(true, volta, ember);
-            enter(&mut s, View::Electric(bike), 0);
+            enter(&mut s, View::Electric(bike, BikeSource::Movies), 0);
             fitting_action(&mut s, BACK, bike, Mode::Manual, shown);
             assert!(matches!(s.menu.spawn.garage.view, View::MovieBikes));
             assert_eq!(s.menu.cursor[GARAGE], expected);
@@ -619,11 +740,11 @@ mod tests {
         };
         for bike in BIKES {
             for key in [CONFIRM, BACK] {
-                enter(&mut state, View::Electric(bike), 0);
+                enter(&mut state, View::Electric(bike, BikeSource::Movies), 0);
                 for input in [PIN, STUDIO_KEY, LEFT, RIGHT, UP, DOWN] {
                     setup_action(&mut state, input, bike, &BIKES);
                     assert!(state.menu.note.is_none() && state.menu.spawn.garage.edit.is_none());
-                    assert!(matches!(state.menu.spawn.garage.view, View::Electric(_)));
+                    assert!(matches!(state.menu.spawn.garage.view, View::Electric(..)));
                 }
                 assert_eq!(state.menu.cursor[GARAGE], 0);
                 setup_action(&mut state, key, bike, &BIKES);
@@ -655,7 +776,7 @@ mod tests {
             applied: false,
         };
         let bike = Bike::Ultra;
-        enter(&mut state, View::Electric(bike), 0);
+        enter(&mut state, View::Electric(bike, BikeSource::Movies), 0);
         let items = rows(Ok(Mode::Manual), Some(parked()), false);
         for key in [UP, DOWN] {
             for step in 1..=ROWS {
@@ -689,7 +810,7 @@ mod tests {
         fitting_action(&mut state, BACK, bike, Mode::Manual, &BIKES);
         assert!(state.menu.spawn.garage.edit.is_none());
         assert_eq!(state.menu.cursor[GARAGE], TRIAL);
-        assert!(matches!(state.menu.spawn.garage.view, View::Electric(_)));
+        assert!(matches!(state.menu.spawn.garage.view, View::Electric(..)));
         fitting_action(&mut state, BACK, bike, Mode::Manual, &BIKES);
         assert!(matches!(state.menu.spawn.garage.view, View::MovieBikes));
         assert_eq!(state.menu.cursor[GARAGE], MOVIE_BIKES.len() + 1);
@@ -824,7 +945,7 @@ mod tests {
         };
         for bike in BIKES {
             s.menu.open = true;
-            enter(&mut s, View::Electric(bike), 0);
+            enter(&mut s, View::Electric(bike, BikeSource::Movies), 0);
             s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
             fitting_action(&mut s, DOWN, bike, Mode::Manual, &BIKES);
             assert_eq!(s.menu.cursor[GARAGE], 0);

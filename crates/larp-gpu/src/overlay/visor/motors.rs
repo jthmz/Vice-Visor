@@ -2,6 +2,7 @@
 //! player's files. Local coordinates are translated as one piece.
 use super::{Canvas, Color, Style, Subject, blend};
 mod elegy;
+mod electric;
 mod scooter;
 const INK: Color = [7, 10, 24];
 const STEEL: Color = [106, 124, 157];
@@ -13,6 +14,7 @@ pub(super) enum Kit {
     Stock,
     Scooter { nos: bool },
     Supermoto,
+    Electric(crate::emoto::Bike),
     Elegy,
     Stripes,
 }
@@ -92,7 +94,10 @@ pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32
     match subject {
         Subject::Coupe if s.kit == Kit::Elegy => car.elegy(),
         Subject::Moto if s.kit == Kit::Supermoto => car.supermoto(),
-        Subject::Moto => car.motorcycle(false),
+        Subject::Moto => match s.kit {
+            Kit::Electric(bike) => car.electric(bike),
+            _ => car.motorcycle(false),
+        },
         Subject::Cycle => match s.kit {
             Kit::Scooter { nos } => car.scooter(nos),
             _ => car.motorcycle(true),

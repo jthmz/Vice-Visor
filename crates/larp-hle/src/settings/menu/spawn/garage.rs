@@ -354,13 +354,19 @@ impl Collection {
     }
 }
 
+#[derive(Clone, Copy)]
+enum BikeSource {
+    Movies,
+    Spawn { category: usize, row: usize },
+}
+
 #[derive(Default, Clone, Copy)]
 enum View {
     #[default]
     Home,
     Movies,
     MovieBikes,
-    Electric(larp_gpu::emoto::Bike),
+    Electric(larp_gpu::emoto::Bike, BikeSource),
     Customs,
     Dream,
     Studio(Build, Option<usize>),
@@ -386,6 +392,7 @@ enum Edit {
 #[derive(Default)]
 pub(super) struct Garage {
     data: Collection,
+    electric: Vec<(larp_gpu::emoto::Bike, larp_gpu::emoto::Mode)>,
     floor: Floor,
     previous: Option<String>,
     locked: bool,
@@ -400,7 +407,7 @@ impl Garage {
     }
     pub(super) fn load(ini: &Path) -> Self {
         let file = Self::path(ini);
-        let mut g = Self { floor: Floor::load(ini), ..Self::default() };
+        let mut g = Self { floor: Floor::load(ini), electric: electric::installed(), ..Self::default() };
         if file.metadata().is_ok_and(|m| m.len() > 16 * 1024) {
             g.locked = true;
             return g;
@@ -483,7 +490,7 @@ impl Garage {
             View::Movies => FILMS.get(at)?.build(),
             View::MovieBikes => MOVIE_BIKES.get(at).and_then(Special::build)
                 .or_else(|| electric::choice(at).and_then(electric::donor)),
-            View::Electric(bike) => electric::donor(bike),
+            View::Electric(bike, _) => electric::donor(bike),
             View::Customs => CUSTOMS.get(at)?.build(),
             View::Dream => Some(self.lineup()[bay_index(at).unwrap_or(1)]),
             View::Studio(mut ride, _) => {
@@ -527,6 +534,10 @@ pub(super) fn movies(s: &mut State) {
 }
 pub(super) fn movie_bikes(s: &mut State) {
     enter(s, View::MovieBikes, 0)
+}
+pub(super) fn spawn_electric(s: &mut State, bike: larp_gpu::emoto::Bike) {
+    let source = BikeSource::Spawn { category: s.menu.spawn.root, row: s.menu.cursor[SPAWN] };
+    enter(s, View::Electric(bike, source), 0);
 }
 pub(super) fn movie_bike_count() -> usize {
     MOVIE_BIKES.len() + electric::count()
@@ -576,7 +587,7 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
     let mut accent = None;
     let mut ride = None;
     if s.menu.page == GARAGE {
-        if let View::Electric(bike) = g.view {
+        if let View::Electric(bike, _) = g.view {
             spans.push(span(127, "e-moto", Tone::Dim));
             spans.push(span(128, (bike as u32).to_string(), Tone::Dim));
             if let Some(label) = electric::fit_action_label(g, bike) {
@@ -616,6 +627,7 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
             Action::Open(Shelf::Models(1, name)) => group = name,
             Action::Movies => ride = FILMS[0].build(),
             Action::MovieBikes => ride = MOVIE_BIKES[0].build(),
+            Action::Open(Shelf::Electric) | Action::Electric(..) => group = "Motorcycles",
             _ => {}
         }
     }
@@ -684,7 +696,7 @@ fn step(a: u32, i: usize, count: usize) -> usize {
     }) % count
 }
 pub(super) fn act(s: &mut State, a: u32) {
-    if let View::Electric(bike) = s.menu.spawn.garage.view {
+    if let View::Electric(bike, _) = s.menu.spawn.garage.view {
         return electric::act(s, a, bike);
     }
     let at = s.menu.cursor[GARAGE];
@@ -777,7 +789,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         View::Home => g.fan_row() + 1,
         View::Movies => FILMS.len(),
         View::MovieBikes => movie_bike_count(),
-        View::Electric(_) => return,
+        View::Electric(..) => return,
         View::Customs => CUSTOMS.len(),
         View::Dream => 7,
         View::Studio(build, slot) => build.remove_row() + usize::from(slot.is_some()),
@@ -787,7 +799,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             View::Home => close(s),
             View::Movies => enter(s, View::Home, 2),
             View::MovieBikes => enter(s, View::Home, 3),
-            View::Electric(_) => return,
+            View::Electric(..) => return,
             View::Customs => enter(s, View::Home, 0),
             View::Dream => enter(s, View::Home, 1),
             View::Studio(..) => {
@@ -814,10 +826,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         View::Home if at == 2 => movies(s),
         View::Home if at == 3 => movie_bikes(s),
-        View::Electric(_) => return,
+        View::Electric(..) => return,
         View::MovieBikes if at >= MOVIE_BIKES.len() => {
             if let Some(bike) = electric::choice(at) {
-                enter(s, View::Electric(bike), 0);
+                enter(s, View::Electric(bike, BikeSource::Movies), 0);
             }
         }
         View::Home if at == 4 => g.edit = Some(Edit::Theme(g.data.theme)),
@@ -883,7 +895,7 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
         Some(Edit::MountBike(_)) => "A Confirm & mount   B Cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
         Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "A Confirm   B Cancel",
-        None if matches!(b.garage.view, View::Electric(_)) =>
+        None if matches!(b.garage.view, View::Electric(..)) =>
             "Up/Down Move   Left/Right Fit   A Select   B Back",
         Some(Edit::Remix(_)) => "Left/Right Reroll   A Apply   B Cancel",
         Some(_) => "Left/Right Choose   A Confirm   B Cancel",
@@ -899,7 +911,7 @@ pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
         Some(Edit::MountBike(_)) => "Enter/A confirm & mount    Esc/B cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
         Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "Enter/A confirm    Esc/B cancel    F10 close",
-        None if matches!(b.garage.view, View::Electric(_)) =>
+        None if matches!(b.garage.view, View::Electric(..)) =>
             "Up/Down Move    Left/Right Fit    Enter Select    Esc Back",
         Some(Edit::Remix(_)) => "Left/Right reroll    Enter/A apply    Esc/B cancel",
         Some(_) => "Left/Right choose    Enter/A confirm    Esc/B cancel",
@@ -915,7 +927,7 @@ pub(super) fn show(s: &State) {
     let title: String;
     let help: String;
     match g.view {
-        View::Electric(bike) => return electric::show(s, bike),
+        View::Electric(bike, _) => return electric::show(s, bike),
         View::Home => {
             title = format!("Garage / {:02} of {MAX} saved", g.data.cars.len());
             rows.push(("Midnight Customs".into(), format!("{} builds", CUSTOMS.len()), "open"));

@@ -453,6 +453,8 @@ namespace ViceVisorMods
             File.WriteAllText(f.Save,"Lucia progress");
             string update=Path.Combine(runner,"vodka.exe");
             string updated=Path.Combine(target,"vodka.exe");
+            string localBike=Path.Combine(Directory.CreateDirectory(Path.Combine(target,"e-moto")).FullName,"light-bee-x.vvbike");
+            File.WriteAllText(localBike,"local riding pack");
             string old=File.ReadAllText(updated);
             File.WriteAllText(update,"new verified runner");
             File.WriteAllText(Path.Combine(runner,@"mods\ViceVisor.asi"),"new verified plugin");
@@ -477,8 +479,9 @@ namespace ViceVisorMods
             Check(f.Profiles.Verify(home,runner,true)==target &&
                 File.ReadAllText(updated)=="new verified runner" &&
                 File.ReadAllText(Path.Combine(target,@"mods\ViceVisor.asi"))=="new verified plugin" &&
+                File.ReadAllText(localBike)=="local riding pack" &&
                 File.ReadAllText(f.Save)=="Lucia progress" && File.ReadAllText(saved)=="Mandy progress",
-                "resume replaces code only");
+                "resume replaces code only and keeps optional bike files");
             var plan=new System.Diagnostics.ProcessStartInfo {WorkingDirectory=target,UseShellExecute=false};
             string[] inherited={"VICE_VISOR_STUDIO","VICE_VISOR_STORY_EDITOR","VICE_VISOR_BIKE_LAB",
                 "VISE_XINPUT_NO_BOOTSTRAP","LARP_MODS_DIR","LARP_NO_MODS","LARP_CAPTURE"};

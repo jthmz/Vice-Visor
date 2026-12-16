@@ -15,7 +15,7 @@ Start on foot in an open, level parking lot. Look at the direction your characte
 3. Check the placement, distance and seat. Press the same button again to send one request. **Esc**, **B** or **Circle** cancels. Holding the button cannot repeat the request.
 4. Look at the result near the bottom of the panel. Close F10 and walk over to the car. If you prefer to get in automatically, change **After spawning a vehicle** to **Enter vehicle** before picking your next car.
 
-**No route, timer or RAM preset is required.** The game supplies all models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself, especially near walls or traffic.
+**No route, timer or RAM preset is required.** The game supplies the stock models. A model can be refused, placed badly on a slope, or unavailable in a particular scene. Check the space yourself, especially near walls or traffic.
 
 <a id="parking-several-vehicles-in-the-next-build"></a>
 
@@ -39,6 +39,8 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 | Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
+
+**Looking for the Surrons?** On the updated local build, **F10 → Spawn → E-Moto** lists Light Bee X, Ultra Bee, Volta 72 and Ember MX with the [private four-bike pack](e-moto.md#install-the-private-four-bike-pack). Choose **Spawn parked**, keep the bike in view and select **Ride this bike**. This works in regular Play and Mandy mode. The signed 0.4.3 release uses a [separate bike lab](e-moto.md#fit-a-bike).
 
 **Looking for the standing scooter?** On foot, open **F10 → Spawn → Vehicles → Bicycles & scooters → FAN-E**. Confirm placement and get on. It starts with standard power. The **Boomazoom scooter** in the same list is the seated model.
 

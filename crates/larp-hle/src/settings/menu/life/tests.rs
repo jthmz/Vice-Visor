@@ -1724,6 +1724,27 @@ fn story_random_outfit_signals_once_per_press_without_changing_the_profile() {
 }
 
 #[test]
+fn regular_electric_rides_keep_mandy_wardrobe_and_story_editor_distinct() {
+    assert!(Life::isolated_bike_lab(true, false));
+    for loaded in [true, false] {
+        let mut s = state_for(&std::env::temp_dir().join("vv-electric-wardrobe").join("settings.ini"));
+        s.menu.page = LIFE;
+        s.menu.open = true;
+        s.menu.life = Life { bike_lab: Life::isolated_bike_lab(loaded, true), ..Default::default() };
+        let rows = options(&s.menu.life, None);
+        let at = rows.iter().position(|r| r.4 == Pick::Do(Action::Wardrobe)).unwrap();
+        assert_eq!((rows[at].0, rows[at].1.as_str()), ("Wardrobe", "Player options"));
+        s.menu.cursor[LIFE] = at;
+        act_on(&mut s, CONFIRM);
+        assert_eq!(s.menu.page, PLAYER);
+        assert_eq!(s.menu.cursor[PLAYER], spawn::wardrobe_index(&s.menu.spawn));
+        s.menu.life.story_editor = true;
+        let story = options(&s.menu.life, None);
+        assert_eq!((story[0].0, story[0].1.as_str()), ("Change clothes", "Live wardrobe"));
+    }
+}
+
+#[test]
 fn bike_lab_wardrobe_explains_the_separate_save_without_redirecting() {
     let path = std::env::temp_dir()
         .join(format!("vv-bike-wardrobe-{}", std::process::id()))

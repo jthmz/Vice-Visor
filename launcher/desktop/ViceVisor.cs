@@ -339,6 +339,8 @@ internal static class ViceVisor
                     if(mandy) Console.WriteLine("Mandy / separate story saves");
                     if(plan.EnvironmentVariables["VICE_VISOR_STORY_EDITOR"]=="1")
                         Console.WriteLine("Regular saves / Life > Change clothes");
+                    if(plan.EnvironmentVariables["VICE_VISOR_EMOTO"]=="1")
+                        Console.WriteLine("E-Moto / all four local models verified");
                     Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
                 }
                 return 0;

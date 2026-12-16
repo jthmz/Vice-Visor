@@ -136,6 +136,8 @@ Vice Visor 0.4.0 pairs each design with bodywork and graphics from the in-game c
 
 **Looking for the Manchez?** Open **F10 → Spawn → Movie bikes** or **Garage → Movie bikes**. Hold **Menu / Options** on a controller, then use **LT / L2** for Garage. The three dirt bikes start with **Supermoto**, **Sport 2x** and **Street tires (test)**. The Carbon RS keeps its road setup. Factory spawns and builds you already saved keep their settings.
 
+**Looking for electric bikes?** With the [private four-bike pack](e-moto.md#install-the-private-four-bike-pack) and updated local build, go straight to **F10 → Spawn → E-Moto** in regular Play or Mandy mode. In the separate 0.4.3 bike lab, use **Garage → Movie bikes**.
+
 In an earlier preview with no **Movie bikes** row, open **Garage → Midnight Customs** and scroll to the last two designs. The gold-and-pink Sanchez in that build’s **Movie cars** list uses Quick 5x and stock tires.
 
 | Collection | In-game model | Finish |

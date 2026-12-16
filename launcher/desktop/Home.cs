@@ -918,6 +918,8 @@ namespace ViceVisorMods
             env.Remove("VICE_VISOR_STORY_EDITOR");
             env["LARP_DATA_DIR"]=studio ? Path.Combine(plan.WorkingDirectory,"data") : data;
             RuntimeFiles.ConfigureGraphics(plan,RuntimeFiles.Catalog);
+            bool regular=!studio && String.Equals(Path.GetFileName(plan.WorkingDirectory),"runtime",StringComparison.OrdinalIgnoreCase);
+            RuntimeFiles.EMoto.Configure(plan,regular ? "vice-visor-local.txt" : null);
             if(!studio && !storyEditor) return;
             if(studio) env["LARP_MNK_BINDINGS"]=Path.Combine(plan.WorkingDirectory,"bindings.ini");
             env.Remove("LARP_MODS_DIR");

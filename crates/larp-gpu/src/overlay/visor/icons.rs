@@ -33,6 +33,7 @@ pub(super) fn kind(label: &str, subject: Subject) -> Icon {
         "weather" | "headlights" | "neon" | "underglow" => Sun,
         "rims" | "wheels" => Wheel,
         "movie cars" | "movie bikes" => Film,
+        "e-moto" => Bolt,
         "refill ammo" | "refill all ammo" => Plus,
         "weapon sets" => Box,
         "visor theme" => Paint,

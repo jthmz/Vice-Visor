@@ -115,6 +115,71 @@ internal static class HomeTests
             return BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-","");
     }
 
+    private static void CheckEMoto(string dir)
+    {
+        string home=Path.Combine(dir,Guid.NewGuid().ToString("N"));
+        string regular=Path.Combine(home,"story");
+        string[] models={"light-bee-x","ultra-bee","volta-72","ember-mx"};
+        string[] controls={"VICE_VISOR_BIKE_LAB","VICE_VISOR_EMOTO","VICE_VISOR_ULTRA_1380"};
+        string[] testFlags={"VICE_VISOR_RIDE_REPLAY","VICE_VISOR_BIKE_METERS","VICE_VISOR_BIKE_MOTOR_TRIAL",
+            "VICE_VISOR_ELECTRIC_SOLO","LARP_INPUT_SCRIPT"};
+        foreach(string profile in new[]{"runtime","mandy-play","preview","studio-life"})
+        {
+            bool mandy=profile=="mandy-play", life=profile=="studio-life", lucia=profile=="runtime";
+            string root=Path.Combine(home,profile);
+            string folder=Directory.CreateDirectory(Path.Combine(root,"e-moto")).FullName;
+            string marker=Path.Combine(root,mandy ? "vice-visor-mandy.txt" : "vice-visor-local.txt");
+            var plan=new System.Diagnostics.ProcessStartInfo { WorkingDirectory=root,UseShellExecute=false };
+            var env=plan.EnvironmentVariables;
+            env.Clear();
+            Action<bool> verify=delegate(bool ready) {
+                foreach(string key in controls) env[key]="inherited";
+                foreach(string key in testFlags) env[key]="1";
+                StudioRuntime.Configure(plan,regular,life,lucia,life);
+                if(mandy) MandyPlay.Configure(plan);
+                foreach(string key in controls)
+                    Check(env[key]==(ready ? "1" : null),profile+" pack flag "+key);
+                foreach(string key in testFlags) Check(env[key]==null,profile+" inherited ride test "+key);
+                Check(env["LARP_DATA_DIR"]==(mandy || life ? Path.Combine(root,"data") : regular) &&
+                    env["VICE_VISOR_LIFE_STORY"]==(life ? "1" : null) &&
+                    env["VICE_VISOR_STORY_EDITOR"]==(lucia ? "1" : null),profile+" story isolation");
+            };
+            // Synthetic headers exercise launch policy without any personal models.
+            for(int i=0;i<models.Length;i++) {
+                verify(false);
+                string file=Path.Combine(folder,models[i]+".vvbike");
+                using(var writer=new BinaryWriter(File.Create(file))) {
+                    writer.Write(System.Text.Encoding.ASCII.GetBytes("VVBK0001"));
+                    writer.Write(616);
+                    writer.Write(i+1);
+                    writer.Write(new byte[600]);
+                }
+                File.WriteAllText(file+".sha256",Digest(file).ToLowerInvariant()+"\n");
+            }
+            verify(false);
+            File.WriteAllText(marker,"fixture");
+            verify(lucia || mandy);
+            if(!lucia && !mandy) continue;
+            string light=Path.Combine(folder,models[0]+".vvbike");
+            string ultra=Path.Combine(folder,models[1]+".vvbike");
+            string pin=light+".sha256";
+            string valid=Digest(light);
+            File.Delete(pin);
+            verify(false);
+            File.WriteAllText(pin,valid+"       ");
+            verify(false);
+            File.WriteAllText(pin,Digest(ultra));
+            verify(false);
+            File.WriteAllText(pin,valid);
+            using(File.Open(light,FileMode.Open,FileAccess.Read,FileShare.None)) verify(false);
+            verify(true);
+            File.Copy(ultra,light,true);
+            File.WriteAllText(pin,Digest(light));
+            verify(false); // Correct digest, wrong bike in this slot.
+        }
+        Console.WriteLine("E-Moto launch passed for Lucia and Mandy, including incomplete packs and profile isolation.");
+    }
+
     private static void CheckShortcutVisibility(string dir)
     {
         string root=Directory.CreateDirectory(Path.Combine(dir,Guid.NewGuid().ToString("N"))).FullName;
@@ -880,6 +945,7 @@ internal static class HomeTests
             }
         }
         CheckStudio(dir,args);
+        CheckEMoto(dir);
         CheckSourceChoice(dir);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.3.1"),"Install update","update-confirm",args);
         CheckPrompt(RuntimePrompt.ForUpdate(false,"Verified stable 0.4.2","1.2.5 with VODKA 0.7.6",true),

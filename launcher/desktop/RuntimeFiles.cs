@@ -222,6 +222,65 @@ namespace ViceVisorMods
                 return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","")==pin;
         }
 
+        // Private data only. These files are never entries in the download catalog.
+        // Match the runner's VVBK0001 slot order and byte limits. The renderer
+        // independently verifies the checksums, geometry and fit before drawing.
+        internal static class EMoto
+        {
+            private static readonly string[] Models={"light-bee-x","ultra-bee","volta-72","ember-mx"};
+            private const int MaxModel=256+28*65535+2*144000;
+
+            private static bool Ready(string folder)
+            {
+                for(int i=0;i<Models.Length;i++) {
+                    string model=Path.Combine(folder,Models[i]+".vvbike");
+                    string sidecar=model+".sha256";
+                    CheckPath(model);
+                    CheckPath(sidecar);
+                    string checksum;
+                    using(var reader=new BinaryReader(File.OpenRead(sidecar))) {
+                        if(reader.BaseStream.Length>70) return false;
+                        checksum=System.Text.Encoding.ASCII.GetString(reader.ReadBytes(70)).Trim().ToUpperInvariant();
+                        if(checksum.Length!=64) return false;
+                    }
+                    using(var reader=new BinaryReader(File.OpenRead(model))) {
+                        var stream=reader.BaseStream;
+                        if(stream.Length<256 || stream.Length>MaxModel ||
+                            System.Text.Encoding.ASCII.GetString(reader.ReadBytes(8))!="VVBK0001" ||
+                            reader.ReadUInt32()!=stream.Length || reader.ReadUInt32()!=i+1 ||
+                            !Matches(stream,checksum,MaxModel)) return false;
+                    }
+                }
+                return true;
+            }
+
+            // Clear inherited test settings before granting any bike capability.
+            // A missing or damaged optional pack must never prevent story Play.
+            internal static void Configure(ProcessStartInfo plan,string registration)
+            {
+                var env=plan.EnvironmentVariables;
+                foreach(string key in new[]{"VICE_VISOR_EMOTO","VICE_VISOR_BIKE_LAB","VICE_VISOR_ULTRA_1380",
+                    "VICE_VISOR_RIDE_REPLAY","VICE_VISOR_BIKE_METERS","VICE_VISOR_BIKE_MOTOR_TRIAL",
+                    "VICE_VISOR_ELECTRIC_SOLO","LARP_INPUT_SCRIPT"})
+                    env.Remove(key);
+                if(registration==null || String.IsNullOrWhiteSpace(plan.WorkingDirectory)) return;
+                try {
+                    string marker=Path.Combine(plan.WorkingDirectory,registration);
+                    string folder=Path.Combine(plan.WorkingDirectory,"e-moto");
+                    if(!File.Exists(marker) || !Directory.Exists(folder)) return;
+                    CheckPath(marker);
+                    if(!Ready(folder)) return;
+                }
+                catch(IOException) { return; }
+                catch(UnauthorizedAccessException) { return; }
+                catch(CryptographicException) { return; }
+                env["VICE_VISOR_EMOTO"]="1";
+                env["VICE_VISOR_BIKE_LAB"]="1";
+                // The runner applies this fit only to its measured Ultra Bee digest.
+                env["VICE_VISOR_ULTRA_1380"]="1";
+            }
+        }
+
         private static void Verify(Stream stream,string pin,long limit)
         {
             if (!Matches(stream,pin,limit)) throw new InvalidDataException("SHA-256 mismatch. Files rejected.");

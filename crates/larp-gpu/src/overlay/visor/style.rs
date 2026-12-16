@@ -31,10 +31,24 @@ impl Style {
             .and_then(|s| s.text.parse::<u8>().ok())
             .unwrap_or(4)
             .min(4);
-        let paint = meta(76).and_then(|s| match s.tone {
+        // Give each electric the same accent as its ride card. Never use the
+        // chassis to decide this: two different bikes can share a chassis.
+        use crate::emoto::Bike;
+        let electric = if menu.page() == "Spawn" {
+            match menu.rows.iter().find(|row| super::selected(row)).map(first) {
+                Some("E-Moto" | "Surron / Light Bee X") => Some(Bike::Light),
+                Some("Surron / Ultra Bee") => Some(Bike::Ultra),
+                Some("E-Moto / Volta 72") => Some(Bike::Volta),
+                Some("E-Moto / Ember MX") => Some(Bike::Ember),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let paint = electric.map(|bike| super::emoto::colors(bike).1).or_else(|| meta(76).and_then(|s| match s.tone {
             Tone::Rgb(color) => Some(color),
             _ => None,
-        });
+        }));
         let accent = meta(79).and_then(|s| match s.tone {
             Tone::Rgb(color) => Some(color),
             _ => None,
@@ -109,7 +123,9 @@ impl Style {
         };
         Self {
             p,
-            kit: if meta(96).is_some_and(|v| v.text == "Mobility scooter") {
+            kit: if let Some(bike) = electric {
+                super::motors::Kit::Electric(bike)
+            } else if meta(96).is_some_and(|v| v.text == "Mobility scooter") {
                 super::motors::Kit::Scooter {
                     nos: meta(107).is_some_and(|v| v.text == "Burst"),
                 }
@@ -214,7 +230,7 @@ impl Menu<'_> {
             ]) {
                 return Animal;
             }
-            if has(&["motorcycle", "moto", "bikes", "moped"]) {
+            if has(&["motorcycle", "moto", "bikes", "moped", "surron / "]) {
                 return Moto;
             }
             if has(&["bicycle", "cycles", "bmx"]) {

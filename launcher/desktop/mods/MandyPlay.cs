@@ -199,6 +199,9 @@ namespace ViceVisorMods
             env["LARP_DATA_DIR"]=Path.Combine(plan.WorkingDirectory,"data");
             env["LARP_MNK_BINDINGS"]=Path.Combine(plan.WorkingDirectory,"bindings.ini");
             env["LARP_CACHE_DIR"]=Path.Combine(plan.WorkingDirectory,"cache");
+            // After the wardrobe and inherited test flags have been stripped,
+            // inspect only this profile's own copy of the optional riding pack.
+            RuntimeFiles.EMoto.Configure(plan,Registration);
         }
 
         internal static bool Available(string home,string runner)

@@ -22,6 +22,7 @@ use std::path::Path;
 enum Shelf {
     #[default]
     Main,
+    Electric,
     Groups(u32),
     Models(u32, &'static str),
     Storm,
@@ -381,6 +382,7 @@ enum Action {
     Life,
     Movies,
     MovieBikes,
+    Electric(larp_gpu::emoto::Bike, larp_gpu::emoto::Mode),
     GodMode,
     ShuffleCivilian,
     ShuffleAnimal,
@@ -690,10 +692,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             }
             rows.push(Item{name:"Movie cars",value:format!("{} builds",garage::FILMS.len()),help:"Open the Garage collection. Pick a movie-inspired build and make it your own.",action:Action::Movies});
             rows.push(Item{name:"Movie bikes",value:format!("{} builds",garage::movie_bike_count()),help:if larp_gpu::emoto::enabled() {
-                "Open the E-Moto fitting lab, three supermotos or the Carbon RS."
+                "Three supermotos, the Carbon RS and the original electric fitting shortcuts. For electric bikes only, choose E-Moto in Spawn."
             } else {
                 "Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike."
             },action:Action::MovieBikes});
+            if let Some(category) = b.garage.electric_category() {
+                rows.push(category);
+            }
             rows.push(Item{name:"Spawn favorites",value:format!("{} saved",b.saved.len()),help:"Use {pin} on a model to add it here. Favorites are saved for this title.",action:Action::Open(Shelf::Saved)});
             for (i,(name,options,help)) in [
                 ("Placement",SIDE,"Choose a direction relative to the character, independent of the camera."),
@@ -708,6 +713,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             rows.push(Item{name:"Leonida road trips",value:format!("{} regions",TRIPS.len()),help:"Six regions, each with a time-and-weather scene and a short list of models that suit it. Trips never move you.",action:Action::Open(Shelf::Trips)});
             rows.push(Item { name:"Vice Life", value:"Residents & homes".into(), help:"Open your wardrobe, edit a resident, start a job or buy a home. Your Life wallet stays separate.", action:Action::Life });
         }
+        Shelf::Electric => return b.garage.electric_rows(),
         Shelf::Storm => return b.storm.rows(),
         Shelf::Trips => {
             for (i, trip) in TRIPS.iter().enumerate() {
@@ -804,7 +810,7 @@ fn jump(s: &mut State, shelf: Shelf, row: usize) {
 fn back(s: &mut State) {
     match s.menu.spawn.shelf {
         Shelf::Main => close(s),
-        Shelf::Groups(_) | Shelf::Saved | Shelf::Trips => jump(s, Shelf::Main, s.menu.spawn.root),
+        Shelf::Groups(_) | Shelf::Saved | Shelf::Trips | Shelf::Electric => jump(s, Shelf::Main, s.menu.spawn.root),
         Shelf::Models(k, _) => jump(s, Shelf::Groups(k), s.menu.spawn.group),
         Shelf::Storm => jump(s, Shelf::Groups(4), s.menu.spawn.group),
         Shelf::Trip(_) => jump(s, Shelf::Trips, s.menu.spawn.group),
@@ -1000,6 +1006,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::Inspect => shop::open(s),
         Action::Movies => garage::movies(s),
         Action::MovieBikes => garage::movie_bikes(s),
+        Action::Electric(bike, _) => garage::spawn_electric(s, bike),
         Action::Life => { s.menu.page = LIFE; scroll(s); }
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
@@ -1090,7 +1097,7 @@ pub(super) fn keys(b: &Browser) -> &'static str {
         "Enter/A spawn     Esc/B cancel     F10 close"
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
-    } else if b.shelf == Shelf::Storm {
+    } else if matches!(b.shelf, Shelf::Storm | Shelf::Electric) {
         "Up/Down move   Enter/A select   Esc/B back   G Garage   S/X Spawn   R RAM"
     } else {
         "Enter/A select   F/Y pin   Esc/B back   G Garage   Q Recall   S/X Spawn   R RAM"
@@ -1121,6 +1128,7 @@ pub(super) fn show(s: &State) {
         PLAYER => "Player / current character",
         _ => match b.shelf {
             Shelf::Main => "Spawn / offline story mode",
+            Shelf::Electric => "Spawn / E-Moto",
             Shelf::Groups(1) => "Spawn / vehicles",
             Shelf::Groups(2) => "Spawn / civilians",
             Shelf::Groups(4) => "Spawn / Wildlife",
@@ -1194,6 +1202,9 @@ pub(super) fn show(s: &State) {
                     "confirm"
                 }
                 Action::GodMode => "toggle",
+                Action::Electric(bike, _) if larp_gpu::emoto::status(bike).is_some() => "active",
+                Action::Electric(_, larp_gpu::emoto::Mode::Parked) => "parked",
+                Action::Electric(..) => "ready",
                 Action::Clue(case) => b.night.tag(case, i),
                 Action::ShuffleCivilian | Action::ShuffleAnimal if b.confirm.is_some() => "SPAWN?",
                 Action::ShuffleCivilian | Action::ShuffleAnimal => "roll",
