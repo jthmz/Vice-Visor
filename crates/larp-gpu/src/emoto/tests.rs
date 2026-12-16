@@ -168,6 +168,72 @@ fn a_grounded_manual_preview_can_finish_its_picture_before_the_first_mount() {
 }
 
 #[test]
+fn dismount_camera_can_keep_only_the_already_proven_stopped_picture() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let asset = Arc::new(ultra_rig());
+    for case in 0..18 {
+        let mut s = Session::new(Bike::Ultra, 7, Arc::clone(&asset));
+        s.fit.trial = true;
+        let pose = SampleV2 { floor_m: -0.486, ..parked().into() };
+        let road = Some((1., 0.));
+        let rider = s.update_road(pose, road, true, start).unwrap();
+        s.frame = Some(rider.clone());
+        s.acknowledge(&rider, at(30));
+        s.confirmed = case != 1;
+        s.frame = s.update_road(pose, road, false, at(60));
+        assert_eq!(s.stand_since.is_some(), case != 1);
+        // A seated positive is never enough. Require a parked result too.
+        assert!(!s.continuing_parked_view(at(60)));
+        let ms = match case { 2 => 380, 3 => 381, _ => 275 };
+        let queued = ms - 121;
+        for tick in (86..queued).step_by(26) {
+            s.frame = s.update_road(pose, road, false, at(tick));
+        }
+        let parked = s.update_road(pose, road, false, at(queued)).unwrap();
+        s.frame = Some(parked.clone());
+        s.frame = s.update_road(pose, road, false, at(queued+26));
+        s.acknowledge(&parked, at(queued+65));
+        s.confirmed = true;
+        s.frame = s.update_road(pose, road, false, at(queued+80));
+        let mut next = pose;
+        next.pose.camera[0] += 0.26;
+        if case == 4 { next.pose.camera[0] += 0.10; }
+        if case == 5 { next.pose.speed_mps = 0.11; }
+        if case == 6 { next.floor_m = 0.; }
+        let surface = if case == 6 { Some((0., 0.)) } else { road };
+        let now = at(ms);
+        let mut live = s.update_road(next, surface, false, now).unwrap();
+        match case {
+            7 => live.transforms[2][12] += 0.06,
+            8 => live.generation += 1,
+            9 => live.bike = Some(Bike::Light),
+            10 => live.fov_deg += 1.1,
+            11 => live.camera_forward[1] = 0.995,
+            _ => {}
+        }
+        s.frame = Some(live.clone());
+        match case {
+            12 => s.invalidate(), // pause or restore
+            13 => s.missed(&live, now, "zero visible samples"),
+            14 => s.skipped(&live, "missing guide"),
+            15 => s.report_interruption(2, "confirmation expired"),
+            16 => s.fit.stock = true,
+            17 => s.last_sample = None,
+            _ => {}
+        }
+        assert_eq!(s.continuing_parked_view(now), matches!(case, 0 | 2), "case {case}");
+        assert!(!s.status(now).drawing && !s.approve_mount(Bike::Ultra, 7, now));
+        assert!(!s.continuing_still_view(now, Some(&parked)));
+        if matches!(case, 5 | 6 | 12..=15) { assert!(s.stand_since.is_none()); }
+        if case == 0 {
+            assert!(s.continuing_parked_view(at(queued+185))); // 120 ms since readback
+            assert!(!s.continuing_parked_view(at(queued+186)));
+        }
+    }
+}
+
+#[test]
 fn between_present_and_parked_tick_only_a_new_completion_can_prevent_expiry() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);

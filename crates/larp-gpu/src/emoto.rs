@@ -82,6 +82,8 @@ const SUSPENDED: u8 = 2;
 static SOURCE: AtomicU8 = AtomicU8::new(UNBOUND);
 fn bike_view() -> bool { SOURCE.load(Ordering::Acquire) == BIKE_VIEW }
 const FRESH: Duration = Duration::from_millis(120);
+// Bounds the automatic camera pull-in only, never the age of a proof.
+const STAND_CAMERA: Duration = Duration::from_millis(320);
 // The depth guide, camera and bike pose travel together through the render
 // queue. Keep the existing hard dispatch limit independent of script liveness.
 pub(crate) const GUIDE_WINDOW: Duration = Duration::from_millis(200);
@@ -468,7 +470,7 @@ impl SeatView {
             hubs: Self::hubs(f), mounted: f.mounted, still_up: Self::still_up(f),
         })
     }
-    fn still_matches(&self, f: &Frame, now: Instant) -> bool {
+    fn still_matches(&self, f: &Frame, now: Instant, dismount: bool) -> bool {
         let (Some(a), Some(b)) = (self.still_up, SeatView::still_up(f)) else { return false };
         let near = |p: [f32; 3], q: [f32; 3], radius: f32| {
             let d = [p[0]-q[0], p[1]-q[1], p[2]-q[2]];
@@ -476,8 +478,11 @@ impl SeatView {
         };
         // matches() bounds readback age to 120 ms and the original pose to
         // 200 ms. Neither deadline can be refreshed by this continuation.
-        self.mounted == f.mounted && self.matches(f, now) && near(self.camera, f.camera, 0.15)
-            && dot(self.forward, f.camera_forward) >= 0.999 && dot(self.up, f.camera_up) >= 0.999
+        // The chase camera pulls toward the player as they step off.
+        // Keep the stopped chassis, hub, lens and age checks identical.
+        let (shift, cosine) = if dismount { (0.35, 0.996195) } else { (0.15, 0.999) };
+        self.mounted == f.mounted && self.matches(f, now) && near(self.camera, f.camera, shift)
+            && dot(self.forward, f.camera_forward) >= cosine && dot(self.up, f.camera_up) >= cosine
             && (self.fov - f.fov_deg).abs() <= 1.
             && a[2] >= 0.90 && b[2] >= 0.90 && dot(a, b) >= 0.9986
             && self.hubs.into_iter().zip(SeatView::hubs(f)).all(|(p, q)| near(p, q, 0.05))
@@ -525,6 +530,7 @@ struct Session {
     last_sample: Option<Instant>,
     acknowledged: Option<Visibility>,
     seat_view: Option<SeatView>,
+    stand_since: Option<Instant>,
 }
 
 const ORIGIN: pose::Placement = pose::Placement {
@@ -543,7 +549,7 @@ impl Session {
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
             interruptions: [0; 5], confirmed: false, announced: false,
-            frame: None, last_sample: None, acknowledged: None, seat_view: None,
+            frame: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
         }
     }
     // A mounted pose counts only once the renderer confirms the rider's
@@ -572,6 +578,7 @@ impl Session {
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
         self.sprint.interrupt();
         self.seat_view = None;
+        self.stand_since = None;
         // The handoff state matters even with the optional probe disabled.
         if !std::mem::take(&mut self.confirmed) || !*RIDE_PROBE { return; }
         let count = self.interruptions[reason].saturating_add(1);
@@ -588,6 +595,7 @@ impl Session {
         self.frame = None;
         self.acknowledged = None;
         self.seat_view = None;
+        self.stand_since = None;
         self.fit.occluded = false;
         self.fit.waiting = WAIT_FOR_GUIDES;
         self.revision = self.sequence;
@@ -683,7 +691,7 @@ impl Session {
                     if self.confirmed && !current.occluded && self.road.is_some()
                         && self.frame.as_ref().is_some_and(|f| !f.mounted && self.belongs(f)
                             && self.acknowledged.and_then(|a| a.view)
-                                .is_some_and(|v| v.still_matches(f, now)))
+                                .is_some_and(|v| v.still_matches(f, now, false)))
                     {
                         return Ok(());
                     }
@@ -744,8 +752,11 @@ impl Session {
                     self.belongs(prev) && prev.mounted != mounted && ack.live(now, false))
                 .and_then(|ack| ack.view)
                 .filter(|view| view.matches(prev, now));
+            let dismount = !mounted && self.road.is_some()
+                && overlap.is_some_and(|v| v.mounted && v.still_matches(prev, now, true));
             self.invalidate();
             self.seat_view = overlap;
+            self.stand_since = dismount.then_some(now);
             self.fit.waiting = if mounted { "Waiting for the rider view" } else { "Waiting for the parked bike" };
         }
         self.fit.stationary = !mounted && s.speed_mps < 0.3;
@@ -792,6 +803,9 @@ impl Session {
             p.pitch = s.forward[2];
         }
         let contact = contact && (!resting || self.road.is_some());
+        if !contact || !resting || self.stand_since.is_some_and(|t| now.saturating_duration_since(t) > STAND_CAMERA) {
+            self.stand_since = None;
+        }
         if *RIDE_PROBE {
             static CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
             if let Ok(mut last) = CHECK.try_lock()
@@ -892,11 +906,16 @@ impl Session {
             || self.last_sample != Some(f.taken) || now < f.taken || now.duration_since(f.taken) > FRESH
         { return false; }
         let Some(view) = ack.view else { return false };
-        if !view.still_matches(f, now) { return false; }
+        // Only the presentation decision for an already proven parked
+        // frame. Never admit a late query, a first draw or a mount this way.
+        let dismount = guide.is_none() && self.fit.trial && !f.mounted && self.road.is_some()
+            && self.stand_since.is_some_and(|t| ack.sampled >= t && now >= t
+                && now.duration_since(t) <= STAND_CAMERA);
+        if !view.still_matches(f, now, dismount) { return false; }
         match guide {
             None => !f.mounted && self.fit.stationary,
             Some(g) => self.belongs(g) && g.sequence < f.sequence && g.taken <= f.taken
-                && now.duration_since(g.taken) <= GUIDE_WINDOW && view.still_matches(g, now),
+                && now.duration_since(g.taken) <= GUIDE_WINDOW && view.still_matches(g, now, false),
         }
     }
     fn guide(&self, now: Instant) -> Option<Guide> {
@@ -995,6 +1014,7 @@ impl Session {
         {
             self.acknowledged = None;
             self.seat_view = None;
+            self.stand_since = None;
             self.revision = f.sequence;
             self.sprint.interrupt();
             self.fit.occluded = true;
@@ -1007,6 +1027,7 @@ impl Session {
         if !self.belongs(f) || self.acknowledged.is_some_and(|ack| ack.sequence > f.sequence)
         { return; }
         self.seat_view = None;
+        self.stand_since = None;
         self.fit.waiting = hint;
         self.fit.occluded = false;
         self.sprint.interrupt();

@@ -1054,6 +1054,73 @@ void changing_seats() {
     }
 }
 
+void dismount_after_hitch() {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) for (int fault = 0; fault < 16; ++fault) {
+        world = {};
+        lab = {};
+        world.speed = 0.f;
+        world.rider = world.bike;
+        world.model = expects_manchez(bike) ? ultra : light;
+        lab.expected_bike = bike;
+        lab.answers[2] = lab.answers[3] = 2;
+        lab.alpha = lab.normal_alpha = 255;
+        emoto::Session session;
+        session.publish = publish;
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        lab.driver = player;
+        lab.mounted = ride;
+        lab.foot = false;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.fades == 1 && lab.calls[3] == 1);
+        lab.driver = lab.mounted = {}; // exit already underway, still off foot
+        step(session);
+        if (fault == 15) for (int i = 0; i < 63; ++i) step(session); // 1260 ms into exit
+        lab.answers[2] = 1;
+        step(session);
+        CHECK(lab.visible && lab.alpha == 255 && lab.resets == 1 && !lab.hides);
+        const auto probes = lab.calls[2];
+        step(session);
+        CHECK(lab.calls[2] == probes + 1 && !lab.calls[4] && lab.alpha == 255 && lab.fades == 1);
+        CHECK(session.apply({8, 56, 7, bike, 0}, player) == 64 && !lab.seat_calls);
+        switch (fault) {
+        case 1: lab.driver = stranger; break;
+        case 2: lab.mounted = different; break;
+        case 3: lab.passengers = 1; break;
+        case 4: lab.owned = false; break;
+        case 5: lab.entering = ride; break; // a new entry cannot borrow an exit
+        case 6: world.speed = 1.1f; break;
+        case 7: world.air = 0x101; break;
+        case 8: world.water = 0x101; break;
+        case 9: world.rider.x += 2.1f; break;
+        case 10: world.rider.z += 1.6f; break;
+        case 11: world.occluded = 0x101; break;
+        case 12: lab.focused = false; break;
+        case 13: lab.seat_free = false; break;
+        case 14: world.ms += 261; break; // 321 ms since ack, only 281 since last miss
+        }
+        lab.answers[2] = 2;
+        step(session);
+        CHECK(!session.light_trial(player).valid() && !session.ultra_trial(player).valid());
+        CHECK(lab.visible && lab.rider_visible && !lab.hides && lab.calls[3] == 1);
+        if (!fault || fault == 15) {
+            CHECK(lab.calls[2] == probes + 2 && !lab.calls[4] && lab.alpha == 1 && lab.fades == 2);
+            if (fault == 15) {
+                step(session); // 1340 ms, still allowed
+                CHECK(lab.alpha == 1 && !lab.calls[4]);
+                step(session); // 1360 ms, original exit limit still applies
+                CHECK(lab.alpha == 255 && lab.calls[4] == 1 && lab.visible);
+            } else {
+                lab.foot = true;
+                step(session);
+                CHECK(lab.hides == 1 && !lab.visible && lab.resets == 2 && lab.alpha == 255);
+            }
+        } else {
+            CHECK(lab.calls[2] == probes + 1 && lab.calls[4] == 1 && lab.alpha == 255 && lab.fades == 1);
+        }
+        CHECK(session.apply(stock, player) == 1 && lab.visible && lab.rider_visible && lab.alpha == 255);
+    }
+}
+
 void remount_after_hitch() {
     for (unsigned scenario = 0; scenario < 13; ++scenario) {
         world = {};
@@ -2127,6 +2194,7 @@ int main() {
     rider_visibility();
     parked_to_riding();
     changing_seats();
+    dismount_after_hitch();
     remount_after_hitch();
     delayed_entry_target();
     park_near_ground();

@@ -198,13 +198,16 @@ struct Session {
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
         if (!mounted || response != 2) rolling_ = {};
         if (response == 1) {
-            // A short presentation hitch immediately before Y can expire
-            // parked proof. Restore now. Keep only the right to SUBMIT a
-            // fresh pose for that exact entry, never permission to hide it.
-            if (!seat_.riding && seat_.ack_ms && now_ms >= seat_.ack_ms &&
-                now_ms - seat_.ack_ms <= retry_window && (parking || (changing && entering))) {
+            // A short hitch can expire proof during either seat animation.
+            // Restore now. Preserve only permission to probe, never to hide.
+            // Neither the last acknowledgment nor the exit start advances.
+            const bool exiting = changing && !entering && seat_.riding && seat_.active;
+            const bool boarding = !seat_.riding && (parking || (changing && entering));
+            if ((boarding || exiting) && seat_.ack_ms && now_ms >= seat_.ack_ms &&
+                now_ms - seat_.ack_ms <= retry_window) {
                 if (!seat_.retry)
-                    logLine("Vice Visor / E-Moto / parked proof lost, waiting for fresh GPU result");
+                    logLine(exiting ? "Vice Visor / E-Moto / exit proof lost, waiting for fresh GPU result" :
+                                      "Vice Visor / E-Moto / parked proof lost, waiting for fresh GPU result");
                 seat_.retry = true;
             } else seat_ = {};
             if (!restore() && !pause_renderer()) stop();
@@ -221,7 +224,8 @@ struct Session {
         if (!changing) seat_ = {now_ms, 0, mounted, false, false};
         else {
             if (seat_.retry)
-                logLine("Vice Visor / E-Moto / entry reacquired after fresh GPU result");
+                logLine(seat_.riding ? "Vice Visor / E-Moto / exit reacquired after fresh GPU result" :
+                                       "Vice Visor / E-Moto / entry reacquired after fresh GPU result");
             seat_.ack_ms = now_ms;
             seat_.retry = false;
         }
@@ -289,7 +293,8 @@ private:
             }
             return false;
         };
-        const bool probing = seat_.retry && entering && !seat_.riding && !hidden_ && !faded_;
+        const bool probing = seat_.retry && !hidden_ && !faded_ &&
+            (seat_.riding ? seat_.active && !entering && !suspended_ : entering);
         if ((!probing && (suspended_ || (!hidden_ && !faded_))) || now < seat_.ack_ms ||
             now - seat_.ack_ms > (probing ? retry_window : 120) ||
             (seat_.active && now - seat_.began_ms > limit))
