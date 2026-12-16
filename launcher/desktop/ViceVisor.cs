@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Offline VODKA shortcut for Vice Visor")]
 [assembly: AssemblyProduct("Vice Visor")]
 [assembly: AssemblyCompany("Joe Martin")]
-[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyVersion("1.2.4.0")]
 
 internal static class ViceVisor
 {
@@ -35,11 +35,15 @@ internal static class ViceVisor
         if (!File.Exists(path)) throw new FileNotFoundException("Could not find " + path);
     }
 
-    private static ProcessStartInfo Plan(bool preview=false,bool studio=false,bool life=false)
+    private static ProcessStartInfo Plan(bool preview=false,bool studio=false,bool life=false,bool mandy=false)
     {
         string config = Path.Combine(Home,"config.json");
         string dir=studio ? Path.Combine(DesktopHome,life ? "studio-life" : "studio") :
             preview ? Path.Combine(DesktopHome,"preview") : Runner;
+        if(mandy) {
+            if(preview || studio || life) throw new InvalidDataException("Choose one story profile.");
+            dir=ViceVisorMods.MandyPlay.Validate(DesktopHome,Runner);
+        }
         string exe=Path.Combine(dir,"vodka.exe");
         if(studio) ViceVisorMods.StudioRuntime.Validate(dir);
         if(preview && ViceVisorMods.SourceChoice.ActiveEngine(dir,exe)==null)
@@ -59,6 +63,7 @@ internal static class ViceVisor
         bool storyEditor=!preview && !studio && dir==PrivateRuntime &&
             ViceVisorMods.StudioRuntime.ValidateStory(dir);
         ViceVisorMods.StudioRuntime.Configure(plan,Data,studio,storyEditor,life);
+        if(mandy) ViceVisorMods.MandyPlay.Configure(plan);
         if(File.Exists(Path.Combine(DesktopHome,"dualsense-effects-on")))
             plan.EnvironmentVariables["VICE_VISOR_PAD_AUDIO"]="1";
         return plan;
@@ -282,6 +287,9 @@ internal static class ViceVisor
     private static int Main(string[] args)
     {
         string action=args.Length==0 ? "" : args[0];
+        if(args.Length==1 && (action=="--character" || action=="--mods" || action=="--check-mods"))
+            return ViceVisorMods.App.Main(action=="--mods" ? new string[0] :
+                new[]{action=="--check-mods" ? "--check" : "--character"});
         if (args.Length==2 && action=="--probe-launcher") {
             try {
                 // Mascot.ReadSheet needs all four 32 x 32 RGBA frames on first paint.
@@ -309,7 +317,9 @@ internal static class ViceVisor
             if ((args.Length==0 || action=="--home") && StartDashboardUpdate(action=="--home")) return 0;
             if (action=="--home") return ViceVisorMods.Home.ShowDashboard(DesktopHome);
             if (check) {
-                var plan=city ? ViceVisorMods.LarpCity.Plan(DesktopHome,GamePath(),false) : Plan(preview,studio,life);
+                bool mandy=action=="--check" && ViceVisorMods.MandyPlay.Selected(DesktopHome);
+                if(mandy) ViceVisorMods.MandyPlay.RequireTrusted(Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
+                var plan=city ? ViceVisorMods.LarpCity.Plan(DesktopHome,GamePath(),false) : Plan(preview,studio,life,mandy);
                 Console.WriteLine(plan.FileName);
                 Console.WriteLine(plan.Arguments);
                 Console.WriteLine(plan.WorkingDirectory);
@@ -323,6 +333,7 @@ internal static class ViceVisor
                     Console.WriteLine(plan.EnvironmentVariables["LARP_MNK_BINDINGS"]);
                     Console.WriteLine(life ? "Vice Life / personal profile / separate saves" : "Local studio / separate story saves");
                 } else {
+                    if(mandy) Console.WriteLine("Mandy / separate story saves");
                     if(plan.EnvironmentVariables["VICE_VISOR_STORY_EDITOR"]=="1")
                         Console.WriteLine("Regular saves / Life > Change clothes");
                     Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
@@ -385,6 +396,11 @@ internal static class ViceVisor
                 }
                 if (maintenance) return 0;
                 if (IsPlaying()) return 3;
+                if (ViceVisorMods.MandyPlay.Selected(DesktopHome)) {
+                    ViceVisorMods.MandyPlay.Installed.Sync(DesktopHome,Runner,updater.InstalledState,IsPlaying);
+                    plan=Plan(mandy:true);
+                    if(IsPlaying()) return 3;
+                }
                 return Play(plan);
             }
         }

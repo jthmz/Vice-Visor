@@ -15,11 +15,15 @@ namespace ViceVisorMods
     {
         internal SwapSettings Settings = new SwapSettings();
         internal string Problem, Binary, Ini;
-        internal bool Compatible, Playing;
+        internal bool Compatible, Playing, WardrobeProtected;
+        internal bool MandyInPlay, MandyPrepared;
+        internal string SwitchReason, SwitchKey;
+        internal bool CanSwitch { get { return WardrobeProtected && Problem==null && !Playing &&
+            SwitchReason==null && SwitchKey!=null; } }
         internal bool Installed { get { return Binary != null; } }
         internal bool Current, Older;
-        internal bool Ready { get { return Problem == null && !Playing; } }
-        internal bool Active { get { return Problem == null && Current && Ini != null && Settings.Enabled; } }
+        internal bool Ready { get { return Problem == null && !Playing && !WardrobeProtected; } }
+        internal bool Active { get { return Problem == null && !WardrobeProtected && Current && Ini != null && Settings.Enabled; } }
         internal bool Can(Change action)
         {
             if (!Ready) return false;
@@ -50,11 +54,13 @@ namespace ViceVisorMods
         private readonly Func<bool> playing;
         private readonly Func<byte[]> download;
         private readonly string expected, previous, mutex;
+        private readonly MandyPlay profiles;
         internal readonly bool SeparateAmericas;
 
         internal ModStore(string localPath, Func<bool> active = null, Func<byte[]> fetch = null,
                           string pinned = Digest, string older = Previous,
-                          string mutexName = @"Local\ViceVisor.OfflineLaunch", bool separateAmericas = false)
+                          string mutexName = @"Local\ViceVisor.OfflineLaunch", bool separateAmericas = false,
+                          MandyPlay characterProfiles = null)
         {
             string local = localPath;
             Home = Path.Combine(local, "ViceVisor");
@@ -74,10 +80,11 @@ namespace ViceVisorMods
             expected = pinned;
             previous = older;
             mutex = mutexName;
+            profiles = characterProfiles ?? MandyPlay.Installed;
         }
 
-        // Only surface another existing installation. Never redirect the normal
-        // install button, copy the mod or accept an arbitrary runtime path.
+        // Only surface the fixed, existing installation. Never redirect the
+        // normal install button or accept an arbitrary runtime path.
         internal ModStore ExistingAmericas()
         {
             if (Runner != Path.Combine(Home, "runtime")) return null;
@@ -219,9 +226,22 @@ namespace ViceVisorMods
                 string preview = Path.Combine(Home, "runtime");
                 if (File.Exists(Path.Combine(preview, "vice-visor-local.txt")) != (SeparateAmericas || Runner == preview))
                     throw new IOException("The selected runtime changed. Reopen Vice Visor Mods.");
-                if (File.Exists(Path.Combine(Runner,"vice-visor-wardrobe.txt")) ||
-                    File.Exists(Path.Combine(Runner,@"plugins\modmee.asi")))
-                    throw new IOException("The full clothes editor is active in Play. Keep Mandy Love separate to protect your outfits.");
+                if (!SeparateAmericas) s.MandyInPlay=MandyPlay.Selected(Home);
+                if (ModBackup.Exists(Path.Combine(Runner,"vice-visor-wardrobe.txt"),false) ||
+                    ModBackup.Exists(Path.Combine(Runner,@"plugins\modmee.asi"),false))
+                {
+                    // An intentional editor reservation is read-only, not a failed
+                    // install. Never claim Mandy is off if the actual ASI is present.
+                    if (SeparateAmericas || File.Exists(plugin) ||
+                        File.Exists(Path.Combine(Runner,@"plugins\mandy-love.asi")))
+                        throw new IOException("Mandy Love and the full clothes editor are in the same game folder. Keep them separate to protect your outfits.");
+                    s.WardrobeProtected = true;
+                    s.Settings.Enabled = s.Settings.ModOn = false;
+                    CheckPlayChoice(s);
+                    return s;
+                }
+                if (s.MandyInPlay)
+                    throw new IOException("Restore the registered Play wardrobe before changing character profiles.");
                 foreach (string name in new[] { "vodka.exe", @"mods\ViceVisor.asi", @"mods\ViceHook.dll" })
                 {
                     string file = Path.Combine(Runner, name);
@@ -253,6 +273,137 @@ namespace ViceVisorMods
             }
             catch (Exception ex) { s.Problem = ex.Message; }
             return s;
+        }
+
+        private void CheckPlayChoice(Snapshot s)
+        {
+            try
+            {
+                if (s.Playing) { s.SwitchReason="Close the game and refresh to switch characters."; return; }
+                string core=profiles.CheckStory(Home,Runner);
+                string root=MandyPlay.Root(Home);
+                // Always allow a return to a verified Lucia. A damaged Mandy
+                // copy must never strand the player or be silently reseeded.
+                if (s.MandyInPlay) s.MandyPrepared=true;
+                else if (ModBackup.Exists(root,true)) {
+                    // F10 can turn the swap off while playing this copy. Only
+                    // an explicit return to Mandy can turn it back on.
+                    profiles.CheckProfile(root,Runner,false,true);
+                    core+="|"+Fingerprint(MandyPlay.Settings(root),65536);
+                    s.MandyPrepared=true;
+                }
+                else if (!ModBackup.Exists(Saves,true) ||
+                         !ModBackup.Exists(Path.Combine(Path.GetDirectoryName(Saves),"settings.ini"),false))
+                    throw new IOException("Save once in regular Play before switching to Mandy.");
+                s.SwitchKey=Runner+"|"+core;
+            }
+            catch (Exception ex)
+            {
+                s.SwitchReason=ex.Message.Length<=122 ? ex.Message :
+                    "Check the registered Play wardrobe and Mandy folder. Both sets of saves are protected.";
+            }
+        }
+
+        private void RecheckChoice(Snapshot before)
+        {
+            Snapshot now=Scan();
+            if (now.Playing) throw new IOException("Close the game and refresh before switching.");
+            if (!now.CanSwitch || now.SwitchKey!=before.SwitchKey || now.MandyInPlay!=before.MandyInPlay ||
+                now.MandyPrepared!=before.MandyPrepared)
+                throw new IOException(now.Problem ?? now.SwitchReason ?? "Play changed. Refresh before switching.");
+        }
+
+        private byte[] MandyBinary(Action<string> report)
+        {
+            // Reuse only identical bytes. Neither the other installation's
+            // settings nor any of its executable companions cross into Play.
+            var other=ExistingAmericas();
+            if (other!=null) {
+                try {
+                    CheckPath(other.plugin);
+                    if (new FileInfo(other.plugin).Length<=32*1024*1024) {
+                        byte[] local=File.ReadAllBytes(other.plugin);
+                        if (Hash(local)==expected) return local;
+                    }
+                } catch (IOException) { }
+                  catch (UnauthorizedAccessException) { }
+            }
+            report("Downloading the verified Mandy Love release…");
+            byte[] data=download();
+            if (data==null || Hash(data)!=expected) throw new InvalidDataException("Mandy Love verification failed.");
+            return data;
+        }
+
+        // The switch is a single atomic rename. A prepared copy stays dormant
+        // if publication fails, and can be selected later without a new seed.
+        internal string SwitchPlay(Snapshot before,bool mandy,Action<string> report)
+        {
+            bool acquired;
+            using (var guard=new Mutex(true,mutex,out acquired))
+            {
+                if (!acquired) throw new IOException("Play is busy. Close the game and try again.");
+                if (SeparateAmericas || before==null || !before.CanSwitch || before.MandyInPlay==mandy)
+                    throw new IOException("Refresh Play before switching characters.");
+                RecheckChoice(before);
+                string marker=MandyPlay.Marker(Home), root=MandyPlay.Root(Home);
+                string id=Guid.NewGuid().ToString("N");
+                if (!mandy) {
+                    report("Returning to regular Play and keeping your Mandy saves…");
+                    if (!ModBackup.Exists(Backups,true)) Directory.CreateDirectory(Backups);
+                    RecheckChoice(before);
+                    File.Move(marker,Path.Combine(Backups,"selection-"+id+".txt"));
+                    return "Lucia selected. Your regular saves and full clothes editor are ready.";
+                }
+                string stage=null;
+                if (!before.MandyPrepared) {
+                    byte[] pluginBytes=MandyBinary(report);
+                    report("Backing up your story saves and settings…");
+                    RecheckChoice(before);
+                    string backup=ModBackup.Create(Saves,Backups,Mods);
+                    report("Preparing a separate Mandy game and a one-time copy of your saves…");
+                    RecheckChoice(before);
+                    // Interrupted work is never in a launch location. Leave it
+                    // beside the verified backup rather than deleting a tree.
+                    stage=Path.Combine(Backups,".mandy-"+id+".partial");
+                    if (ModBackup.Exists(stage,true)) throw new IOException("Mandy staging collision.");
+                    profiles.Prepare(stage,Runner,backup,Path.Combine(Path.GetDirectoryName(Saves),"settings.ini"),pluginBytes);
+                }
+                report("Checking the separate Mandy profile…");
+                string pending=Path.Combine(Home,".mandy-"+id+".pending");
+                string settings=MandyPlay.Settings(root), draft=pending+".settings";
+                string previous=Path.Combine(Backups,"settings-"+id+".ini");
+                string resumed=null;
+                try {
+                    MandyPlay.WriteSelection(pending);
+                    RecheckChoice(before);
+                    if (stage==null) {
+                        var current=SwapSettings.Read(settings);
+                        if (!current.Enabled) {
+                            byte[] enabled=current.Render(true,current.Look,current.Wardrobe,
+                                current.LuciaClothes,current.SwapPlaces);
+                            Stage(draft,enabled);
+                            if (!ModBackup.Exists(Backups,true)) Directory.CreateDirectory(Backups);
+                            RecheckChoice(before);
+                            File.Replace(draft,settings,previous);
+                            resumed=Hash(enabled);
+                        }
+                    }
+                    profiles.CheckProfile(stage ?? root,Runner,stage!=null);
+                    if (playing()) throw new IOException("Close the game and refresh before switching.");
+                    if (stage!=null) Directory.Move(stage,root);
+                    File.Move(pending,marker);
+                }
+                catch {
+                    // A rejected marker must not leave a changed F10 selection.
+                    // Keep the original backup if another writer took over.
+                    if (resumed!=null && !playing() && ModBackup.Exists(settings,false) &&
+                        Fingerprint(settings,65536)==resumed)
+                        File.Replace(previous,settings,null);
+                    throw;
+                }
+                finally { DeleteTemp(pending); DeleteTemp(draft); }
+                return "Mandy selected. Play uses her separate saves. Switch back for Lucia’s full editor.";
+            }
         }
 
         private void Recheck(Snapshot before, Change action)

@@ -7,11 +7,13 @@ using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 
+#if !VICE_DASHBOARD
 [assembly: AssemblyTitle("Vice Visor Mods")]
 [assembly: AssemblyDescription("Offline story Mods Manager")]
 [assembly: AssemblyProduct("Vice Visor")]
 [assembly: AssemblyCompany("Joe Martin")]
 [assembly: AssemblyVersion("1.0.0.0")]
+#endif
 
 namespace ViceVisorMods
 {
@@ -22,7 +24,7 @@ namespace ViceVisorMods
         private const int W=1040, H=690;
         private readonly ModStore store;
         private readonly Lookbook gallery;
-        private readonly Bitmap panorama=Coast.Panorama();
+        private Bitmap panorama;
         private readonly ToolTip tips=new ToolTip { InitialDelay=350, AutoPopDelay=12000 };
         private readonly Random random=new Random();
         private readonly Tile[] slots=new Tile[9];
@@ -38,6 +40,12 @@ namespace ViceVisorMods
         private bool busy, error;
         private readonly bool preview;
         private readonly Tile categories;
+        private readonly Tile playChoice,otherInstall;
+        private Snapshot other;
+        private bool? pointerChoice;
+        private const string SaveRule="Lucia keeps your regular saves. The first switch to Mandy copies your saves and settings once. After that, each character resumes her own progress.";
+        private const string ClothesRoute="F10 → Life → Change clothes";
+        private const string SwitchKeys="Left selects Lucia. Right selects Mandy. Space or Enter switches characters.";
 
         internal Manager(ModStore storage, Snapshot fixture=null)
         {
@@ -124,8 +132,37 @@ namespace ViceVisorMods
                 "Download and verify the pinned plugin again. Keep your settings.");
             uninstall=Add("Uninstall",883,559,108,36,Style.Danger,Uninstall,
                 "Restore Lucia before removing Mandy Love.");
+            playChoice=Add("Lucia / Mandy",48,340,562,72,Style.Option,delegate {
+                SwitchCharacter(pointerChoice ?? !state.MandyInPlay);
+            },SwitchKeys);
+            playChoice.DrawArt=DrawChoice;
+            playChoice.MouseDown+=delegate(object sender,MouseEventArgs e) {
+                if(e.Button==MouseButtons.Left)
+                    pointerChoice=e.X<220 ? (bool?)false : e.X>342 ? (bool?)true : null;
+            };
+            playChoice.MouseUp+=delegate { pointerChoice=null; };
+            playChoice.LostFocus+=delegate { pointerChoice=null; };
+            playChoice.PreviewKeyDown+=delegate(object sender,PreviewKeyDownEventArgs e) {
+                if(e.KeyCode==Keys.Left || e.KeyCode==Keys.Right) e.IsInputKey=true;
+            };
+            playChoice.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.KeyCode!=Keys.Left && e.KeyCode!=Keys.Right) return;
+                e.SuppressKeyPress=true;
+                SwitchCharacter(e.KeyCode==Keys.Right);
+            };
+            otherInstall=Add("Americas Launcher settings",677,440,314,43,Style.Normal,delegate {
+                if(!busy && state.WardrobeProtected && !store.SeparateAmericas)
+                    DialogResult=DialogResult.Retry;
+            },"Manage the existing Mandy Love installation in Americas Launcher.", "\uE713");
+            otherInstall.AccessibleDescription="Manage or remove Mandy Love in Americas Launcher. This does not select a character for Play.";
             if (preview) Populate(fixture);
             else Reload(null);
+            Shown+=delegate {
+                if(state.WardrobeProtected) {
+                    if(playChoice.Enabled) playChoice.Select();
+                    else main.Select();
+                }
+            };
         }
 
         private Tile Add(string title,int x,int y,int w,int h,Style kind,Action action,string hint,string icon=null)
@@ -184,12 +221,23 @@ namespace ViceVisorMods
 
         private void Populate(Snapshot fresh)
         {
+            if(state==null || state.WardrobeProtected!=fresh.WardrobeProtected) {
+                if(panorama!=null) panorama.Dispose();
+                panorama=Coast.Panorama(!fresh.WardrobeProtected);
+            }
             state=fresh;
+            other=null;
+            if(fresh.WardrobeProtected) {
+                var secondary=store.ExistingAmericas();
+                if(secondary!=null) other=secondary.Scan();
+            }
             var s=state.Settings;
             draft=new SwapSettings { Enabled=s.Enabled, Look=s.Look, Wardrobe=s.Wardrobe,
                 LuciaClothes=s.LuciaClothes, SwapPlaces=s.SwapPlaces };
-            ReadPhoto();
-            if(beachOnly) BeachPhotos();
+            if(!fresh.WardrobeProtected) {
+                ReadPhoto();
+                if(beachOnly) BeachPhotos();
+            }
             Edited();
         }
 
@@ -197,13 +245,18 @@ namespace ViceVisorMods
         {
             note=text;
             error=alert;
+            if(state.WardrobeProtected && !String.IsNullOrEmpty(text))
+                main.AccessibleDescription=AccessibleDescription+" "+text+" Close Mods without starting the game.";
             Invalidate();
         }
 
         private void Edited()
         {
             Sync();
-            if (state.Problem!=null) Note(state.Problem,true);
+            if (state.WardrobeProtected) Note(state.MandyInPlay ?
+                "Choose Lucia to return to your regular story and full clothes editor." :
+                "In Play, press F5 to open the full clothes editor or choose "+ClothesRoute+".",false);
+            else if (state.Problem!=null) Note(state.Problem,true);
             else if (state.Playing) Note("VODKA is open. Try outfits in F10 → Player. Close the game and refresh to edit here.",false);
             else if (Dirty && state.Can(Change.Install))
                 Note("Install Mandy Love to use these choices. The manager will back up your saves first.",false);
@@ -284,6 +337,40 @@ namespace ViceVisorMods
 
         private void Sync()
         {
+            bool choosing=state.WardrobeProtected;
+            foreach(var tile in new[]{mandy,lucia,all,beach,shuffle,photos,photo,wardrobe,clothes,story,update,repair,uninstall})
+                tile.Visible=!choosing;
+            source.Location=new Point((choosing ? 525 : 908)+AutoScrollPosition.X,
+                (choosing ? 289 : 456)+AutoScrollPosition.Y);
+            source.Enabled=!busy;
+            source.AccessibleName="Mandy Love source on GitHub";
+            playChoice.Visible=choosing;
+            otherInstall.Visible=choosing && other!=null;
+            otherInstall.Enabled=!busy && choosing && other!=null;
+            main.Top=(choosing ? 553 : 498)+AutoScrollPosition.Y;
+            AccessibleDescription=null;
+            main.AccessibleDescription=null;
+            if(choosing) {
+                foreach(var tile in slots) tile.Visible=false;
+                foreach(var tile in beachSlots) tile.Visible=false;
+                playChoice.Selected=state.MandyInPlay;
+                playChoice.Enabled=!busy && state.CanSwitch && !state.Playing;
+                playChoice.AccessibleName="Lucia / Mandy, "+(state.MandyInPlay ? "Mandy" : "Lucia")+" selected for Play";
+                string route=state.MandyInPlay ? "The full clothes editor stays with Lucia." :
+                    "Mandy is off in Play. Press F5 in game or choose "+ClothesRoute+".";
+                AccessibleDescription=playChoice.AccessibleName+". "+route+" "+SaveRule+" "+SwitchHint;
+                playChoice.AccessibleDescription=route+" "+SaveRule+
+                    " The first switch may download the verified Mandy Love mod. "+SwitchHint;
+                tips.SetToolTip(playChoice,SwitchHint);
+                playChoice.Invalidate();
+                categories.Enabled=refresh.Enabled=main.Enabled=!busy;
+                main.Text=busy ? "Preparing Play…" : "Close Mods";
+                main.Glyph=busy ? null : "\uE8BB";
+                main.AccessibleDescription=AccessibleDescription+" Close Mods without starting the game.";
+                tips.SetToolTip(main,"Close Mods without starting the game.");
+                Invalidate(true);
+                return;
+            }
             bool first=state.Can(Change.Install);
             bool canEdit=!busy && (first || state.Can(Change.Save));
             bool outfit=canEdit && draft.Enabled;
@@ -332,6 +419,7 @@ namespace ViceVisorMods
 
         private void Primary()
         {
+            if (state.WardrobeProtected) { if(!busy) DialogResult=DialogResult.OK; return; }
             if (state.Problem!=null) { Warn(state.Problem); return; }
             if (state.Playing) { Reload(null); return; }
             if (state.Can(Change.Install)) Apply(Change.Install);
@@ -354,9 +442,44 @@ namespace ViceVisorMods
                     using (Process.Start(new ProcessStartInfo(launcher) {
                         WorkingDirectory=store.Runner,UseShellExecute=false,CreateNoWindow=true })) { }
                 }
-                // Only the successful Play action closes the category picker.
+                // Return to the caller after launching the selected regular game.
                 DialogResult=DialogResult.OK;
             }
+        }
+
+        private string SwitchHint {
+            get {
+                if(busy) return "Preparing the selected character. Please keep Mods open.";
+                if(state.Playing) return "Close the game, then choose Refresh to switch characters.";
+                if(!state.CanSwitch) return state.SwitchReason ?? "Character switching is unavailable in this setup.";
+                return SwitchKeys;
+            }
+        }
+
+        private void SwitchCharacter(bool useMandy)
+        {
+            if(busy || !state.WardrobeProtected || !state.CanSwitch || state.Playing ||
+                state.MandyInPlay==useMandy) return;
+            var before=state;
+            busy=true;
+            Sync();
+            Note(SwitchHint,false);
+            var worker=new BackgroundWorker { WorkerReportsProgress=true };
+            worker.DoWork+=delegate(object sender,DoWorkEventArgs e) {
+                e.Result=store.SwitchPlay(before,useMandy,delegate(string msg) { worker.ReportProgress(0,msg); });
+            };
+            worker.ProgressChanged+=delegate(object sender,ProgressChangedEventArgs e) {
+                Note((string)e.UserState,false);
+            };
+            worker.RunWorkerCompleted+=delegate(object sender,RunWorkerCompletedEventArgs e) {
+                busy=false;
+                worker.Dispose();
+                Reload(null);
+                if(e.Error!=null) Note(e.Error.GetBaseException().Message,true);
+                else if(state.Problem==null) Note((string)e.Result,false);
+                if(playChoice.Enabled && playChoice.Visible) playChoice.Select();
+            };
+            worker.RunWorkerAsync();
         }
 
         private string Restore {
@@ -451,6 +574,61 @@ namespace ViceVisorMods
             }
         }
 
+        private void DrawChoice(Graphics g,bool hot)
+        {
+            bool right=playChoice.Selected;
+            Color tint=right ? Coast.Pink : Coast.Mint;
+            Color selected=playChoice.Enabled ? tint : Coast.Soft;
+            Coast.Panel(g,1,1,559,69,15,Coast.Ink,hot ? selected : Coast.Line);
+            Coast.Panel(g,228,12,106,46,23,Color.FromArgb(54,selected),selected);
+            using(var brush=new SolidBrush(selected)) g.FillEllipse(brush,right ? 294 : 234,18,34,34);
+            Coast.Label(g,"Lucia",113,11,22,right ? Coast.Soft : selected,"Segoe UI Semibold",true);
+            Coast.Label(g,"Mandy",448,11,22,right ? selected : Coast.Soft,"Segoe UI Semibold",true);
+            Coast.Label(g,right ? "Regular saves" : "Selected",113,41,13,Coast.Light,"Segoe UI",true);
+            Coast.Label(g,right ? "Selected" : "Separate saves",448,41,13,Coast.Light,"Segoe UI",true);
+        }
+
+        private void DrawPlay(Graphics g)
+        {
+            bool useMandy=state.MandyInPlay;
+            Color accent=useMandy ? Coast.Pink : Coast.Mint;
+            Coast.Label(g,"S T O R Y    /    P L A Y   V I C E   V I S O R",32,86,13,Coast.Mint);
+            Coast.Label(g,"PLAY AS",34,112,57,Coast.C(0xB13370),"Impact");
+            Coast.Label(g,"PLAY AS",32,109,57,Coast.Light,"Impact");
+            Coast.Label(g,useMandy ? "MANDY" : "LUCIA",234,109,57,accent,"Impact");
+            Status(g,31,157,useMandy ? "Separate saves" : "Regular saves",accent);
+            Status(g,198,157,state.Playing ? "Game open" : "Next launch",state.Playing ? Coast.Peach : Coast.Light);
+            Coast.Panel(g,24,270,610,361,16,Coast.Card,Coast.Line);
+            Coast.Panel(g,653,270,362,361,16,Coast.Card,Coast.Line);
+            Arcade.Stamp(g,Arcade.Shades,49,301,2);
+            Coast.Label(g,"Choose your character",92,289,22,Coast.Light);
+            Coast.Label(g,useMandy ? "Mandy Love  /  Separate saves" : "Lucia  /  Full clothes editor",49,426,19,accent);
+            Coast.Label(g,useMandy ? "Mandy replaces Lucia. Switch back to use the full clothes editor." :
+                "Mandy is off. Press F5 in the game to change Lucia’s clothes.",49,456,14,Coast.Light,"Segoe UI");
+            Coast.Label(g,"Your progress",49,497,15,Coast.Light);
+            bool prepared=state.MandyPrepared || state.MandyInPlay;
+            Coast.Label(g,prepared ?
+                "Switch back anytime to pick up where you left off." :
+                "Your first switch to Mandy copies your saves and settings once.",49,520,14,Coast.Soft,"Segoe UI");
+            Coast.Label(g,prepared ?
+                "Lucia keeps your regular saves. Mandy keeps a separate copy." :
+                "Setup may download Mandy Love. Each story saves separately.",49,542,14,Coast.Soft,"Segoe UI");
+            using(var font=new Font("Segoe UI Semibold",14,GraphicsUnit.Pixel))
+            using(var brush=new SolidBrush(playChoice.Enabled ? Coast.Mint : Coast.Peach))
+                g.DrawString(SwitchHint,font,brush,new RectangleF(49,573,560,50));
+            Arcade.Stamp(g,Arcade.Cartridge,677,296,2);
+            Coast.Label(g,"When you press Play",715,292,20,Coast.Light);
+            Coast.Label(g,useMandy ? "Mandy takes Lucia’s place." : "Lucia stays in your story.",677,349,18,accent);
+            Coast.Label(g,"Jason stays Jason.",677,381,14,Coast.Light,"Segoe UI");
+            if(other!=null) Coast.Label(g,"Americas Launcher is separate.",677,405,14,Coast.Soft,"Segoe UI");
+            using(var p=new Pen(Coast.Line)) {
+                g.DrawLine(p,48,488,610,488);
+                g.DrawLine(p,677,337,990,337);
+                g.DrawLine(p,677,503,990,503);
+            }
+            Coast.Label(g,"Close this window, then press Play.",677,519,14,Coast.Light);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -465,6 +643,11 @@ namespace ViceVisorMods
             Coast.Label(g,store.SeparateAmericas ? "Americas Launcher" : "Characters",383,19,17,Coast.Soft);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(panorama,0,62,W,Coast.Height);
+            if(state.WardrobeProtected) {
+                DrawPlay(g);
+                DrawNote(g);
+                return;
+            }
             Coast.Label(g,"C H A R A C T E R   S W A P     /     D E A T H W E A V E R",32,83,12.5f,Coast.Mint);
             bool issue=state.Problem!=null;
             Status(g,31,119,issue ? "Check files" : state.Installed ? "Installed" : "Not installed",
@@ -504,6 +687,11 @@ namespace ViceVisorMods
             Coast.Label(g,"Third-party native code runs",678,455,13,Coast.Soft,"Segoe UI");
             Coast.Label(g,"on your PC at game launch.",678,472,13,Coast.Soft,"Segoe UI");
             Coast.Label(g,"Offline story mode only",775,602,12.5f,Coast.Soft,"Segoe UI");
+            DrawNote(g);
+        }
+
+        private void DrawNote(Graphics g)
+        {
             Coast.Label(g,error ? "\uE7BA" : "\uE946",28,653,17,error ? Coast.Peach : Coast.Mint,"Segoe MDL2 Assets");
             using (var font=new Font("Segoe UI",14,GraphicsUnit.Pixel))
             using (var brush=new SolidBrush(error ? Coast.Peach : Coast.Soft))
@@ -537,20 +725,26 @@ namespace ViceVisorMods
                     Snapshot s=store.Scan();
                     Console.WriteLine(store.Runner);
                     if (s.Problem!=null) { Console.Error.WriteLine(s.Problem); return 1; }
+                    if (s.WardrobeProtected) {
+                        Console.WriteLine("Play | "+(s.MandyInPlay ? "Mandy, separate saves" : "Lucia, regular saves")+
+                            " | "+(s.CanSwitch ? "switch available" : s.SwitchReason));
+                        return 0;
+                    }
                     Console.WriteLine("Xbox 1.0.2.1 | Mandy Love {0} | {1} | Outfit {2} | VODKA {3}",
                         s.Current ? "verified" : s.Older ? "update available" : "missing",
                         s.Active ? "enabled" : "inactive",s.Settings.Look+1,s.Playing ? "running" : "closed");
                     return 0;
                 }
-                if (args.Length!=0) return 2;
+                bool character=args.Length==1 && args[0]=="--character";
+                if (args.Length!=0 && !character) return 2;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new ModsHome(store));
+                Application.Run(new ModsHome(store,false,character));
                 return 0;
             }
             catch (Exception ex)
             {
-                if (args.Length==0) MessageBox.Show(ex.Message,"Vice Visor Mods",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                if (args.Length==0 || (args.Length==1 && args[0]=="--character")) MessageBox.Show(ex.Message,"Vice Visor Mods",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 else Console.Error.WriteLine(ex.Message);
                 return 1;
             }

@@ -144,6 +144,86 @@ internal static class HomeTests
         }
     }
 
+    private static void CheckCharacterPlay(string dir,string[] args)
+    {
+        string root=Directory.CreateDirectory(Path.Combine(dir,Guid.NewGuid().ToString("N"))).FullName;
+        string hide=Path.Combine(root,"hide-character-mod");
+        var s=new Home.Status { HasMods=true,StoryWardrobe=true };
+        s.SetReceipt("Local story build");
+        foreach(bool mandy in new[]{false,true}) {
+            if(mandy) MandyPlay.WriteSelection(MandyPlay.Marker(root));
+            s.ReadCharacter(root);
+            Check(s.MandyInPlay==mandy && !s.CharacterProblem && s.RegularEditor!=mandy &&
+                s.PlaySettings==(mandy ? Path.Combine(root,@"mandy-play\data\7952987A\settings.ini") : Home.Status.SettingsPath),
+                "the selected Story profile owns the dashboard settings and wardrobe hint");
+            using(var form=new Home(root,s) { ShowInTaskbar=false,Opacity=0 }) {
+                form.Show();
+                var play=(Button)form.AcceptButton;
+                string who=mandy ? "Mandy" : "Lucia";
+                var choice=VisibleTile(form,"Switch character");
+                Check(choice!=null && choice.Enabled && choice.TabStop && choice.AccessibleName.Contains(who) &&
+                    choice.AccessibleDescription.Contains("copy") && choice.Top>play.Bottom && choice.Width==play.Width,
+                    "the secondary Story action identifies the selected character and explains separate progress");
+                Check(play.Text=="Play Vice Visor" && play.Enabled && play.AccessibleName.Contains(who) &&
+                    play.AccessibleDescription.Contains(mandy ? "separate saves" : "regular saves") &&
+                    play.AccessibleDescription.Contains("F5")!=mandy &&
+                    VisibleTile(form,"Vice Life").AccessibleDescription.Contains("Change clothes")!=mandy &&
+                    VisibleTile(form,"Dual GPU").AccessibleDescription.Contains("Mandy")==mandy,
+                    "Play remains the default and the editor and settings follow the selected profile");
+                if(args.Length!=0)
+                using(var image=new Bitmap(form.Width,form.Height)) {
+                    form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                    using(var client=image.Clone(new Rectangle(form.PointToScreen(Point.Empty).X-form.Left,
+                        form.PointToScreen(Point.Empty).Y-form.Top,Home.W,Home.H),image.PixelFormat))
+                        client.Save(Path.Combine(args[0],mandy ? "home-mandy.png" : "home-lucia.png"));
+                }
+                form.ToggleModsShortcut();
+                Check(!choice.Visible && !choice.TabStop && play.AccessibleName.Contains(who) &&
+                    MandyPlay.Selected(root)==mandy,"hiding Mods never switches characters");
+                form.ToggleModsShortcut();
+                Check(choice.Visible && choice.TabStop,"showing Mods restores the character shortcut");
+            }
+        }
+        using(var guide=new Handbook(false,localStory:true,storyWardrobe:true,mandyInPlay:true)) {
+            guide.LifePage();
+            Check(guide.AccessibleDescription.Contains("Mandy has separate story saves") &&
+                !guide.AccessibleDescription.Contains("F5"),"Mandy never suggests the regular editor");
+        }
+        File.WriteAllText(hide,"");
+        using(var form=new Home(root,s) { ShowInTaskbar=false,Opacity=0 }) {
+            form.Show();
+            Check(VisibleTile(form,"Switch character")==null && VisibleTile(form,"Mods Manager")!=null &&
+                ((Button)form.AcceptButton).AccessibleName.Contains("Mandy"),"the separate character preference survives a new session");
+        }
+        File.Delete(hide);
+        s.Playing=true;
+        using(var form=new Home(root,s) { ShowInTaskbar=false,Opacity=0 }) {
+            form.Show();
+            Check(!VisibleTile(form,"Switch character").Enabled,"close the game before switching");
+        }
+        s.Playing=false;
+        s.Studio=true;
+        s.Preview=new Version(0,7,3);
+        s.SetReceipt("No signed receipt");
+        using(var form=new Home(root,s) { ShowInTaskbar=false,Opacity=0 }) {
+            form.Show();
+            var choice=VisibleTile(form,"Switch character");
+            var preview=VisibleTile(form,"Local preview  ·  0.7.3  ·  Story saves");
+            Check(choice.Right<preview.Left && preview.Right==491 && preview.Width>=140,
+                "the local preview and character selector share the row without overlap");
+            form.ToggleModsShortcut();
+            Check(preview.Width==300 && preview.Left==191,"preview expands when the character shortcut is hidden");
+            form.ToggleModsShortcut();
+        }
+        File.WriteAllText(MandyPlay.Marker(root),"unknown");
+        s.ReadCharacter(root);
+        using(var form=new Home(root,s) { ShowInTaskbar=false,Opacity=0 }) {
+            form.Show();
+            Check(s.CharacterProblem && !((Button)form.AcceptButton).Enabled && !VisibleTile(form,"Dual GPU").Enabled &&
+                VisibleTile(form,"Switch character").Enabled,"an unknown selection never falls back to regular Play or settings");
+        }
+    }
+
     private static void CheckVerifiedStory(string dir)
     {
         var s=new Home.Status { Preview=new Version(0,7,3) };
@@ -576,6 +656,7 @@ internal static class HomeTests
         CheckStoryPlay(dir,args);
         CheckVerifiedStory(dir);
         CheckShortcutVisibility(dir);
+        CheckCharacterPlay(dir,args);
         var sample=new Home.Status { Total=64,Available=42.4,HasMods=true,HasLogs=true };
         string config=Path.Combine(dir,Guid.NewGuid().ToString("N")+".ini");
         sample.ReadSettings(config);
@@ -657,6 +738,9 @@ internal static class HomeTests
                 {
                     titles.Add(a.Text);
                     if(a.Text=="Mods Manager") Check(a.Enabled==sample.HasMods,"manager detection");
+                    if(a.Text=="Switch character") Check(!a.Visible && !a.TabStop,"no switch on an install without a registered wardrobe");
+                    if(a.Text=="Community Pulse") Check(a.Enabled && a.TabStop && a!=form.AcceptButton &&
+                        a.AccessibleDescription.Contains(Home.Community),"community stats are a separate browser action");
                     if(a.Text=="Vice Life") Check(a.Enabled && a.AccessibleDescription.Contains("F10") &&
                         a.AccessibleDescription.Contains("Studio quick guide")==sample.Studio,"in-game Life guide");
                     if(a.Text=="Dual GPU") Check(a.Enabled!=sample.Playing,"dual GPU settings require an idle game");
@@ -668,7 +752,7 @@ internal static class HomeTests
                         Check(a==b || !a.Bounds.IntersectsWith(b.Bounds),"overlapping controls");
                 }
                 foreach(var action in new[]{"Mods Manager","Garage","Controller","Vice Life","Runtime","Updates",
-                    "Logs","FPS guide","Credits","Buy Joe a coffee","Dual GPU","Vice Visor website"})
+                    "Logs","FPS guide","Credits","Buy Joe a coffee","Dual GPU","Vice Visor website","Community Pulse"})
                     Check(titles.Contains(action),"missing dashboard action "+action);
                 if(args.Length!=0)
                 using(var client=image.Clone(new Rectangle(form.PointToScreen(Point.Empty).X-form.Left,
@@ -747,7 +831,7 @@ internal static class HomeTests
         string inherited=Environment.GetEnvironmentVariable(resume);
         Check(Home.ChildPlan(Application.ExecutablePath).EnvironmentVariables[resume]=="1",
             "Play continues the dashboard session without checking the launcher twice");
-        foreach(string mode in new[]{"--preview","--studio"})
+        foreach(string mode in new[]{"--preview","--studio","--mods","--character"})
             Check(Home.ChildPlan(Application.ExecutablePath,mode).EnvironmentVariables[resume]==inherited,
                 "only regular Play marks the dashboard handoff");
         Check(Home.ChildPlan(Path.Combine(dir,"ViceVisor-Mods.exe")).EnvironmentVariables[resume]==inherited &&

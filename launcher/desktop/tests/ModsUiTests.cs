@@ -110,7 +110,7 @@ namespace ViceVisorMods
                 // always posts completion to the same WinForms UI thread.
                 Exception failure=null;
                 ui.Shown+=delegate {
-                    try { CheckHome(ui,sandbox); Interact(ui,f); }
+                    try { CheckHome(ui,sandbox); CheckPlayCharacters(ui,sandbox); Interact(ui,f); }
                     catch (Exception ex) { failure=ex; }
                     finally { Application.ExitThread(); }
                 };
@@ -248,6 +248,73 @@ namespace ViceVisorMods
                     Assert(page.DialogResult==DialogResult.OK,"Play exits editor");
                 });
                 Assert(!home.Visible && f.Requests==1,"Play exits the outer menu without a second action");
+            }
+        }
+
+        private static void CheckPlayCharacters(Form host,string sandbox)
+        {
+            var f=new ModStoreTests.Fixture(sandbox);
+            f.AddWardrobe();
+            string other=Path.Combine(f.AddAmericasMod(),"protagonist-swap.ini");
+            string settings=File.ReadAllText(other);
+            using(var page=new Manager(f.Store,f.Store.Scan()) { ShowInTaskbar=false,Opacity=0 }) {
+                page.Show(host);
+                var control=Find(page,"Lucia / Mandy");
+                Assert(control.Enabled && !control.Selected && control.TabStop &&
+                    control.AccessibleName.Contains("Lucia selected") &&
+                    control.AccessibleDescription.Contains("copies your saves") &&
+                    control.AccessibleDescription.Contains("Change clothes"),"Accessible character switch and first-use notice");
+                foreach(Tile tile in page.Controls)
+                    Assert(!tile.Visible || (tile.Text!="Review setup" && tile.Text!="Repair" &&
+                        tile.Text!="Mandy" && tile.Text!="Lucia" && tile.Text!="Install Mandy Love"),
+                        "Protected Play does not present a broken install or regular mod actions");
+                Assert(f.Requests==0 && !f.Store.Scan().MandyInPlay,"Navigation must not prepare or select Mandy");
+                Render(page,"play-lucia");
+                f.Playing=true;
+                Click(page,"Refresh");
+                Assert(!control.Enabled && control.AccessibleDescription.Contains("Close the game"),
+                    "Running game must explain why switching is unavailable");
+                control.PerformClick();
+                Assert(!f.Store.Scan().MandyInPlay && f.Requests==0,"Disabled switch cannot prepare or activate Mandy");
+                f.Playing=false;
+                Click(page,"Refresh");
+                Click(page,"Lucia / Mandy");
+                Assert(control.Selected && control.AccessibleName.Contains("Mandy selected") &&
+                    f.Store.Scan().MandyInPlay,"One switch selects Mandy for Play");
+                Render(page,"play-mandy");
+                int requests=f.Requests;
+                Click(page,"Lucia / Mandy");
+                Assert(!control.Selected && !f.Store.Scan().MandyInPlay && f.Store.Scan().MandyPrepared,
+                    "Return to the regular wardrobe keeps the separate Mandy installation");
+                Click(page,"Lucia / Mandy");
+                Assert(control.Selected && f.Requests==requests,"Resume Mandy without downloading again");
+                Click(page,"Lucia / Mandy");
+                Find(page,"Americas Launcher settings").PerformClick();
+                Assert(page.DialogResult==DialogResult.Retry && !f.Store.Scan().MandyInPlay &&
+                    File.ReadAllText(other)==settings,"Secondary settings handoff cannot change either selection");
+                page.Close();
+            }
+            using(var home=new ModsHome(f.Store,true) { ShowInTaskbar=false,Opacity=0 }) {
+                home.Show(host);
+                Assert(Find(home,"Characters").AccessibleDescription.Contains("Lucia"),"Category identifies Play selection");
+                Visit<Manager>(home,"Characters",delegate(Manager page) {
+                    Find(page,"Close Mods").PerformClick();
+                });
+                Assert(!home.Visible && !f.Store.Scan().MandyInPlay && File.ReadAllText(other)==settings,
+                    "Close Mods leaves the selection and separate installation unchanged");
+            }
+            var incomplete=new ModStoreTests.Fixture(sandbox);
+            incomplete.AddWardrobe();
+            File.Delete(Path.Combine(Path.GetDirectoryName(incomplete.Store.Saves),"settings.ini"));
+            var locked=incomplete.Store.Scan();
+            using(var page=new Manager(incomplete.Store,locked) { ShowInTaskbar=false,Opacity=0 }) {
+                page.Show(host);
+                var control=Find(page,"Lucia / Mandy");
+                Assert(!control.Enabled && !String.IsNullOrEmpty(locked.SwitchReason) &&
+                    control.AccessibleDescription.Contains(locked.SwitchReason) &&
+                    Find(page,"Close Mods").AccessibleDescription.Contains(locked.SwitchReason),
+                    "Unsupported profile explains the lock on both the switch and a focusable control");
+                Assert(incomplete.Requests==0,"An incomplete profile must not start a transfer");
             }
         }
 

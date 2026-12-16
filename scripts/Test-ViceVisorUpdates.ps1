@@ -109,6 +109,17 @@ internal static class SwapFixture
     }
 }
 namespace ViceVisorMods {
+    internal static class App {
+        internal static int Main(string[] args) { throw new InvalidOperationException("Unexpected mods UI"); }
+    }
+    internal sealed class MandyPlay {
+        internal static readonly MandyPlay Installed=new MandyPlay();
+        internal static bool Selected(string home) { return false; }
+        internal static void RequireTrusted(string state) { throw new InvalidOperationException(); }
+        internal static string Validate(string home,string runner) { throw new InvalidOperationException(); }
+        internal static void Configure(ProcessStartInfo plan) { throw new InvalidOperationException(); }
+        internal void Sync(string home,string runner,Func<string> state,Func<bool> busy) { throw new InvalidOperationException(); }
+    }
     internal static class StudioRuntime {
         internal static void Validate(string root) { throw new InvalidOperationException(); }
         internal static bool ValidateStory(string root) { throw new InvalidOperationException(); }
@@ -140,7 +151,7 @@ namespace ViceVisorMods {
     function New-TestLauncher([string]$VersionNumber,[string]$Output,[string]$Art=$atlas) {
         $code = Set-TestSource $entry ('AssemblyVersion("'+$version+'")') ('AssemblyVersion("'+$VersionNumber+'.0")')
         [IO.File]::WriteAllText($app,$code)
-        & $csc /nologo /target:winexe /langversion:5 /codepage:65001 /warnaserror "/out:$Output" /reference:System.Windows.Forms.dll `
+        & $csc /nologo /target:winexe /main:ViceVisor /langversion:5 /codepage:65001 /warnaserror "/out:$Output" /reference:System.Windows.Forms.dll `
             /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll "/resource:$pin,ReleaseKey.xml" `
             "/resource:$Art,mascot.rgba" $wrapper $app $update
         if ($LASTEXITCODE) { throw "Cannot build dashboard fixture $VersionNumber" }

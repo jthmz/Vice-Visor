@@ -41,7 +41,7 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $sources = Join-Path $root 'launcher\desktop'
 $main = Join-Path $sources 'ViceVisor.cs'
 $updates = Join-Path $sources 'Updates.cs'
-$dashboard = @('Home.cs','Cover.cs','RuntimePanel.cs','LarpCity.cs','RuntimeFiles.cs','SourceBuild.cs','mods\Artwork.cs','mods\Arcade.cs','mods\Coast.cs','mods\Mascot.cs','mods\Opening.cs','mods\Tile.cs') |
+$dashboard = @('Home.cs','Cover.cs','RuntimePanel.cs','LarpCity.cs','RuntimeFiles.cs','SourceBuild.cs','mods\MandyPlay.cs','mods\SwapSettings.cs','mods\Artwork.cs','mods\Arcade.cs','mods\Coast.cs','mods\Mascot.cs','mods\Opening.cs','mods\Tile.cs') |
     ForEach-Object { Join-Path $sources $_ }
 $mascot = Join-Path $root 'crates\larp-gpu\src\overlay\visor\mascot.rgba'
 $key = Join-Path $root 'launcher\ReleaseKey.xml'
@@ -194,14 +194,15 @@ try {
         "/resource:$mascot,mascot.rgba", '/r:System.Drawing.dll'
     )
     $modsOptions = $common + @(
-        '/r:System.Xml.dll', '/r:System.Core.dll',
+        '/r:System.Xml.dll', '/r:System.Core.dll', '/r:System.IO.Compression.dll',
         "/win32icon:$modsIcon", "/out:$stagedModsExe"
     )
     # Only the nine reviewed gameplay captures in the source package.
-    foreach ($slot in 1..9) {
-        $modsOptions += "/resource:$sources\mods\gallery\mandy-0$slot.jpg,mandy-0$slot.jpg"
+    $gallery = foreach ($slot in 1..9) {
+        "/resource:$sources\mods\gallery\mandy-0$slot.jpg,mandy-0$slot.jpg"
     }
-    & $compiler @modsOptions @modsSources
+    $modsOptions += $gallery
+    & $compiler @modsOptions @modsSources "$sources\RuntimeFiles.cs"
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($stagedModsExe)) {
         throw 'Vice Visor Mods Manager compilation failed.'
     }
@@ -210,6 +211,10 @@ try {
             "/resource:$key,ReleaseKey.xml", "/win32icon:$icon", "/out:$stagedExe",
             '/r:System.IO.Compression.dll', $main, $updates
         )
+        # Include the character switch in the same signed, self-updating file.
+        # Older shortcuts can continue to open the standalone manager.
+        $options += @('/main:ViceVisor','/define:VICE_DASHBOARD') + $gallery
+        $options += @($modsSources | Where-Object { $_ -notin $dashboard })
         & $compiler @options @dashboard
         if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($stagedExe)) {
             throw 'Vice Visor launcher compilation failed.'

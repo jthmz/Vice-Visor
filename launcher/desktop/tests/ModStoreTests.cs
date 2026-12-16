@@ -1,5 +1,6 @@
 // Offline end-to-end tests. No real runner, game, saves or native libraries.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -32,7 +33,8 @@ namespace ViceVisorMods
 
         internal sealed class Fixture
         {
-            internal readonly ModStore Store;
+            internal ModStore Store;
+            internal MandyPlay Profiles;
             internal readonly string Local;
             internal readonly string Config, Game, Plugin, Ini, Save, Marker;
             internal readonly string MutexName = @"Local\ViceVisor.Tests." + Guid.NewGuid().ToString("N");
@@ -93,6 +95,36 @@ namespace ViceVisorMods
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Save));
                 File.WriteAllText(Save, "original save");
+            }
+
+            internal void AddWardrobe()
+            {
+                AddSave();
+                string runtime=Store.Runner;
+                byte[] sample=Encoding.ASCII.GetBytes("fixture editor");
+                string pin=ModStore.Hash(sample);
+                var editor=new Dictionary<string,string> {
+                    { "xinput1_4.dll",pin }, { "vise_core.dll",pin },
+                    { "vise.ini",pin }, { @"plugins\modmee.asi",pin }
+                };
+                var catalog=new[] {
+                    new RuntimeFiles.Package("Test","fixture",false,null,null,
+                        new RuntimeFiles.Member("SDL3.dll",pin),new RuntimeFiles.Member("dlss/a.dll",pin)),
+                    new RuntimeFiles.Package("Optional","fixture",true,null,null,
+                        new RuntimeFiles.Member("optional/b.dll",pin))
+                };
+                Profiles=new MandyPlay(ModStore.Hash(Current),pin,catalog,editor);
+                foreach (string file in new[]{"vodka.exe",@"mods\ViceVisor.asi",@"mods\ViceHook.dll","bindings.ini",
+                    "xinput1_4.dll","vise_core.dll","vise.ini",@"plugins\modmee.asi",@"plugins\modmee_core\modmee_core.dll",
+                    "SDL3.dll",@"dlss\a.dll",@"shader-replace\123456789abcdeff.compute.dxil"}) {
+                    string path=Path.Combine(runtime,file);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.WriteAllBytes(path,sample);
+                }
+                File.WriteAllLines(Path.Combine(runtime,"vice-visor-wardrobe.txt"),new[]{"regular-v1",pin});
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(Store.Saves),"settings.ini"),"player settings");
+                Store=new ModStore(Local,()=>Playing,()=>{ Requests++; return Fetch(); },
+                    ModStore.Hash(Current),ModStore.Hash(Older),MutexName,false,Profiles);
             }
 
             internal string AddAmericasMod()
@@ -224,7 +256,14 @@ namespace ViceVisorMods
             var f = new Fixture(root);
             string wardrobe=Path.Combine(f.Store.Runner,"vice-visor-wardrobe.txt");
             File.WriteAllText(wardrobe,"regular-v1");
+            Snapshot reserved=f.Store.Scan();
+            Check(reserved.WardrobeProtected && !reserved.CanSwitch && !reserved.Ready &&
+                !String.IsNullOrEmpty(reserved.SwitchReason),"unregistered wardrobe remains read-only");
+            foreach(Change action in Enum.GetValues(typeof(Change)))
+                Check(!reserved.Can(action),"editor reservation must block "+action);
+            File.WriteAllBytes(f.Plugin,Current);
             f.Blocked("Mandy Love alongside the full story wardrobe");
+            File.Delete(f.Plugin);
             File.Delete(wardrobe);
             Environment.SetEnvironmentVariable("LARP_NO_MODS", " 1 ");
             f.Blocked("native mods disabled");
@@ -368,6 +407,163 @@ namespace ViceVisorMods
                 !File.Exists(f.Ini) && !File.Exists(f.Plugin),"no changes to private runtime or saves");
         }
 
+        private static void PlayChoice(string root)
+        {
+            var f=new Fixture(root);
+            f.AddWardrobe();
+            string source=f.AddAmericasMod();
+            string home=f.Store.Home, target=MandyPlay.Root(home), runner=f.Store.Runner;
+            string profile=Path.Combine(target,@"data\7952987A");
+            string saved=Path.Combine(profile,Slot);
+            string mod=Path.Combine(target,@"mods\mandy-love.asi");
+            string settings=Path.Combine(profile,"settings.ini");
+            string editor=Path.Combine(runner,@"plugins\modmee_core\modmee_core.dll");
+            File.WriteAllText(Path.Combine(runner,"local-only.ini"),"private");
+            Snapshot first=f.Store.Scan();
+            Check(first.CanSwitch && first.WardrobeProtected && !first.Ready && !first.MandyPrepared &&
+                !first.MandyInPlay && !Directory.Exists(target),"no effects from a wardrobe scan");
+            using(new System.Threading.Mutex(false,f.MutexName))
+                Refused(()=>f.Store.SwitchPlay(first,true,s=>{}),"launch lock prevents switch");
+            f.Playing=true;
+            Refused(()=>f.Store.SwitchPlay(first,true,s=>{}),"game open during switch");
+            f.Playing=false;
+            Check(f.Requests==0 && !Directory.Exists(target),"no work while playing");
+            f.Store.SwitchPlay(first,true,s=>{});
+            Check(f.Requests==0 && MandyPlay.Selected(home) && f.Profiles.Verify(home,runner,true)==target,
+                "verified local ASI reused with fresh independent settings");
+            Check(SwapSettings.Read(Path.Combine(target,@"mods\protagonist-swap.ini")).Look==0 &&
+                File.ReadAllText(Path.Combine(source,"protagonist-swap.ini"))==Existing,
+                "never copy or edit a different installation's selection");
+            Check(File.ReadAllText(saved)=="original save" && File.ReadAllText(settings)=="player settings" &&
+                !File.Exists(Path.Combine(target,"local-only.ini")) && !File.Exists(Path.Combine(target,"xinput1_4.dll")) &&
+                !Directory.Exists(Path.Combine(target,"plugins")) && !File.Exists(f.Plugin) && !File.Exists(f.Ini),
+                "Mandy copy contains the approved set only");
+            string[] backups=Directory.GetDirectories(f.Store.Backups,"before-mandy-*");
+            Check(backups.Length==1 && File.ReadAllText(Path.Combine(backups[0],Slot))=="original save" &&
+                File.ReadAllText(Path.Combine(backups[0],"settings.ini"))=="player settings",
+                "first selection has a verified independent backup");
+            Refused(()=>f.Store.SwitchPlay(first,true,s=>{}),"stale selection");
+            File.WriteAllText(saved,"Mandy progress");
+            File.WriteAllText(settings,"Mandy settings");
+            File.WriteAllText(f.Save,"Lucia progress");
+            string update=Path.Combine(runner,"vodka.exe");
+            string updated=Path.Combine(target,"vodka.exe");
+            string old=File.ReadAllText(updated);
+            File.WriteAllText(update,"new verified runner");
+            File.WriteAllText(Path.Combine(runner,@"mods\ViceVisor.asi"),"new verified plugin");
+            Refused(()=>f.Profiles.Sync(home,runner,()=>"No signed receipt",()=>false),"untrusted update");
+            Refused(()=>f.Profiles.Sync(home,runner,()=>"Verified stable 1.0.0",()=>true),"busy game");
+            Check(File.ReadAllText(updated)==old,"blocked update leaves both files alone");
+            int busyCalls=0;
+            Refused(()=>f.Profiles.Sync(home,runner,()=>"Verified stable 1.0.0",()=>++busyCalls>1),"interrupted update");
+            Refused(()=>f.Profiles.Verify(home,runner,true),"no launch with mismatched pair");
+            f.Profiles.Sync(home,runner,()=>"Verified stable 1.0.0",()=>false);
+            Check(f.Profiles.Verify(home,runner,true)==target &&
+                File.ReadAllText(updated)=="new verified runner" &&
+                File.ReadAllText(Path.Combine(target,@"mods\ViceVisor.asi"))=="new verified plugin" &&
+                File.ReadAllText(f.Save)=="Lucia progress" && File.ReadAllText(saved)=="Mandy progress",
+                "resume replaces code only");
+            var plan=new System.Diagnostics.ProcessStartInfo {WorkingDirectory=target,UseShellExecute=false};
+            string[] inherited={"VICE_VISOR_STUDIO","VICE_VISOR_STORY_EDITOR","VICE_VISOR_BIKE_LAB",
+                "VISE_XINPUT_NO_BOOTSTRAP","LARP_MODS_DIR","LARP_NO_MODS","LARP_CAPTURE"};
+            foreach(string key in inherited) plan.EnvironmentVariables[key]="1";
+            MandyPlay.Configure(plan);
+            foreach(string key in inherited) Check(plan.EnvironmentVariables[key]==null,"isolated "+key);
+            Check(plan.EnvironmentVariables["LARP_DATA_DIR"]==Path.Combine(target,"data") &&
+                plan.EnvironmentVariables["LARP_MNK_BINDINGS"]==Path.Combine(target,"bindings.ini") &&
+                plan.EnvironmentVariables["LARP_CACHE_DIR"]==Path.Combine(target,"cache"),"Mandy saves and cache");
+            Snapshot on=f.Store.Scan();
+            Check(on.CanSwitch && on.MandyInPlay && on.MandyPrepared && !on.Active && !on.Ready,
+                "separate Mandy is never reported as a primary mod");
+            f.Store.SwitchPlay(on,false,s=>{});
+            Check(!MandyPlay.Selected(home) && f.Store.Scan().MandyPrepared &&
+                File.ReadAllText(f.Save)=="Lucia progress" && File.ReadAllText(editor)=="fixture editor",
+                "Lucia selection changes only the active marker");
+            File.Delete(Path.Combine(source,"mandy-love.asi"));
+            f.Store.SwitchPlay(f.Store.Scan(),true,s=>{});
+            Check(f.Requests==0 && File.ReadAllText(saved)=="Mandy progress" &&
+                File.ReadAllText(settings)=="Mandy settings" &&
+                Directory.GetDirectories(f.Store.Backups,"before-mandy-*").Length==1,
+                "second selection resumes without a download, backup or save reset");
+            string swap=Path.Combine(target,@"mods\protagonist-swap.ini");
+            string paused="; private note\nmod=off\nlucia=lucia\nlucia_look=7\nwardrobe=off\n"+
+                "lucia_clothes=on\nswap_places=off\nlucia_was_swapped=yes\n";
+            File.WriteAllText(swap,paused);
+            Refused(()=>f.Profiles.Verify(home,runner,false),"F10 off is never silently overridden by Play");
+            f.Store.SwitchPlay(f.Store.Scan(),false,s=>{});
+            Snapshot ready=f.Store.Scan();
+            Check(ready.CanSwitch && ready.MandyPrepared && File.ReadAllText(swap)==paused,
+                "a paused F10 swap can be resumed explicitly");
+            File.AppendAllText(swap,"; changed elsewhere\n");
+            Refused(()=>f.Store.SwitchPlay(ready,true,s=>{}),"reject stale F10 settings");
+            File.WriteAllText(swap,paused);
+            f.Store.SwitchPlay(f.Store.Scan(),true,s=>{});
+            SwapSettings selected=SwapSettings.Read(swap);
+            Check(selected.Enabled && selected.Look==7 && !selected.Wardrobe && selected.LuciaClothes &&
+                !selected.SwapPlaces && selected.WasSwapped && File.ReadAllText(swap).Contains("; private note") &&
+                File.ReadAllText(saved)=="Mandy progress" && File.ReadAllText(f.Save)=="Lucia progress",
+                "explicit Mandy selection resumes the current outfit and leaves both saves alone");
+            string[] previous=Directory.GetFiles(f.Store.Backups,"settings-*.ini");
+            Check(previous.Length==1 && File.ReadAllText(previous[0])==paused &&
+                f.Profiles.Verify(home,runner,true)==target,"F10 selection change has an exact backup");
+            string extra=Path.Combine(target,"xinput1_4.dll");
+            File.WriteAllText(extra,"unexpected");
+            Refused(()=>f.Profiles.Verify(home,runner,false),"reject an editor proxy before updating");
+            File.Delete(extra);
+            string pair=Path.Combine(runner,"vodka.exe");
+            File.WriteAllText(pair,"a later runner");
+            Check(f.Profiles.Verify(home,runner,false)==target,"layout permits pair refresh");
+            Refused(()=>f.Profiles.Verify(home,runner,true),"changed primary pair blocks launch");
+            File.Copy(pair,Path.Combine(target,"vodka.exe"),true);
+            Check(f.Profiles.Verify(home,runner,true)==target,"both pairs agree after refresh");
+            File.WriteAllText(mod,"unrecognized");
+            Refused(()=>f.Profiles.Verify(home,runner,false),"tampered mod rejected");
+            f.Store.SwitchPlay(f.Store.Scan(),false,s=>{});
+            Snapshot damaged=f.Store.Scan();
+            Check(!damaged.CanSwitch && !MandyPlay.Selected(home) && !String.IsNullOrEmpty(damaged.SwitchReason),
+                "damaged Mandy copy can return to Lucia but cannot be silently replaced");
+            Refused(()=>f.Store.SwitchPlay(damaged,true,s=>{}),"never overwrite a damaged profile");
+            Check(File.ReadAllText(mod)=="unrecognized" && File.ReadAllText(saved)=="Mandy progress",
+                "unknown mod and existing saves left intact");
+        }
+
+        private static void PlayChoiceFailures(string root)
+        {
+            var f=new Fixture(root);
+            f.AddWardrobe();
+            string home=f.Store.Home, runner=f.Store.Runner, target=MandyPlay.Root(home);
+            string other=f.AddAmericasMod();
+            string local=Path.Combine(other,"mandy-love.asi");
+            File.WriteAllBytes(local,Older);
+            f.Fetch=()=>Older;
+            Refused(()=>f.Store.SwitchPlay(f.Store.Scan(),true,s=>{}),"unverified download");
+            Check(f.Requests==1 && !Directory.Exists(target) && !MandyPlay.Selected(home),
+                "neither an old installation nor an unverified download is trusted");
+            f.Fetch=()=>{ f.Playing=true; return Current; };
+            Refused(()=>f.Store.SwitchPlay(f.Store.Scan(),true,s=>{}),"game opened while downloading");
+            f.Playing=false;
+            f.Fetch=()=>Current;
+            string runtime=Path.Combine(runner,@"dlss\a.dll");
+            File.WriteAllText(runtime,"local override");
+            Refused(()=>f.Store.SwitchPlay(f.Store.Scan(),true,s=>{}),"catalog pin mismatch");
+            Check(!Directory.Exists(target) && !MandyPlay.Selected(home) &&
+                File.ReadAllText(f.Save)=="original save","incomplete copy is never launchable");
+            File.WriteAllText(runtime,"fixture editor");
+            Refused(()=>f.Store.SwitchPlay(f.Store.Scan(),true,s=>{
+                if(s.StartsWith("Checking the separate",StringComparison.Ordinal)) f.Playing=true;
+            }),"game opened before publish");
+            f.Playing=false;
+            Check(!Directory.Exists(target) && !MandyPlay.Selected(home),"late conflict does not switch Play");
+            Directory.CreateDirectory(target);
+            File.WriteAllText(Path.Combine(target,"player.txt"),"retain");
+            Check(!f.Store.Scan().CanSwitch && !MandyPlay.Selected(home),
+                "never adopt an existing unregistered folder");
+            File.WriteAllText(MandyPlay.Marker(home),@"..\other");
+            Refused(()=>MandyPlay.Selected(home),"marker cannot supply a target path");
+            Check(!f.Store.Scan().CanSwitch && File.ReadAllText(Path.Combine(target,"player.txt"))=="retain",
+                "unrecognized selection does not redirect writes");
+        }
+
         internal static void Run()
         {
             checks = 0;
@@ -381,6 +577,8 @@ namespace ViceVisorMods
                 Lifecycle(root);
                 Maintenance(root);
                 SeparateAmericas(root);
+                PlayChoice(root);
+                PlayChoiceFailures(root);
                 Compatibility(root);
                 Conflicts(root);
                 FailureCases(root);

@@ -163,7 +163,7 @@ namespace ViceVisorMods
     internal sealed class Handbook : Form
     {
         private readonly Tile garage,controller,life,studio,preview;
-        private readonly bool localStory,storyTools,storyWardrobe;
+        private readonly bool localStory,storyTools,storyWardrobe,mandyInPlay;
         private Tile studioUpdates,padEffects;
         internal void ControllerEffects(string home)
         {
@@ -228,12 +228,13 @@ namespace ViceVisorMods
         };
 
         private readonly bool dedicatedLife;
-        internal Handbook(bool pad,bool hasStudio=false,bool playing=false,bool hasPreview=false,bool localStory=false,bool storyWardrobe=false,bool dedicatedLife=false,bool stableStory=false)
+        internal Handbook(bool pad,bool hasStudio=false,bool playing=false,bool hasPreview=false,bool localStory=false,bool storyWardrobe=false,bool dedicatedLife=false,bool stableStory=false,bool mandyInPlay=false)
         {
             this.localStory=localStory;
             storyTools=localStory || stableStory;
             this.dedicatedLife=dedicatedLife;
-            this.storyWardrobe=storyWardrobe && !dedicatedLife;
+            this.mandyInPlay=mandyInPlay;
+            this.storyWardrobe=storyWardrobe && !dedicatedLife && !mandyInPlay;
             ClientSize=new Size(800,522);
             AutoScaleMode=AutoScaleMode.None;
             BackColor=Coast.Ink;
@@ -325,6 +326,7 @@ namespace ViceVisorMods
         private string LifeSaves()
         {
             if(dedicatedLife) return "Play Vice Life has separate saves and a Life wallet of its own.";
+            if(mandyInPlay && studio==null) return "Mandy has separate story saves. Switch back to Lucia to resume your regular saves.";
             if(studio!=null && storyWardrobe) return "Play Vice Visor uses your regular save. Studio uses a separate save and Life wallet.";
             if(studio!=null) return "Studio uses a separate save and Life wallet. Your regular save stays untouched.";
             return (storyTools || storyWardrobe ? "Play Vice Visor" : "Life preview")+
@@ -378,7 +380,8 @@ namespace ViceVisorMods
                     g.FillRectangle(fade,24,78,436,142);
                 g.Restore(saved);
             }
-            Coast.Label(g,dedicatedLife ? "YOUR STYLE   /   YOUR LIFE" : storyWardrobe ? "PLAY VICE VISOR   /   MAIN SAVE" : studio!=null ? "STUDIO   /   SEPARATE SAVE" : localStory ?
+            Coast.Label(g,dedicatedLife ? "YOUR STYLE   /   YOUR LIFE" : storyWardrobe ? "PLAY VICE VISOR   /   MAIN SAVE" : studio!=null ? "STUDIO   /   SEPARATE SAVE" :
+                mandyInPlay ? "MANDY   /   SEPARATE SAVE" : localStory ?
                 "LOCAL STORY   /   MAIN SAVE" : storyTools ? "PLAY VICE VISOR   /   MAIN SAVE" :
                 "LIFE PREVIEW   /   STORY MODE",47,95,14,Coast.Mint,"Consolas");
             Coast.Label(g,"VICE",46,111,52,Coast.Light,"Impact");
@@ -650,7 +653,7 @@ namespace ViceVisorMods
         private readonly Tile save;
         private readonly Label note;
         private readonly DualProfile profile;
-        private readonly bool storyTools;
+        private readonly bool storyTools,mandyInPlay;
         private readonly string[] meaning={
             "Keep texture work on the normal path. The second card stays idle.",
             "Compare CPU and GPU times in F9. Keep using the CPU’s result.",
@@ -658,9 +661,10 @@ namespace ViceVisorMods
         };
         private string selection;
 
-        internal DualPicker(string path,Func<bool> playing,string mutex=DualProfile.LaunchLock,bool storyTools=false)
+        internal DualPicker(string path,Func<bool> playing,string mutex=DualProfile.LaunchLock,bool storyTools=false,bool mandyInPlay=false)
         {
             this.storyTools=storyTools;
+            this.mandyInPlay=mandyInPlay;
             Text="Vice Visor   /   Dual GPU";
             AutoScaleMode=AutoScaleMode.None;
             ClientSize=new Size(552,370);
@@ -736,7 +740,7 @@ namespace ViceVisorMods
                 30,248,13.5f,Coast.Soft,"Segoe UI");
             using(var line=new Pen(Coast.Line)) g.DrawLine(line,29,282,523,282);
             Coast.Label(g,storyTools ? "Works in Story mode" : "Works in Life preview",30,305,14,Coast.Mint);
-            Coast.Label(g,storyTools ? "Uses your regular settings." : "Stable 0.3.1 ignores this setting.",30,326,13,Coast.Soft,"Segoe UI");
+            Coast.Label(g,mandyInPlay ? "Mandy’s settings only." : storyTools ? "Uses your regular settings." : "Stable 0.3.1 ignores this setting.",30,326,13,Coast.Soft,"Segoe UI");
             using(var box=Coast.Box(1,1,Width-2,Height-2,16))
             using(var pen=new Pen(Coast.C(0x4D526E),1.5f)) g.DrawPath(pen,box);
         }
@@ -929,6 +933,7 @@ namespace ViceVisorMods
     {
         internal const int W=1040, H=672;
         internal const string PlayerSite="https://vice-visor.lovable.app/";
+        internal const string Community="https://jthmz.github.io/Vice-Visor/pulse/?from=launcher";
         private const string Support="https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6";
         private const string Guide="https://github.com/jthmz/Vice-Visor#low-fps-or-stutter-start-here";
         private const string Credits="https://github.com/jthmz/Vice-Visor#credits";
@@ -936,7 +941,7 @@ namespace ViceVisorMods
         private readonly Bitmap panorama=Coast.Panorama(false);
         private readonly Opening opening;
         private readonly System.Windows.Forms.Timer exitWatch;
-        private readonly Tile play,mods,logs,updates,localPlay,lifeGuide,lifePlay;
+        private readonly Tile play,character,mods,logs,updates,localPlay,lifeGuide,lifePlay;
         private readonly Tile dualStatus,garageTile,controllerTile,modsVisibility;
         private readonly ToolTip hints=new ToolTip { InitialDelay=360, AutoPopDelay=10000 };
         private readonly bool fixture;
@@ -960,6 +965,8 @@ namespace ViceVisorMods
             internal string StudioFolder { get { return DedicatedLife ? "studio-life" : "studio"; } }
             internal string StudioAction { get { return DedicatedLife ? "--life" : "--studio"; } }
             internal bool StudioAuto,StudioPaused,StudioRecovery,StoryWardrobe;
+            internal bool MandyInPlay,CharacterProblem;
+            internal bool RegularEditor { get { return StoryWardrobe && !MandyInPlay && !CharacterProblem; } }
             internal string Release="LOCAL BUILD";
             internal string Launcher=typeof(Status).Assembly.GetName().Version.ToString(3);
             internal LifeSummary Resident=new LifeSummary();
@@ -1004,6 +1011,17 @@ namespace ViceVisorMods
             internal Version Preview,Engine;
             internal static readonly string SettingsPath=Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"larp\data\7952987A\settings.ini");
+            internal string PlaySettings=SettingsPath;
+
+            internal void ReadCharacter(string home)
+            {
+                // A malformed selection must never present regular saves as a fallback.
+                MandyInPlay=false;
+                CharacterProblem=false;
+                try { MandyInPlay=MandyPlay.Selected(home); }
+                catch(Exception) { CharacterProblem=true; }
+                PlaySettings=MandyInPlay ? Path.Combine(MandyPlay.Root(home),@"data\7952987A\settings.ini") : SettingsPath;
+            }
 
             internal static bool Running()
             {
@@ -1044,7 +1062,7 @@ namespace ViceVisorMods
             internal static Status Read(string folder)
             {
                 var s=new Status();
-                s.HasMods=File.Exists(Path.Combine(folder,"ViceVisor-Mods.exe"));
+                s.HasMods=File.Exists(Path.Combine(folder,"ViceVisor-Launch.exe"));
                 s.DedicatedLife=Directory.Exists(Path.Combine(folder,"studio-life"));
                 string studio=Path.Combine(folder,s.StudioFolder);
                 s.Studio=StudioRuntime.Available(studio);
@@ -1074,7 +1092,9 @@ namespace ViceVisorMods
                     s.Total=m.total/1073741824.0;
                     s.Available=m.available/1073741824.0;
                 }
-                s.ReadSettings(SettingsPath);
+                s.ReadCharacter(folder);
+                if(s.CharacterProblem) s.Ram=s.Dual="Unavailable";
+                else s.ReadSettings(s.PlaySettings);
                 return s;
             }
         }
@@ -1113,6 +1133,11 @@ namespace ViceVisorMods
                 Close();
             });
             AcceptButton=play;
+            character=Add("Switch character",191,436,300,36,Style.Normal,null,
+                delegate { StartApp(Application.ExecutablePath,"--character"); });
+            character.DrawArt=delegate(Graphics g,bool hot) {
+                Secondary(g,character,hot,state.MandyInPlay ? Coast.Pink : Coast.Mint);
+            };
             lifePlay=Add("Start Vice Life",548,377,255,49,Style.Accent,null,delegate {
                 // Never redirect a damaged Studio to the user's regular saves.
                 if(!state.StudioRecovery && state.StudioBroken) { StudioRuntime.Validate(Path.Combine(directory,state.StudioFolder)); return; }
@@ -1132,7 +1157,7 @@ namespace ViceVisorMods
             localPlay.AccessibleDescription="Play the local preview with normal story saves. Press F10 or hold Menu or Options in the current preview. Skips automatic updates.";
             hints.SetToolTip(localPlay,localPlay.AccessibleDescription);
             mods=Feature("Mods Manager","Browse your mods",24,Deck.Mods,0x53F4D3,
-                delegate { StartApp(Path.Combine(directory,"ViceVisor-Mods.exe")); });
+                delegate { StartApp(Application.ExecutablePath,"--mods"); });
             garageTile=Feature("Garage","Five dream lineups",275,Deck.Car,0xFFB877,
                 delegate { ShowGuide(false,false); });
             controllerTile=Feature("Controller","Shortcuts and FOV",526,Deck.Pad,0xA6ACFF,
@@ -1146,9 +1171,13 @@ namespace ViceVisorMods
             DockItem("FPS guide",569,126,Deck.Meter,Coast.Mint,"Open performance tips on GitHub",delegate { Open(Guide); });
             DockItem("Credits",702,114,Arcade.Heart,Coast.Pink,"View project credits on GitHub",delegate { Open(Credits); });
             DockItem("Buy Joe a coffee",823,193,Arcade.Cup,Coast.Peach,"Open the PayPal donation page",delegate { Open(Support); });
+            var pulse=Add("Community Pulse",403,74,175,36,Style.Normal,null,delegate { Open(Community); });
+            pulse.AccessibleDescription="Open Vice Visor community stats in your browser. "+Community;
+            hints.SetToolTip(pulse,pulse.AccessibleDescription);
+            pulse.DrawArt=delegate(Graphics g,bool hot) { Secondary(g,pulse,hot,Coast.Mint); };
             Controls.Add(new Cover(directory,fixture) { Bounds=new Rectangle(40,284,131,188) });
             dualStatus=Feature("Dual GPU","",777,Deck.Chip,0x56D9FF,delegate {
-                using(var picker=new DualPicker(Status.SettingsPath,Status.Running,storyTools:state.StoryTools)) picker.ShowDialog(this);
+                using(var picker=new DualPicker(state.PlaySettings,Status.Running,storyTools:state.StoryTools,mandyInPlay:state.MandyInPlay)) picker.ShowDialog(this);
                 state=Status.Read(directory);
                 RefreshStatus();
             });
@@ -1186,8 +1215,7 @@ namespace ViceVisorMods
             }
         }
 
-        // A presentation preference only. It must also work with an older
-        // standalone Mods Manager, or if that optional app is absent.
+        // Hiding either shortcut never changes the selected Story profile.
         private string HideModsPath { get { return Path.Combine(directory,"hide-mods-shortcut"); } }
 
         internal void ToggleModsShortcut()
@@ -1208,12 +1236,21 @@ namespace ViceVisorMods
             modsVisibility.Text=hidden ? "Show mods" : "Hide mods";
             modsVisibility.AccessibleName=modsVisibility.Text;
             modsVisibility.AccessibleDescription=(hidden ? "Show" : "Hide")+
-                " the Mods Manager shortcut. Installed mods and your saves stay unchanged.";
+                " the Mods shortcuts. The Story character and your saves stay unchanged.";
             hints.SetToolTip(modsVisibility,modsVisibility.AccessibleDescription);
             mods.Visible=!hidden;
             mods.TabStop=!hidden;
             int width=hidden ? 322 : 239;
             int offset=AutoScrollPosition.X;
+            bool show=!hidden && state.HasMods && (state.StoryWardrobe || state.MandyInPlay || state.CharacterProblem) &&
+                !File.Exists(Path.Combine(directory,"hide-character-mod"));
+            bool preview=state.HasPreview && !state.UsePreview;
+            // Older installs can have both a local preview and a separate Studio.
+            // Keep the two secondary actions keyboard accessible in the same row.
+            character.Visible=character.TabStop=show;
+            character.Enabled=show && !state.Playing;
+            character.SetBounds(offset+191,character.Top,show ? (preview ? 146 : 300) : 0,36);
+            localPlay.SetBounds(offset+(show && preview ? 345 : 191),localPlay.Top,show ? (preview ? 146 : 0) : 300,36);
             garageTile.SetBounds(offset+(hidden ? 24 : 275),garageTile.Top,width,garageTile.Height);
             controllerTile.SetBounds(offset+(hidden ? 359 : 526),controllerTile.Top,width,controllerTile.Height);
             dualStatus.SetBounds(offset+(hidden ? 694 : 777),dualStatus.Top,width,dualStatus.Height);
@@ -1227,7 +1264,7 @@ namespace ViceVisorMods
 
         private void ShowGuide(bool pad,bool life)
         {
-            using(var guide=new Handbook(pad,state.Studio,state.Playing,state.HasPreview,state.LocalStory,state.StoryWardrobe,state.DedicatedLife,state.StableStory))
+            using(var guide=new Handbook(pad,state.Studio,state.Playing,state.HasPreview,state.LocalStory,state.RegularEditor,state.DedicatedLife,state.StableStory,state.MandyInPlay))
             {
                 guide.ControllerEffects(directory);
                 if(state.Studio && !state.DedicatedLife && !state.StudioRecovery)
@@ -1273,15 +1310,21 @@ namespace ViceVisorMods
                     "Signed launcher updates install the next time you open Vice Visor.")+
                 " Open to update the game or build a test copy.";
             hints.SetToolTip(updates,updates.AccessibleDescription);
-            play.Enabled=!state.Playing;
-            play.Text=state.Playing ? "Game running" : "Play Vice Visor";
-            play.AccessibleName=play.Text+" · "+state.Release;
-            play.AccessibleDescription="Start story mode with your regular saves. "+
+            string who=state.MandyInPlay ? "Mandy" : state.RegularEditor ? "Lucia" : "";
+            play.Enabled=!state.Playing && !state.CharacterProblem;
+            play.Text=state.Playing ? "Game running" : state.CharacterProblem ? "Check character" : "Play Vice Visor";
+            play.AccessibleName=play.Text+(who=="" ? "" : " · "+who)+" · "+state.Release;
+            play.AccessibleDescription=state.CharacterProblem ? "Open Mods Manager to check the Story character before playing." :
+                (state.MandyInPlay ? "Start story mode with Mandy’s separate saves. " : "Start story mode with your regular saves. ")+
                 (state.StoryTools ? "Press F10 or hold Menu or Options for 0.6 seconds. " : "Press F10 for the menu. ")+
-                (state.StoryWardrobe ? "Choose Life, then Change clothes. F5 opens the full editor. " : "")+
+                (state.RegularEditor ? "Choose Life, then Change clothes. F5 opens the full editor. " : "")+
                 (state.Paused ? "Automatic updates paused." : state.SignedUpdates ?
                     "Checks for signed game updates before play." : "Open Updates to review your installation.");
             hints.SetToolTip(play,play.AccessibleDescription);
+            character.AccessibleName=character.Text+(who=="" ? "" : ". Selected for Play, "+who);
+            character.AccessibleDescription=state.Playing ? "Close the game before switching characters." :
+                "Open the Lucia and Mandy switch. Lucia uses regular saves. Mandy starts from a copy and keeps her progress separate.";
+            hints.SetToolTip(character,character.AccessibleDescription);
             localPlay.Visible=state.HasPreview && !state.UsePreview;
             localPlay.Enabled=state.HasPreview && !state.UsePreview && !state.Playing;
             localPlay.Text="Local preview  ·  "+state.Preview+"  ·  Story saves";
@@ -1300,7 +1343,7 @@ namespace ViceVisorMods
             hints.SetToolTip(lifePlay,lifePlay.AccessibleDescription);
             lifeGuide.AccessibleName="Vice Life guide";
             lifeGuide.AccessibleDescription=state.DedicatedLife ?
-                "Create a character in Vice Life, earn money and find a home. Press F10 to return to Life." : state.StoryWardrobe ?
+                "Create a character in Vice Life, earn money and find a home. Press F10 to return to Life." : state.RegularEditor ?
                 "Choose Play Vice Visor, then F10 → Life → Change clothes. No character creation required." : state.Studio ?
                 "Studio quick guide and automatic update settings. Press F10 for Life and F5 for Modmee. Separate saves." :
                 state.StoryLife ? "Choose Play Vice Visor. Press F10 or hold Menu or Options, then choose Life." :
@@ -1310,11 +1353,12 @@ namespace ViceVisorMods
             mods.Enabled=state.HasMods;
             RefreshModsShortcut();
             dualStatus.AccessibleName="Dual GPU, saved mode "+state.Dual;
-            dualStatus.AccessibleDescription=state.StoryTools ?
+            dualStatus.AccessibleDescription=state.MandyInPlay ?
+                "Choose Off, Test or Auto for Mandy’s separate settings. In Story mode, press F10, R, then ↓ once." : state.StoryTools ?
                 "Choose Off, Test or Auto for Play Vice Visor. In Story mode, press F10, R, then ↓ once." :
                 "Choose Off, Test or Auto for the next preview launch. Stable 0.3.1 ignores this setting. In the preview, press F10, R, then ↓ once.";
             hints.SetToolTip(dualStatus,dualStatus.AccessibleDescription);
-            dualStatus.Enabled=!state.Playing;
+            dualStatus.Enabled=!state.Playing && !state.CharacterProblem;
             // Also refresh the guide's preview availability and saved GPU mode.
             Invalidate(true);
         }
@@ -1353,7 +1397,10 @@ namespace ViceVisorMods
             bool lit=tile.Enabled && (hot || tile.Focused);
             Color color=tile.Enabled ? tint : Coast.Soft;
             Coast.Panel(g,1,1,tile.Width-2,tile.Height-2,8,Deck.Mix(color,lit ? 21 : 7),lit ? tint : Deck.Mix(color,30));
-            Coast.Label(g,tile==lifeGuide ? "Vice Life guide" : tile.Text,tile.Width/2-4,8,14,
+            string label=tile==lifeGuide ? "Vice Life guide" :
+                tile==character ? (tile.Width<200 ? "Character" : "Switch character   ·   Lucia / Mandy") :
+                tile==localPlay && tile.Width<200 ? "Local preview" : tile.Text;
+            Coast.Label(g,label,tile.Width/2-4,8,14,
                 lit ? Coast.Light : color,"Segoe UI Semibold",true);
             Coast.Label(g,"›",tile.Width-20,4,18,color);
         }
@@ -1461,16 +1508,19 @@ namespace ViceVisorMods
             Coast.Label(g,"Story mode",190,303,31,Coast.Light,"Segoe UI Black");
             if(state.Engine!=null && state.Engine.ToString().Length<=8)
                 Coast.Label(g,"VODKA "+state.Engine,389,316,14,Coast.Mint,"Consolas");
-            Coast.Label(g,state.Playing ? "Close the open game to switch." :
+            Coast.Label(g,state.CharacterProblem ? "Check your selection in Mods." :
+                state.MandyInPlay ? "Mandy  ·  Separate saves" :
+                state.RegularEditor ? "Lucia  ·  Regular saves  ·  F5 wardrobe" :
+                state.Playing ? "Close the open game to switch." :
                 state.StoryTools ? "F10  ·  Hold Menu or Options for 0.6 s" :
                 state.Release=="STABLE  0.3.1" ? "Main save  ·  F10 opens the menu" :
                 "Your main save  ·  F10 for tools",192,347,15,Coast.Soft,"Segoe UI");
-            if(!state.HasPreview || state.UsePreview)
+            if(!character.Visible && (!state.HasPreview || state.UsePreview))
             {
                 Arcade.Stamp(g,Arcade.Shades,193,446,2);
                 Coast.Label(g,state.Playing ? "Play unlocks automatically" :
-                    state.StoryWardrobe ? "F10 → Life → Change clothes" : "F9 for live performance",
-                    235,444,15,state.Playing || state.StoryWardrobe ? Coast.Mint : Coast.Soft);
+                    state.RegularEditor ? "F10 → Life → Change clothes" : "F9 for live performance",
+                    235,444,15,state.Playing || state.RegularEditor ? Coast.Mint : Coast.Soft);
             }
             var resident=state.Resident;
             bool returning=state.Studio && resident.Started;
@@ -1485,7 +1535,8 @@ namespace ViceVisorMods
                 state.StudioBroken ? "Check files before playing" :
                 state.DedicatedLife && !resident.Unknown ? "Create your character in game" :
                 state.Studio ? (resident.Unknown ? "Check your save in F10" : "F10 to create your resident") :
-                state.StoryLife ? "Use your regular story save" :
+                state.StoryLife && state.CharacterProblem ? "Check Story in Mods" :
+                state.StoryLife ? (state.MandyInPlay ? "Use Mandy’s separate save" : "Use your regular story save") :
                 state.UsePreview ? "F10 → Life  ·  Shared saves" : "Build a preview to play";
             Coast.Label(g,mode,548,284,14,Coast.Pink,"Consolas");
             Coast.Label(g,"Vice Life",546,303,31,Coast.Light,"Segoe UI Black");

@@ -19,7 +19,7 @@ namespace ViceVisorMods
         private readonly Opening opening;
         private bool playing;
 
-        internal ModsHome(ModStore storage,bool fixture=false)
+        internal ModsHome(ModStore storage,bool fixture=false,bool openCharacter=false)
         {
             store=storage;
             preview=fixture;
@@ -69,8 +69,11 @@ namespace ViceVisorMods
             Controls.Add(new Tile("Buy Joe a coffee",840,12,173,38,Style.Coffee,
                 delegate { TryOpen(delegate { Manager.Browse(Manager.CoffeeLink); }); }) { BackColor=Coast.Ink });
             RefreshState();
-            if (!preview && !playing)
+            if (!preview && !playing && !openCharacter)
                 opening=new Opening(this,new Rectangle(580,62,W-580,Coast.Height));
+            // A dashboard shortcut is navigation only. Keep a hidden category
+            // hidden and never open a secondary install by default.
+            if(openCharacter) Shown+=delegate { TryOpen(delegate { Characters(false); }); };
             // Recheck on focus changes only. No background poll while gaming.
             Activated+=delegate { RefreshState(); };
         }
@@ -95,7 +98,9 @@ namespace ViceVisorMods
             characterTile.Visible=!hidden;
             americas.Visible=!hidden && store.ExistingAmericas()!=null;
             characterTile.TabStop=!hidden;
-            characterTile.AccessibleDescription=current.Current && current.Ini!=null ?
+            characterTile.AccessibleDescription=current.WardrobeProtected ?
+                (current.MandyInPlay ? "Play as Mandy · Own saves" : "Play as Lucia · Regular saves") :
+                current.Current && current.Ini!=null ?
                 "Manage or uninstall" : "Choose who you play as";
             uninstall.Visible=!hidden && current.Current && current.Ini!=null;
             uninstall.Enabled=!hidden && current.Can(Change.Save);
@@ -138,6 +143,7 @@ namespace ViceVisorMods
         {
             if(File.Exists(hideCharacter)) { RefreshState(); return; }
             var target=selected ?? store;
+            bool openOther=false;
             using(var page=new Manager(target,preview ? target.Scan() : null) { ShowInTaskbar=false })
             {
                 if (preview) page.Opacity=0;
@@ -147,9 +153,12 @@ namespace ViceVisorMods
                     foreach(Control button in page.Controls)
                         if(button.Text=="Uninstall" && button.Enabled) { button.Select(); break; }
                 };
-                if (page.ShowDialog(this)==DialogResult.OK) { Close(); return; }
+                DialogResult result=page.ShowDialog(this);
+                if (result==DialogResult.OK) { Close(); return; }
+                openOther=result==DialogResult.Retry && selected==null;
             }
             RefreshState();
+            if(openOther && americas.Visible) americas.PerformClick();
         }
 
         private void Photos()
