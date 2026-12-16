@@ -44,6 +44,8 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the fi
 
 **[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md)
 
+**After dark in Grayson** · A missing-pet poster starts a six-clue trail. Open **F10 → World → [Night cases](docs/night-cases.md)** in the Windows development build. Pick your own hour or try the fog at 10 PM. Clues open one at a time. You decide what you saw.
+
 ## Which download do I need?
 
 **For riders** · [Vice Visor E-Moto](https://github.com/jthmz/Vice-Visor-EMoto) is an optional Garage pack for three existing bikes. Its separate offline 3D showroom lets you try colors and numbers on a generic electric dirt bike.

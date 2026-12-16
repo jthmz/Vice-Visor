@@ -6,6 +6,15 @@ Night cases is in the **Windows development build**. The signed 0.4.0 release pr
 
 ## Open the notebook
 
+<details>
+<summary>Preview the F10 menu with two clues open</summary>
+
+![Missing in Grayson with one clue marked, the second open and a 22:00 fog preset](art/night-cases.jpg)
+
+This preview comes from the Windows menu test. The notebook and check marks belong to the current session.
+
+</details>
+
 | Action | Xbox | PlayStation on PC | Keyboard |
 |---|---|---|---|
 | Open Vice Visor | Hold Menu for 0.6 seconds | Hold Options for 0.6 seconds | F10 |

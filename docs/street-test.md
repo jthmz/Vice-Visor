@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Luca Sol started with $450, made a market delivery and worked a courier shift. We walked through a pair of glass doors, bought the address for $1,200 in Vice Life and saved with $50 left.</p>
     </div>
-    <p class="tags"><a href="#bees">Electric rides</a> <a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#bees">Electric rides</a> <a href="#door">Watch the walk-in</a> <a href="#life">The first $1,250</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <figure>
     <div class="footage">
@@ -217,6 +217,23 @@ street_test: true
       <figcaption>Compare measured starts, factory specs and the performance of modified bikes in our <a href="{{ '/e-moto.html#real-world-comparison' | relative_url }}">rider notes</a>.</figcaption>
       <p class="data">For an electric ride on an existing game model, <a href="#fan-e">watch the FAN-E run</a>.</p>
     </figure>
+  </section>
+
+  <section id="night-cases" class="spread" aria-labelledby="night-title">
+    <div>
+      <p class="label">After dark &nbsp; / &nbsp; Windows development build</p>
+      <h2 id="night-title">Missing in Grayson</h2>
+      <p>A missing-pet poster. A sighting outside a shop. Where does the trail go after dark? Choose <strong>F10 → World → Night cases</strong> to open a six-clue notebook, or follow three other leads around Leonida.</p>
+      <p>Try the fog at 10 PM for a photo. You decide which leads to mark. The weather changes the mood, and any actual encounter is up to the game.</p>
+      <a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/night-cases.md">Controller guide and case notes</a>
+    </div>
+    <div>
+      <details>
+        <summary>See the F10 panel with the first two clues open</summary>
+        <a href="{{ '/art/night-cases.jpg' | relative_url }}"><img class="plot" src="{{ '/art/night-cases.jpg' | relative_url }}" width="952" height="637" loading="lazy" alt="Grayson notebook with one clue marked, another open and a fog option."></a>
+        <p>Windows menu test. Notes last for one session. The signed 0.4.0 build predates this menu.</p>
+      </details>
+    </div>
   </section>
 
   <section id="pc" aria-labelledby="pc-title">
