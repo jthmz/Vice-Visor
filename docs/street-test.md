@@ -168,6 +168,24 @@ street_test: true
     <p>The new F9 timer logged <strong>0–60 mph in 2.02 seconds</strong> on that last Ultra Bee start with Sport 2× and Extended CVT. It measures elapsed PC time and interpolates between speed samples. The two rolling records below came from other rides.</p>
     <p class="tags"><a href="{{ '/art/bee-rides.mp4' | relative_url }}">Open MP4 · 13.9 MB</a><a href="{{ '/art/bee-rides.jpg' | relative_url }}">Light Bee X photo</a><a href="#bikes">Ride settings and records</a></p>
   </section>
+  <section id="volta" class="spread" aria-labelledby="volta-title">
+    <div>
+      <p class="label">Garage &nbsp; / &nbsp; Original conversion</p>
+      <h2 id="volta-title">Volta 72</h2>
+      <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. The public model has its own slot in the experimental fitting bay.</p>
+      <p>The first ride exposed a gap under the rider’s shoes. We’re adjusting how far the frame moves with the rear axle. This clip shows the first fit.</p>
+      <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">Open MP4</a></p>
+    </div>
+    <figure>
+      <div class="footage">
+        <video controls playsinline preload="none" width="960" height="600" style="aspect-ratio:8/5" aria-label="Camera orbit of the Volta 72 with its rider, silent" poster="{{ '/art/volta-street.jpg' | relative_url }}">
+          <source src="{{ '/art/volta-street.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/volta-street.mp4' | relative_url }}">Watch the Volta camera test</a>
+        </video>
+      </div>
+      <figcaption>In-game camera test · 2.67 seconds · 30 fps. The Volta 72 uses the Sanchez for handling, keeps its own saved fit and leaves the Light Bee slot available.</figcaption>
+    </figure>
+  </section>
   <section id="bikes" class="spread" aria-labelledby="bikes-title">
     <div>
       <p class="label">03 &nbsp; / &nbsp; Private bike lab</p>
