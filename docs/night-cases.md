@@ -28,7 +28,22 @@ Release the button when the menu appears. A quick tap during gameplay opens the 
 1. **Select a covered clue** to read it. Nothing moves and the clock stays as it was.
 2. **Select the open clue again** to change **Still looking** to **I saw it**. Another press undoes the mark. It's your notebook, so the game doesn't check whether you found anything.
 3. **Move down to Reveal next clue** and select it when you're ready. You can read ahead without marking a clue. Earlier entries stay open.
-4. **Go back** to the case list. Open the same case to revisit the last clue you selected. Notes last for this game session. They don't change story progress, collectibles or your Vice Life balance.
+4. **Go back** to the case list. Open the same case to revisit your last clue or your filed ending. Notes last for this game session. They don't change story progress, collectibles or your Vice Life balance.
+
+## How would you explain it?
+
+Read the last clue and mark at least one observation. Below **Open travel**, choose **Your theory** or, at Deep Roots, **Your reflection**. Use Left or Right to read three possible endings. Confirm to put one on the case list. Back cancels without changing your answer.
+
+Pick **Leave open** to clear just your conclusion. Changing a check mark also reopens the case. The four cases have twelve personal endings in all. They last for this session and never unlock story progress.
+
+<details>
+<summary>See a possible ending in Grayson · spoilers for all six clues</summary>
+
+![Grayson ending preview with one marked observation and the theory A regular stray](art/night-theory.png)
+
+The preview comes from the Windows menu test. Read the full theory on the right before you confirm.
+
+</details>
 
 ## Pick a lead
 

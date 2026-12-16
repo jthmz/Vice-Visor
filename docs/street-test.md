@@ -192,17 +192,17 @@ street_test: true
       <p class="label">Garage &nbsp; / &nbsp; Original conversion</p>
       <h2 id="volta-title">Volta 72</h2>
       <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. The public model has its own slot in the experimental fitting bay.</p>
-      <p>The first ride exposed a gap under the rider’s shoes. This clip shows that first fit. In the <a href="#fit">three-bike comparison</a> above, we limited how far the frame moves with the rear axle and stabilized the grips during fork travel.</p>
-      <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">Open MP4</a></p>
+      <p>The first ride exposed a gap under the rider’s shoes. We limited how far the frame follows the rear axle and stabilized the grips. Compare the <a href="#fit">three-bike view</a> with the first fit, then watch the rear tire start to smoke outside the gas station.</p>
+      <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">First fit · 2.67 s</a> <a href="{{ '/art/volta-action.mp4' | relative_url }}">Burnout · 5.23 s</a></p>
     </div>
     <figure>
       <div class="footage">
-        <video controls playsinline preload="none" width="960" height="600" style="aspect-ratio:8/5" aria-label="Camera orbit of the Volta 72 with its rider, silent" poster="{{ '/art/volta-street.jpg' | relative_url }}">
-          <source src="{{ '/art/volta-street.mp4' | relative_url }}" type="video/mp4">
-          <a href="{{ '/art/volta-street.mp4' | relative_url }}">Watch the Volta camera test</a>
+        <video controls playsinline preload="none" width="960" height="960" style="aspect-ratio:1" aria-label="Volta 72 at the gas station, then a tight turn with smoke from the rear tire, silent" poster="{{ '/art/volta-action.jpg' | relative_url }}">
+          <source src="{{ '/art/volta-action.mp4' | relative_url }}" type="video/mp4">
+          <a href="{{ '/art/volta-action.mp4' | relative_url }}">Watch the Volta turn</a>
         </video>
       </div>
-      <figcaption>In-game camera test · 2.67 seconds · 30 fps. The Volta 72 uses the Sanchez for handling, keeps its own saved fit and leaves the Light Bee slot available.</figcaption>
+      <figcaption>Two in-game shots · 151 frames · 5.23 seconds. The Volta 72 uses the Sanchez for handling, keeps its own saved fit and leaves the Light Bee slot available.</figcaption>
     </figure>
   </section>
   <section id="bikes" class="spread" aria-labelledby="bikes-title">
@@ -243,7 +243,7 @@ street_test: true
       <p class="label">After dark &nbsp; / &nbsp; Windows development build</p>
       <h2 id="night-title">Missing in Grayson</h2>
       <p>A missing-pet poster. A sighting outside a shop. Where does the trail go after dark? Choose <strong>F10 → World → Night cases</strong> to open a six-clue notebook, or follow three other leads around Leonida.</p>
-      <p>Try the fog at 10 PM for a photo. You decide which leads to mark. The weather changes the mood, and any actual encounter is up to the game.</p>
+      <p>Try the fog at 10 PM for a photo. Read every clue and mark one observation to unlock three possible endings for this case. The weather changes the mood, and any actual encounter is up to the game.</p>
       <a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/night-cases.md">Controller guide and case notes</a>
     </div>
     <div>
