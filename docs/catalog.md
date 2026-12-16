@@ -1,8 +1,10 @@
 # Vice Visor spawn catalog
 
-Open **F10 → Spawn** in offline story mode. **Vice Visor 0.4.3** includes **286 models** across 206 vehicles, 32 animals, 36 civilian NPCs and 12 props. Boomazoom is the extra scooter since 0.4.0. The earlier 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
+Open **F10 → Spawn** in offline story mode. **Vice Visor 0.4.4** lists **286 base models** across 206 vehicles, 32 animals, 36 civilian NPCs and 12 props. Boomazoom is the extra scooter since 0.4.0. The earlier 0.3.1 release has 16 animals and 269 models in total. The [setup guide](spawn.md#install-the-story-plugin) explains which story build and plugin you need.
 
 ## Find a motorcycle
+
+**Electric bikes** have their own [Spawn → E-Moto](e-moto.md#ride-in-regular-play-or-mandy-mode) category. The four included models use existing vehicles for handling, so they share the base catalog count. The **Light Bee X** and **Volta 72** use the Sanchez. The **Ultra Bee** and **Ember MX** use the Manchez.
 
 Pick **Vehicles → Motorcycles**. Highlight a bike and press **F** or controller **Y** to pin it. To place it in the world, stand on foot in a clear area, press **Enter** or **A** to review the placement and press again to confirm. **Esc** or **B** cancels the review.
 

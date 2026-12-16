@@ -618,7 +618,7 @@ impl Life {
             story_editor: mode == visor::EditorMode::Story,
             bike_lab: Self::isolated_bike_lab(
                 larp_gpu::emoto::enabled(),
-                std::env::var("VICE_VISOR_EMOTO").as_deref() == Ok("1"),
+                larp_gpu::emoto::story_bikes() || std::env::var("VICE_VISOR_EMOTO").as_deref() == Ok("1"),
             ),
             life_story: mode == visor::EditorMode::Studio && story,
             welcome: mode == visor::EditorMode::Studio,

@@ -464,6 +464,24 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
             (lamp ? float4(70.,0.,.74,.44) : float4(51.,.46,0.,.19));
     } else if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
+    // The Volta and Ember wheels share a mould but have different tire
+    // dimensions. Keep both witness rings referenced to the original bead
+    // through a rim change. Warm only the caps of the exposed blocks.
+    if (integrated && part > 2.5 && r > .19) {
+        uint3 wheelID = (uint3)round(tint.rgb * 255.0);
+        bool sidewall = all(wheelID == uint3(40,40,42));
+        bool block = all(wheelID == uint3(53,52,55)) || all(wheelID == uint3(49,49,51));
+        if (sidewall || block) {
+            float bead = ember ? (part == 3.0 ? .263 : .237) : (part == 3.0 ? .225 : .203);
+            float outer = ember ? (part == 3.0 ? .347 : .340) : (part == 3.0 ? .297 : .291);
+            float h = (r - bead) / (outer - bead);
+            float shoulder = smoothstep(.04,.26,h) * (1.0-smoothstep(.49,.80,h));
+            float cap = smoothstep(.78,.98,h) * smoothstep(.24,.82,abs(dot(n.yz,normalize(objectPos.yz))));
+            tint.rgb *= .81 + .19 * shoulder + cap * float3(.31,.23,.13);
+            v.paint = float4((h-.13)*2.4,5.0,.015 + .035*shoulder,.115 + .10*shoulder);
+            v.finish.x = 11.0 + 10.0*shoulder;
+        }
+    }
     if (part == 1.0 && normalY.w < 0.0) {
         if (integrated) fitShell(objectPos, n, joint, ember);
         else fitRider(objectPos, n, v.paint.y == 4.0, joint);
@@ -716,14 +734,18 @@ float3 streetLight(float screenX, out float3 bounce, out float day) {
     day = 1.0;
     if (meter.z == 0.0) return 1.0;
     float3 samples = 0.0;
-    float3 leftSum = 0.0, leftPeak = 0.0, rightPeak = 0.0;
+    float3 leftSum = 0.0, leftPeak = 0.0, rightPeak = 0.0, low = 1.0;
+    // The color texture is display-sized. Bilinear sampling keeps a
+    // subpixel camera movement from switching all 12 taps at once.
+    float2 pixel = scaleAndMax.xy / (scaleAndMax.zw + 1.0);
     float3 top = 0.0, bottom = 0.0;
     [unroll] for (int i = 0; i < 12; ++i) {
         int col = i % 4;
         float2 offset = float2(col < 2 ? col - 2 : col - 1, i / 4 - 1);
-        float3 rgb = sceneColor.Load(int3(int2(meter.xy + offset * meter.zw), 0)).rgb;
+        float3 rgb = sceneColor.SampleLevel(maskFilter, (meter.xy + offset * meter.zw) * pixel, 0).rgb;
         float3 bounded = min(rgb, eyeAndWhite.w > 0.0 ? .55 : .63);
         samples += bounded;
+        low = min(low,bounded);
         if (col < 2) {
             leftSum += bounded;
             leftPeak = max(leftPeak,bounded);
@@ -733,10 +755,10 @@ float3 streetLight(float screenX, out float3 bounce, out float day) {
         if (i < 4) top += bounded;
         if (i >= 8) bottom += bounded;
     }
-    // A single streetlamp or headlight on a dark street must not
-    // switch the entire bike to daylight. Keep the original tap budget.
+    // Trim a dark outlier as well as the headlight. A passing dark
+    // jacket or pole no longer dims the whole bike in a sunlit street.
     float3 peak = max(leftPeak,rightPeak);
-    float3 area = (samples - peak) / 11.0;
+    float3 area = (samples - peak - low) * .1;
     float gray = dot(area, float3(.23,.67,.10));
     day = eyeAndWhite.w > 0.0 ? smoothstep(.155,.47,gray) : smoothstep(.036,.45,gray);
     float3 tint = clamp((area-gray)*.93, -.12, .12);
@@ -747,7 +769,7 @@ float3 streetLight(float screenX, out float3 bounce, out float day) {
     // A Bee can straddle a building's shadow. Compare five retained taps
     // on either side of the hubs, rejecting a bright outlier on each.
     // A broad, one-sided fade keeps the lit end and lamp emission intact.
-    if (normalZ.w < 8.5 && eyeAndWhite.w <= 0.0 && sun.w > 0.0) {
+    if ((normalZ.w < 8.5 || normalZ.w > 12.5) && eyeAndWhite.w <= 0.0 && sun.w > 0.0) {
         float3 delta = (leftSum - leftPeak) - (samples - leftSum - rightPeak);
         float bias = dot(delta, float3(.23,.67,.10)) * .2;
         float confidence = smoothstep(.11,.33,abs(bias));
@@ -778,6 +800,15 @@ float partSunlight(float3 q, float nl) {
     float2 rows = lerp(blocked.xz, blocked.yw, blend.x);
     float shade = lerp(rows.x,rows.y,blend.y);
     return 1.0 - .82 * sun.w * shade * smoothstep(.0,.24,nl);
+}
+
+// Only invoked AFTER the original world-depth test. Filter the coverage
+// on the exposed side of a rider or curb, never the depths themselves.
+// This softens jittered edges without revealing any hidden bike pixels.
+float visibleNeighbor(int2 t, float depth) {
+    float z = sceneZ.Load(int3(clamp(t, int2(0,0), int2(scaleAndMax.zw)), 0));
+    if (jitterAndReverse.z < .5) z = 1.0 - z;
+    return (z >= 0.0 && z <= depth) ? 1.0 : 0.0;
 }
 
 float4 shadeBike(Varyings v) : SV_Target {
@@ -922,7 +953,21 @@ float4 shadeBike(Varyings v) : SV_Target {
         radiance = base * (sky + float3(.66,.58,.51) * saturate(nl))
             + pow(nh,42.0) * v.paint.z + rim * v.paint.w * float3(.035,.051,.075);
     }
-    if (eyeAndWhite.w > 0.0)
-        return float4(pq(radiance), 1.0);
-    return float4(pow(saturate(radiance), 1.0 / 2.2), 1.0);
+    float3 encoded = eyeAndWhite.w > 0.0 ? pq(radiance) : pow(saturate(radiance), 1.0 / 2.2);
+    if ((normalZ.w > .5 && normalZ.w < 8.5) || normalZ.w > 12.5) {
+        float2 d = uv - (float2(texel) + .5);
+        int2 stepTo = int2(sign(d));
+        float2 w = min(abs(d),.5);
+        float hx = visibleNeighbor(texel + int2(stepTo.x,0), v.clipPos.z);
+        float hy = visibleNeighbor(texel + int2(0,stepTo.y), v.clipPos.z);
+        float diagonal = visibleNeighbor(texel + stepTo, v.clipPos.z);
+        float coverage = lerp(lerp(1.0,hx,w.x), lerp(hy,diagonal,w.x), w.y);
+        // Preblend against the original picture so overlapping spokes or
+        // a grip and bar cannot repeatedly darken a silhouette.
+        [branch] if (meter.z != 0.0 && coverage < 1.0) {
+            float3 behind = sceneColor.Load(int3(int2(v.clipPos.xy),0)).rgb;
+            encoded = lerp(behind,encoded,coverage);
+        }
+    }
+    return float4(encoded, 1.0);
 }

@@ -14,7 +14,7 @@ The character on screen is the starting point. The launcher picks a save and sta
 
 ### Why use a separate editor
 
-[Modmee’s release documentation](https://github.com/Modmee/modmee-character-editor/tree/v0.31.21) describes character previews, face controls and a wardrobe. Its authors report gameplay checks on VODKA 0.6.3. Studio uses 0.7.3. Regular Play in Vice Visor 0.4.3 uses 0.7.6. Hair, face and clothing support can differ between characters and builds. Back up your saves even if you only plan to try one look.
+[Modmee’s release documentation](https://github.com/Modmee/modmee-character-editor/tree/v0.31.21) describes character previews, face controls and a wardrobe. Its authors report gameplay checks on VODKA 0.6.3. Studio uses 0.7.3. Regular Play in Vice Visor 0.4.4 uses 0.7.6. Hair, face and clothing support can differ between characters and builds. Back up your saves even if you only plan to try one look.
 
 The [Modmee creator input code](https://github.com/Modmee/modmee-character-editor/blob/v0.31.21/source/src/creator.inc#L11982-L11996) handles a foreground hotkey. We found no supported external command for setting sliders. Vice Visor handles **F5** by releasing F10 input and keeping the draft. Modmee receives the player’s own hotkey. On controller, select **3D appearance** to release F10 first, then use the editor’s shortcut. This keeps the two menus from driving each other. Studio reserves F5 for Modmee, leaving VODKA’s normal F5 behavior available in other sessions.
 
@@ -58,7 +58,7 @@ The driveway also exposed an overlap between the building bounds and outdoor pav
 
 This is optional developer setup for Windows x64. The stable release and launcher updater do not contain or install the two third-party native mods. Review both projects before installing. Separate saves reduce accidental overlap, but native plugins still run with your Windows account’s access.
 
-1. Close the game. Have the current dashboard, verified runtime files, ViceHook 0.9.0 and existing story saves. Studio needs a separate **VODKA 0.7.3** build. Keep your working Studio copy if you already have one. A regular Play build from 0.4.3 uses 0.7.6 and will fail this check.
+1. Close the game. Have the current dashboard, verified runtime files, ViceHook 0.9.0 and existing story saves. Studio needs a separate **VODKA 0.7.3** build. Keep your working Studio copy if you already have one. A regular Play build from 0.4.4 uses 0.7.6 and will fail this check.
 2. Download the two original archives from [VISE 0.5.2](https://github.com/letilav0/VISE/releases/tag/v0.5.2) and [Modmee 0.31.21](https://github.com/Modmee/modmee-character-editor/releases/tag/v0.31.21) to one folder. Leave them zipped.
 
 | Archive | SHA-256 checked by the setup script |

@@ -1,15 +1,16 @@
 # Vice Visor development board
 
-## Build status · December 15, 2026
+## Build status · December 16, 2026
 
 | Area | Where it stands | What you can check |
 | --- | --- | --- |
-| Windows | **Live** · [Vice Visor 0.4.3](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3) and dashboard 1.2.5 | Regular Play uses VODKA 0.7.6. [Studio](desktop-updates.md#studio-updates) stays on its own 0.7.3 build. |
+| Windows | [Vice Visor 0.4.4](https://github.com/jthmz/Vice-Visor/releases/latest) and dashboard 1.2.6 | Regular Play uses VODKA 0.7.6. [Studio](desktop-updates.md#studio-updates) stays on its own 0.7.3 build. |
 | VODKA engine | **Tested in game** · [0.7.6](https://github.com/skuza-oss/vodka/releases/tag/v0.7.6) | On [ba533a4](https://github.com/jthmz/Vice-Visor/commit/ba533a4819bbeb92cc14c3cdeced517b7cc6009d), replayed controller input opened F10 and F9. DLSS 2× and both bike rides were confirmed. Separate 0.7.6 tests covered Jason’s wardrobe and [Mandy on a fresh profile](mods-manager.md#switch-between-lucia-and-mandy). Some random looks still miss pieces. [How the next release gets tested](desktop-updates.md#is-my-vodka-version-current). |
 | Character switch | **Live** on registered wardrobe installs | [Choose Lucia or Mandy](mods-manager.md#switch-between-lucia-and-mandy). New Mandy profiles start in a complete outfit. Each story keeps its own saves. The wardrobe itself is a separate setup. |
 | Vice Life | **Tested in game** · [Nova’s first evening](https://jthmz.github.io/Vice-Visor/street-test/#nova) | Two paid jobs, purchase, street entry and a repeat visit after restart. The destination is a shared lobby. Private rooms and furniture are pending. |
-| Light Bee X and Ultra Bee | **Private ride tests** | Both mounted, moved, dismounted and restored the original bike on 0.7.6 in a separate copy. Brief flicker at ignition, parked bike visibility and gas-engine bleed remain open. [Earlier sound measurements](https://jthmz.github.io/Vice-Visor/street-test/#street-sound). |
-| Optional electric bike lab | **Ridden on 0.7.6** · [Ember MX](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember) | An original [VARG MX](https://starkfuture.com/products/stark-varg) study. Model, packer and tests are public. [See both bikes in game](https://jthmz.github.io/Vice-Visor/street-test/#ember). On [e393896](https://github.com/jthmz/Vice-Visor/commit/e393896e05effa6b2fa0be3d25285462a7e71ab8) the Ultra rejected a curb, then spawned on level concrete. Both bikes passed 9 of 9 settled road checks. Slopes and longer rides need testing. |
+| [E-Moto](e-moto.md) | **Included in 0.4.4** | **F10 → Spawn → E-Moto** serves regular Play and Mandy mode. Pick Light Bee X, Ultra Bee, Volta 72 or Ember MX. Ride one at a time. |
+| Light Bee X and Ultra Bee | **Earlier lab results** | Both mounted, moved, dismounted and restored the original bike on 0.7.6 in a separate copy. Keep checking ignition flicker, parked bike visibility and gas-engine bleed. [Earlier sound measurements](https://jthmz.github.io/Vice-Visor/street-test/#street-sound). |
+| Ember MX | **Earlier lab results** · [Ember MX](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember) | An original [VARG MX](https://starkfuture.com/products/stark-varg) study. Model, packer and tests are public. [See both bikes in game](https://jthmz.github.io/Vice-Visor/street-test/#ember). On [e393896](https://github.com/jthmz/Vice-Visor/commit/e393896e05effa6b2fa0be3d25285462a7e71ab8) the Ultra rejected a curb, then spawned on level concrete. Both bikes passed 9 of 9 settled road checks. Slopes and longer rides need testing. |
 | Community | **Live** · [Player site](https://vice-visor.lovable.app/) and [Community Pulse](https://jthmz.github.io/Vice-Visor/pulse/) | The launcher, site and GitHub open one report. Repository visitors are dated figures. Live check-ins and regions are off. |
 | Hardware | **Pending** | A two-card benchmark and a physical DualSense feedback pass are still needed. Windows controller support is separate from a native PS5 build. There is no console release. |
 
@@ -35,8 +36,8 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## Electric garage
 
-- [x] [Watch the Light Bee X and Ultra Bee](https://jthmz.github.io/Vice-Visor/street-test/#bees) in the private [Windows fitting bay](e-moto.md). Each has its own fit, wheels, paint, sound and name card. The [public Garage presets](https://github.com/jthmz/Vice-Visor-EMoto) use stock bikes. The Surron models require separate licenses.
-- [x] [Download the Volta 72 model (GLB)](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/volta-72.glb?raw=true) or [watch the first fit and burnout](https://jthmz.github.io/Vice-Visor/street-test/#volta). Open the model in Blender. To ride it, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/README.md#make-an-optional-bike-pack) for a compatible Windows lab with its own Volta slot.
+- [x] [Watch the Light Bee X and Ultra Bee](https://jthmz.github.io/Vice-Visor/street-test/#bees) in earlier Windows tests. Both [converted models](e-moto.md#model-credits) ship inside the 0.4.4 runner. The separate [Garage presets](https://github.com/jthmz/Vice-Visor-EMoto) tune stock bikes.
+- [x] [Watch the first Volta 72 fit and burnout](https://jthmz.github.io/Vice-Visor/street-test/#volta). To ride it, choose **Spawn → E-Moto → Volta 72**. Creators can [download the GLB](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/volta-72.glb?raw=true) for Blender.
 - [x] [Separate rolling runs](https://jthmz.github.io/Vice-Visor/street-test/#bikes) showed 101.5 mph on the Ultra Bee and 88.0 mph on the Light Bee X, with rider and road contact confirmed. The builds and tunes differed. F9 timed a later Ultra Bee start at 2.02 seconds to 60 mph.
 - [ ] Repeat both starts and rolling runs with matched settings and route. Check F9 against the logs. The recorded peaks don't establish top speeds.
 - [x] [Two low-speed S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html) in build 708452e. Both bikes reversed direction under full left and right stick input. All 24 moving readings showed road contact and a ground plane. Parked contact before mounting is a separate check.

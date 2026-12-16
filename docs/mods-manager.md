@@ -36,7 +36,9 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 **Seeing floating clothes or a missing face?** While controlling Mandy, go to **F10 → Player → Mandy’s outfit**. Choose a different preset and confirm. Wait until she is visible, then select your original outfit again. Check the result before saving. In our VODKA 0.7.6 test, changing 01 to 02 and back to 01 restored the missing body. Switching just the wardrobe setting during play left the incomplete look on screen.
 
-**New in dashboard 1.2.5.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
+**Want to ride as Mandy?** With Vice Visor 0.4.4 and dashboard 1.2.6, choose Mandy and start Play. Open [**F10 → Spawn → E-Moto**](e-moto.md#ride-in-regular-play-or-mandy-mode) for the same four built-in bikes as regular Play. Save a fit in each story if you want different rims or paint.
+
+**Since dashboard 1.2.5.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
 
 Switching back resumes the selected story. Later saves never merge. The dashboard reads RAM Assist and changes Dual GPU for the selected profile. Studio, dedicated Vice Life and any separate Americas Launcher installation keep their own setup. If **Americas Launcher settings** appears, it manages an existing swap in that other installation.
 

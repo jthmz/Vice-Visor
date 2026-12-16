@@ -23,6 +23,11 @@ node_modules/
 # Local runtime downloads and game-derived data.
 *.vvbike
 *.vvbike.sha256
+# Only the four approved, converted ride models ship in the story runner.
+!/e-moto/models/light-bee-x.vvbike
+!/e-moto/models/ultra-bee.vvbike
+!/e-moto/models/volta-72.vvbike
+!/e-moto/models/ember-mx.vvbike
 /D3D12/
 /dlss/
 /fsr/

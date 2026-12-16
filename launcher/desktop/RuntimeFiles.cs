@@ -222,7 +222,7 @@ namespace ViceVisorMods
                 return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","")==pin;
         }
 
-        // Private data only. These files are never entries in the download catalog.
+        // Optional local replacements only. Standard models ship inside the runner.
         // Match the runner's VVBK0001 slot order and byte limits. The renderer
         // independently verifies the checksums, geometry and fit before drawing.
         internal static class EMoto
@@ -259,7 +259,7 @@ namespace ViceVisorMods
             internal static void Configure(ProcessStartInfo plan,string registration)
             {
                 var env=plan.EnvironmentVariables;
-                foreach(string key in new[]{"VICE_VISOR_EMOTO","VICE_VISOR_BIKE_LAB","VICE_VISOR_ULTRA_1380",
+                foreach(string key in new[]{"VICE_VISOR_STORY_BIKES","VICE_VISOR_EMOTO","VICE_VISOR_BIKE_LAB","VICE_VISOR_ULTRA_1380",
                     "VICE_VISOR_RIDE_REPLAY","VICE_VISOR_BIKE_METERS","VICE_VISOR_BIKE_MOTOR_TRIAL",
                     "VICE_VISOR_ELECTRIC_SOLO","LARP_INPUT_SCRIPT"})
                     env.Remove(key);

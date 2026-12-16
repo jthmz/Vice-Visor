@@ -168,6 +168,75 @@ fn a_grounded_manual_preview_can_finish_its_picture_before_the_first_mount() {
 }
 
 #[test]
+fn late_distinct_parked_results_keep_the_same_picture_but_rollback_on_a_miss() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let pose = SampleV2 { floor_m: -0.44, ..parked().into() };
+    for (bike, asset) in [(Bike::Ultra, ultra_rig()), (Bike::Volta, volta_rig()), (Bike::Ember, ember_rig())] {
+        let mut s = Session::new(bike, 7, Arc::new(asset));
+        let mut queue = Vec::new();
+        // First readback at 84 ms. Then 126 ms each, like three
+        // upstream script frames at 24 Hz. Never repeat a proof.
+        for tick in 0..15 {
+            let now = at(tick as u64 * 42);
+            let frame = s.update_road(pose, Some((1., 0.)), false, now).unwrap();
+            queue.push(frame.clone());
+            s.frame = Some(frame);
+            if tick == 2 {
+                s.acknowledge(&queue[0], now);
+                assert!(s.mount_candidate(now));
+                s.confirmed = true;
+            }
+            if tick < 3 { continue; }
+            assert!(s.continuing_parked_view(now));
+            let queued = &queue[tick-3];
+            if tick == 3 {
+                assert!(!s.accepts(queued, now)); // duplicate of the warmup proof
+                continue;
+            }
+            let mut moved = queued.clone();
+            moved.camera[0] += 0.18;
+            assert!(!s.accepts(&moved, now));
+            assert!(s.accepts(queued, now));
+            if tick == 14 {
+                s.missed(queued, now, "zero samples");
+                assert!(s.fit.occluded && !s.continuing_parked_view(now));
+                assert!(!s.accepts(queued, now));
+            } else {
+                s.acknowledge(queued, now);
+                assert_eq!(s.acknowledged.unwrap().sequence, queued.sequence);
+                assert!(!s.accepts(queued, now));
+                assert!(!s.status(now).drawing && !s.approve_mount(bike, 7, now));
+                assert!(s.continuing_parked_view(now));
+            }
+        }
+    }
+}
+
+#[test]
+fn arming_an_unchanged_stopped_preview_does_not_flash_the_donor_or_prove_the_seat() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let pose = SampleV2 { floor_m: -0.44, ..parked().into() };
+    let mut s = Session::new(Bike::Ultra, 7, Arc::new(ultra_rig()));
+    let shown = s.update_road(pose, Some((1., 0.)), false, start).unwrap();
+    s.frame = Some(shown.clone());
+    s.acknowledge(&shown, at(30));
+    s.confirmed = true;
+    assert!(s.approve_mount(Bike::Ultra, 7, at(50)));
+    assert!(!s.guide(at(51)).unwrap().probe_only);
+    assert_eq!(s.acknowledged.unwrap().sampled, start);
+    let seated = s.update_road(pose, Some((1., 0.)), true, at(63)).unwrap();
+    s.frame = Some(seated.clone());
+    assert!(s.same_seat_view(at(63)));
+    assert!(!s.status(at(63)).drawing);
+    s.acknowledge(&shown, at(64));
+    assert!(!s.first_ride_draw(at(64)));
+    s.acknowledge(&seated, at(82));
+    assert!(s.first_ride_draw(at(82)));
+}
+
+#[test]
 fn a_late_still_guide_can_finish_without_ever_renewing_its_proof() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
@@ -725,6 +794,42 @@ fn volta_rig() -> Asset {
     p.rear.radius = Some(0.29143);
     p.steering.pivot = [0., 0.853, 0.326];
     asset
+}
+
+#[test]
+fn integrated_controls_follow_the_shared_rider_without_moving_the_crown_or_levers() {
+    for (bike, mut asset, center, reach) in [
+        (Bike::Ember, ember_rig(), [0.3365, 0.2095, -0.104], [0.045, 0.082, 0.029]),
+        (Bike::Volta, volta_rig(), [0.2925, 0.178, -0.090], [0.063, -0.012, 0.031]),
+    ] {
+        let vertex = |position| Vertex { position, normal: [0., 0.6, 0.8], rgba: [28,30,34,255] };
+        let controls = &mut asset.parts[1].vertices;
+        let start = controls.len();
+        controls.push(vertex([0.10, 0.2, 0.])); // instrument pad
+        controls.push(vertex([0.155, -0.1, 0.08])); // fork
+        controls.push(vertex([0.17, 0.15, -0.04])); // bend
+        for sign in [-1., 1.] {
+            let [x, y, z] = center;
+            controls.push(vertex([sign*x, y, z]));
+            controls.push(vertex([sign*x, y, z+0.060]));
+        }
+        fitting::rider_contacts(&mut asset, bike);
+        let fitted = &asset.parts[1].vertices[start..];
+        assert_eq!(fitted[0].position, [0.10, 0.2, 0.]);
+        assert_eq!(fitted[1].position, [0.155, -0.1, 0.08]);
+        assert!((dot(fitted[2].normal, fitted[2].normal)-1.).abs() < 1e-6);
+        for (pair, sign) in fitted[3..].chunks_exact(2).zip([-1., 1.]) {
+            let [x, y, z] = pair[0].position;
+            assert!((x*sign - center[0] - reach[0]).abs() < 1e-6);
+            assert!((y - center[1] - reach[1]).abs() < 1e-6);
+            assert!((z - center[2] - reach[2]).abs() < 1e-6);
+            assert!((pair[1].position[2]-z-0.060).abs() < 1e-6);
+            assert_eq!(pair[1].normal, [0., 0.6, 0.8]);
+            let (span, palm) = if bike == Bike::Ember { (0.86*x.abs(), 0.32844) }
+                               else { (x.abs(), 0.357) };
+            assert!((span - palm).abs() < 0.002);
+        }
+    }
 }
 
 #[test]

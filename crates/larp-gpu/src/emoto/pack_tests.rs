@@ -1,5 +1,35 @@
-//! Synthetic VVBK0001 fixtures only. No game, donor export or private geometry.
+//! Release model checks and synthetic VVBK0001 fixtures. No game files.
 use super::*;
+
+#[test]
+fn signed_story_has_four_rideable_rigs_without_external_files() {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        let asset = bundled(bike).unwrap();
+        assert_eq!(asset.mode, Mode::Manual);
+        assert_eq!(asset.ultra_1380, bike == Bike::Ultra);
+        assert!(asset.parts.iter().all(|p| !p.indices.is_empty() && !p.vertices.is_empty()));
+    }
+}
+
+#[test]
+fn registered_story_handles_both_profiles_and_older_shared_install() {
+    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+    let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let base = std::env::temp_dir().join(format!("visor-story-{}-{id}", std::process::id()));
+    for (profile, marker, default) in [
+        ("runtime", "vice-visor-local.txt", true), ("mandy-play", "vice-visor-mandy.txt", true),
+        ("target/release", "", true), ("preview", "", false),
+    ] {
+        let root = base.join(profile);
+        fs::create_dir_all(root.join("mods")).unwrap();
+        if !marker.is_empty() { fs::write(root.join(marker), "fixture").unwrap(); }
+        assert!(!super::super::registered_story(&root, true));
+        fs::write(root.join("mods/ViceVisor.asi"), "fixture").unwrap();
+        assert_eq!(super::super::registered_story(&root, false), default);
+        assert!(super::super::registered_story(&root, true));
+    }
+    fs::remove_dir_all(base).unwrap();
+}
 
 const BODY: usize = 256;
 const FIRST_INDEX: usize = BODY + 3 * 28;

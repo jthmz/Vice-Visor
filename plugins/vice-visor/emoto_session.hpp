@@ -52,7 +52,7 @@ struct Session {
 
         Vehicle created{};
         const int result = ::create_checked(Request{r.id, 1, r.value, 0, 0}, p, &created, nullptr,
-            [&](Vector3 at) { return !lighting_ || preview_ground(p, at, r.flags); });
+            [&](Vector3& at) { return !lighting_ || preview_ground(p, at, r.flags); }, true);
         if (result != 1) return result;
         // Creation can stream for several frames. Leave the donor exactly
         // as created on every failure, including a new driver or lost focus.
@@ -95,7 +95,9 @@ struct Session {
     // through a wash, repair or tune, even while the previous bike recovers.
     // Streaming operations (including nitrous) still need a clean handoff.
     bool before_request(uint32_t op) {
-        // A stale mount must be rejected before touching the current donor.
+        // A stale mount or duplicate Spawn parked request must be rejected
+        // before touching the current donor. Preserve pending cleanup.
+        if (op == 53 && active() && !ending_ && !restore_attempts_) return true;
         if ((op >= 10 && op <= 21) || op == 23 || (op >= 30 && op <= 36) ||
             op == 40 || op == 54 || op == 56) return true;
         return suspend();
@@ -103,6 +105,7 @@ struct Session {
 
     bool suspend() {
         support_ = {};
+        if (moving_contact_) next_floor_ms_ = 0;
         seat_ = {};
         if (!active()) return true;
         if (ending_ || !publish || !matches(car_, model_) || !pause_renderer()) return stop();
@@ -128,9 +131,15 @@ struct Session {
                               (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff);
         const bool parking = on_foot && !entering && !using_car.valid() && empty(car_, driver);
         const bool changing = !mounted && !parking;
+        bool waiting_for_target = false;
         if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
-            (changing && !seat_change(p, driver, using_car, entering, now_ms))) {
-            suspend();
+            (changing && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
+            // The entry animation may start a tick before the game supplies
+            // its target. Leave the donor visible and drop all GPU proof.
+            // Only a fresh exact target can restart probing within this gap.
+            const auto parked_ack = seat_.ack_ms;
+            if (suspend() && active() && waiting_for_target)
+                seat_ = {parked_ack, 0, false, false, true};
             return;
         }
         // A vehicle visibility switch can hide the rider with it. Return the
@@ -209,6 +218,16 @@ struct Session {
             if (!fade_chassis()) {
                 logLine("Vice Visor / E-Moto / rider check failed, returning original");
                 stop();
+            } else if (mounted && !logged_motion_ && sample.pose.speed_mps > 1.f &&
+                       std::abs(sample.pose.travel_m) > .002f) {
+                // A stationary seat transition cannot qualify. Log once per
+                // spawn, even when the runner only logs warnings.
+                logged_motion_ = true;
+                char line[144]{};
+                std::snprintf(line, sizeof(line),
+                    "Vice Visor / E-Moto / %s / spawn %u / rider moving %.2f m/s, chassis faded",
+                    bike_name(), generation_, sample.pose.speed_mps);
+                logLine(line);
             }
             return;
         }
@@ -253,7 +272,8 @@ private:
     static constexpr uint64_t retry_window = 320;
     bool logged_entry_rejection_ = false;
 
-    bool seat_change(Ped p, Ped driver, Vehicle using_car, bool entering, uint64_t now) {
+    bool seat_change(Ped p, Ped driver, Vehicle using_car, bool entering, uint64_t now,
+                     bool& waiting_for_target) {
         // The parked Y remount took 1.61 s between samples at the pump.
         // An exit can lose both handles, so keep its grace period shorter.
         const uint64_t limit = seat_.riding ? 1350 : 1800;
@@ -267,7 +287,7 @@ private:
             return false;
         };
         const bool probing = seat_.retry && entering && !seat_.riding && !hidden_ && !faded_;
-        if ((!probing && !hidden_ && !faded_) || suspended_ || now < seat_.ack_ms ||
+        if ((!probing && (suspended_ || (!hidden_ && !faded_))) || now < seat_.ack_ms ||
             now - seat_.ack_ms > (probing ? retry_window : 120) ||
             (seat_.active && now - seat_.began_ms > limit))
             return reject("missing or expired previous view");
@@ -280,6 +300,9 @@ private:
             if (!nativeExists(0x27C85A0306D96E51ull))
                 return reject("entry lookup unavailable");
             target = PED::GET_VEHICLE_PED_IS_ENTERING(p, FALSE);
+            if (!target.valid() && !seat_.riding && !seat_.active && !driver.valid() &&
+                !using_car.valid() && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) == 0)
+                waiting_for_target = true;
             if (target != car_) return reject("entry target not confirmed");
         } else if (driver != p && using_car != car_ && !seat_.riding) return false;
         if (!::same_spawn(p, car_, model_, true, target))
@@ -301,6 +324,9 @@ private:
     // mount, poses and release. Only the in-game chassis and tune are shared.
     static bool sanchez_slot(uint32_t id) { return id == 1 || id == 3; }
     static bool manchez_slot(uint32_t id) { return id == 2 || id == 4; }
+    const char* bike_name() const {
+        return bike_ == 1 ? "Light Bee X" : bike_ == 2 ? "Ultra Bee" : bike_ == 3 ? "Volta 72" : "Ember MX";
+    }
     Vehicle mounted_trial(Ped player, uint32_t id) const {
         if (!active() || bike_ != id || player != owner_ || !faded_ ||
             ending_ || suspended_ || seat_.active || restore_attempts_ || !focused()) return {};
@@ -323,7 +349,9 @@ private:
         };
         const auto ready = [&] {
             if (!valid() || (PED::IS_PED_ON_FOOT(p) & 0xff) != 1 ||
-                PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid()) return 7;
+                PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid() ||
+                (nativeExists(0xA8DDB87144F9D4D4ull) && (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff)))
+                return 7;
             if (!empty(car_, VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1))) return 65;
             if (!::same_spawn(p, car_, model_, false)) return 64;
             const auto a = ENTITY::GET_ENTITY_COORDS(p, FALSE);
@@ -452,7 +480,7 @@ private:
     // The spawner can hold a new donor at player elevation. Check the
     // actual empty space BEFORE creating it, with the same parked surface,
     // curb and water requirements. Never move, hide or delete a rejected bike.
-    bool preview_ground(Ped player, Vector3 at, uint32_t slot) const {
+    bool preview_ground(Ped player, Vector3& at, uint32_t slot) const {
         if (!nativeExists(0x9CE61954D5D63565ull) || !nativeExists(0xEC63BA54940423B9ull) ||
             !nativeExists(0xA3B96F8F322C9361ull) || !nativeExists(0xDE705969AFAB2E5Aull) ||
             !nativeExists(0x5D9D3FC0230C96F5ull) || !detail::world_point(at)) return false;
@@ -468,13 +496,25 @@ private:
         probe.up[2] = 1.f;
         // No renderer binding exists yet. Check both supported Ultra
         // footprints. After creation only the live fit supplies offsets.
+        float correction = -1.f;
         auto clear = [&](uint32_t front, uint32_t rear) {
             float height{}, slope{};
-            return axle_plane(probe, height, slope, true, false, nullptr, nullptr, nullptr,
-                              front | (rear << 16));
+            if (!axle_plane(probe, height, slope, true, false, nullptr, nullptr, nullptr,
+                            front | (rear << 16))) return false;
+            // At player height, parked donors have appeared nearly a metre
+            // above their eventual fit. For a high spawn only, leave 54 cm
+            // above the higher tyre patch, including the longer Ultra fit.
+            // This is the initial spawn position. Never move a live chassis.
+            const float rise = slope * (slope < 0.f ? -float(rear) : float(front)) * .001f;
+            const float dz = height < -.62f ? height + rise + .54f : 0.f;
+            if (dz > correction) correction = dz;
+            return true;
         };
-        if (slot == 4) return clear(772, 715);
-        return clear(630, 630) && (slot != 2 || clear(700, 680));
+        const bool clear_fit = slot == 4 ? clear(772, 715) :
+            clear(630, 630) && (slot != 2 || clear(700, 680));
+        if (!clear_fit) return false;
+        if (correction < 0.f) at.z += correction;
+        return true;
     }
 
     // V4 uses the same packet as V3. Measure near each axle in this
@@ -641,8 +681,16 @@ private:
         }
     }
 
+    bool was_mounted_ = false;
     void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road) {
         const Sample& s = out.pose;
+        // Frame and shadow support cannot borrow the other seat's plane.
+        // Measure immediately on either transition, not after the previous
+        // parked 125 ms or riding 33 ms interval.
+        if (moving_contact_ && was_mounted_ != mounted) {
+            was_mounted_ = mounted;
+            next_floor_ms_ = 0;
+        }
         if (mounted) ridden_ = true;
         out.rear_travel_m = s.travel_m;
         if (mounted && nativeExists(0x03F9F3B7C0AFD657ull) &&
@@ -775,7 +823,7 @@ private:
     }
 
     bool use_script_flag_ = false;
-    bool logged_hide_ = false;
+    bool logged_hide_ = false, logged_motion_ = false;
     static int rejected(const char* why) {
         char msg[128]{};
         std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / handoff: %s", why);

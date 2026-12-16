@@ -2,7 +2,7 @@
 title: Vice Visor · GTA 6 FPS overlay, Garage and Vice Life for VODKA
 description: >-
   Download signed Vice Visor releases for GTA 6 on VODKA, LARP and Americas Launcher.
-  Use the Windows dashboard, F9 performance overlay and F10 Vice Life menu for jobs and homes.
+  Check FPS with F9. Use F10 for E-Moto rides, Vice Life jobs and homes.
 permalink: /
 landing: true
 ---
@@ -31,7 +31,7 @@ Vice Visor is Joe Martin’s free, open source toolkit for Grand Theft Auto VI i
 
 ### Play story mode
 
-Open **Play Vice Visor** for F9, Auto RAM Assist, Dream Garage, Animal Storm and Vice Life. Press **F10** or hold **Menu / Options** for 0.6 seconds.
+Open **Play Vice Visor** for F9, Auto RAM Assist, E-Moto, Dream Garage, Animal Storm and Vice Life. Press **F10** or hold **Menu / Options** for 0.6 seconds.
 
 [Download latest stable](https://github.com/jthmz/Vice-Visor/releases/latest) · [Install on Windows](install.md)
 
@@ -65,6 +65,26 @@ The regular Life tab includes a resident portrait. Install Studio separately for
 
 <section class="feature reverse" markdown="1">
 
+<a href="{{ '/street-test/' | relative_url }}#ember"><img src="art/ultra-fit-076.jpg" width="1920" height="1080" loading="lazy" alt="Ultra Bee rider outside the Food Mart. Watch all four electric bikes."></a>
+
+<div markdown="1">
+
+**E-Moto · Four rides included**
+
+## Pick your first electric bike
+
+Take the **Light Bee X** through a tight turn or open up the longer **Ultra Bee** on a straight. Try the **Volta 72** to see its suspension settle under the rider. The **Ember MX** has the longest wheelbase of the four.
+
+In Vice Visor 0.4.4, open **F10 → Spawn → E-Moto** in regular Play or Mandy mode. Choose **Spawn parked**, stay close, then select **Ride this bike → Confirm & mount**. To swap bikes, dismount and choose **Restore original**.
+
+[Ride guide](e-moto.md) · [Watch all four · 24 s](street-test.md#ember) · [Light Bee X vs Ultra Bee · 20 s](street-test.md#bees)
+
+</div>
+
+</section>
+
+<section class="feature" markdown="1">
+
 <a href="{{ '/street-test/' | relative_url }}#door"><img src="art/sunset-walk.jpg" width="1280" height="720" loading="lazy" alt="Watch a character walk from the street into the lobby through glass doors in Vice Life"></a>
 
 <div markdown="1">
@@ -75,9 +95,9 @@ The regular Life tab includes a resident portrait. Install Studio separately for
 
 One market delivery and a Foot courier shift took Luca Sol's dedicated Life wallet from **$450 to $1,250**. In a separate session with that same wallet, we tested the glass doors both ways and saved a **$1,200 Sunset Courts** home with **$50 left**.
 
-Watch the street crossing before purchase, explore the RTX 4090 frame times and compare two private bike lab runs. The home uses an existing lobby. Locked doors stay locked.
+Watch the walk from the street and see the in-game job payouts. The home uses an existing lobby. Locked doors stay locked.
 
-[Watch the walk-in](street-test.md#door) · [Explore the PC and bike readings](street-test.md#frames)
+[Watch the walk-in](street-test.md#door) · [Explore the PC readings](street-test.md#frames)
 
 </div>
 
@@ -117,7 +137,7 @@ Choose **Play Vice Visor** for the signed game. With Studio installed, **Start V
 
 The dashboard checks signed updates for regular Play and for the launcher separately. Close VODKA and reopen the dashboard to apply a staged launcher update.
 
-[Vice Visor 0.4.3](https://github.com/jthmz/Vice-Visor/releases/latest) brings VODKA **0.7.6** to regular Play. On dashboard **1.2.5**, choose [Updates → Check for updates](desktop-updates.md#is-my-vodka-version-current) to see which engine you can install. Reopen the dashboard after its own download finishes. [Studio](desktop-updates.md#studio-updates) stays on its separate 0.7.3 installation.
+[Vice Visor 0.4.4](https://github.com/jthmz/Vice-Visor/releases/latest) pairs VODKA **0.7.6** with dashboard **1.2.6**. Choose [Updates → Check for updates](desktop-updates.md#is-my-vodka-version-current) for regular Play. [Studio](desktop-updates.md#studio-updates) stays on its separate 0.7.3 installation.
 
 Curious about the release? [Community Pulse](pulse/) shows GitHub stars and downloads for each file in the latest stable release. One player can download several files, so these counts can’t tell you how many people play.
 
@@ -181,9 +201,9 @@ Tap **F9** twice. The [frame-time graph](vice-visor.md) shows slow frames that t
 
 Browse [10 movie cars and four movie bikes](garage.md#movie-cars-and-night-rides) in [Midnight Customs](midnight.md). Dial in paint and acceleration, then save up to 32 builds. The [performance bars](garage.md#read-the-performance-bars) compare vehicle classes. Use F9 for actual driving speed.
 
-The [0.4.3 spawner](spawn.md) includes **286 models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
+The [0.4.4 spawner](spawn.md) lists **286 base models**, with 206 vehicles and 32 animals. Ride the [Boomazoom scooter](midnight.md#aisle-5--nos), try [Animal Storm](animal-storm.md) or park three rides in [Dream Garage](midnight.md).
 
-**Electric workshop** · In the optional 3D setup, the [Volta 72 suspension](e-moto.md#rider-weight-on-the-volta) responds when the rider gets on or off. [Electric + street](e-moto.md#motor-sound) tries to quiet the first burst of engine noise on the two fitted Bee models. Custom models require separate setup.
+**Electric workshop** · [Save a fit](e-moto.md#save-your-fit) with your preferred rims, paint and seat position. On either Surron, [Electric + street](e-moto.md#motor-sound) tries to quiet the stock engine while keeping the world audible.
 
 Choose **Vehicle → Acceleration → [Smooth 2-1x](garage.md#when-a-bike-sounds-stuck-in-gear)** to ease from 2× to 1× between 22 and 56 mph (36–90 km/h). The [Movie bikes menu](garage.md#movie-cars-and-night-rides) puts the Manchez, Sanchez and Enduro supermotos first. They start at **Sport 2x** and request **Street tires (test)**. The game may keep the original tires.
 

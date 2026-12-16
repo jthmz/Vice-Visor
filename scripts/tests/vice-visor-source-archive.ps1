@@ -16,6 +16,8 @@ if ($WorktreeAttributes) { $options += '--worktree-attributes' }
 $required = @(
     '.larp-root', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml',
     'apps/larp/Cargo.toml', 'apps/larp/build.rs', 'apps/larp/src/main.rs',
+    'e-moto/models/light-bee-x.vvbike', 'e-moto/models/ultra-bee.vvbike',
+    'e-moto/models/volta-72.vvbike', 'e-moto/models/ember-mx.vvbike',
     'crates/larp-hle/src/settings/visor.rs', 'shaders/replace/README.md',
     'third-party/libdeflate-1.27/libdeflate.h', 'plugins/vice-visor/plugin.cpp',
     'scripts/build-vice-visor-plugin.ps1', 'launcher/desktop/SourceBuild.cs', 'launcher/ReleaseKey.xml',

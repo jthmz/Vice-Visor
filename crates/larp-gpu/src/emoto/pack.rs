@@ -60,14 +60,38 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
     if !sum.eq_ignore_ascii_case(hash) {
         return Err("Checksum mismatch");
     }
-    let mut asset = parse(&data, bike).ok_or("Invalid bike or fit")?;
+    prepare(&data, bike, &sum, std::env::var("VICE_VISOR_ULTRA_1380").as_deref() == Ok("1"))
+}
+
+// These bytes are part of the signed runner. There are no network fetches,
+// writable extraction paths or file dependencies for standard story rides.
+pub(super) fn bundled(bike: Bike) -> Result<Arc<Asset>, &'static str> {
+    let (data, expected): (&[u8], &str) = match bike {
+        Bike::Light => (include_bytes!("../../../../e-moto/models/light-bee-x.vvbike"),
+            "3db5d3110c6539428a087db91551fe1a7ae29e0df8f16c6ba2a2e09c2e6d2072"),
+        Bike::Ultra => (include_bytes!("../../../../e-moto/models/ultra-bee.vvbike"),
+            "c83981cd0585c60d82f996261f4344d72a8a19671917d10985ae28ce46fad312"),
+        Bike::Volta => (include_bytes!("../../../../e-moto/models/volta-72.vvbike"),
+            "e694a2a3648555ad43d86dc7a96d465cda4b9d665c21cf550ce716ff9a4f6820"),
+        Bike::Ember => (include_bytes!("../../../../e-moto/models/ember-mx.vvbike"),
+            "295b175f9b3da9de277d242ae8fa5639b1a815eefa86ee540a43448c62069a03"),
+    };
+    let sum = crate::dlss::nr::sha256(data).ok_or("Checksum unavailable")?;
+    if !sum.eq_ignore_ascii_case(expected) { return Err("Bundled model checksum mismatch"); }
+    let model = prepare(data, bike, &sum, true)?;
+    if model.mode != Mode::Manual { return Err("Bundled bike is not rideable"); }
+    Ok(model)
+}
+
+fn prepare(data: &[u8], bike: Bike, sum: &str, full_size: bool) -> Result<Arc<Asset>, &'static str> {
+    let mut asset = parse(data, bike).ok_or("Invalid bike or fit")?;
     // Only validated, opaque data reaches the in-memory fit and shading passes.
     // Keep the decoder and the authenticated file byte-for-byte faithful.
     // Only this complete manual rig was measured. A pack with similar
     // axle locations, a repaint or a missing flag keeps its normal fit.
     asset.ultra_1380 = bike == Bike::Ultra && asset.mode == Mode::Manual
         && sum.eq_ignore_ascii_case("c83981cd0585c60d82f996261f4344d72a8a19671917d10985ae28ce46fad312")
-        && std::env::var("VICE_VISOR_ULTRA_1380").as_deref() == Ok("1");
+        && full_size;
     super::fitting::rider_contacts(&mut asset, bike);
     body::fit(&mut asset, bike);
     ambient::bake(&mut asset, bike);

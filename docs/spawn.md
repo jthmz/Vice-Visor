@@ -35,12 +35,13 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
-| Vehicles | 206 in 0.4.3 | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| Vehicles | 206 base models | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| E-Moto | 4 conversions | Light Bee X and Volta 72 on the Sanchez, Ultra Bee and Ember MX on the Manchez |
 | Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
 | Props | 12 | A bench, suitcase or street sign |
 
-**Looking for the Surrons?** On the updated local build, **F10 → Spawn → E-Moto** lists Light Bee X, Ultra Bee, Volta 72 and Ember MX with the [private four-bike pack](e-moto.md#install-the-private-four-bike-pack). Choose **Spawn parked**, keep the bike in view and select **Ride this bike**. This works in regular Play and Mandy mode. The signed 0.4.3 release uses a [separate bike lab](e-moto.md#fit-a-bike).
+**Looking for the Surrons?** In 0.4.4, open [**F10 → Spawn → E-Moto**](e-moto.md#ride-in-regular-play-or-mandy-mode) below **Movie bikes**. Pick **Light Bee X** or **Ultra Bee** and choose **Spawn parked**. Keep the bike in view, then select **Ride this bike → Confirm & mount**. To change rides, get off and choose **Restore original** first. All four electric models come with regular Play and work in Mandy mode.
 
 **Looking for the standing scooter?** On foot, open **F10 → Spawn → Vehicles → Bicycles & scooters → FAN-E**. Confirm placement and get on. It starts with standard power. The **Boomazoom scooter** in the same list is the seated model.
 

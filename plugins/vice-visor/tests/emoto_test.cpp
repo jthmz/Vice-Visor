@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <limits>
 #include <type_traits>
@@ -201,6 +202,9 @@ struct Lab {
     bool owned = true, blocked_on_restore = false, refuse_seat = false;
     int seat_calls = 0;
     bool foot = true, dying = false, seat_free = true, focused = true;
+    bool entry_pending = false;
+    Vector3 placed{};
+    unsigned motion_logs = 0;
     bool switch_on_create = false, visible = true, allow_restore = true, allow_hide = true;
     int creates = 0, passengers = 0, create_code = 1, hides = 0, restores = 0;
     bool script_only = false;
@@ -219,7 +223,15 @@ struct Lab {
     unsigned extended_samples = 0;
 } lab;
 int wait_count = 0, visible_after = -1, driver_after = -1;
-void logLine(const char* s) { CHECK(s && *s); }
+void logLine(const char* s) {
+    CHECK(s && *s);
+    if (std::strstr(s, "rider moving")) {
+        const char* labels[] = {"", "Light Bee X", "Ultra Bee", "Volta 72", "Ember MX"};
+        CHECK(lab.expected_bike >= 1 && lab.expected_bike <= 4);
+        CHECK(std::strstr(s, labels[lab.expected_bike]) && std::strstr(s, "spawn 7"));
+        ++lab.motion_logs;
+    }
+}
 void scriptWait(int ms) {
     CHECK(ms == 0 && ++wait_count <= 12);
     if (wait_count == visible_after) lab.visible = true;
@@ -241,12 +253,13 @@ bool same_spawn(Ped p, Vehicle v, uint64_t model, bool allow_driver, Vehicle ent
         lab.seat_free || (allow_driver && entering == v));
 }
 template<class CheckVehicle>
-int create_checked(const Request& r, Ped p, Vehicle* out, void*, CheckVehicle check) {
+int create_checked(const Request& r, Ped p, Vehicle* out, void*, CheckVehicle check, bool near_rider) {
     CHECK(lab.calls[0] && r.id == 7 && r.op == 1 && r.value == world.model);
-    CHECK(!r.flags && !r.reserved && p == player);
+    CHECK(!r.flags && !r.reserved && p == player && near_rider);
     world.preview_slot = lab.expected_bike;
     world.preview = true;
-    const bool allowed = check(world.bike);
+    lab.placed = world.bike;
+    const bool allowed = check(lab.placed);
     world.preview = false;
     if (!allowed) return 68;
     ++lab.creates;
@@ -315,7 +328,10 @@ void SET_PED_INTO_VEHICLE(Ped p, Vehicle v, int seat) {
     lab.driver = p;
 }
 int IS_PED_ON_FOOT(Ped p) { CHECK(p == player); return lab.foot ? 0x101 : 0x100; }
-int IS_PED_GETTING_INTO_A_VEHICLE(Ped p) { CHECK(p == player); return lab.entering.valid() ? 0x101 : 0x100; }
+int IS_PED_GETTING_INTO_A_VEHICLE(Ped p) {
+    CHECK(p == player);
+    return lab.entry_pending || lab.entering.valid() ? 0x101 : 0x100;
+}
 Vehicle GET_VEHICLE_PED_IS_ENTERING(Ped p, int flag) { CHECK(p == player && !flag); return lab.entering; }
 int IS_PED_DEAD_OR_DYING(Ped p, int) { CHECK(p == player); return lab.dying ? 0x101 : 0x100; }
 Vehicle GET_VEHICLE_PED_IS_USING(Ped p, int) { CHECK(p == player); return lab.mounted; }
@@ -701,6 +717,11 @@ void exact_mount() {
             lab.answers[2] = 2;
             step(session);
             CHECK(!lab.visible && session.before_request(56) && !lab.restores && !lab.calls[4]);
+            CHECK(session.before_request(53) && session.apply({7, 53, world.model, bike, 0}, player) == 40);
+            CHECK(!lab.visible && !lab.restores && !lab.calls[4] && lab.creates == 1);
+            lab.entry_pending = true;
+            CHECK(session.apply(mount, player) == 7 && !lab.seat_calls && !lab.restores);
+            lab.entry_pending = false;
             CHECK(session.apply({8, 56, 6, bike, 0}, player) == 64); // prior generation
             // Neither Sanchez (1/3) nor Manchez (2/4) slots may cross-mount.
             for (uint32_t other : {1u, 2u, 3u, 4u}) {
@@ -1083,6 +1104,49 @@ void remount_after_hitch() {
     }
 }
 
+void delayed_entry_target() {
+    for (unsigned fault = 0; fault < 6; ++fault) {
+        world = {};
+        lab = {};
+        world.speed = 0.f;
+        world.rider = world.bike;
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.publish = publish;
+        CHECK(session.apply(spawn, player) == 1);
+        step(session);
+        CHECK(!lab.visible);
+        lab.entry_pending = true;
+        step(session);
+        step(session);
+        CHECK(lab.visible && !lab.fades && lab.calls[4] == 1 && !session.light_trial(player).valid());
+        lab.entering = ride;
+        switch (fault) {
+        case 1: lab.entering = different; break;
+        case 2: world.ms += 300; break;
+        case 3: lab.driver = stranger; break;
+        case 4: lab.passengers = 1; break;
+        case 5: world.water = 0x101; break;
+        }
+        lab.answers[2] = 1;
+        step(session);
+        CHECK(lab.visible && !lab.fades && !lab.seat_calls);
+        lab.answers[2] = 2;
+        step(session);
+        if (!fault) {
+            CHECK(lab.calls[2] == 3 && lab.fades == 1 && lab.alpha == 1);
+            CHECK(!session.light_trial(player).valid());
+            lab.entering = {};
+            lab.entry_pending = lab.foot = false;
+            lab.mounted = ride;
+            lab.driver = player;
+            step(session);
+            CHECK(session.light_trial(player) == ride);
+        } else CHECK(lab.calls[2] == 1 && !lab.fades && !session.light_trial(player).valid());
+        CHECK(session.apply(stock, player) == 1 && lab.visible && !lab.alpha);
+    }
+}
+
 void impact_and_refit() {
     for (int scenario = 0; scenario < 6; ++scenario) {
         world = {};
@@ -1236,6 +1300,78 @@ void restoration() {
 }
 
 bool close_to(float x, float y) { return std::abs(x - y) < .0001f; }
+
+void park_near_ground() {
+    for (unsigned id : {1u, 2u, 3u, 4u}) {
+        for (float slope : {-.06f, 0.f, .06f}) {
+            world = {};
+            lab = {};
+            world.model = expects_manchez(id) ? ultra : light;
+            lab.expected_bike = id;
+            world.ground = world.bike.z - 1.334f; // the measured jump in Mandy Play
+            world.grade = slope;
+            world.normal = {0.f, -slope, std::sqrt(1.f - slope * slope)};
+            emoto::Session session;
+            session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+            const Request request{7, 53, world.model, id, 0};
+            CHECK(session.apply(request, player) == 1);
+            const float front = id == 4 ? .772f : id == 2 ? .700f : .630f;
+            const float rear = id == 4 ? .715f : id == 2 ? .680f : .630f;
+            CHECK(lab.placed.x == world.bike.x && lab.placed.y == world.bike.y);
+            CHECK(close_to(lab.placed.z, world.ground + .54f + slope * (slope < 0 ? -rear : front)));
+            CHECK(session.apply(stock, player) == 1);
+            world.ground = world.bike.z - .48f;
+            CHECK(session.apply(request, player) == 1 && lab.placed.z == world.bike.z);
+            CHECK(session.apply(stock, player) == 1);
+        }
+    }
+}
+
+void fresh_seat_contact() {
+    for (unsigned id : {1u, 2u, 3u, 4u}) {
+        world = {};
+        lab = {};
+        world.speed = 0;
+        world.paired = true;
+        world.model = expects_manchez(id) ? ultra : light;
+        lab.expected_bike = id;
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3);
+        CHECK(session.apply({7, 53, world.model, id, 0}, player) == 1);
+        step(session);
+        CHECK(world.ground_queries == 2 && close_to(lab.sample.floor_m, -.48f));
+        for (int i = 0; i < 2; ++i) {
+            world.bike.z -= .04f;
+            lab.foot = false;
+            lab.driver = player;
+            lab.mounted = ride;
+            step(session);
+            CHECK(close_to(lab.sample.floor_m, -.44f));
+            world.bike.z += .04f;
+            lab.driver = lab.mounted = {};
+            lab.foot = true;
+            step(session);
+            CHECK(close_to(lab.sample.floor_m, -.48f));
+        }
+        CHECK(!lab.motion_logs && world.ground_queries == 10);
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        world.speed = 5.f;
+        lab.answers[3] = 1;
+        world.bike.y += .1f;
+        step(session);
+        CHECK(!lab.motion_logs);
+        lab.answers[3] = 2;
+        for (int i = 0; i < 5; ++i) {
+            world.bike.y += .1f;
+            step(session);
+        }
+        CHECK(lab.motion_logs == 1);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
 
 void versions_and_spin() {
     world = {};
@@ -1909,6 +2045,9 @@ int main() {
     parked_to_riding();
     changing_seats();
     remount_after_hitch();
+    delayed_entry_target();
+    park_near_ground();
+    fresh_seat_contact();
     impact_and_refit();
     bounded_cleanup();
     versions_and_spin();

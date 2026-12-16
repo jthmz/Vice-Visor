@@ -2,16 +2,18 @@
 
 **Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update**. You can leave **Advanced** closed. No source build is needed for regular Play.
 
-**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. Vice Visor **0.4.3** pairs dashboard **1.2.5** with VODKA **0.7.6**. Americas Launcher manages its own VODKA build separately.
+**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. Vice Visor **0.4.4** pairs dashboard **1.2.6** with VODKA **0.7.6**. Americas Launcher manages its own VODKA build separately.
 
 > **Check the game version on the Story mode card.** Vice Life and the controller shortcut arrived in 0.4.0. On 0.3.1, press **F10** and update the game through the dashboard to get both features.
+
+**Here for the bikes?** The 0.4.4 runner includes all four [electric models](e-moto.md). Reopen the shortcut once the launcher update finishes. Choose **Play Vice Visor**, stand on foot and open **F10 → Spawn → E-Moto**. The same list appears in [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy) if you already use it.
 
 ## First time
 
 Vice Visor uses your existing **Windows x64 Americas Launcher** installation and your own game files. The story controls target **offline build 1.0.2.1**. Launch VODKA normally once to make sure your game path and runtimes work. Close the game before changing mods. Back up your saves and any custom builds you want to keep.
 
 1. **Check ViceHook.** Setup requires the official [ViceHook 0.9.0 Windows x64 release](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). If you already have its `ViceHook.dll` in the runner's `mods` folder, skip to step 2. Otherwise verify the ZIP using the hashes below. Put only its `bin\ViceHook.dll` in `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`. Create the `mods` folder if necessary. The installer never downloads a runtime or a game.
-2. **Extract the release file `Vice-Visor-0.4.3-source.zip`** under [Latest release → Assets](https://github.com/jthmz/Vice-Visor/releases/latest). Look for `Install Vice Visor.cmd` in the extracted folder. This script prepares the dashboard and downloads the compiled game tools.
+2. **Extract the release file `Vice-Visor-0.4.4-source.zip`** under [Latest release → Assets](https://github.com/jthmz/Vice-Visor/releases/latest). Look for `Install Vice Visor.cmd` in the extracted folder. This script prepares the dashboard and downloads the compiled game tools.
 3. **Double-click Install Vice Visor.cmd.** Run as the same Windows user who configured Americas Launcher. The installer checks the game path and ViceHook file, fetches the latest signed stable release, backs up the previous runner and plugin, then creates a **Vice Visor** desktop shortcut. Internet access is needed for the release download. You can close the console when it says **Ready**.
 4. **Open Vice Visor** on the desktop and choose **Play Vice Visor** if the dashboard appears. Press **F10** for the menu and **F9** for live memory and FPS. [Try the story controls](spawn.md).
 
@@ -45,9 +47,9 @@ The installer uses Windows’ built-in .NET tools and the public release key bun
 | Play Vice Life | Choose **Play Vice Visor → F10 → Life** for jobs, homes and resident profiles on your regular save. |
 | Try menu lights and chimes | Choose [Controller → DualSense FX](desktop-updates.md#dualsense-fx) before launch. USB speaker cues require one supported wired pad, no headset and a separate default Windows audio device. |
 
-**Optional appearance tools** require separate installation. The stable update leaves existing mods in place. It does not install Mandy Love, VISE, Modmee or the full wardrobe. Keep Mandy and the full editor in different runtimes. [Studio](vice-life-research.md#install-a-local-studio) requires a separate VODKA 0.7.3 build and copies saves and settings into its own folder. The dedicated `studio-life` profile is a separate private install. Neither is included in 0.4.3.
+**Optional appearance tools** require separate installation. The stable update leaves existing mods in place. It does not install Mandy Love, VISE, Modmee or the full wardrobe. Keep Mandy and the full editor in different runtimes. [Studio](vice-life-research.md#install-a-local-studio) requires a separate VODKA 0.7.3 build and copies saves and settings into its own folder. The dedicated `studio-life` profile is a separate private install. Neither is included in 0.4.4.
 
-**Already using the full editor in regular Play?** Dashboard 1.2.5 includes Mods Manager. Open the main Vice Visor shortcut even if you still have an older standalone manager. [Switch character](mods-manager.md#switch-between-lucia-and-mandy) appears on registered private Play setups and prepares a separate copy for Mandy only when you select her.
+**Already using the full editor in regular Play?** Dashboard 1.2.6 includes Mods Manager. Open the main Vice Visor shortcut even if you still have an older standalone manager. [Switch character](mods-manager.md#switch-between-lucia-and-mandy) appears on registered private Play setups and prepares a separate copy for Mandy only when you select her.
 
 **Before changing runtimes**, back up your saves. A developer preview shares regular saves and settings. Americas Launcher can replace an executable in its own folder during a rebuild. [Keep your Vice Visor runtime separate](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 

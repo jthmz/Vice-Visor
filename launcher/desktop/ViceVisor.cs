@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Offline VODKA shortcut for Vice Visor")]
 [assembly: AssemblyProduct("Vice Visor")]
 [assembly: AssemblyCompany("Joe Martin")]
-[assembly: AssemblyVersion("1.2.5.0")]
+[assembly: AssemblyVersion("1.2.6.0")]
 
 internal static class ViceVisor
 {
@@ -67,6 +67,7 @@ internal static class ViceVisor
             ViceVisorMods.StudioRuntime.ValidateStory(dir);
         ViceVisorMods.StudioRuntime.Configure(plan,Data,studio,storyEditor,life);
         if(mandy) ViceVisorMods.MandyPlay.Configure(plan);
+        if(!preview && !studio) plan.EnvironmentVariables["VICE_VISOR_STORY_BIKES"]="1";
         if(File.Exists(Path.Combine(DesktopHome,"dualsense-effects-on")))
             plan.EnvironmentVariables["VICE_VISOR_PAD_AUDIO"]="1";
         return plan;
@@ -341,6 +342,8 @@ internal static class ViceVisor
                         Console.WriteLine("Regular saves / Life > Change clothes");
                     if(plan.EnvironmentVariables["VICE_VISOR_EMOTO"]=="1")
                         Console.WriteLine("E-Moto / all four local models verified");
+                    else if(!preview && File.Exists(Path.Combine(plan.WorkingDirectory,"mods","ViceVisor.asi")))
+                        Console.WriteLine("E-Moto / use included story models with Vice Visor 0.4.4 or later");
                     Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());
                 }
                 return 0;

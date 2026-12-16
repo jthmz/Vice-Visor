@@ -55,7 +55,8 @@ struct Scene {
     unsigned probes = 0;
     bool occupancy_available = true;
     unsigned lookups = 0, checks = 0, blocked = 0;
-    Vector3 checked[5]{};
+    Vector3 checked[10]{};
+    bool bike = false, block_corrected = false;
     unsigned kept = 0;
     uint64_t unavailable = 0, returned_model = car;
     bool vehicle = true, mission = false, script_owned = false, seat_free = true;
@@ -174,11 +175,11 @@ Vehicle GET_VEHICLE_PED_IS_USING(Ped p, BOOL last) {
 namespace MISC {
 BOOL IS_POSITION_OCCUPIED(Vector3 at, float radius, BOOL a, BOOL cars, BOOL peds,
                           BOOL b, BOOL c, Entity player, BOOL d) {
-    CHECK(scene.occupancy_available && scene.lookups == 1 && scene.checks < 5);
+    CHECK(scene.occupancy_available && scene.lookups == 1 && scene.checks < (scene.bike ? 10u : 5u));
     CHECK(player == scene.player && cars && peds && !a && !b && !c && !d);
-    CHECK(radius == 2.6f && at.z == scene.origin.z);
+    CHECK(radius == 2.6f && (at.z == scene.origin.z || (scene.bike && at.z == scene.origin.z - .75f)));
     scene.checked[scene.checks++] = at;
-    return mock_flag((scene.checks <= scene.blocked));
+    return mock_flag(scene.checks <= scene.blocked || (scene.block_corrected && at.z != scene.origin.z));
 }
 BOOL GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any height, Any normal) {
     CHECK(at.z == scene.origin.z + 4.f && height && normal);
@@ -308,6 +309,40 @@ void occupied_placement() {
         scene.occupancy_available = false;
         CHECK(run(kind, kind == 2 ? walker : prop) == 1 && !scene.lookups && !scene.checks);
     }
+}
+
+void bike_placement() {
+    const auto place = [](unsigned skip) {
+        scene.bike = true;
+        vehicle_spots = {};
+        unsigned probes = 0;
+        return create_checked(Request{1, 1, car, 0, 0}, joe, nullptr, nullptr, [&](Vector3& at) {
+            if (++probes <= skip) return false;
+            at.z -= .75f;
+            return true;
+        }, true);
+    };
+    // Try both sides on a busy street or a curb. Every approved fallback
+    // can be mounted from the origin and was checked at its final height.
+    for (unsigned i = 0; i < 5; ++i) {
+        scene = {};
+        scene.blocked = i / 2;
+        CHECK(place(i - scene.blocked) == 1);
+        CHECK(scene.calls == 1 && scene.checks == i + 2 && !scene.seats);
+        const auto d2 = VehicleSpots::distance2(scene.origin, scene.position);
+        CHECK(d2 <= 36.f && d2 > 2.6f * 2.6f);
+        CHECK(scene.position.z == scene.origin.z - .75f);
+        CHECK(VehicleSpots::distance2(scene.checked[i+1], scene.position) == 0.f);
+        CHECK(vehicle_spots.reserved(scene.position, scene.clock));
+    }
+    scene = {};
+    scene.block_corrected = true;
+    CHECK(place(0) == 30 && scene.checks == 10 && !scene.calls);
+    scene = {};
+    CHECK(place(5) == 68 && scene.checks == 5 && !scene.calls);
+    scene = {};
+    scene.blocked = 5;
+    CHECK(place(0) == 30 && scene.checks == 5 && !scene.calls);
 }
 
 void delayed_occupancy() {
@@ -613,6 +648,7 @@ void new_vehicle_flags() {
 int main() {
     placement();
     occupied_placement();
+    bike_placement();
     delayed_occupancy();
     people_and_props();
     held_peds();
@@ -624,5 +660,5 @@ int main() {
     driver_seat();
     new_vehicle_flags();
     new_car_parts();
-    std::puts("Vice Visor offline spawns: 13 groups passed, including vehicle flags, tracker parts, clearance and wildlife visibility.");
+    std::puts("Vice Visor offline spawns: 14 groups passed, including E-Moto placement, vehicle flags, tracker parts, clearance and wildlife visibility.");
 }

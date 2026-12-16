@@ -1,4 +1,4 @@
-//! Opt-in offline bike lab. Private resources are loaded once, before the
+//! Offline story bikes and the optional fitting lab. Models load once before the
 //! story plugin starts. Renderer and script never call each other under lock.
 pub(crate) mod draw;
 pub mod deck;
@@ -72,6 +72,7 @@ pub(crate) struct Asset {
 
 type Pack = Result<Arc<Asset>, &'static str>;
 static PACKS: OnceLock<[Pack; 4]> = OnceLock::new();
+static STORY: AtomicBool = AtomicBool::new(false);
 static LIVE: Mutex<Option<Session>> = Mutex::new(None);
 // Keep GPU resources resident when a bound bike is paused. Only an
 // explicit suspension (command 4) yields that pass to a tuned FAN-E.
@@ -85,12 +86,27 @@ const FRESH: Duration = Duration::from_millis(120);
 // queue. Keep the existing hard dispatch limit independent of script liveness.
 pub(crate) const GUIDE_WINDOW: Duration = Duration::from_millis(200);
 
+pub fn story_bikes() -> bool { STORY.load(Ordering::Acquire) }
+
+fn registered_story(root: &std::path::Path, requested: bool) -> bool {
+    root.join("mods/ViceVisor.asi").is_file() && (
+        requested || root.join("vice-visor-local.txt").is_file()
+        || root.join("vice-visor-mandy.txt").is_file()
+        || root.ends_with("target/release")
+    )
+}
+
 pub fn load_lab() {
-    if std::env::var_os("VICE_VISOR_BIKE_LAB").as_deref() != Some(std::ffi::OsStr::new("1")) {
-        return;
-    }
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(parent) = exe.parent() else { return };
+    // An older dashboard can receive the signed game pair first. Recognise
+    // both registered story installs without relying on new launcher flags.
+    let external = std::env::var("VICE_VISOR_BIKE_LAB").as_deref() == Ok("1");
+    let story = registered_story(parent, std::env::var("VICE_VISOR_STORY_BIKES").as_deref() == Ok("1"))
+        && std::env::var("VICE_VISOR_STUDIO").as_deref() != Ok("1")
+        && std::env::var("LARP_NO_MODS").as_deref() != Ok("1");
+    if !external && !story { return; }
+    STORY.store(story, Ordering::Release);
     let root = parent.join("e-moto");
     // Do the lab's device-independent shader work before the game starts
     // streaming poses. A cold compile can outlast the entire freshness window.
@@ -101,13 +117,15 @@ pub fn load_lab() {
         Err(error) => tracing::warn!(?error, "E-Moto shader preparation deferred"),
     }
     PACKS.get_or_init(|| [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember].map(|bike| {
-        if bike == Bike::Volta && !root.join("volta-72.vvbike").exists() {
-            return Err("Optional Volta 72 pack absent");
-        }
-        if bike == Bike::Ember && !root.join("ember-mx.vvbike").exists() {
-            return Err("Optional Ember MX pack absent");
-        }
-        let result = pack::load(&root, bike);
+        let result = if external {
+            pack::load(&root, bike).or_else(|error| {
+                if !story { return Err(error); }
+                tracing::warn!(?bike, error, "Rejected local E-Moto override, using included model");
+                pack::bundled(bike)
+            })
+        } else {
+            pack::bundled(bike)
+        };
         match &result {
             Ok(asset) => tracing::info!(?bike, mode=?asset.mode, "E-Moto model ready"),
             Err(why) => tracing::warn!(?bike, reason=*why, "E-Moto model unavailable"),
@@ -653,6 +671,18 @@ impl Session {
                     // Recheck riding after a refit on the same spawn. Keep the
                     // parked acknowledgement so menu adjustments don't spam logs.
                     self.reported &= 1;
+                    // Arming a ride does not move a single part. Dropping
+                    // an already visible parked bike here flashed its donor
+                    // before the player even started to mount. Preserve only
+                    // the exact stopped view, with the original timestamps.
+                    // The first seated pose still invalidates this proof.
+                    if self.confirmed && !current.occluded && self.road.is_some()
+                        && self.frame.as_ref().is_some_and(|f| !f.mounted && self.belongs(f)
+                            && self.acknowledged.and_then(|a| a.view)
+                                .is_some_and(|v| v.still_matches(f, now)))
+                    {
+                        return Ok(());
+                    }
                 }
                 Adjustment::Trial => return Err("Show the custom model and wait for a live fit first."),
                 Adjustment::Compare | Adjustment::MotorSound => unreachable!(),
@@ -899,12 +929,22 @@ impl Session {
         if !self.belongs(f) { return false; }
         let age = now.saturating_duration_since(f.taken);
         if age <= FRESH { return true; }
+        // On a slow queue the next *new* parked query can complete 3-4
+        // ticks late. Consume it only while already showing this same
+        // grounded view. The previous frame must still have a recent GPU
+        // proof, and a repeated dispatch may never renew that proof.
+        // acknowledge() stamps parked authority at f.taken, so this can
+        // continue its picture but cannot authorize a mount or edit.
+        if !f.mounted {
+            return self.acknowledged.is_some_and(|a| a.sequence < f.sequence)
+                && self.continuing_still_view(now, Some(f));
+        }
         // A slow present can be three or four script ticks behind. Keep
         // *its own* pose with that picture, never paste a newer pose over
         // old depth. Only continue an already confirmed ride with live
         // script samples and positive GPU evidence. A stale frame cannot
         // initiate a handoff, resume a lost ride or extend its own proof.
-        age <= GUIDE_WINDOW && f.mounted && self.confirmed
+        age <= GUIDE_WINDOW && self.confirmed
             && self.acknowledged.is_some_and(|ack| ack.sequence < f.sequence && ack.live(now, self.confirmed))
             && self.frame.as_ref().is_some_and(|live| live.mounted && live.sequence > f.sequence
                 && now.saturating_duration_since(live.taken) <= FRESH)

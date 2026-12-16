@@ -8,11 +8,11 @@
 
 Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source performance toolkit and trainer for **Grand Theft Auto VI offline story mode** on Windows x64. It runs inside a custom build of **VODKA**, the Windows fork of **LARP**, using your **Americas Launcher** setup and your own game files.
 
-[Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Community Pulse](https://jthmz.github.io/Vice-Visor/pulse/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
+[Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Community Pulse](https://jthmz.github.io/Vice-Visor/pulse/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [E-Moto](#electric-division) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
 
-> **[Vice Visor 0.4.3 for Windows](https://github.com/jthmz/Vice-Visor/releases/latest)** · Press **F10** or hold **Menu / Options** for 0.6 seconds. Try [Night cases](docs/night-cases.md), [Bike CVT](docs/garage.md#bike-cvt) or a [free home tour](docs/vice-life.md#find-your-place). The full wardrobe, dedicated Vice Life world and custom bike models need separate setup.
+> **[Vice Visor 0.4.4 for Windows](https://github.com/jthmz/Vice-Visor/releases/latest)** · Press **F10** or hold **Menu / Options** for 0.6 seconds. Try [E-Moto](docs/e-moto.md), [Night cases](docs/night-cases.md) or a [free home tour](docs/vice-life.md#find-your-place). The full wardrobe and dedicated Vice Life world need separate setup.
 
-**What’s new?** [VODKA 0.7.6](docs/desktop-updates.md#is-my-vodka-version-current) now powers regular Play. Dashboard **1.2.5** shows which engine you have and whether a signed update changes it. New [Mandy stories](docs/mods-manager.md#switch-between-lucia-and-mandy) start in a complete outfit. In the optional bike lab, [see Ember MX and the Ultra Bee on the same forecourt](https://jthmz.github.io/Vice-Visor/street-test/#ember).
+**Four electric bikes, one menu.** Open **F10 → Spawn → E-Moto** for the **Surron Light Bee X**, **Ultra Bee**, **Volta 72** and **Ember MX**. All four models ship inside the game runner for regular Play and [Mandy mode](docs/mods-manager.md#switch-between-lucia-and-mandy). Already playing? Close VODKA and choose [Updates → Check for updates](docs/desktop-updates.md). Reopen the shortcut after the dashboard update finishes.
 
 ## Street test · Two jobs, one home and a pair of electric bikes
 
@@ -38,6 +38,10 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
 
 ### Electric Division
 
+**First ride** · Start on foot facing an open, level stretch of pavement. In **Spawn → E-Moto**, pick a bike and select **Spawn parked**. Stay close and keep the bike in view. Select **Ride this bike → Confirm & mount**. Press **F9** to see your speed.
+
+**Switch bikes** · Dismount and choose **Restore original**. The stock bike stays parked. You can now [fit another electric model](docs/e-moto.md#ride-in-regular-play-or-mandy-mode) in the same session.
+
 <p align="center">
   <a href="https://jthmz.github.io/Vice-Visor/street-test/#ember"><img width="38%" src="docs/art/emoto-lineup.jpg" alt="Watch the electric lineup · 24 seconds"></a>
   <a href="https://jthmz.github.io/Vice-Visor/street-test/#bees"><img width="38%" src="docs/art/bee-duel.jpg" alt="Watch Light Bee X vs Ultra Bee · 20 seconds"></a>
@@ -47,9 +51,9 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
 
 **[Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [Ultra Bee burnout · 6 s](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Compare three fits](https://jthmz.github.io/Vice-Visor/street-test/#fit) ([GIF](docs/art/electric-trio.gif)) · [Two S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html)
 
-The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [original 10.9-second film](https://jthmz.github.io/Vice-Visor/street-test/#bee-rides). In separate rolling runs the Ultra Bee recorded **101.5 mph** on Sport 2× with Extended CVT and the Light Bee X recorded **88.0 mph** with 10× and CVT off. Different builds, different tunes. [See the test conditions](https://jthmz.github.io/Vice-Visor/street-test/#bikes) and [57 in-game readings](docs/art/bee-rolling-runs.csv). The Surron meshes stay private.
+The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [original 10.9-second film](https://jthmz.github.io/Vice-Visor/street-test/#bee-rides). In separate rolling runs the Ultra Bee recorded **101.5 mph** on Sport 2× with Extended CVT and the Light Bee X recorded **88.0 mph** with 10× and CVT off. Different builds, different tunes. [See the test conditions](https://jthmz.github.io/Vice-Visor/street-test/#bikes) and [57 in-game readings](docs/art/bee-rolling-runs.csv). These measurements come from development builds.
 
-**[Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric)** · Our original electric conversion has its own public 3D model and Blender tools. The experimental fitting bay uses a separate personal pack. Since 0.4.2 the parked bike can sit up to 62 mm higher than it does under the rider. [See the suspension chart](docs/e-moto.md#rider-weight-on-the-volta). [Regular E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) work with the game's own motorcycles.
+**[Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric)** · Our original electric conversion has its own public 3D model and Blender tools. Ride the included version from **Spawn → E-Moto**. Since 0.4.2 the parked bike can sit up to 62 mm higher than it does under the rider. [See the suspension chart](docs/e-moto.md#rider-weight-on-the-volta). [Regular E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) work with the game's own motorcycles.
 
 **[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md) · [Development board](docs/roadmap.md)
 
@@ -57,7 +61,7 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [o
 
 ## Which download do I need?
 
-**For riders** · [Vice Visor E-Moto](https://github.com/jthmz/Vice-Visor-EMoto) is an optional Garage pack for three existing bikes. Its separate offline 3D showroom lets you try colors and numbers on a generic electric dirt bike.
+**For riders** · Choose the regular [Windows release](https://github.com/jthmz/Vice-Visor/releases/latest) for all four electric models. The separate [Vice Visor E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto) offers stock-bike presets, creator tools and an offline showroom.
 
 | What you want | Where to start |
 | --- | --- |
@@ -66,7 +70,7 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [o
 | **Get the dashboard** | The launcher has its own signed update. If your old shortcut skips the dashboard, [install it once](#the-vice-visor-launcher). |
 | **Edit a character in 3D on a separate save** | [Set up Vice Life Studio](docs/vice-life-research.md#install-a-local-studio) on VODKA 0.7.3 with separately obtained Modmee and VISE. Create your resident **in the game**. |
 
-**Three version numbers, one Play button.** Vice Visor **0.4.3** uses [VODKA **0.7.6**](https://github.com/skuza-oss/vodka/commit/0f331e0875b1fec4acfb663a098a4d4bd7bc0fdc). Dashboard **1.2.5** updates separately. Close VODKA and reopen the shortcut after the launcher download finishes. Check the Story card before Play if you use the optional character switch. Americas Launcher has its own VODKA build controls, which can overwrite a shared runtime. [Keep the two installations separate](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
+**Three version numbers, one Play button.** Vice Visor **0.4.4** uses [VODKA **0.7.6**](https://github.com/skuza-oss/vodka/commit/0f331e0875b1fec4acfb663a098a4d4bd7bc0fdc). Dashboard **1.2.6** updates separately. Close VODKA and reopen the shortcut after the launcher download finishes. Check the Story card before Play if you use the optional character switch. Americas Launcher has its own VODKA build controls, which can overwrite a shared runtime. [Keep the two installations separate](docs/desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds).
 
 ## Install with Americas Launcher on Windows
 
@@ -130,7 +134,7 @@ Open the **Vice Visor** desktop shortcut. Look below the name for the launcher v
 
 - **The dashboard** includes Mods Manager and checks for a signed launcher download in the background. You can close the window. After the download finishes, reopen Vice Visor with VODKA closed. The launcher checks the new copy before and after replacement and restores the old one if startup verification fails.
 - **Play Vice Visor** checks the signed release and updates `vodka.exe` and `ViceVisor.asi` together. Choose **Updates → Check for updates** to review an update without playing.
-- **Optional editors stay separate.** The 0.4.3 release includes the signed runner, story plugin and dashboard, matching source and notices. It doesn’t install ViceHook, Mandy Love, VISE, Modmee, the full wardrobe or Studio. [Opt-in Studio updates](docs/desktop-updates.md#studio-updates) require a separate Studio package. Dedicated `studio-life` remains a private installation.
+- **Optional editors stay separate.** The 0.4.4 release includes the signed runner, story plugin and dashboard, matching source and notices. It doesn’t install ViceHook, Mandy Love, VISE, Modmee, the full wardrobe or Studio. [Opt-in Studio updates](docs/desktop-updates.md#studio-updates) require a separate Studio package. Dedicated `studio-life` remains a private installation.
 - **Local preview** keeps your own build. Saves, game archives and ViceHook stay in place across updates. Starting the game in Americas Launcher skips Vice Visor’s checks.
 
 **Check for a signed dashboard update without starting the game**
@@ -326,11 +330,11 @@ Vice Visor 0.4.0 marks its new vehicles as player-owned, clears the stolen flag 
 | :---: | :---: |
 | ![Silver Rush with a 5x power setting, race wheels, blue glow and speed, acceleration and handling bars](docs/art/vehicle-stats.png) | ![Dream Garage preview with three display bays and an open showroom option](docs/midnight/dream-neon.png) |
 
-The [Class Guide](docs/garage.md#read-the-performance-bars) compares acceleration, speed and handling across vehicle classes. **0.4.3** includes 206 vehicles. Try the [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos), remix a Midnight Customs design or send a build to **Dream Garage**.
+The [Class Guide](docs/garage.md#read-the-performance-bars) compares acceleration, speed and handling across vehicle classes. **0.4.4** lists 206 base vehicles. Try the [Aisle 5 mobility scooter with NOS Burst](docs/midnight.md#aisle-5--nos), remix a Midnight Customs design or send a build to **Dream Garage**.
 
 - **F10 → Spawn → Movie bikes** starts with the Manchez, Sanchez and Enduro supermotos. All three use Sport 2x and request **Street tires (test)**. The game may keep the original tires. In earlier previews, find the [Manchez and Sanchez in Midnight Customs](docs/midnight.md#build-a-supermoto-pair).
 - **Since 0.4.1** · [Bike CVT](docs/garage.md#bike-cvt) gives all 17 catalog motorcycles an optional, continuously varying pull. Get on the bike, open **F10 → Vehicle → Bike CVT** and watch **F9** as you roll on the throttle. The assist ends when you get off. It uses the new runner and plugin together.
-- **[F10 → Spawn → E-Moto](docs/e-moto.md#ride-in-regular-play-or-mandy-mode)** brings Light Bee X, Ultra Bee, Volta 72 and Ember MX to regular Play and Mandy mode on the updated local build. Bring your own [private four-bike pack](docs/e-moto.md#install-the-private-four-bike-pack). The signed 0.4.3 release still uses the separate bike lab. [Electric + street](docs/e-moto.md#motor-sound) tries to quiet the stock motor on the measured Surrons. **Whine only** mutes all other game sound while you ride. [Creator tools and credits](https://github.com/jthmz/Vice-Visor-EMoto#for-creators)
+- **[F10 → Spawn → E-Moto](docs/e-moto.md#ride-in-regular-play-or-mandy-mode)** puts four electric models just below **Movie bikes**. The Light Bee X and Volta 72 use Sanchez handling. The Ultra Bee and Ember MX use the Manchez. [Electric + street](docs/e-moto.md#motor-sound) tries to quiet the stock motor on the two Surrons. **Whine only** mutes all other game sound while you ride.
 - **[FAN-E scooter 72V](docs/garage.md#fan-e-scooter-72v)** is an experimental standing scooter tune introduced in 0.4.1. It adds a wider deck and an optional acceleration assist without private models. The 68 mph setting is a target. Check actual speed with F9.
 - **F10 → Vehicle → [Inspect this ride](docs/garage.md#power-nitrous-and-shop-parts)** reads fitted parts. Check it before and after a shop visit. **Acceleration** now goes up to an experimental **10×**. That number describes requested power. **F9** measures actual mph and km/h.
 - **Vehicle → Nitrous → NOS Burst 5x** gives you a short boost. Tap the gas, release and hold the second press. Watch the three-second countdown and six-second recharge on F9. The same menu offers a separate game kit on 29 catalog-listed rides.
@@ -383,7 +387,7 @@ Use **S**, **G**, **V** and **R** while browsing F10. Hold a controller button f
 
 Open **Mods Manager → Outfit gallery** to browse nine Mandy examples from Joe’s gameplay and separate albums for your own Lucia and Jason photos. Personal photos stay on your PC.
 
-**Have the full clothes editor?** Save once in your regular story, close VODKA and open dashboard **1.2.5**. On a registered private setup, choose [Switch character](docs/mods-manager.md#switch-between-lucia-and-mandy) below **Play Vice Visor**. Lucia keeps your regular saves and F5 editor. Selecting Mandy for the first time prepares her separate copy and may download the verified native mod. Choose **Close Mods** and check the name and save type above Play.
+**Have the full clothes editor?** Save once in your regular story, close VODKA and open dashboard **1.2.6**. On a registered private setup, choose [Switch character](docs/mods-manager.md#switch-between-lucia-and-mandy) below **Play Vice Visor**. Lucia keeps your regular saves and F5 editor. Selecting Mandy for the first time prepares her separate copy and may download the verified native mod. Choose **Close Mods** and check the name and save type above Play.
 
 <details>
 <summary><strong>Install Mandy Love on a setup without the full clothes editor</strong></summary>
@@ -464,9 +468,10 @@ Tips support development and testing. All features are free.
 | [worldsmith by worldsmithh](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI) and [Menyoo DX12 by joeplenty](https://github.com/joeplenty/menyoo-dx12) | Saved-place compatibility and menu inspiration respectively. [WorldSmith attribution](third-party/worldsmith/NOTICE.md) |
 | [Mandy Love by DeathWeaver](https://github.com/UnrisenWeaver/mandy-love-vodka) and [Protagonist Swap by Sweet-Victory](https://github.com/Sweet-Victory/protagonist-swap-mod) | The separate character swap mod behind the manager’s controls. [License and upstream credits](https://github.com/UnrisenWeaver/mandy-love-vodka/tree/e72b195ef71d8f527fcd70b20117cdd44d3de22b#licence-and-credits) |
 | [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor), [VISE by letilav0 and contributors](https://github.com/letilav0/VISE), KLVS and Z-ROX | Studio’s optional editor and script extender, research and item tables. [Versions and licenses](docs/vice-life-research.md#credits) · [Wardrobe changes and notices](docs/vice-life-wardrobe.md#credit-and-source) |
+| [MAXAPACITY](https://www.youtube.com/@MAXAPACITY), Joe Martin, Vice Visor contributors and [tevy](https://tevy.dev/models/dirt-bike) | The Light Bee X and Ultra Bee adapt MAXAPACITY’s procedural models. Volta 72 and Ember MX feature original bodywork with running gear adapted from tevy’s Dirt Bike v1 ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)). [E-Moto credits](docs/e-moto.md#model-credits) |
 | Microsoft, SDL contributors, NVIDIA, AMD, Intel, [sdli1995](https://github.com/sdli1995/dlssg_for_sm86) and [dashdogy](https://github.com/dashdogy/MFG-Unlocker) | Separately sourced runtime files, including the INT8 accelerator and MFG-Unlocker. [Publisher links and checksums](scripts/get-runtimes.ps1) |
 
-[Kerosene](https://github.com/ACDevkit/Kerosene) and [savegarage.dev](https://savegarage.dev/) also inspired our planning for cross-save workflows. Vice Visor 0.4.3 supports local Windows play. It does not convert or sync saves between platforms, or run on PS5.
+[Kerosene](https://github.com/ACDevkit/Kerosene) and [savegarage.dev](https://savegarage.dev/) also inspired our planning for cross-save workflows. Vice Visor 0.4.4 supports local Windows play. It does not convert or sync saves between platforms, or run on PS5.
 
 Vice Visor’s pixel mascot and skyline are original artwork. The illustrated car scenes are AI-generated concept art. Interface examples use sample readings and simulated game responses. No general gameplay FPS gain has been established.
 

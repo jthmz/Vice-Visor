@@ -66,7 +66,7 @@ street_test: true
     <div><dt>Host frame rate</dt><dd>39.1 FPS<small>Median of 44 reports</small></dd></div>
     <div><dt>FAN-E 72V</dt><dd>67.4 mph<small>Peak recorded in the scooter clip</small></dd></div>
   </dl>
-  <p class="data">The dedicated Life profile and the bike lab run separately. The private models in the ride tests stay out of the public download. <a href="#play">Compare versions and setup</a>.</p>
+  <p class="data">These clips come from separate development builds. Vice Visor 0.4.4 includes all four electric rides in regular Play and Mandy mode. The dedicated Life profile still needs separate setup. <a href="#play">Compare versions and setup</a>.</p>
 
   <section id="life" class="spread" aria-labelledby="life-title">
     <div>
@@ -193,7 +193,7 @@ street_test: true
       </figure>
       <div>
         <p class="cue"><span><b>0:02</b> Light Bee X</span> <span><b>0:08</b> Ultra Bee</span></p>
-        <p>Which would you ride? Watch the rider’s stance as the film switches from the short Light Bee X to the longer Ultra Bee. We filmed separate runs using private adaptations of the <a href="https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab">MAXAPACITY models</a>. See <a href="https://www.youtube.com/@MAXAPACITY">MAXAPACITY on YouTube</a> for real-world riding.</p>
+        <p>Which would you ride? Watch the rider’s stance as the film switches from the short Light Bee X to the longer Ultra Bee. We filmed separate runs using early adaptations of the <a href="https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab">MAXAPACITY models</a>. See <a href="https://www.youtube.com/@MAXAPACITY">MAXAPACITY on YouTube</a> for real-world riding.</p>
         <h3 id="bee-rides">From the intersection to the overpass</h3>
         <figure>
           <div class="footage">
@@ -237,7 +237,7 @@ street_test: true
             <figcaption><strong>Ultra Bee · 19 / 17 in.</strong> At 100% length (1,380 mm), both wheels had a valid road reading in 25 of 27 settled samples.</figcaption>
           </figure>
         </div>
-        <p class="data">Open either photo for full resolution. We used scripted controller input on <a href="https://github.com/jthmz/Vice-Visor/commit/e4e00e5763ce861c61741747fab807c037d8ed9d">e4e00e5</a>. The parked bike flickered and one curb placement floated. These models require separate setup.</p>
+        <p class="data">Open either photo for full resolution. We used scripted controller input on <a href="https://github.com/jthmz/Vice-Visor/commit/e4e00e5763ce861c61741747fab807c037d8ed9d">e4e00e5</a>. The parked bike flickered and one curb placement floated in that build. Try a clear, level stretch of pavement when placing a bike.</p>
         <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember">Ember files and credits</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Fitting guide</a></p>
       </div>
     </div>
@@ -396,7 +396,7 @@ street_test: true
     <div class="channels">
       <div><h3>Signed release</h3><p>Regular Play includes F9, Garage and F10 → Life with jobs and homes from 0.4.0 onward. Use your own game files for offline story mode.</p><a href="{{ '/install/' | relative_url }}">Install on Windows</a></div>
       <div><h3>Dedicated Life</h3><p>The live job card and Starter address guide use a private setup with separate saves. The separate 3D wardrobe needs Modmee and VISE. Back up your saves before setup.</p><a href="{{ '/vice-life-research.html' | relative_url }}#install-a-local-studio">Set up Studio</a></div>
-      <div><h3>Electric bikes</h3><p>The public E-Moto project provides presets and creator tools. The Light Bee X and Ultra Bee in these clips use private adaptations of the <a href="https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab">MAXAPACITY Sur-Ron 3D Model Pack</a>. Riding them requires a separate lab and your own licensed models.</p><a href="https://github.com/jthmz/Vice-Visor-EMoto">Explore E-Moto</a></div>
+      <div><h3>Electric bikes</h3><p>Vice Visor 0.4.4 includes Light Bee X, Ultra Bee, Volta 72 and Ember MX. In regular Play or Mandy mode, open <strong>F10 → Spawn → E-Moto</strong>. Choose <strong>Spawn parked</strong>, stay close and select <strong>Ride this bike</strong>.</p><a href="{{ '/e-moto.html' | relative_url }}">Ride and tune all four</a></div>
     </div>
   </section>
 </article>

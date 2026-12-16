@@ -100,29 +100,47 @@ struct VehicleSpots {
         return false;
     }
 
-    int choose(Ped p, Vector3 offset, bool side, Vector3& at) const {
+    template<class CheckVehicle>
+    int choose(Ped p, Vector3 offset, bool side, Vector3& at, CheckVehicle check, bool near_rider) const {
         if (!nativeExists(0xBC7CEFEA7DA35C12ull)) return 26; // IS_POSITION_OCCUPIED
         const auto here = ENTITY::GET_ENTITY_COORDS(p, FALSE);
         if (!std::isfinite(here.x) || !std::isfinite(here.y) || !std::isfinite(here.z)) return 7;
         const auto now = GetTickCount64();
-        // Prefer the requested spot. Search at most two spaces each way,
-        // keeping the selected distance along the original axis. Leave more
-        // room end-to-end than side-by-side. This cannot rule out walls.
+        // Ordinary vehicles keep the requested distance along their original
+        // axis. The E-Moto seat request has a six-metre reach. Use a small
+        // fan ahead of the player instead of sending the bike 8-14 m away.
         constexpr float radius = 2.6f;
         constexpr float shifts[] = {0.f, 1.f, -1.f, 2.f, -2.f};
+        const auto occupied = [&](Vector3 where) {
+            return distance2(here, where) <= radius * radius || reserved(where, now) ||
+                (MISC::IS_POSITION_OCCUPIED(where, radius, FALSE, TRUE, TRUE, FALSE, FALSE, p, FALSE) & 0xff);
+        };
+        bool bad_surface = false;
         for (float shift : shifts) {
             if (shift != 0.f) {
                 Vector3 candidate = offset;
-                if (side) candidate.y += 7.5f * shift;
+                if (near_rider) {
+                    const bool wide = std::abs(shift) > 1.f;
+                    candidate.x = (shift < 0.f ? -1.f : 1.f) * (wide ? 5.25f : 3.25f);
+                    candidate.y = wide ? 1.6f : 4.25f;
+                } else if (side) candidate.y += 7.5f * shift;
                 else candidate.x += 6.25f * shift;
                 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, candidate);
                 if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return 7;
             }
-            if (distance2(here, at) <= radius * radius || reserved(at, now)) continue;
-            if (!(MISC::IS_POSITION_OCCUPIED(at, radius, FALSE, TRUE, TRUE, FALSE, FALSE, p, FALSE) & 0xff))
-                return 1;
+            if (occupied(at)) continue;
+            const float original_z = at.z;
+            if (!check(at)) {
+                bad_surface = true;
+                continue;
+            }
+            // A road-based correction must pass clearance at its actual
+            // height, including against short-lived spawn reservations.
+            if (near_rider && (!std::isfinite(at.z) || distance2(here, at) > 36.f ||
+                (at.z != original_z && occupied(at)))) continue;
+            return 1;
         }
-        return 30;
+        return bad_surface ? 68 : 30;
     }
 } vehicle_spots;
 
@@ -252,7 +270,8 @@ inline void prepare_new_vehicle(Ped player, Vehicle car, uint64_t expected) {
 }
 
 template<class CheckVehicle>
-int create_checked(const Request& r, Ped p, Entity* spawned, PedVisibility* visibility, CheckVehicle check) {
+int create_checked(const Request& r, Ped p, Entity* spawned, PedVisibility* visibility, CheckVehicle check,
+                   bool near_rider = false) {
     // Low bits choose forward / left / right. Bits 2-3 select spacing.
     const unsigned side = r.flags & 3;
     const unsigned space = (r.flags >> 2) & 3;
@@ -275,9 +294,8 @@ int create_checked(const Request& r, Ped p, Entity* spawned, PedVisibility* visi
     BOOL accepted = FALSE;
     switch (r.op) {
         case 1: {
-            const int space_result = vehicle_spots.choose(p, offset, side != 0, at);
+            const int space_result = vehicle_spots.choose(p, offset, side != 0, at, check, near_rider);
             if (space_result != 1) return space_result;
-            if (!check(at)) return 68;
             accepted = spawnVehicle(r.value, at, heading, &out);
             break;
         }

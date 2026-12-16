@@ -121,7 +121,7 @@ internal static class HomeTests
         string regular=Path.Combine(home,"story");
         string[] models={"light-bee-x","ultra-bee","volta-72","ember-mx"};
         string[] controls={"VICE_VISOR_BIKE_LAB","VICE_VISOR_EMOTO","VICE_VISOR_ULTRA_1380"};
-        string[] testFlags={"VICE_VISOR_RIDE_REPLAY","VICE_VISOR_BIKE_METERS","VICE_VISOR_BIKE_MOTOR_TRIAL",
+        string[] testFlags={"VICE_VISOR_STORY_BIKES","VICE_VISOR_RIDE_REPLAY","VICE_VISOR_BIKE_METERS","VICE_VISOR_BIKE_MOTOR_TRIAL",
             "VICE_VISOR_ELECTRIC_SOLO","LARP_INPUT_SCRIPT"};
         foreach(string profile in new[]{"runtime","mandy-play","preview","studio-life"})
         {

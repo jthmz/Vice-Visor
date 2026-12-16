@@ -1,8 +1,14 @@
 # E-Moto in Vice Visor
 
-**Looking for the electric bikes?** On a Windows build with the new menu and the private four-bike pack, open **F10 → Spawn → E-Moto**. The same menu works in regular Play and [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy). The signed **0.4.3** release predates this shortcut. Its [separate bike lab](#fit-a-bike) uses **Garage → Movie bikes**.
+**F10 → Spawn → E-Moto** is just below **Movie bikes**. Vice Visor **0.4.4** includes the **Surron Light Bee X**, **Ultra Bee**, **Volta 72** and **Ember MX** in the signed game runner. All four work from the same menu in regular Play and [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy).
 
-[Watch Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees). We recorded separate rides with private adaptations of the [MAXAPACITY Sur-Ron 3D Model Pack](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md#models-used-in-the-windows-lab). For real-world riding, visit [MAXAPACITY on YouTube](https://www.youtube.com/@MAXAPACITY).
+**Upgrading from 0.4.3?** Close the game, choose [Updates → Check for updates](desktop-updates.md) and install the offered update. Reopen the shortcut after dashboard **1.2.6** downloads. Check the Story mode card for **0.4.4**, then choose **Play Vice Visor**. VODKA stays at **0.7.6**. Skip the separate bike lab, pack installer and source build.
+
+[![A rider on the yellow and graphite Ultra Bee outside the Food Mart in an earlier Windows test](art/ultra-fit-076.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#ember)
+
+[Watch all four · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember) · [Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees) · [Real rides on MAXAPACITY](https://www.youtube.com/@MAXAPACITY)
+
+The footage comes from earlier test builds. Solstice, the rally body shown in Blender, is a separate creator option.
 
 ## Ride in regular Play or Mandy mode
 
@@ -12,11 +18,17 @@
 4. Select **Ride this bike**, then **Confirm & mount** with **Enter / A / Cross**. The upper-right card shows the electric model. Press **F9** for your speed.
 5. To switch bikes, dismount and choose **Restore original** on the bike page. The stock motorcycle stays in the world. Choose another electric bike from the list.
 
-## Install the private four-bike pack
+**Seeing a Sanchez or Manchez?** Those motorcycles provide handling, collision and rider movement. Wait for the custom model to appear in third person. The smaller stock name can remain on screen. The **E-Moto** card and **F9** identify the fitted ride. [If the original is still showing](#if-the-original-is-still-showing), check the camera and the road surface first.
 
-This feature requires the locally built launcher and runner with the E-Moto menu, the [matching story plugin](spawn.md#install-the-story-plugin) and four compatible **manual-fit** models you have permission to use. The public [E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) tune stock motorcycles. They contain no Surron meshes.
+**Missing the menu?** Check for the [matching story plugin and ViceHook](spawn.md#install-the-story-plugin) and launch the updated **Play Vice Visor** shortcut. The separate Studio, dedicated Vice Life and developer preview each have their own setup.
 
-Close the game. Put all eight files below in one folder. From the repository root, run this command in PowerShell with your own folder path.
+<a id="install-the-private-four-bike-pack"></a>
+
+## Optional local model overrides
+
+**For model creators only.** The built-in bikes need no extra files. Dashboard 1.2.6 can also load a full, compatible set of four **manual-fit** models from a [registered local Play folder](desktop-updates.md#keep-vice-visor-separate-from-americas-launcher-rebuilds). Only install files you trust and have permission to use. The [separate Garage presets](https://github.com/jthmz/Vice-Visor-EMoto) tune stock motorcycles.
+
+Close VODKA and the dashboard. Put all eight files below in one folder. From the repository root, run this command in PowerShell with your own folder path.
 
 ```powershell
 .\scripts\Install-ViceVisorEMoto.ps1 -BikeDirectory 'C:\path\to\e-moto'
@@ -31,20 +43,24 @@ The installer copies the pack to regular Play and to Mandy if her profile alread
 | Volta 72 | `volta-72.vvbike` | `volta-72.vvbike.sha256` |
 | Ember MX | `ember-mx.vvbike` | `ember-mx.vvbike.sha256` |
 
-**Missing E-Moto?** Check the active profile's folder and restart through the updated launcher. A missing file or mismatched checksum leaves the optional pack off for that profile. If a bike says **Preview only**, check that you used its manual-fit pack. The launcher never downloads these models.
+**Back to the included bikes** · With the game and dashboard closed, move the entire override folder out of the active profile and reopen Play. Keep a copy if you want to switch back. An incomplete set or a checksum mismatch leaves the override off. If a model passes the launcher's checks but fails the runner's geometry checks, the runner uses the built-in model for that slot.
 
 ## Surron fitting bay
 
-We verified Lucia riding both bikes solo after changing clothes. The first Light Bee X test exposed a problem. Hiding the original bike also hid the rider. The current plugin keeps the vehicle visible to the game and fades its body while ridden. **Restore original** returns the bike to its stock appearance.
+An early Light Bee X test hid the rider along with the original motorcycle. The plugin now keeps the vehicle visible to the game and fades its body while ridden. **Restore original** returns it to its stock appearance.
 
-**Fit is experimental.** The table shows the original lab fits at **Forward 0 cm** and **Ground 0 cm**. With the measured R12 Ultra Bee pack, the updated Play launcher selects the [full-length fit](#ember-mx-and-full-length-ultra-tests) instead. Check the rider and both tires from the side. The stock bike controls the rider's hands, feet and seat animation. Some poses can still clip.
+**Fit is experimental.** These are the starting settings for the four included models in 0.4.4. **Ground** starts at 0 cm. Check the rider and both tires from the side. The stock motorcycle controls the rider’s hands, feet and seat animation. Some poses can still clip.
 
-| In the fitting bay | Motorcycle in the world | Wheelbase | Height | Front / rear rims |
-| --- | --- | --- | --- | --- |
-| Light Bee X | Sanchez | 100% (1,255 mm) | −32 cm | 19 / 16 in |
-| Ultra Bee | Manchez | 92% (1,270 mm) | −46 cm | 21 / 17 in |
+| Bike | Base motorcycle | Frame length | Height | Forward | Front / rear rims |
+| --- | --- | --- | --- | --- | --- |
+| Light Bee X | Sanchez | 100% (1,255 mm) | −32 cm | 0 cm | 19 / 16 in |
+| Ultra Bee | Manchez | 100% (1,380 mm) | −52 cm | +1 cm | 19 / 17 in |
+| Volta 72 | Sanchez | 100% (1,260 mm) | −32 cm | 0 cm | 19 / 16 in |
+| Ember MX | Manchez | 100% (1,487 mm) | −47 cm | 0 cm | 21 / 19 in |
 
-Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. The lab supports one active bike at a time.
+The earlier 0.4.3 lab used a shorter Ultra Bee at 92%, about 1,270 mm between axles, with a −46 cm height and 21 / 17 in rims. **Reset fit** restores the current defaults. A previously saved fit remains available under **Apply my fit**.
+
+Each selection requests a single stock motorcycle. It keeps its physics, collision, rider animations and controls. Only the motorcycle placed by this request can receive the new appearance. Traffic, saved builds and other bikes keep their normal models. One electric bike can be active at a time.
 
 **Which bike did I mount?** Look near the upper right for a six-second card with the electric model, its chassis and your rim sizes. It appears once per confirmed mount, even with F9 closed. The Light Bee X gets a mint and violet sunset. The Ultra Bee gets amber and coral. The game's smaller label names the chassis. That's Sanchez for the Light Bee X and Volta 72, or Manchez for the Ultra Bee and Ember MX. Missed the card? Look beside **Peak** in F9 while riding.
 
@@ -77,11 +93,11 @@ Timing uses elapsed PC time from the last near-stationary sample. The clock esti
 
 ## Ember MX and full-length Ultra tests
 
-**Optional bike lab in 0.4.3.** The [Ember MX package](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember) is a separate electric motocross model by Joe Martin and contributors, with [tevy’s fork and wheel assemblies](https://tevy.dev/models/dirt-bike). It uses proportions from the [Stark VARG MX](https://starkfuture.com/products/stark-varg) and original bodywork. The Manchez provides the ride physics. This project has no affiliation with Stark Future.
+**Ember MX** has original bodywork by Joe Martin and contributors, [tevy’s fork and wheel assemblies](https://tevy.dev/models/dirt-bike) and proportions inspired by the [Stark VARG MX](https://starkfuture.com/products/stark-varg). Its handling comes from the Manchez. This project has no affiliation with Stark Future.
 
-Use a separate test installation with the matching [0.4.3 runner and story plugin](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3) and separate saves. The update includes the rider controls. The model and lab setup are separate. With the game closed, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember#inspect-or-pack-it-offline) and place `ember-mx.vvbike` and `ember-mx.vvbike.sha256` in its `e-moto` folder. Start in parked mode. The manual-fit pack adds the ride test. Keep the files together. Removing the pair while the game is closed hides this entry.
+**In 0.4.4**, pick **Spawn → E-Moto → Ember MX**. For the older [0.4.3 lab](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3), use a separate test installation and saves. With the game closed, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember#inspect-or-pack-it-offline) and place `ember-mx.vvbike` and `ember-mx.vvbike.sha256` in the lab’s `e-moto` folder. Start in parked mode. The manual-fit pack adds the ride test.
 
-In **F10 → Garage → Movie bikes → Ember MX**, check the side view on level ground. **Length** at 100% puts the axles 1,487 mm apart. At 86% the distance is about 1,279 mm. This range leaves rim size and the rider contact points independent of length. Check the saddle, grips and footrests, both steering stops and both tires on the ground. The front and rear terrain checks follow the fitted axle spacing. The original game collision stays the same.
+With Ember MX parked, check the side view on level ground. **Length** at 100% puts the axles 1,487 mm apart. At 86% the distance is about 1,279 mm. This range leaves rim size and the rider contact points independent of length. Check the saddle, grips and footrests, both steering stops and both tires on the ground. The front and rear terrain checks follow the fitted axle spacing. The original game collision stays the same.
 
 [Watch the electric lineup · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember). Both Bees, Volta 72 and Ember MX appear in game. At 0:18 the film switches to a Blender preview of the Solstice rally body. The soundtrack uses original synth music and effects. [Compare Ember and the Ultra Bee on the forecourt](https://jthmz.github.io/Vice-Visor/street-test/#xero).
 
@@ -89,15 +105,15 @@ If the selected spot crosses a curb, face a clear patch of pavement and try agai
 
 The fitted **Ember MX** starts on **Strong**. Its electric winding plays over the stock engine and street sounds while rolling or spinning the rear wheel. On **Motor sound**, press Left once for **Soft** or twice for **Off**. The Bee street filter is unavailable on Ember.
 
-For the separately licensed R12 Ultra Bee manual pack, `VICE_VISOR_ULTRA_1380=1` in the test process selects a 1,380 mm trial with 19 / 17 in rims, +1 cm forward and −52 cm height. **Reset fit** returns to that trial’s defaults. Leave the variable unset for the regular fit in the table above. Older saved fits may use different lengths.
+In an earlier lab with the measured R12 Ultra Bee pack, `VICE_VISOR_ULTRA_1380=1` in the test process selects the full-length trial. Regular Play uses this fit automatically for the included Ultra Bee.
 
 ## Volta 72
 
 The [public model and pack guide](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) include Joe Martin's electric conversion with wheels and fork adapted from [tevy's CC0 dirt bike](https://tevy.dev/models/dirt-bike). The model has independent steering and front and rear wheels, a sprung rear assembly and a numbered ivory plate.
 
-The public [Solstice rally body](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice) has twin projector lamps, a high tail and sunset panels. Choose one Volta body per lab. Both use the same pack filename and ride slot.
+The public [Solstice rally body](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice) has twin projector lamps, a high tail and sunset panels. It uses the same pack filename and ride slot as Volta 72. The signed runner includes the standard body.
 
-In a compatible private lab, a valid pack adds **E-Moto / Volta 72** at the end of Movie bikes. The model has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. Each bike has a different pack ID. Either can be installed without replacing the other. Only one replacement rides at a time. The public Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit` in the separate lab. A parked pack cannot switch modes in F10.
+For regular Play, select **Spawn → E-Moto → Volta 72**. It has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. In a separate creator lab, the Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit`. A parked pack cannot switch modes in F10.
 
 ### Rider weight on the Volta
 
@@ -136,7 +152,7 @@ A parked-only pack keeps the original visible and cannot start a ride. An aligne
 
 Once mounted, open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended**. You can combine either range with one acceleration tune. Hold **RT / R2** at least three-quarters down as you ride straight. **F9** shows measured speed, the power tune and when the assist engages. **[Bike CVT](garage.md#bike-cvt)** backs off in sharp turns and ends on dismount.
 
-| Ride | On | Extended | How the new lab profiles feel |
+| Ride | On | Extended | How the two profiles feel |
 | --- | ---: | ---: | --- |
 | Light Bee X | 120 mph | 150 mph | A quick pickup at low speed, then a gentler middle range |
 | Ultra Bee | 135 mph | 165 mph | Stronger pull through the middle and more help at high speed |
@@ -190,13 +206,13 @@ Return to your active bike under **F10 → Spawn → E-Moto** or **Garage → Mo
 
 **Whine only** takes effect when you mount the custom bike and the electric sound is ready. The fitting bay reads **Other game audio muted** while it is active. If it reads **Game audio still on**, check that you're riding the custom model and that your default Windows playback device works. The game sound returns when you get off, switch to another sound, show the original model or lose the live ride or audio feed. Windows volume and other apps stay unchanged.
 
-In the private lab, measured Bee packs start on **Electric + street** when audio isolation is available, unless you explicitly request **Whine only**. Check the fitting bay for **Bike filter active** or **Stock audio until motor detected**. The filter can miss the engine or affect shared sounds. Choose **Strong** to keep the original mix. Volta 72 skips the filter. Fixed and parked-only packs retain stock sound.
+The included Light Bee X and Ultra Bee start on **Electric + street** when audio isolation is available, unless you explicitly request **Whine only**. Check the fitting bay for **Bike filter active** or **Stock audio until motor detected**. The filter can miss the engine or affect shared sounds. Choose **Strong** to keep the original mix. Volta 72 skips the filter. Fixed and parked-only packs retain stock sound.
 
 **Sound references.** Strong and Whine only use an original synthesizer inspired by [Stark Future's onboard VARG ride](https://www.youtube.com/watch?v=6nBO6CeRR3k). We used [Stark's sprocket options](https://starkfuture.com/parts-and-accessories/product/rear-sprocket) and [an independent primary reduction estimate](https://www.electricmotiontech.com/home/stark-varg) to model a 14/47 drive. The pitch and mix are artistic choices. No recording from the video ships with Vice Visor.
 
 ### Check the finish and tire contact
 
-**Look below the rider's knees.** On the two measured manual models, the latest lab source adds a sculpted graphite panel on each side of the battery. Look for three vent details, a bright shoulder stripe and an **X** on the Light Bee X or **two slanted bars** on the Ultra Bee. The runner builds these shapes in memory when the bike loads. It leaves the model files and collision unchanged. If the fit, frame geometry or available model space doesn't match, the runner skips the panels.
+**Look below the rider's knees.** On the two measured manual models, the renderer adds a sculpted graphite panel on each side of the battery. Look for three vent details, a bright shoulder stripe and an **X** on the Light Bee X or **two slanted bars** on the Ultra Bee. The runner builds these shapes in memory when the bike loads. It leaves the model files and collision unchanged. If the fit, frame geometry or available model space doesn't match, the runner skips the panels.
 
 The new fit gives the Ultra Bee a taller frame and reduces the stretch on the Light Bee X. The footrests keep their previous height relative to the seat. The earlier solo rides predate these changes. Turn the bars both ways and brake slowly. Check the gap between the front guard and tire, the rider's knees against the panels and the graphics for flicker in motion.
 
@@ -210,7 +226,7 @@ Start with the camera low on the rider's side. Roll away, brake and turn slowly 
 
 **For a stock look**, start with Original and Ground at 0 cm. Compare the bike to a parked motorcycle on the same stretch of road. Check the tire contact from the side, then ride slowly from direct sun into shade. If the bike looks too bright in the shade, changing Ground won’t help. That adjustment moves the wheels.
 
-Both finishes use brushed spokes, machined rotor faces, graphite tire rubber and a ribbed, low-gloss saddle. On the measured packs, Original adds two graphite stripes to the yellow flank and the Light Bee X has anodized gold forks. The Light Bee’s levers and grips sit lower to follow the rider’s hands. These changes affect appearance only. The game still controls hand placement and suspension. The lab shades tight spaces around the frame and fork once when the measured packs load. It leaves the original model files intact. On compatible targets the bike samples the scene around the two wheels before the HUD appears. The entire bike shares one estimate of the street's brightness and color, so spinning the wheels doesn't change the paint. Copy-only and typed sRGB targets use fixed lighting.
+Both finishes use brushed spokes, machined rotor faces, graphite tire rubber and a ribbed, low-gloss saddle. On the measured packs, Original adds two graphite stripes to the yellow flank and the Light Bee X has anodized gold forks. The Light Bee’s levers and grips sit lower to follow the rider’s hands. These changes affect appearance only. The game still controls hand placement and suspension. The renderer shades tight spaces around the frame and fork once when the measured packs load. It leaves the original model files intact. On compatible targets the bike samples the scene around the two wheels before the HUD appears. The entire bike shares one estimate of the street's brightness and color, so spinning the wheels doesn't change the paint. Copy-only and typed sRGB targets use fixed lighting.
 
 The plugin can report a burnout separately from road speed. When the game reports one, the rear wheel spins even at a standstill. Its visual speed is estimated. The front wheel follows actual travel. The new wheel fitting and paint require matching manual rigs.
 
@@ -224,11 +240,11 @@ After a fall, the plugin checks whether the game has made the original bike visi
 
 ## If the original is still showing
 
-- **Check the back seat first.** Ride trials are for one rider. If a companion climbs on, the game shows the original seat and motorcycle for both people. Stop, dismount and ride solo. The bike lab never removes a passenger.
+- **Check the back seat first.** Ride trials are for one rider. If a companion climbs on, the game shows the original seat and motorcycle for both people. Stop, dismount and ride solo. Vice Visor never removes a passenger.
 - **Check the trial row on foot.** If it reads **Check fit**, select it and confirm. **End trial** means the trial is already on. The game's own vehicle name alone can't tell you whether the custom bike is drawing.
 - **File or checksum error** means the runner declined the local pack. Both the file and its checksum are read once at launch. Recreate them together from a trusted source. A checksum detects a changed file but cannot establish authorship.
-- **Waiting for depth and camera** means the lab has no current draw confirmation. It needs compatible scene depth and camera data from DLSS, FSR or XeSS. Native TAA2 currently lacks that path. The lab never changes graphics settings or enables frame generation.
-- **Low video memory** or a busy graphics queue keeps the original visible while the lab waits for room to draw. If the renderer stops or reports an unsupported format, restore the bike and check the game log.
+- **Waiting for depth and camera** means the renderer needs compatible scene depth and camera data from DLSS, FSR or XeSS. Native TAA2 currently lacks that path. Vice Visor leaves your graphics settings alone.
+- **Low video memory** or a busy graphics queue keeps the original visible while the renderer waits for room to draw. If the renderer stops or reports an unsupported format, restore the bike and check the game log.
 - **Out of view** means the model failed a screen or depth check. Step back and use an unobstructed third-person side view. Pauses, focus changes, camera cuts, a different driver or a missing bike can also interrupt the replacement.
 - **Model returns during motion** can mean a manual fit is still awaiting confirmation. Park, dismount, select the custom view, check the fit and confirm.
 
@@ -238,7 +254,7 @@ The renderer draws four separate parts onto a private copy of the scene before t
 
 The V5 renderer projects the fitted mesh along an estimated sun direction onto the local road slope. One shared mask keeps the frame, fork and wheels from darkening the same spot several times. The estimate uses story time, weather and interior checks. Older plugins and unavailable readings fall back to contact shadows. Compare a clear morning with late afternoon and night on the same patch of road.
 
-In the private lab, the bike can also shade itself. Watch the side of the battery behind the fork. When a higher part blocks direct sun, that patch should lose the bright sun highlight but keep the softer sky reflection. The bike reuses the road silhouette's height channel for this. It needs a current daytime cast and a usable road reading. Tiny details closer than a few centimeters can still blend together.
+The bike can also shade itself. Watch the side of the battery behind the fork. When a higher part blocks direct sun, that patch should lose the bright sun highlight but keep the softer sky reflection. The bike reuses the road silhouette's height channel for this. It needs a current daytime cast and a usable road reading. Tiny details closer than a few centimeters can still blend together.
 
 For calibration, we parked at one spot and compared the rider's shadow at six times between 10 a.m. and 5 p.m. The current arc reaches its highest point around 1:20 p.m. Outside those hours the angle is an estimate. Check for a detached front wheel shadow on a bank, a fading shadow at sunset and a clipped tail on a low camera. The road can drop out under the wheels on uneven terrain.
 
@@ -253,11 +269,11 @@ Use a matching source checkout and an x64 Developer PowerShell with the normal W
 .\scripts\Test-ViceVisorBikes.ps1 -BikeDirectory C:\Private\RideTrial\e-moto
 ```
 
-The first command exercises synthetic models. The second uses both private manual or aligned packs. The script checks the C++ mocks, runner types, package reader, poses, shaders, render state, Garage and request handling. With the measured manual packs, it checks the lowest transformed tire vertices at 27 combinations of lean, pitch and steering per bike. A positive clearance is a gap above the test road. These checks cannot prove how the real camera, rider or graphics driver will behave.
+The first command exercises synthetic models. The second uses two external manual or aligned packs with checksum files. The script checks the C++ mocks, runner types, package reader, poses, shaders, render state, Garage and request handling. With the measured manual packs, it checks the lowest transformed tire vertices at 27 combinations of lean, pitch and steering per bike. A positive clearance is a gap above the test road. These checks cannot prove how the real camera, rider or graphics driver will behave.
 
 ### Separate lab setup
 
-For isolated tests of the two Surrons, the [VVBK packer](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/rig-lab/VVBK.md) produces these files. Keep them next to the test runner. For regular Play, use the [four-bike setup](#install-the-private-four-bike-pack) above.
+The [VVBK packer](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/rig-lab/VVBK.md) produces the following files for isolated Surron tests. Keep them next to the test runner. Regular Play includes both bikes. For a custom pack in Play, see [optional local overrides](#optional-local-model-overrides).
 
 ```text
 vodka.exe
@@ -278,7 +294,7 @@ For a live check, repeat the route above for each model. Check an ordinary bike 
 
 ### Comparing engine sounds in a private test
 
-**Electric + street** is a private lab option on the measured Bees. The separate diagnostic below compares a candidate audio signal with the rest of the mix. It does not establish that engine sound can always be removed independently.
+**Electric + street** is available on both measured Bee models when audio isolation is available. The separate diagnostic below compares a candidate audio signal with the rest of the mix. It does not establish that engine sound can always be removed independently.
 
 On an isolated lab copy with the ride replay enabled, the optional `VICE_VISOR_BIKE_METERS=1` switch collects channel levels and tone summaries, without storing PCM. Keep logs local. The group numbers change between rides, and a passing vehicle can reuse an old number.
 
@@ -298,4 +314,10 @@ Use one original runner log per test. The lab records detailed samples every 200
 
 Motion and burnout require a mounted sample that passed the GPU visibility check. The optional ride probe samples tire contact, a usable road plane, electric audio isolation and speed while mounted. Peak mph is the fastest logged sample. An interruption entry records a rate-limited message, so its count cannot measure lost frames or time. A `null` field means the log lacks that measurement. Check the actual picture and sound before judging quality.
 
-Vice Visor and E-Moto by Joe Martin. See the [SDK and community credits](spawn.md) and [model sources](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/MODELS.md).
+## Model credits
+
+**Light Bee X and Ultra Bee** · [MAXAPACITY](https://www.youtube.com/@MAXAPACITY) created the procedural Sur-Ron models for the part picker. Joe Martin and Vice Visor contributors adapted the geometry, materials, wheels and rider fit for the game.
+
+**Volta 72 and Ember MX** · Joe Martin and Vice Visor contributors created the electric conversions, bodywork, graphics and tools. The fork and wheel assemblies adapt [Dirt Bike v1 by tevy](https://tevy.dev/models/dirt-bike), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+The [source archive](https://github.com/jthmz/Vice-Visor/releases/latest) includes the four converted `.vvbike` files under `e-moto/models/`. Original design files stay separate. See the [creator tools](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) and [story plugin credits](spawn.md).

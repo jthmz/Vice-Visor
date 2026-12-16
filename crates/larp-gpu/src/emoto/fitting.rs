@@ -255,7 +255,14 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
     let (inner, outer, reach) = match bike {
         Bike::Light => (0.122, 0.255, [0.035, -0.014, 0.042]),
         Bike::Ultra => (0.146, 0.262, [0., 0.006, 0.012]),
-        Bike::Volta | Bike::Ember => return, // Original pegs, grips and saddle authored for this chassis.
+        // Ember's full-length fit still uses 86% rider width and height.
+        // Its grip centres landed 289 mm from the stem and only 566 mm
+        // above the donor origin. Match the Ultra's 328 mm palm span and
+        // 275 mm reach, raising the bars 71 mm into the relaxed hand.
+        // On the compact Volta lower the bars 12 mm and open the grips
+        // toward the Light's 357 mm half-span.
+        Bike::Ember => (0.130, 0.225, [0.045, 0.082, 0.029]),
+        Bike::Volta => (0.120, 0.195, [0.063, -0.012, 0.031]),
     };
     let full = bike == Bike::Ultra && asset.ultra_1380;
     // Carry the entire outer control assembly inboard and back. Keep
@@ -265,7 +272,10 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
         shape_blade(bike, v, full);
         finger_room(v, bike);
         let [x, y, z] = v.position;
-        if x.abs() < 0.45 && (0.074..0.30).contains(&y) && z.abs() < 0.13 {
+        // Include the low cable arc on the integrated controls. Start
+        // outboard of the fixed number board, display, pad and clamps.
+        let base = if matches!(bike, Bike::Ember | Bike::Volta) { 0.060 } else { 0.074 };
+        if x.abs() < 0.45 && (base..0.30).contains(&y) && z.abs() < 0.13 {
             bend(v, inner, outer, reach);
         }
     }
