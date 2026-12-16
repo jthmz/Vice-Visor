@@ -128,7 +128,8 @@ struct VehicleSpots {
 
 // Both the initial write and each short-lived follow-up operate on the
 // original script reference. Never look up a nearby or current vehicle.
-inline bool same_spawn(Ped player, Vehicle car, uint64_t expected, bool allow_driver) {
+inline bool same_spawn(Ped player, Vehicle car, uint64_t expected, bool allow_driver,
+                       Vehicle entering = {}) {
     if (!expected || !player.valid() || !car.valid() || car == player ||
         local_player() != player || (!allow_driver && !(PED::IS_PED_ON_FOOT(player) & 0xff)) ||
         !(ENTITY::DOES_ENTITY_EXIST(car) & 0xff) || !nativeExists(0xA03313B33C26950Bull) ||
@@ -149,7 +150,10 @@ inline bool same_spawn(Ped player, Vehicle car, uint64_t expected, bool allow_dr
         VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car) != 0)
         return false;
     const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1);
-    return driver.valid() ? allow_driver && driver == player :
+    if (driver.valid()) return allow_driver && driver == player;
+    // An exact, locally verified entry target can reserve the empty seat
+    // before the driver handle settles. Ordinary callers still need it free.
+    return (allow_driver && entering == car) ||
         (VEHICLE::IS_VEHICLE_SEAT_FREE(car, -1) & 0xff) != 0;
 }
 

@@ -18,7 +18,36 @@ const START_MS: u64 = 1100;
 const MAX_BLOCKS: u32 = (START_MS * 48 / FRAME as u64) as u32;
 static START_BLOCKS: AtomicU32 = AtomicU32::new(0);
 
-pub(super) fn take_start_blocks() -> u32 { START_BLOCKS.swap(0, Ordering::Relaxed) }
+// Only the opt-in lab meter thread drains these first-seen events. A
+// 100 ms bin of independent channel peaks can hide an initial mono block.
+static EVENTS: AtomicU32 = AtomicU32::new(0);
+const MONO: u32 = 1;
+const RESUMED: u32 = 1 << 1;
+const STEREO: u32 = 1 << 2;
+const DOMINANT: u32 = 1 << 3;
+const PAIRED: u32 = 1 << 4;
+const NORMAL: u32 = 1 << 5;
+const INVALID_LAYOUT: u32 = 1 << 6;
+const INVALID_REAR: u32 = 1 << 7;
+const CONFLICT: u32 = 1 << 8;
+const GAP: u32 = 1 << 9;
+const OTHER_FIELD: u32 = 1 << 10;
+const EXPIRED: u32 = 1 << 11;
+
+pub(super) fn take_start_blocks() -> u32 {
+    let seen = EVENTS.swap(0, Ordering::Relaxed);
+    if seen != 0 {
+        let has = |flag: u32| seen & flag != 0;
+        tracing::info!(
+            mono=has(MONO), resumed=has(RESUMED), stereo=has(STEREO),
+            dominant=has(DOMINANT), paired=has(PAIRED), normal=has(NORMAL),
+            invalid_layout=has(INVALID_LAYOUT), invalid_rear=has(INVALID_REAR),
+            conflict=has(CONFLICT), gap=has(GAP), other_field=has(OTHER_FIELD),
+            expired=has(EXPIRED), "E-Moto Street onset observations"
+        );
+    }
+    START_BLOCKS.swap(0, Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy)]
 struct Starter {
@@ -36,6 +65,10 @@ struct Route {
     field: Option<Instant>,
     last: Option<(usize, Instant)>,
     conflict: Option<Instant>,
+    // A single contiguous run of channel 0 before any stereo. Never
+    // sufficient to change a sample, even if the field also responds.
+    lead: Option<(usize, Instant)>,
+    reported: u32,
     locked: bool,
     starter: Option<Starter>,
 }
@@ -60,6 +93,15 @@ fn recent(now: Instant, then: Instant, ms: u64) -> bool {
 }
 
 impl Route {
+    fn note(&mut self, flag: u32) {
+        if self.reported & flag == 0 {
+            self.reported |= flag;
+            if super::meters::enabled() {
+                EVENTS.fetch_or(flag, Ordering::Relaxed);
+            }
+        }
+    }
+
     fn begin(&mut self, ride: u32) {
         if self.ride != ride {
             *self = Self {
@@ -73,15 +115,39 @@ impl Route {
         self.field = None;
         self.locked = false;
         self.conflict = Some(now);
+        self.lead = None;
         self.starter = None;
+    }
+
+    fn partial(&mut self, i: usize, now: Instant, levels: [f32; 4]) {
+        // The first non-silent block can have channel 0 alone. Preserve
+        // the standard 180 ms quarantine after the LAST such block.
+        // Any unrelated, non-finite, late or interrupted signal closes
+        // the one-shot opportunity. No retries after stereo or a reject.
+        let lead = if self.last.is_none() && levels[0].is_finite() && levels[0] > 1e-10
+            && levels[1..].iter().all(|x| x.is_finite() && *x <= 1e-10)
+        {
+            match (self.lead, self.conflict) {
+                (None, None) => Some((i, now)),
+                (Some((old, first)), Some(tick))
+                    if i == old && recent(now, tick, 55) && recent(now, first, 100) =>
+                    Some((i, first)),
+                _ => None,
+            }
+        } else { None };
+        self.reject(now);
+        self.lead = lead;
+        self.note(if lead.is_some() { MONO } else { CONFLICT });
     }
 
     fn witness(&mut self, now: Instant, front: [f32; 4], rear: [f32; 4]) {
         let (Some(s), Some((_, source))) = (&mut self.starter, self.last) else { return };
-        if !recent(now, s.began, START_MS) || !front.iter().all(|&v| v.is_finite() && v <= 1e-10)
+        let expired = !recent(now, s.began, START_MS);
+        if expired || !front.iter().all(|&v| v.is_finite() && v <= 1e-10)
             || !rear.iter().all(|v| v.is_finite()) || rear[2] > 1e-10 || rear[3] > 1e-10
         {
             self.starter = None;
+            self.note(if expired { EXPIRED } else { OTHER_FIELD });
             return;
         }
         if rear[0] <= 1e-10 || rear[1] <= 1e-10 || !recent(now, source, 28) { return; }
@@ -92,28 +158,60 @@ impl Route {
             s.paired = recent(now, prev, 28);
         }
         s.last_pair = Some(now);
+        if s.paired { self.note(PAIRED); }
+    }
+
+    fn ordinary_field(&mut self, now: Instant) {
+        self.field = Some(now);
+        // An ordinary witness takes priority. A brief 0–3 response
+        // during pre-roll quarantine must not be mistaken for the 4+5
+        // start once it goes quiet. Normal lock rules remain unchanged.
+        if self.conflict.is_some_and(|t| recent(now, t, 180)) {
+            self.lead = None;
+            self.starter = None;
+        }
     }
 
     fn source(&mut self, i: usize, now: Instant, dominant: bool) -> Gain {
         let prior = self.last.replace((i, now));
         let Some((old, tick)) = prior else {
-            // One opportunity per ride and mixer worker, never after a
-            // conflict, gap, or reassignment of a group index.
-            if self.conflict.is_none() {
+            // Timing starts at the first signal, not the mount. The only
+            // allowed lead is ch0 on this very source within 100 ms.
+            self.note(STEREO);
+            let lead = self.lead.take().filter(|&(old, first)| {
+                i == old && recent(now, first, 100)
+                    && self.conflict.is_some_and(|tick| recent(now, tick, 55))
+            });
+            if self.conflict.is_none() || lead.is_some() {
+                if lead.is_some() { self.note(RESUMED); }
+                if dominant { self.note(DOMINANT); }
                 self.starter = Some(Starter {
-                    began: now, last_pair: None, paired: false, dominant, blocks: 0, active: false,
+                    began: lead.map_or(now, |(_, first)| first), last_pair: None,
+                    paired: false, dominant, blocks: 0, active: false,
                 });
+            } else {
+                self.note(CONFLICT);
             }
             return Gain::Pass;
         };
         if !recent(now, tick, 55) {
             self.locked = false;
             self.starter = None;
+            self.note(GAP);
             return Gain::Pass;
         }
         if old != i {
             self.reject(now);
+            self.note(CONFLICT);
             return Gain::Pass;
+        }
+        // Observe the early imbalance during quarantine too, without
+        // reducing any sound. Keep both original deadlines absolute.
+        if dominant && let Some(s) = &mut self.starter
+            && !s.dominant && recent(now, s.began, 200)
+        {
+            s.dominant = true;
+            self.note(DOMINANT);
         }
         if self.conflict.is_some_and(|t| recent(now, t, 180)) {
             return Gain::Pass;
@@ -125,6 +223,7 @@ impl Route {
         }
         if self.field.is_some_and(|t| recent(now, t, 28)) {
             self.locked = true;
+            self.note(NORMAL);
             if self.starter.take().is_some_and(|s| s.active) {
                 return Gain::Ramp(START_GAIN, 0.);
             }
@@ -133,11 +232,11 @@ impl Route {
         let Some(s) = &mut self.starter else { return Gain::Pass };
         if !recent(now, s.began, START_MS) || s.blocks >= MAX_BLOCKS {
             self.starter = None;
+            self.note(EXPIRED);
             return Gain::Pass;
         }
         // The first paired 100 ms bin in all seven starts had at least
         // 6.7 dB more energy on source channel 1. No guess from speed.
-        s.dominant |= dominant && recent(now, s.began, 200);
         if !s.dominant || !s.paired || !s.last_pair.is_some_and(|t| recent(now, t, 28)) {
             s.active = false;
             return Gain::Pass;
@@ -195,13 +294,14 @@ pub(super) unsafe fn visit(
         std::array::from_fn(|c| unsafe { (*buffers.add(c)).cast_mut() });
     if !super::trial::separate(&pcm) {
         state.reject(now);
+        state.note(INVALID_LAYOUT);
         ROUTE.set(state);
         return;
     }
     let levels = pcm.map(|p| power(unsafe { &*p }));
     if field {
         if levels.iter().all(|x| x.is_finite() && *x > 1e-10) {
-            state.field = Some(now);
+            state.ordinary_field(now);
         } else if state.starter.is_some() {
             // SAFETY: only for the eight-channel field. Read the second
             // half only after checking alignment, aliasing and overlap.
@@ -210,6 +310,8 @@ pub(super) unsafe fn visit(
                 state.witness(now, levels, rear.map(|p| power(unsafe { &*p })));
             } else {
                 state.starter = None;
+                state.lead = None;
+                state.note(INVALID_REAR);
             }
         }
         ROUTE.set(state);
@@ -217,7 +319,7 @@ pub(super) unsafe fn visit(
     }
     if !stereo(levels) {
         if levels.iter().any(|v| !v.is_finite() || *v > 1e-10) {
-            state.reject(now);
+            state.partial(i, now, levels);
         }
         ROUTE.set(state);
         return;
@@ -257,6 +359,83 @@ mod tests {
     }
 
     const REAR: [f32; 4] = [0.004, 0.001, 0., 0.];
+    const MONO_0: [f32; 4] = [0.004, 0., 0., 0.];
+
+    #[test]
+    fn delayed_first_throttle_can_have_a_short_channel_zero_lead_in() {
+        let mounted = Instant::now();
+        let t = |ms: u64| mounted + Duration::from_millis(8464 + ms);
+        for field_first in [false, true] {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(76, t(0), MONO_0);
+            r.partial(76, t(5), MONO_0);
+            for ms in (10..=START_MS).step_by(5) {
+                // A lone rear channel initially, then repeated 4+5 only.
+                let rear = if ms < 100 { [0., 0.001, 0., 0.] } else { REAR };
+                if field_first { r.witness(t(ms - 1), [0.; 4], rear); }
+                let gain = r.source(76, t(ms), ms == 30);
+                if !field_first { r.witness(t(ms + 1), [0.; 4], rear); }
+                match ms {
+                    0..=184 | START_MS => assert_eq!(gain, Gain::Pass),
+                    185 => assert_eq!(gain, Gain::Ramp(1., START_GAIN)),
+                    _ => assert_eq!(gain, Gain::Ramp(START_GAIN, START_GAIN)),
+                }
+            }
+            assert_eq!(r.reported, MONO | STEREO | RESUMED | DOMINANT | PAIRED | EXPIRED);
+            assert!(r.starter.is_none() && !r.locked);
+        }
+    }
+
+    #[test]
+    fn mono_cannot_prime_another_group_another_shape_or_a_late_attempt() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for which in 0..12 {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(68, t(0), MONO_0);
+            let mut at = 10;
+            match which {
+                0 => r.partial(69, t(5), MONO_0),
+                1 => r.partial(68, t(5), [0., 1., 0., 0.]),
+                2 => r.partial(68, t(5), [1., 0., 0.1, 0.]),
+                3 => r.partial(68, t(5), [1., 0., 0., f32::NAN]),
+                4 => r.partial(68, t(5), [f32::INFINITY, 0., 0., 0.]),
+                5 => r.reject(t(5)),
+                6 => at = 55,
+                7 => { r.partial(68, t(50), MONO_0); at = 100; }
+                8 => { r.source(68, t(3), true); r.partial(68, t(5), MONO_0); }
+                9 => r.ordinary_field(t(5)),
+                10 => { r.source(68, t(3), true); r.ordinary_field(t(5)); }
+                _ => {} // stereo starts on a different group
+            }
+            let source = if which == 11 { 69 } else { 68 };
+            // Even a valid-looking mono retry cannot undo an earlier rejection.
+            if which < 6 { r.partial(68, t(8), MONO_0); }
+            for ms in (at..=350).step_by(5) {
+                assert_eq!(r.source(source, t(ms), true), Gain::Pass, "case {which}");
+                r.witness(t(ms + 1), [0.; 4], REAR);
+            }
+            assert!(r.starter.is_none() && !r.locked, "case {which}");
+        }
+    }
+
+    #[test]
+    fn early_front_witness_keeps_the_original_late_normal_lock() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        let mut r = Route::default();
+        r.begin(1);
+        r.partial(68, t(0), MONO_0);
+        for ms in (5..180).step_by(5) {
+            assert_eq!(r.source(68, t(ms), true), Gain::Pass);
+            r.ordinary_field(t(ms + 1));
+        }
+        assert!(r.starter.is_none());
+        assert_eq!(r.source(68, t(180), true), Gain::Down);
+        assert_eq!(r.source(68, t(185), true), Gain::Silent);
+    }
 
     #[test]
     fn starter_needs_two_interleaved_witnesses_and_yields_to_normal_lock() {

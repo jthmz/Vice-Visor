@@ -170,8 +170,15 @@ struct Session {
                                       lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
         if (response == 1) {
-            // Includes manual preview before the player has approved riding.
-            seat_ = {};
+            // A short presentation hitch immediately before Y can expire
+            // parked proof. Restore now. Keep only the right to SUBMIT a
+            // fresh pose for that exact entry, never permission to hide it.
+            if (!seat_.riding && seat_.ack_ms && now_ms >= seat_.ack_ms &&
+                now_ms - seat_.ack_ms <= retry_window && (parking || (changing && entering))) {
+                if (!seat_.retry)
+                    logLine("Vice Visor / E-Moto / parked proof lost, waiting for fresh GPU result");
+                seat_.retry = true;
+            } else seat_ = {};
             if (!restore() && !pause_renderer()) stop();
             return;
         }
@@ -183,8 +190,13 @@ struct Session {
             suspend();
             return;
         }
-        if (!changing) seat_ = {now_ms, 0, mounted, false};
-        else seat_.ack_ms = now_ms;
+        if (!changing) seat_ = {now_ms, 0, mounted, false, false};
+        else {
+            if (seat_.retry)
+                logLine("Vice Visor / E-Moto / entry reacquired after fresh GPU result");
+            seat_.ack_ms = now_ms;
+            seat_.retry = false;
+        }
         if (!parking) {
             // Never turn the entire vehicle off while it has a driver.
             // Leave the local player, seat, collision and controls alone.
@@ -230,23 +242,42 @@ private:
     // pose still needs a renderer acknowledgment and a visible player.
     struct SeatChange {
         uint64_t ack_ms = 0, began_ms = 0;
-        bool riding = false, active = false;
+        bool riding = false, active = false, retry = false;
     } seat_{};
+    static constexpr uint64_t retry_window = 320;
+    bool logged_entry_rejection_ = false;
 
     bool seat_change(Ped p, Ped driver, Vehicle using_car, bool entering, uint64_t now) {
         // The parked Y remount took 1.61 s between samples at the pump.
         // An exit can lose both handles, so keep its grace period shorter.
         const uint64_t limit = seat_.riding ? 1350 : 1800;
-        if ((!hidden_ && !faded_) || suspended_ || now < seat_.ack_ms || now - seat_.ack_ms > 120 ||
-            (seat_.active && now - seat_.began_ms > limit) ||
-            (driver.valid() && driver != p) || (using_car.valid() && using_car != car_) ||
-            !::same_spawn(p, car_, model_, true)) return false;
+        const auto reject = [&](const char* reason) {
+            if (!logged_entry_rejection_ && entering) {
+                logged_entry_rejection_ = true;
+                char msg[120]{};
+                std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / entry paused / %s", reason);
+                logLine(msg);
+            }
+            return false;
+        };
+        const bool probing = seat_.retry && entering && !seat_.riding && !hidden_ && !faded_;
+        if ((!probing && !hidden_ && !faded_) || suspended_ || now < seat_.ack_ms ||
+            now - seat_.ack_ms > (probing ? retry_window : 120) ||
+            (seat_.active && now - seat_.began_ms > limit))
+            return reject("missing or expired previous view");
+        if ((driver.valid() && driver != p) || (using_car.valid() && using_car != car_))
+            return reject("different driver or vehicle");
         // Entry must name this exact donor. For an exit both native handles
         // can disappear together. Only a preceding confirmed ride qualifies.
+        Vehicle target{};
         if (entering) {
-            if (!nativeExists(0x27C85A0306D96E51ull) ||
-                PED::GET_VEHICLE_PED_IS_ENTERING(p, FALSE) != car_) return false;
+            if (!nativeExists(0x27C85A0306D96E51ull))
+                return reject("entry lookup unavailable");
+            target = PED::GET_VEHICLE_PED_IS_ENTERING(p, FALSE);
+            if (target != car_) return reject("entry target not confirmed");
         } else if (driver != p && using_car != car_ && !seat_.riding) return false;
+        if (!::same_spawn(p, car_, model_, true, target))
+            return reject("ownership, passenger or seat check");
         const auto delta = detail::sub(ENTITY::GET_ENTITY_COORDS(p, FALSE),
                                        ENTITY::GET_ENTITY_COORDS(car_, FALSE));
         const float speed = ENTITY::GET_ENTITY_SPEED(car_);
@@ -254,7 +285,7 @@ private:
               std::abs(delta.z) <= 1.5f) ||
             !nativeExists(0xB68DFF497791C813ull) || (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) ||
             !nativeExists(0x53BB98DC221A3EDAull) || (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff))
-            return false;
+            return reject("distance, speed or surface check");
         if (!seat_.active) seat_.began_ms = now;
         seat_.active = true;
         return true;

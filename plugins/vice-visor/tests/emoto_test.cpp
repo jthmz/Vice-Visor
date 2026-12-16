@@ -210,10 +210,11 @@ DWORD GetWindowThreadProcessId(int window, DWORD* result) {
     return 1;
 }
 Ped local_player() { return lab.actor; }
-bool same_spawn(Ped p, Vehicle v, uint64_t model, bool allow_driver) {
+bool same_spawn(Ped p, Vehicle v, uint64_t model, bool allow_driver, Vehicle entering = {}) {
     CHECK(p == player && v == ride && model == world.model);
-    return lab.owned && !lab.passengers &&
-           (lab.driver.valid() ? allow_driver && lab.driver == p : lab.seat_free);
+    CHECK(!entering.valid() || (allow_driver && entering == lab.entering));
+    return lab.owned && !lab.passengers && (lab.driver.valid() ? allow_driver && lab.driver == p :
+        lab.seat_free || (allow_driver && entering == v));
 }
 int create(const Request& r, Ped p, Vehicle* out) {
     CHECK(lab.calls[0] && r.id == 7 && r.op == 1 && r.value == world.model);
@@ -885,6 +886,59 @@ void changing_seats() {
         CHECK(lab.calls[4] == 1 && lab.visible && lab.rider_visible && !lab.alpha);
         CHECK(lab.hides == 1 && !lab.calls[3] && !session.light_trial(player).valid());
         CHECK(session.apply(stock, player) == 1);
+    }
+}
+
+void remount_after_hitch() {
+    for (unsigned scenario = 0; scenario < 9; ++scenario) {
+        world = {};
+        world.speed = 0.f;
+        world.rider = world.bike;
+        lab = {};
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.publish = publish;
+        CHECK(session.apply(spawn, player) == 1);
+        step(session);
+        CHECK(!lab.visible);
+        // Simulate the observed 111 ms hitch and two unconfirmed poses.
+        // Neither can hide the bike or enable a mounted feature.
+        world.ms += 91;
+        lab.answers[2] = 1;
+        step(session);
+        CHECK(lab.visible && !lab.alpha && !lab.fades);
+        lab.seat_free = false;
+        lab.entering = ride;
+        step(session);
+        CHECK(lab.calls[2] == 3 && !lab.calls[4]);
+        CHECK(lab.visible && !lab.alpha && !lab.fades && !session.light_trial(player).valid());
+        switch (scenario) {
+        case 1: lab.owned = false; break;
+        case 2: lab.entering = different; break;
+        case 3: lab.passengers = 1; break;
+        case 4: lab.driver = stranger; break;
+        case 5: lab.entering = {}; break;
+        case 6: world.ms += 220; break;
+        case 7: lab.focused = false; break;
+        case 8: world.occluded = 0x101; break;
+        }
+        lab.answers[2] = 2;
+        step(session);
+        if (scenario) {
+            CHECK(lab.calls[4] == 1 && lab.calls[2] == 3 && lab.visible && !lab.alpha);
+            CHECK(!lab.fades && !session.light_trial(player).valid());
+        } else {
+            CHECK(lab.calls[2] == 4 && !lab.calls[4] && lab.visible && lab.alpha == 1);
+            for (int i = 0; i < 70; ++i) step(session);
+            CHECK(!lab.calls[3] && !session.light_trial(player).valid());
+            lab.entering = {};
+            lab.driver = player;
+            lab.mounted = ride;
+            lab.foot = false;
+            step(session);
+            CHECK(lab.calls[3] == 1 && lab.fades == 1 && session.light_trial(player) == ride);
+        }
+        CHECK(session.apply(stock, player) == 1 && lab.visible && lab.rider_visible && !lab.alpha);
     }
 }
 
@@ -1710,6 +1764,7 @@ int main() {
     rider_visibility();
     parked_to_riding();
     changing_seats();
+    remount_after_hitch();
     impact_and_refit();
     bounded_cleanup();
     versions_and_spin();
