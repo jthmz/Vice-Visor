@@ -346,6 +346,119 @@ fn volta_uses_its_own_saddle_wheel_contact_and_manual_identity() {
     assert!(m.mounted && m.transforms[2] != f.transforms[2] && m.transforms[3] != f.transforms[3]);
 }
 
+// Read the physical saddle and contact patches from the submitted transforms,
+// independently of the spring state. The seat lies on the rigid hinge line.
+fn volta_seat(frame: &Frame) -> f32 {
+    let m = frame.transforms[0];
+    m[14] + 0.821 * m[6] - 0.113 * m[10]
+}
+
+fn volta_contact(frame: &Frame, floor_m: f32) {
+    assert!(frame.contact);
+    let parts = frame.asset.rig.parts;
+    for (i, wheel) in [(2, parts.front), (3, parts.rear)] {
+        let m = frame.transforms[i];
+        let tread = m[14] - wheel.radius.unwrap() * (1. - m[2] * m[2]).sqrt();
+        let gap = tread - (parked().bike[2] + floor_m);
+        assert!((gap + 0.008).abs() < 0.0001, "wheel {i} clearance {gap}");
+    }
+}
+
+#[test]
+fn volta_loads_on_mount_and_rebounds_without_lifting_either_wheel() {
+    let mut assets = vec![Arc::new(volta_rig())];
+    for name in ["VICE_VISOR_VOLTA_CHECK_DIR", "VICE_VISOR_SOLSTICE_CHECK_DIR"] {
+        if let Some(dir) = std::env::var_os(name) {
+            assets.push(pack::load(std::path::Path::new(&dir), Bike::Volta).expect("manual Volta pack"));
+        }
+    }
+    let sample = SampleV2 { floor_m: -0.487, ..parked().into() };
+    let road = Some((1., 0.));
+    let start = Instant::now();
+    let loaded = parked().bike[2] - 0.32 + 0.821;
+    for asset in assets {
+        let mut s = Session::new(Bike::Volta, 3, asset);
+        s.fit.trial = true;
+        let empty = s.update_road(sample, road, false, start).unwrap();
+        assert!((volta_seat(&empty) - loaded - 0.062).abs() < 0.0001);
+        volta_contact(&empty, sample.floor_m);
+        let mut height = volta_seat(&empty);
+        s.frame = Some(empty);
+        for (mounted, offset, rate) in [(true, 30, 18_f32), (false, 860, 12.)] {
+            for ms in (0..800).step_by(30).chain([800]) {
+                let now = start + Duration::from_millis(offset + ms);
+                let f = s.update_road(sample, road, mounted, now).unwrap();
+                assert_eq!(f.mounted, mounted);
+                volta_contact(&f, sample.floor_m);
+                let t = rate * ms as f32 / 1000.;
+                let residual = (1. + t) * (-t).exp();
+                let lift = 0.062 * if mounted { residual } else { 1. - residual };
+                let next = volta_seat(&f);
+                assert!((next - loaded - lift).abs() < 0.001, "mounted {mounted} at {ms} ms, seat {next}");
+                assert!(if mounted { next <= height + 1e-5 } else { next >= height - 1e-5 });
+                if mounted && ms >= 390 { assert!((next - loaded).abs() < 0.0006); }
+                height = next;
+                // Match publish_inner so the next sample sees the actual phase change.
+                s.frame = Some(f);
+            }
+        }
+        assert_eq!(s.fit.height_cm, -32);
+    }
+}
+
+#[test]
+fn volta_sag_respects_steering_extension_stops_and_missing_ground() {
+    let start = Instant::now();
+    let fresh = || {
+        let mut s = Session::new(Bike::Volta, 3, Arc::new(volta_rig()));
+        s.fit.trial = true;
+        s
+    };
+    let loaded = parked().bike[2] - 0.32 + 0.821;
+    let road = Some((1., 0.));
+    let mut s = fresh();
+    let pose = SampleV2 { floor_m: -0.487, ..parked().into() };
+    s.frame = Some(s.update_road(pose, road, false, start).unwrap());
+    for (i, steer_rad) in [0., -0.3, -0.6, 0., 0.6, 0.3].into_iter().enumerate() {
+        let moving = Sample { steer_rad, speed_mps: 2., travel_m: 0.06, ..parked() };
+        let sample = SampleV2 { floor_m: pose.floor_m, ..moving.into() };
+        let now = start + Duration::from_millis((i as u64 + 1) * 30);
+        let frame = s.update_road(sample, road, true, now).unwrap();
+        volta_contact(&frame, sample.floor_m);
+        s.frame = Some(frame);
+    }
+
+    // At lock on this plane only the fork runs out of stroke. Extra lift
+    // must stop there even though the rear still has 77 mm of droop.
+    let turned = Sample { steer_rad: 0.6, ..parked() };
+    let mut s = fresh();
+    let pair = SampleV2 { floor_m: -0.515, ..turned.into() };
+    let limited = s.update_road(pair, road, false, start).unwrap();
+    volta_contact(&limited, pair.floor_m);
+    assert!((volta_seat(&limited) - loaded - 0.03236).abs() < 0.0001);
+    s.frame = Some(limited);
+    let lost = s.update_road(turned.into(), road, false, start + Duration::from_millis(250)).unwrap();
+    assert!(!lost.contact && (volta_seat(&lost) - loaded).abs() < 0.0001);
+
+    // At full extension the spring has no spare travel. Never pull the
+    // wheels away from their original hard stops to raise the saddle.
+    let mut s = fresh();
+    let deep = SampleV2 { floor_m: -0.62, ..parked().into() };
+    let capped = s.update_road(deep, road, false, start).unwrap();
+    assert!((volta_seat(&capped) - loaded).abs() < 0.0001);
+    let p = s.asset.rig.parts;
+    for (i, wheel) in [(2, p.front), (3, p.rear)] {
+        let hub = parked().bike[2] - 0.32 + wheel.pivot[1] - 0.28;
+        assert!((capped.transforms[i][14] - hub).abs() < 0.0001);
+    }
+    let mut s = fresh();
+    for ground in [None, road, Some((0., 0.))] {
+        let fallback = s.update_road(parked().into(), ground, false, start).unwrap();
+        assert!(!fallback.contact && s.road.is_none());
+        assert!((volta_seat(&fallback) - loaded).abs() < 0.0001);
+    }
+}
+
 fn ultra_rig() -> Asset {
     let mut asset = pack::tests::fixture(Bike::Ultra, Mode::Manual);
     let parts = &mut asset.rig.parts;

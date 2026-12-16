@@ -1184,7 +1184,7 @@ void parked_spawn_support() {
         step(session);
         CHECK(!lab.road.grounded && world.ground_queries == 3);
         read(session);
-        const float height = bike == 2 ? .44f : .36f;
+        const float height = bike == 3 ? .485f : bike == 2 ? .44f : .36f;
         CHECK(lab.road.grounded && world.ground_queries == 6);
         CHECK(close_to(lab.sample.pose.bike[2], world.ground + height));
         CHECK(close_to(lab.sample.floor_m, -height));
@@ -1214,6 +1214,43 @@ void parked_spawn_support() {
         for (int n = 0; n < 3; ++n) read(session);
         CHECK(!lab.road.grounded && lab.sample.pose.bike[2] == 5.f);
         CHECK(session.apply(stock, player) == 1);
+    }
+    // A Volta frozen above a grade must put both tire references on the
+    // original pavement. Rebase only the preview, then use the actual
+    // mounted reading on the first sample with real wheel contact.
+    {
+        emoto::Session volta;
+        start(volta, 3);
+        world.air = 0x101;
+        world.ground = 3.83f;
+        world.grade = .05f;
+        world.normal = {0.f, -.049938f, .998752f};
+        read(volta);
+        read(volta);
+        CHECK(!lab.road.grounded && !lab.sample.floor_m);
+        read(volta);
+        CHECK(lab.road.grounded && close_to(lab.sample.floor_m, -.485f));
+        const float parked = lab.sample.pose.bike[2];
+        const auto check_axles = [] {
+            for (const float z : {-.630f, .630f}) {
+                const float at_tire = lab.sample.pose.bike[2] + lab.sample.floor_m + z * lab.road.slope;
+                CHECK(close_to(at_tire, world.ground + z * world.grade));
+            }
+        };
+        check_axles();
+        world.air = 0;
+        world.wheels = 0x101;
+        world.bike.z = world.ground + .493f;
+        world.speed = 1.f;
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        step(volta);
+        CHECK(lab.calls[3] == 1 && lab.road.grounded && close_to(lab.sample.floor_m, -.493f));
+        CHECK(lab.sample.pose.bike[2] == world.bike.z && lab.sample.pose.travel_m == 0.f);
+        CHECK(close_to(lab.sample.pose.bike[2] - parked, .008f));
+        check_axles();
+        CHECK(volta.apply(stock, player) == 1);
     }
     // A frozen spawn with the airborne flag needs three stable reads.
     emoto::Session frozen;

@@ -483,7 +483,11 @@ private:
         // Require a third independent read and never infer this after a ride.
         if (support_.matches < (air || support_.street || support_.overlap ||
                                support_.height < -1.05f ? 3u : 2u)) return;
-        const float datum = bike_ == 2 ? -.44f : -.36f;
+        // The Volta and Light share a donor, but use different seat fits.
+        // Volta settled at 48 to 49 cm above the road in mounted samples.
+        // Keep its frozen preview in the same reference frame so mounting
+        // doesn't lift the seat by 12.5 cm before the suspension settles.
+        const float datum = bike_ == 3 ? -.485f : bike_ == 2 ? -.44f : -.36f;
         const float excess = support_.height - datum;
         const float limit = support_.height < -1.05f ? -1.f : -.55f;
         const float shift = excess < limit ? limit : excess < 0.f ? excess : 0.f;

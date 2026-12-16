@@ -6,6 +6,7 @@ mod fitting;
 mod motor;
 mod pack;
 mod pose;
+mod preload;
 mod sprint;
 pub mod profile;
 
@@ -387,6 +388,7 @@ impl Visibility {
 
 struct Session {
     sprint: sprint::Sprint,
+    preload: preload::RiderLoad,
     floor_m: Option<f32>,
     road: Option<RoadPlane>,
     reported: u8,
@@ -417,6 +419,7 @@ impl Session {
     fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
         Self {
             sprint: sprint::Sprint::default(),
+            preload: preload::RiderLoad::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
             interruptions: [0; 5], confirmed: false, announced: false,
@@ -680,7 +683,20 @@ impl Session {
         let front_m = s.travel_m / s.steer_rad.clamp(-0.6, 0.6).cos();
         let wheel_scale = if shift.front_in == 0 { base.scale } else { 1. };
         let roll = rig.advance(self.roll, front_m, sample.rear_travel_m, wheel_scale)?;
-        let transforms = fitting::place(self, base, roll, -s.steer_rad, contact)?;
+        // Do not tare again on a GPU handoff. A rider can be in the process
+        // of sitting down while the old occlusion result is being retired.
+        let extension = if self.bike == Bike::Volta && shift.front_in != 0 {
+            self.preload.sample(mounted, contact && self.road.is_some(), resting, now)
+        } else { 0. };
+        let (transforms, applied) = fitting::place(self, base, roll, -s.steer_rad, contact, extension)?;
+        if *RIDE_PROBE && self.bike == Bike::Volta && self.preload.should_report(applied, mounted) {
+            tracing::info!(generation=self.generation, mounted, contact,
+                up=s.up[2], pitch=s.forward[2], steer=s.steer_rad, slope=self.road.map(|p| p.slope),
+                lift_mm=applied*1000., requested_mm=extension*1000.,
+                floor_m=self.road.map(|r| r.height), front_z=transforms[2][14],
+                rear_z=transforms[3][14], crown_z=transforms[1][14],
+                "Volta suspension");
+        }
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {

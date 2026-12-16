@@ -1,4 +1,4 @@
-//! Manual ride geometry for the two measured rigs. The donor still owns
+//! Manual ride geometry for the measured rigs. The donor still owns
 //! collision, rider animations and suspension. Fit the rendered bike to it.
 use super::{Asset, Bike, Mode, Part, Session, Status, Vertex, pose::{ImportOrigin, Placement, Roll, dot}};
 
@@ -292,10 +292,11 @@ pub(super) fn cycle(current: u8, choices: &[u8], step: i32) -> u8 {
 
 type Matrix = [f32; 16];
 
-pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contact: bool) -> Option<[Matrix; 4]> {
+pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, contact: bool,
+    extension: f32) -> Option<([Matrix; 4], f32)> {
     let mut rig = s.asset.rig;
     if s.fit.front_in == 0 {
-        return Some(rig.pose(base, steer, roll, ImportOrigin::Pivot)?.map(Placement::column_major));
+        return Some((rig.pose(base, steer, roll, ImportOrigin::Pivot)?.map(Placement::column_major), 0.));
     }
 
     // The floor sample is a local distance learned at rest, never a world
@@ -336,6 +337,7 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
     };
     let radius = parts.front.radius?;
     let mut df = correction(front, radius);
+    let mut projection = 1.;
     if measured && steer.abs() > 1e-5 && base.up[2] > 0.8 {
         // Steering around the raked head tube moves the hub and tilts
         // the rolling circle. Solve travel along the *turned* fork. The
@@ -344,6 +346,7 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
         let normal = [-base.right[2] / base.up[2], 1., -slope];
         let travel = dot(normal, turn([0., 1., 0.]));
         if travel > 0.6 {
+            projection = travel;
             let offset = turn(std::array::from_fn(|i| front[i] - fork[i]));
             let hub = std::array::from_fn(|i| fork[i] + offset[i]);
             let axial = dot(normal, turn([1., 0., 0.]));
@@ -352,7 +355,22 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
             df = ((target / base.scale - dot(normal, hub)) / travel).clamp(droop, 0.15);
         }
     }
-    let dr = correction(rear, parts.rear.radius?);
+    let mut dr = correction(rear, parts.rear.radius?);
+    // The fitted saddle, fingers and pegs are the *laden* reference. Raise
+    // the empty sprung mass only as far as BOTH ends have droop remaining.
+    // Cancel that lift at each axle, along the turned fork at the front.
+    // This preserves the same two tire contacts even at a travel stop.
+    let mut applied = 0.;
+    if measured && s.bike == Bike::Volta && extension > 0. {
+        let local = (extension / base.scale)
+            .min(dr - droop)
+            .min((df - droop) * projection)
+            .max(0.);
+        applied = local * base.scale;
+        for (p, up) in base.origin.iter_mut().zip(base.up) { *p += up * applied; }
+        df -= local / projection;
+        dr -= local;
+    }
     rig.parts.front.pivot[1] += df;
     rig.parts.rear.pivot[1] += dr;
     let mut mounts = rig.pose(base, steer, roll, ImportOrigin::Pivot)?;
@@ -376,7 +394,7 @@ pub(super) fn place(s: &Session, base: Placement, roll: Roll, steer: f32, contac
         m[0][8+i] -= dy * slope;
         m[0][12+i] -= dy * intercept;
     }
-    m.iter().flatten().all(|v| v.is_finite()).then_some(m)
+    m.iter().flatten().all(|v| v.is_finite()).then_some((m, applied))
 }
 
 #[cfg(test)]
