@@ -211,6 +211,7 @@ internal static class SourceBuildTests
                     !File.Exists(Path.Combine(work,"powershell.exe")),"Omit checkout executables");
                 Check(!Directory.Exists(Path.Combine(work,".git")),"Omit VCS");
                 Check(!p.EnvironmentVariables["PATH"].Contains(source),"Omit source from PATH");
+                Check(p.EnvironmentVariables["NoDefaultCurrentDirectoryInExePath"]=="1","Never search the scratch directory for tools");
                 Check(p.EnvironmentVariables["CARGO_BUILD_JOBS"]==(Environment.GetEnvironmentVariable("CARGO_BUILD_JOBS") ?? "2"),
                     "Limit parallelism unless specified");
                 string cache=p.EnvironmentVariables["CARGO_TARGET_DIR"];
@@ -220,6 +221,8 @@ internal static class SourceBuildTests
                 if((calls++%2)==0)
                 {
                     Check(p.FileName==Path.Combine(cargoHome,@"bin\cargo.exe"),"Absolute rustup proxy");
+                    Check(p.EnvironmentVariables["PATH"].StartsWith(Environment.SystemDirectory+";"+Path.Combine(cargoHome,"bin"),
+                        StringComparison.OrdinalIgnoreCase),"Keep the Cargo search order unchanged");
                     Check(p.Arguments=="build --locked --release -p larp --bin vodka","Locked release command");
                     Check(!Directory.Exists(Path.Combine(work,"target")),"No old build products");
                     Check(File.Exists(Path.Combine(work,@"apps\larp\src\main.rs")),"Runner source");
@@ -242,6 +245,11 @@ internal static class SourceBuildTests
                     Check(p.Arguments.Contains("-NoProfile") && p.Arguments.EndsWith("-File \""+
                         Path.Combine(work,@"scripts\build-vice-visor-plugin.ps1")+"\" -OutputDir \""+mods+"\""),"Literal script arguments");
                     Check(File.Exists(Path.Combine(work,@"plugins\vice-visor\plugin.cpp")),"Plugin source");
+                    string root=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+                    string installer=Path.Combine(root,@"Microsoft Visual Studio\Installer");
+                    if(!String.IsNullOrEmpty(root) && File.Exists(Path.Combine(installer,"vswhere.exe")))
+                        Check(p.EnvironmentVariables["PATH"].StartsWith(Environment.SystemDirectory+";"+installer+";",
+                            StringComparison.OrdinalIgnoreCase),"Resolve VS2019's version probe from its installed location");
                     Binary(Path.Combine(mods,"ViceVisor.asi"),true);
                     log.WriteLine("fixture plugin");
                 }

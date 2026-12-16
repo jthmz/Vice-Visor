@@ -405,14 +405,29 @@ namespace ViceVisorMods
             var env=info.EnvironmentVariables;
             // A dashboard launched from PowerShell 7 may inherit incompatible
             // modules. The plugin builds with Windows PowerShell's own cmdlets.
-            if(String.Equals(Path.GetFileName(exe),"powershell.exe",StringComparison.OrdinalIgnoreCase))
+            bool plugin=String.Equals(Path.GetFileName(exe),"powershell.exe",StringComparison.OrdinalIgnoreCase);
+            if(plugin)
                 env["PSModulePath"]=Path.Combine(Path.GetDirectoryName(exe),"Modules");
             env["CARGO_TARGET_DIR"]=Path.Combine(cache,"cargo");
             if(String.IsNullOrWhiteSpace(env["CARGO_BUILD_JOBS"])) env["CARGO_BUILD_JOBS"]="2";
             env.Remove("CARGO_BUILD_TARGET");
             env.Remove("CARGO_BUILD_BUILD_DIR");
             env["NoDefaultCurrentDirectoryInExePath"]="1";
-            string path=Environment.SystemDirectory+";"+Path.GetDirectoryName(cargo);
+            string path=Environment.SystemDirectory;
+            // VS2019's VsDevCmd calls vswhere.exe by name from the installer
+            // folder. Give only the plugin child that known search path.
+            // Never allow tools to resolve from the working directory.
+            if(plugin)
+            {
+                string root=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+                if(!String.IsNullOrEmpty(root))
+                {
+                    string installer=Path.Combine(root,@"Microsoft Visual Studio\Installer");
+                    if(!Within(installer,source) && !Within(installer,cache) &&
+                       File.Exists(Path.Combine(installer,"vswhere.exe"))) path+=";"+installer;
+                }
+            }
+            path+=";"+Path.GetDirectoryName(cargo);
             foreach(string entry in (env["PATH"] ?? "").Split(';'))
             {
                 string dir=entry.Trim().Trim('"');

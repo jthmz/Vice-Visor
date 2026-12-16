@@ -1,0 +1,113 @@
+name: Verify landed VODKA runner
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changed:
+    if: github.ref == 'refs/heads/main' && github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      verify: ${{ steps.scope.outputs.verify }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the whole push for version or identity changes
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A large port can exceed the event path filter. Check Git directly.
+          # Dispatch, new branch or absent old tip all run the full verification.
+          verify=yes
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[a-f0-9]{40}$ ]] &&
+             git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            paths=(
+              apps/larp/Cargo.toml apps/larp/build.rs apps/larp/src/main.rs
+              scripts/Test-VodkaUpstream.ps1 scripts/Get-ViceVisorEngine.ps1
+              scripts/Assert-ViceVisorBuildId.ps1 .github/workflows/vodka-landed.yml
+            )
+            if git diff --quiet --no-ext-diff --no-textconv "$BEFORE" "$GITHUB_SHA" -- "${paths[@]}"; then
+              verify=no
+            fi
+          fi
+          echo "verify=$verify" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: changed
+    if: needs.changed.outputs.verify == 'yes'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Verify the landed commit and its reviewed engine pin
+        run: |
+          $head = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -or $head -cne $env:GITHUB_SHA -or $head -cnotmatch '^[0-9a-f]{40}\z') {
+            throw 'Unexpected checkout for the landed engine.'
+          }
+          # Read the reviewed pin, independent of what upstream publishes next.
+          $pins = [regex]::Matches((Get-Content -Raw -LiteralPath scripts/Test-VodkaUpstream.ps1),
+            '(?m)^\$baseTag[ \t]*=[ \t]*''v([0-9]+\.[0-9]+\.[0-9]+)''[ \t]*\r?$')
+          if ($pins.Count -ne 1) { throw 'Expected one reviewed baseTag in Test-VodkaUpstream.ps1.' }
+          $pin = $pins[0].Groups[1].Value
+          $metadata = cargo metadata --locked --no-deps --format-version 1
+          if ($LASTEXITCODE) { throw 'Cannot read locked package metadata.' }
+          $package = @(($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'larp')
+          $manifest = (Resolve-Path -LiteralPath apps/larp/Cargo.toml).ProviderPath
+          if ($package.Count -ne 1 -or $package[0].manifest_path -ne $manifest -or
+              $package[0].version -cne $pin -or [version]$pin -le [version]'0.7.3') {
+            throw "The landed Windows package must match reviewed v$pin and require a binary engine marker."
+          }
+          "REVIEWED_ENGINE=$pin" >> $env:GITHUB_ENV
+          "Testing Vice Visor $head with reviewed VODKA v$pin" >> $env:GITHUB_STEP_SUMMARY
+      - name: Run the landed runtime tests and compile a fresh Windows release
+        run: |
+          ./scripts/check.ps1 -Scope Runtime
+          $id = $env:GITHUB_SHA.Substring(0,12) + '-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
+          $env:VODKA_BUILD_ID = $id
+          if (Test-Path -LiteralPath target/release/vodka.exe) { throw 'Expected a fresh release output.' }
+          cargo build --locked --release -p larp --bin vodka
+          if ($LASTEXITCODE) { throw 'Landed runner build failed.' }
+          "LANDED_BUILD_ID=$id" >> $env:GITHUB_ENV
+      - name: Check the actual Windows executable without running it
+        run: |
+          $exe = (Resolve-Path -LiteralPath target/release/vodka.exe).ProviderPath
+          $manifest = (Resolve-Path -LiteralPath apps/larp/Cargo.toml).ProviderPath
+          $stream = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+          try {
+            if ($stream.ReadUInt16() -ne 0x5a4d) { throw 'Expected a Windows runner.' }
+            $stream.BaseStream.Position = 60
+            $offset = $stream.ReadUInt32()
+            $stream.BaseStream.Position = $offset
+            if ($offset -lt 64 -or $stream.ReadUInt32() -ne 0x4550 -or $stream.ReadUInt16() -ne 0x8664) {
+              throw 'Expected an AMD64 PE file.'
+            }
+            $stream.BaseStream.Position = $offset + 22
+            if (($stream.ReadUInt16() -band 0x2002) -ne 2 -or $stream.ReadUInt16() -ne 0x20b) {
+              throw 'Expected a 64-bit executable, not a DLL.'
+            }
+          } finally { $stream.Dispose() }
+          ./scripts/Assert-ViceVisorBuildId.ps1 -Path $exe -ExpectedBuildId $env:LANDED_BUILD_ID -Commit $env:GITHUB_SHA
+          $engine = ./scripts/Get-ViceVisorEngine.ps1 -RunnerPath $exe -ManifestPath $manifest
+          if ($engine -cne $env:REVIEWED_ENGINE) { throw 'Binary marker differs from the reviewed VODKA pin.' }
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "Windows x64 runner verified for VODKA $engine · build $env:LANDED_BUILD_ID · SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+          'This disposable CI build does not install, sign or publish anything.' >> $env:GITHUB_STEP_SUMMARY

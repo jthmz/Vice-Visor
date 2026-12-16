@@ -78,6 +78,10 @@ For example, signed Vice Visor 0.4.2 runs engine 0.7.3 while VODKA lists 0.7.6. 
 
 On a newer stable tag that merges cleanly in the engine paths, a separate hosted Windows machine compiles the combined source, runs the runtime tests and checks the version inside the executable. The trial runs external code on that temporary machine. It has no signing key, publication permissions or access to player installations. **Run workflow** repeats the trial on demand, even when the reviewed version matches. A newer tag keeps the review open until maintainers check dependencies, test in the game and merge the port. A successful build alone never changes Play.
 
+The [Windows build check on main](https://github.com/jthmz/Vice-Visor/actions/workflows/vodka-landed.yml) also runs when the reviewed version or runner identity changes. It tests the merged code, even when a port lands between scheduled checks. The job compares the reviewed VODKA version, Cargo package and compiled Windows executable. It records the commit, build ID and SHA-256 for that test run.
+
+To try the latest integrated engine, choose **Updates → Advanced → Update source**. Read the VODKA version next to the selected commit before choosing **Build**. If it is behind the official release, the port is still pending in that snapshot. **Open builds** shows the output files. Regular Play keeps its signed version.
+
 **Advanced** shows the engine in the selected Vice Visor source and the version in a finished test build separately. A changed source folder does not update the last build. The launcher records the built version with the hashes of both new files in `test-engine.txt`. Older or changed pairs can show an unknown version. This file has no effect on the signed Play installation.
 
 **Verified stable** means the installed runner and plugin match the signed receipt. Regular Play checks the signed feed unless updates are paused. Local changes to either file after a signed installation block replacement. Without a signed receipt, Play leaves your local build alone. Back up your files and choose **Updates → Check for updates** to review the first signed installation.
