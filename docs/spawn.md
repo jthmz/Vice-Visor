@@ -82,7 +82,7 @@ Press **F** or controller **Y** on a model to pin it to **Spawn favorites**. A s
 
 ## Leonida road trips
 
-Leonida has six regions, and each one looks best in its own light. **Spawn → Leonida road trips** is the last row on the Spawn page. Press **Up** from Vehicles to reach it in one step. Open a region, then:
+Leonida has six regions, and each one looks best in its own light. **Spawn → Leonida road trips** sits just above **Vice Life**. Press **Up** twice from Vehicles to reach it. Open a region and choose a scene.
 
 1. Choose **Set the scene** and confirm. The clock and weather change together. The status line reads **Sent to game** with the scene's name once both have gone through.
 2. Pick a model below it and confirm the placement, exactly as you would from the full catalog. **F / Y** pins it to Spawn favorites.
@@ -170,11 +170,13 @@ Open **F10 → Player** with a playable character in offline story mode. Press *
 
 In builds after 0.4.4 with the matching story plugin, open **F10 → Player → Add story cash**, just below God Mode. Use a backup save first. Once you have control in offline story mode, press **Enter / A / Cross** to review, then confirm **Run cash cheat once** or cancel with **Esc / B / Circle**.
 
-The game limits carried cash to **$20,000 total**. If you start with $15,000, there’s room for $5,000. Vice Visor calls [ViceHook's story cash helper](https://github.com/0x000NULL/vicehook/blob/v0.9.0/sdk/inc/main.h#L108-L112) once. **Cash cheat ran** means the cheat executed. Check your in-game balance for the amount received. Repeated requests within two seconds are blocked.
+**Both carried cash and BuckMe can change.** In a VODKA 0.7.6 test with Jason in Mandy mode, one confirmation took his cash from $15 to $20,000 and his BuckMe account from $676 to $100,000. These were the ending balances. Check both numbers on the HUD before saving.
+
+Vice Visor calls [ViceHook's story cash helper](https://github.com/0x000NULL/vicehook/blob/v0.9.0/sdk/inc/main.h#L108-L112) once. **Cash cheat ran** means the cheat executed. The game determines the payout. Repeated requests within two seconds are blocked.
 
 On 0.4.4 with ViceHook 0.9.0, you can also use the [native console](https://github.com/0x000NULL/vicehook/blob/v0.9.0/README.md#native-console). Press the backtick key left of 1, type `cash` and press Enter. This runs the cheat immediately.
 
-This affects your current story session and can carry into a save. It does not set a bank balance. To fund a resident's home or meals, use [Life → Add Life money](vice-life.md#add-spending-money) instead.
+Both changes can carry into a story save. To fund a resident's home or meals without changing either story balance, use [Life → Add Life money](vice-life.md#add-spending-money).
 
 ## Ammo and weapon sets
 

@@ -307,7 +307,7 @@ impl Link {
                         _ => "Clothing change unconfirmed. Check Jason's outfit.".into(),
                     },
                     code if p.request.op == STORY_CASH => match code {
-                        1 => "Cash cheat ran. Check your wallet for the actual balance.".into(),
+                        1 => "Cash cheat ran. Check your cash and BuckMe balances.".into(),
                         2 | 5 => "Story cash needs the matching ViceVisor.asi and ViceHook 0.9.0.".into(),
                         7 => "Cash cancelled. Return to free play after loading or switching.".into(),
                         76 => "Cash cheat unavailable. Return to free play or check ViceHook.log.".into(),

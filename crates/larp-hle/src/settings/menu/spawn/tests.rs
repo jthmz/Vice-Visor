@@ -70,7 +70,12 @@ fn all_positions_and_option_ranges_fit() {
                             "Off / reset to 1x", "Off / keep tune"]);
                         4
                     }
-                    33..=37 | 39 | visor::STORY_CASH => 1,
+                    visor::STORY_CASH => {
+                        assert!(row.value.contains("BuckMe") && row.help.contains("BuckMe"));
+                        assert!(row.help.contains("$20,000") && row.help.contains("$100,000"));
+                        1
+                    }
+                    33..=37 | 39 => 1,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -751,6 +756,7 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((cash.value, cash.flags, cash.reserved), (0, 0, 0));
     ack(cash, visor::STORY_CASH);
     assert!(visor::status().contains("Cash cheat ran"));
+    assert!(visor::status().contains("BuckMe"));
     assert_eq!(poll().id, 0);
     for op in 33..=36 {
         keys(&[DOWN, CONFIRM, CONFIRM]);

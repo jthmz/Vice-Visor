@@ -99,6 +99,8 @@ In the updated local creator, **01 / 10** means you’re on **Clothes**, the fir
 
 ## Change clothes
 
+**Playing as Jason in Mandy mode?** Stand on foot, open **F10 → Life → Change clothes** and select one of [12 outfits or 48 wardrobe items](mods-manager.md). Choose **Restore starting outfit** before switching characters. You can skip **Create a character**.
+
 In regular Play or dedicated **Play Vice Life** with the [full wardrobe](vice-life-wardrobe.md), **Change clothes** is the first row under **Life**. Hold **Menu** or **Options** for 0.6 seconds, switch to **Life** with the shoulder buttons, highlight **Change clothes**, then press **A** or **Cross**. On a keyboard press **F10**, choose **Life → Change clothes** and press **Enter**. The editor opens on Clothes for the current character. Opening it leaves your resident, job, house and wallet alone.
 
 **Appearance changes can carry into regular story saves.** Keep a backup and use a fresh save slot when trying a new look. Studio still uses a separate copy of your saves and has its own first-run creator.
@@ -224,7 +226,7 @@ From 0.4.1 onward, open **F10 → Life** or hold **Menu / Options** and switch t
 2. Check the resident's name and the balance before and after the deposit. Back out to cancel or press **Enter / A / Cross** again to save.
 3. Use the money for Vice Life homes, meals and upgrades. Only the selected resident receives the deposit. The balance limit is $99,999,999.
 
-Story stores, the story wallet and the bank use a separate balance. Adding Life money won't change those. For carried story cash, builds after 0.4.4 with the matching plugin include [Player → Add story cash](spawn.md#add-story-cash).
+Adding Life money leaves your story wallet and BuckMe account alone. In builds after 0.4.4 with the matching plugin, [Player → Add story cash](spawn.md#add-story-cash) can change both story balances.
 
 **Controller check.** In an isolated story session, the preview showed a $250 deposit taking the resident from $250 to $500. A second press of **A** saved $500 to the test profile. The original wallet file stayed unchanged.
 

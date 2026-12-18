@@ -674,8 +674,8 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 },
                 Item {
                     name: "Add story cash",
-                    value: "$20,000 carry limit".into(),
-                    help: "Top up your current character's carried cash. A full wallet stays at $20,000. For the separate Life wallet, use Life > Add Life money.",
+                    value: "Cash + BuckMe".into(),
+                    help: "Can change both story balances. In testing, Jason reached $20,000 in cash and $100,000 in BuckMe. For Life only, use Life > Add Life money.",
                     action: Action::Option(visor::STORY_CASH, &["Run cash cheat once"]),
                 },
                 choice("Restore health", 33, &["Restore health"],
@@ -1219,7 +1219,7 @@ pub(super) fn show(s: &State) {
     } else if let (Some(Item { action: Action::Option(op @ sets::DIRECTOR..=sets::BUILDER, _), .. }), Some(i)) = (list.get(at), b.choice) {
         sets::help(b, *op, i)
     } else if let (Some(Item { action: Action::Option(visor::STORY_CASH, _), .. }), Some(_)) = (list.get(at), b.choice) {
-        "Run the cash cheat once? You can carry up to $20,000 total. Cash may persist in saves. Press {select} to confirm.".into()
+        "Change cash and BuckMe? Both can persist in story saves. Press {select} to run the cheat once.".into()
     } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
         set_preview(i)
     } else {

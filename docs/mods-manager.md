@@ -40,11 +40,13 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 **Dressing Jason in Mandy mode · in development after 0.4.4**
 
-Switch to Jason in free play, get off your vehicle and open **F10 → Life → Change clothes**. The first row, **Jason’s outfit**, has 12 combinations. Browse with Left and Right, then press **Enter / A / Cross** once to wear the top, bottoms and shoes together. Try **Dirt Circuit** for motocross or **Marina Nights** for a linen and silk look. Keep the menu open to try another.
+Switch to Jason in free play, get off your vehicle and open **F10 → Life → Change clothes**. The first row, **Jason’s outfit**, has 12 combinations. Browse with Left and Right, then press **Enter / A / Cross** once to wear the top, bottoms and shoes together. Try **Dirt Circuit** for a yellow racing tee with black cargos or **Marina Nights** for a linen and silk look. Keep the menu open to try another.
 
 Already in **F10 → Player**? Choose **Jason’s clothes** just below **Beachwear**. **Mandy’s outfit** always edits Mandy, even when you’re playing Jason.
 
-For one piece at a time, use **Tops**, **Bottoms**, **Shoes** or **Extras**. Browsing leaves the character alone. Check Jason on screen before saving. The game can accept a request even if an item fails to appear.
+Browse **Tops**, **Bottoms**, **Shoes** or **Extras** without changing Jason. Press **Enter / A / Cross** to wear your selection. A new shirt removes jackets that would cover it. Give the game a moment to load the clothing.
+
+If the camera starts moving on its own and black bars appear, close F10, nudge the right stick or move the mouse, then reopen **Life → Change clothes** and select the item again. The same applies to **Restore starting outfit**. Check Jason on screen before saving.
 
 **Restore starting outfit** returns to the outfit Jason wore before the first accepted change in this session. Restore before switching characters or loading another save. Story autosaves can keep a changed outfit. **Mandy’s outfits** takes you to her usual presets. This smaller Jason wardrobe uses 48 items and leaves the full editor in the Lucia profile.
 

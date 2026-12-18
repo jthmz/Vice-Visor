@@ -3,6 +3,10 @@
 Vice Visor’s [Jason catalog](../../plugins/vice-visor/jason_items.hpp) uses 48 garment IDs
 from [VISE 0.5.2](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/wardrobe_catalog_data.hpp).
 Vice Visor groups the garments into four categories and shortens the labels for the game menu.
+The [clothing layer rules](../../plugins/vice-visor/jason_layers.hpp) use the corresponding
+garment slot tags from [VISE's wardrobe logic](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/wardrobe_logic.hpp).
+The [Jason outfit loader](../../plugins/vice-visor/jason_stream.hpp) adapts the version check
+and collection request interface documented in VISE 0.5.2's `scarlett_runtime.cpp`.
 VISE credits [Kerosene](https://github.com/ACDevkit/Kerosene) for the underlying
 `src/wardrobe_catalog.inc` catalog.
 

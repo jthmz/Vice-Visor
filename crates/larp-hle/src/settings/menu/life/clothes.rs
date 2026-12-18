@@ -185,6 +185,16 @@ mod tests {
     }
 
     #[test]
+    fn dirt_circuit_uses_separates_that_can_be_worn_together() {
+        // Jason's motocross pants eject both the Atomic tee and the matching
+        // jersey on 1.0.2.1, even though the outfit request reports success.
+        let groups = CATALOG.as_ref().unwrap();
+        assert!(!groups[1].iter().any(|(id, _)| *id == 0x12C94970));
+        let dirt = LOOKS.as_ref().unwrap().iter().find(|look| look.id == 0x103).unwrap();
+        assert_eq!(dirt.pieces, ["Atomic Racing Tee", "Black Slim Cargos", "Yellow Eris High Tops"]);
+    }
+
+    #[test]
     fn one_bad_row_rejects_the_entire_catalog() {
         assert!(parse("").is_none());
         assert!(parse(SOURCE.lines().find(|l| l.starts_with("VV_JASON_ITEM")).unwrap()).is_none());

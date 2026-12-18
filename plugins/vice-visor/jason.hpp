@@ -34,17 +34,21 @@ constexpr bool valid_looks() {
 static_assert(valid_looks(), "Invalid Jason outfit references");
 
 // ViceHook 0.9.0 lists these as unnamed natives. Signatures and pair order
-// follow VISE 0.5.2 plugins/vise-menu/src/natives.hpp and trainer.cpp.
+// follow VISE 0.5.2 plugins/vise-menu/src/natives.hpp and scarlett_runtime.cpp.
 constexpr uint64_t allocate = 0xF3C87E2F9F2FF6B1ull;
 constexpr uint64_t release = 0x8D7FC24751107432ull;
 constexpr uint64_t copy_worn = 0xB50C7619AE6B8700ull;
 constexpr uint64_t insert = 0x702229C7017811F7ull;
-constexpr uint64_t dress_layers = 0xE8D8030504D180D3ull;
-constexpr uint64_t dress_plain = 0x445E49C55E96BD9Eull;
+constexpr uint64_t appearance = 0xAFA09F8BEEEE7FB7ull;
+constexpr uint64_t loaded = 0xFCB8DFE9665755DBull;
+constexpr uint64_t commit = 0x33E80177B03DA5B6ull;
+struct OutfitToken { uint64_t low; uint32_t high; uint32_t pad; };
 constexpr uint64_t model_key = 0x6DEF2C9A2589560Cull;
 constexpr uint32_t invalid = UINT32_MAX;
 
 inline bool valid(uint32_t id) { return (id & 0xffffu) != 0xffffu; }
+
+#include "jason_layers.hpp"
 
 inline bool separate() {
     return GetModuleHandleW(L"mandy-love.asi") && !GetModuleHandleW(L"vise_core.dll") &&
@@ -53,7 +57,7 @@ inline bool separate() {
 
 inline bool supported() {
     constexpr uint64_t required[] = {
-        allocate, release, copy_worn, insert, dress_layers, dress_plain, model_key,
+        allocate, release, copy_worn, insert, remove_tag, appearance, loaded, commit, model_key,
         0x6BB683FC651CCE47ull, // active player's character
         0x6F9A64F38E2B40A7ull, 0xAD6886E212DF34E0ull, // loading, character switch
         0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull, // gameplay camera, fade
@@ -61,7 +65,7 @@ inline bool supported() {
         0xA8DDB87144F9D4D4ull, 0xA7E3A4AAB81B1688ull // entering a vehicle, ragdoll
     };
     for (auto key : required) if (!nativeExists(key)) return false;
-    return true;
+    return stream_supported();
 }
 
 // Both the candidate backup and the working copy are temporary until the
@@ -82,10 +86,32 @@ struct Collection {
 class Session {
     Ped owner_{};
     uint32_t original_ = invalid;
+    uint32_t streaming_ = invalid;
+    unsigned ticks_left_ = 0;
+
+    // The native can accept a collection before the drawables finish
+    // streaming. Releasing it on the request tick can cancel the change.
+    // Keep at most one in flight and never re-dress a player on a timer.
+    void retire() {
+        if (valid(streaming_)) vh::invoke<void>(release, streaming_);
+        streaming_ = invalid;
+        ticks_left_ = 0;
+    }
+
+    void retain(Ped p, uint32_t& collection) {
+        retire();
+        owner_ = p;
+        streaming_ = collection;
+        collection = invalid;
+        ticks_left_ = 30;
+    }
+
+    bool active() const { return valid(original_) || valid(streaming_); }
 
     // This is also called between F10 requests. Never call a game native
     // from a global destructor or DllMain when the script fiber is gone.
     void forget() {
+        retire();
         if (valid(original_)) vh::invoke<void>(release, original_);
         original_ = invalid;
         owner_ = {};
@@ -103,7 +129,7 @@ class Session {
     }
 
     int ready(Ped p) {
-        if (valid(original_) && owner_ != p) forget();
+        if (active() && owner_ != p) forget();
         const int who = separate() ? identity(p) : 2;
         if (who != 1) {
             forget();
@@ -118,14 +144,29 @@ class Session {
 
     int wear(Ped p, uint32_t id) {
         if (const int status = ready(p); status != 1) return status;
-        if (vh::invoke<bool>(dress_layers, id, 0ull, p, 0ull, 0ull, 0u)) return 1;
-        if (const int status = ready(p); status != 1) return status;
-        return vh::invoke<bool>(dress_plain, id, 0ull, p, 0u) ? 1 : 74;
+        // Force-apply can return true without changing any visible garment.
+        // Ask for this collection once and apply its exact loaded ticket once.
+        if (!begin_stream(id)) return 74;
+        const auto req = vh::invoke<OutfitToken>(appearance, id);
+        if (!req.low && !req.high) return 74;
+        const auto start = GetTickCount64();
+        while (GetTickCount64() - start < 5000) {
+            if (const int status = ready(p); status != 1) return status;
+            if (vh::invoke<bool>(loaded, req.low, req.high))
+                return vh::invoke<bool>(commit, p, req.low, req.high, false) ? 1 : 74;
+            scriptWait(0);
+        }
+        return 74;
     }
 
 public:
     void observe(Ped p) {
-        if (valid(original_) && (p != owner_ || !separate() || identity(p) != 1)) forget();
+        if (!active()) return;
+        if (p != owner_ || !separate() || identity(p) != 1) {
+            forget();
+            return;
+        }
+        if (ticks_left_ && --ticks_left_ == 0) retire();
     }
 
     int apply(const Request& r, Ped p) {
@@ -150,22 +191,28 @@ public:
         if (!count) {
             if (!valid(original_)) return 73;
             const int result = wear(p, original_);
-            if (result == 1) forget();
+            if (result == 1) retain(p, original_);
             return result;
         }
         Collection backup, working;
         if (!valid(original_) && !backup.capture(p)) return 75;
         if (!working.capture(p)) return 75;
+        // Only touch the disposable copy. If any insert fails, Jason keeps
+        // the complete prior look, including head, body and accessories.
+        for (unsigned i = 0; i < count; ++i)
+            clear_conflicts(working.id, selected[i]->id);
         for (unsigned i = 0; i < count; ++i) {
             const auto& piece = *selected[i];
             const uint64_t pair = (uint64_t(piece.variant) << 32) | piece.id;
             if (!vh::invoke<bool>(insert, working.id, pair)) return 74;
         }
         const int result = wear(p, working.id);
-        if (result == 1 && valid(backup.id)) {
-            owner_ = p;
-            original_ = backup.id;
-            backup.id = invalid;
+        if (result == 1) {
+            retain(p, working.id);
+            if (valid(backup.id)) {
+                original_ = backup.id;
+                backup.id = invalid;
+            }
         }
         return result;
     }

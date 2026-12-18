@@ -5,6 +5,7 @@
 #include <cwchar>
 #include <initializer_list>
 #include <map>
+#include <set>
 #include <type_traits>
 #include <vector>
 
@@ -26,13 +27,20 @@ struct World {
     bool mandy = true, vise = false, editor = false, core = false;
     bool foot = true, camera = true, fade = true, dying = false, entering = false;
     bool loading = false, switching = false, ragdoll = false;
-    bool refuse_item = false, refuse_layers = false, refuse_plain = false;
+    bool refuse_item = false, refuse_stream = false, refuse_commit = false;
+    bool supported = true, empty_token = false, token_read = false, ready = false;
     void (*after_insert)() = nullptr;
-    void (*after_refusal)() = nullptr;
+    void (*during_wait)() = nullptr;
     uint64_t missing = 0, wearing = original, last_pair = 0;
     unsigned allocations = 0, fail_allocation = 0, copies = 0, fail_copy = 0;
-    unsigned inserted = 0, layered = 0, plain = 0, writes = 0;
+    unsigned inserted = 0, starts = 0, polls = 0, commits = 0, writes = 0;
+    unsigned waits = 0, delay = 0;
+    uint64_t now = 1000;
+    uint32_t pending = UINT32_MAX;
     unsigned fail_insert = 0;
+    uint32_t candidate = UINT32_MAX;
+    std::set<uint32_t> cleared;
+    std::set<uint32_t> modified;
     std::vector<uint64_t> parts;
     std::map<uint32_t, uint64_t> outfits;
 } w;
@@ -45,6 +53,20 @@ bool GetModuleHandleW(const wchar_t* name) {
     return w.core;
 }
 Ped local_player() { return w.player; }
+bool stream_supported() { return w.supported; }
+bool begin_stream(uint32_t id) {
+    CHECK(stream_supported() && w.outfits.count(id));
+    ++w.starts;
+    w.pending = id;
+    w.token_read = w.ready = false;
+    return !w.refuse_stream;
+}
+uint64_t GetTickCount64() { return w.now; }
+void scriptWait(unsigned ms) {
+    CHECK(!ms && w.outfits.count(w.pending) && ++w.waits < 100);
+    w.now += 100;
+    if (w.during_wait) w.during_wait();
+}
 bool nativeExists(uint64_t key) { return key != w.missing; }
 int flag(bool b) { return b ? 0x101 : 0x100; } // only the low byte is significant
 namespace DLC { int GET_IS_LOADING_SCREEN_ACTIVE() { return flag(w.loading); } }
@@ -87,12 +109,22 @@ uint64_t call(uint64_t key, Ped p) {
 uint64_t call(uint64_t key, Ped p, uint32_t id) {
     CHECK(key == 0xB50C7619AE6B8700ull && !(p != w.player));
     if (++w.copies == w.fail_copy) return flag(false);
+    w.candidate = id;
+    w.cleared.clear();
     w.parts.clear();
     w.outfits.at(id) = w.wearing;
     return flag(true);
 }
+uint64_t call(uint64_t key, uint32_t id, uint32_t tag) {
+    CHECK(key == 0xE046A2B252AF148Full && tag);
+    CHECK(id == w.candidate && w.outfits.at(id) == w.wearing && w.parts.empty());
+    w.modified.insert(id);
+    CHECK(w.cleared.insert(tag).second);
+    // The old jacket exists. Empty slots must not abort an otherwise valid edit.
+    return flag(tag == 0xB82D0DBAu);
+}
 uint64_t call(uint64_t key, uint32_t id, uint64_t pair) {
-    CHECK(key == 0x702229C7017811F7ull);
+    CHECK(key == 0x702229C7017811F7ull && id == w.candidate);
     CHECK(w.outfits.at(id) == (w.parts.empty() ? w.wearing : w.parts.back()));
     ++w.inserted;
     w.last_pair = pair;
@@ -102,33 +134,43 @@ uint64_t call(uint64_t key, uint32_t id, uint64_t pair) {
     if (w.after_insert) w.after_insert();
     return flag(true);
 }
-uint64_t apply(Ped p, uint32_t id, bool refused) {
+uint64_t token_low() { return 0x41122334'5a000000ull | w.pending; }
+constexpr uint32_t token_high = 0x8675309u;
+jason::OutfitToken read_token(uint64_t key, uint32_t id) {
+    CHECK(key == 0xAFA09F8BEEEE7FB7ull && !w.refuse_stream && w.pending == id);
+    CHECK(w.outfits.count(id));
+    w.token_read = true;
+    if (w.empty_token) return {};
+    return {token_low(), token_high, 0};
+}
+uint64_t call(uint64_t key, uint64_t low, uint32_t high) {
+    CHECK(key == 0xFCB8DFE9665755DBull && w.token_read && !w.empty_token);
+    CHECK(low == token_low() && high == token_high && w.outfits.count(w.pending));
+    ++w.polls;
+    w.ready = w.waits >= w.delay;
+    return flag(w.ready);
+}
+uint64_t call(uint64_t key, Ped p, uint64_t low, uint32_t high, bool option) {
+    CHECK(key == 0x33E80177B03DA5B6ull && !option && w.ready);
+    CHECK(low == token_low() && high == token_high && w.outfits.count(w.pending));
     CHECK(!(p != w.player) && w.who == 0x072B3FF4 && w.model == 0xFBF1DAE41545B75Dull);
     CHECK(w.foot && !w.entering && !w.loading && !w.switching && !w.dying);
     CHECK(w.mandy && !w.vise && !w.editor && !w.core);
-    if (refused) {
-        if (w.after_refusal) w.after_refusal();
-        return flag(false);
-    }
+    ++w.commits;
+    if (w.refuse_commit) return flag(false);
     ++w.writes;
-    w.wearing = w.outfits.at(id);
+    w.wearing = w.outfits.at(w.pending);
     return flag(true);
-}
-uint64_t call(uint64_t key, uint32_t id, uint64_t pair, Ped p, uint64_t a, uint64_t b, uint32_t flags) {
-    CHECK(key == 0xE8D8030504D180D3ull && !pair && !a && !b && !flags);
-    ++w.layered;
-    return apply(p, id, w.refuse_layers);
-}
-uint64_t call(uint64_t key, uint32_t id, uint64_t pair, Ped p, uint32_t flags) {
-    CHECK(key == 0x445E49C55E96BD9Eull && !pair && !flags);
-    ++w.plain;
-    return apply(p, id, w.refuse_plain);
 }
 template <typename R, typename... Args> R invoke(uint64_t key, Args... args) {
     CHECK(nativeExists(key));
-    const uint64_t result = call(key, args...);
-    if constexpr (std::is_same_v<R, bool>) return (result & 0xff) != 0;
-    else if constexpr (!std::is_void_v<R>) return static_cast<R>(result);
+    if constexpr (std::is_same_v<R, jason::OutfitToken>) {
+        return read_token(key, args...);
+    } else {
+        const uint64_t result = call(key, args...);
+        if constexpr (std::is_same_v<R, bool>) return (result & 0xff) != 0;
+        else if constexpr (!std::is_void_v<R>) return static_cast<R>(result);
+    }
 }
 }
 
@@ -136,6 +178,10 @@ constexpr uint32_t first = jason::items[0].id;
 int run(jason::Session& s, uint64_t id = first) {
     s.observe(w.player);
     return s.apply({1, 57, id, 0, 0}, w.player);
+}
+
+void observe(jason::Session& s, unsigned ticks) {
+    while (ticks--) s.observe(w.player);
 }
 
 void validation() {
@@ -148,11 +194,12 @@ void validation() {
     CHECK(s.apply({1, 57, first, 1, 0}, w.player) == 5);
     CHECK(s.apply({1, 57, 0, 0, 1}, w.player) == 5);
     for (uint64_t key : {jason::allocate, jason::release, jason::copy_worn, jason::insert,
-                         jason::dress_layers, jason::dress_plain, jason::model_key}) {
+                         jason::remove_tag, jason::appearance, jason::loaded, jason::commit, jason::model_key}) {
         w.missing = key;
         CHECK(run(s) == 2);
     }
     w.missing = 0;
+    w.supported = false; CHECK(run(s) == 2); w.supported = true;
     w.mandy = false; CHECK(run(s) == 2); w.mandy = true;
     for (auto* busy : {&w.vise, &w.editor, &w.core}) {
         *busy = true; CHECK(run(s) == 2); *busy = false;
@@ -179,30 +226,117 @@ void restore() {
     for (const auto& piece : jason::items) {
         CHECK(piece.id && run(s, piece.id) == 1);
         CHECK(w.last_pair == (uint64_t(piece.variant) << 32 | piece.id));
-        CHECK(w.wearing == w.last_pair && w.outfits.size() == 1 && w.outfits.at(0) == original);
+        CHECK(w.wearing == w.last_pair && w.outfits.size() == 2 && w.outfits.at(0) == original);
+        CHECK(w.outfits.at(w.candidate) == w.wearing);
     }
-    CHECK(!w.plain && w.copies == w.inserted + 1);
+    CHECK(w.commits == w.inserted && w.copies == w.inserted + 1);
     w.foot = false; CHECK(run(s, 0) == 72); w.foot = true;
-    w.refuse_layers = w.refuse_plain = true;
-    CHECK(run(s) == 74 && run(s, 0) == 74 && w.outfits.size() == 1);
-    w.refuse_plain = false;
-    CHECK(run(s, 0) == 1 && w.wearing == original && w.outfits.empty());
-    CHECK(run(s, 0) == 73);
+    const auto held = w.outfits;
+    w.refuse_commit = true;
+    CHECK(run(s) == 74 && run(s, 0) == 74 && w.outfits == held);
+    w.refuse_commit = false;
+    CHECK(run(s, 0) == 1 && w.wearing == original && w.outfits.size() == 1);
+    CHECK(run(s, 0) == 73 && w.outfits.at(0) == original);
     w.wearing = 99;
-    CHECK(run(s) == 1 && run(s, 0) == 1 && w.wearing == 99 && w.outfits.empty());
+    CHECK(run(s) == 1 && w.outfits.size() == 2 && !w.outfits.count(0));
+    CHECK(run(s, 0) == 1 && w.wearing == 99 && w.outfits.size() == 1);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
+}
+
+void wait_for_appearance() {
+    w = {};
+    jason::Session s;
+    w.delay = 3;
+    CHECK(run(s) == 1 && w.waits == 3 && w.commits == 1);
+    CHECK(w.starts == 1 && w.polls && w.wearing == w.last_pair);
+
+    // A timed-out change must leave the previous dress and undo handles intact.
+    const auto held = w.outfits;
+    const auto worn = w.wearing;
+    const auto start = w.now;
+    w.delay = UINT32_MAX;
+    CHECK(run(s, jason::looks[0].id) == 74);
+    CHECK(w.now - start >= 5000 && w.now - start <= 5100);
+    CHECK(w.commits == 1 && w.outfits == held && w.wearing == worn);
+    w.delay = w.waits + 2;
+    CHECK(run(s, 0) == 1 && w.wearing == original && w.commits == 2);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
+
+    // The player can change on the very tick a request becomes ready.
+    w = {};
+    w.delay = 1;
+    w.during_wait = [] { ++w.player.b; };
+    CHECK(run(s) == 7 && w.outfits.empty() && !w.commits);
+    CHECK(w.wearing == original && run(s, 0) == 73);
+}
+
+void streaming_lifetime() {
+    w = {};
+    jason::Session s;
+    CHECK(run(s) == 1);
+    const auto held = w.outfits;
+    CHECK(held.size() == 2 && held.at(0) == original && held.at(w.candidate) == w.wearing);
+    observe(s, 29);
+    CHECK(w.outfits == held && w.writes == 1);
+    observe(s, 1);
+    CHECK(w.outfits.size() == 1 && w.outfits.at(0) == original);
+    CHECK(run(s, 0) == 1 && w.wearing == original);
+    CHECK(s.apply({1, 57, 0, 0, 0}, w.player) == 73); // consumed immediately
+    observe(s, 29);
+    CHECK(w.outfits.size() == 1 && w.outfits.at(0) == original);
+    observe(s, 1);
+    CHECK(w.outfits.empty() && w.writes == 2 && w.copies == 2);
+
+    CHECK(run(s) == 1 && run(s, 0) == 1 && w.outfits.size() == 1);
+    w.switching = true;
+    observe(s, 1);
+    CHECK(w.outfits.empty() && w.writes == 4);
+}
+
+void conflicts() {
+    w = {};
+    jason::Session s;
+    // Changing from the leopard jacket to a tee must expose the tee. A jacket
+    // replacement, by contrast, should leave the existing shirt underneath.
+    const auto check = [&](uint32_t item, unsigned count, std::initializer_list<uint32_t> tags) {
+        CHECK(run(s, item) == 1 && w.cleared.size() == count);
+        for (auto tag : tags) CHECK(w.cleared.count(tag));
+        CHECK(!w.modified.count(0) && w.outfits.at(0) == original);
+    };
+    check(0xAFEC22C6, 27, {0xB7174333, 0x1B3E549C, 0xB82D0DBA, 0xE06D30CE});
+    check(0x66593843, 6, {0xB82D0DBA, 0xAD664D61, 0x53D302D9, 0xE06D30CE, 0xECE2D351, 0x9DEBFCC2});
+    check(0x4F1FD997, 6, {0x1D4C528A, 0x917311A8});
+    check(0x44F20695, 6, {0xD7C6BADD, 0x777EC6EF});
+    check(0xA9AE6F62, 3, {0x9925C067});
+    check(0x7386601B, 6, {0xD49A5421, 0x7A4CDFC3});
+    check(0x7394658E, 6, {0x284F1925, 0x5FC29285});
+    check(0x55C9D860, 3, {0x7FE84E9E});
+    check(0xD63D6549, 3, {0xEABE0032});
+    // Pit Lane replaces outerwear, trousers and shoes in the same candidate.
+    check(0x102, 18, {0xB82D0DBA, 0x1D4C528A, 0xD7C6BADD});
+    CHECK(run(s, 0) == 1 && !w.modified.count(0) && w.wearing == original);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
 }
 
 void failed_first_edit() {
-    for (unsigned failure = 1; failure <= 6; ++failure) {
+    for (unsigned failure = 1; failure <= 8; ++failure) {
         w = {};
         jason::Session s;
         if (failure <= 2) w.fail_allocation = failure;
         else if (failure <= 4) w.fail_copy = failure - 2;
         else if (failure == 5) w.refuse_item = true;
-        else w.refuse_layers = w.refuse_plain = true;
+        else if (failure == 6) w.refuse_stream = true;
+        else if (failure == 7) w.empty_token = true;
+        else w.refuse_commit = true;
         CHECK(run(s) == (failure <= 4 ? 75 : 74));
         CHECK(w.outfits.empty() && !w.writes && run(s, 0) == 73);
-        if (failure < 6) CHECK(!w.layered && !w.plain);
+        if (failure < 6) CHECK(!w.starts);
+        if (failure < 7) CHECK(!w.token_read);
+        if (failure < 8) CHECK(!w.polls && !w.commits);
+        else CHECK(w.commits == 1);
     }
 }
 
@@ -211,28 +345,33 @@ void full_looks() {
         w = {};
         jason::Session s;
         CHECK(run(s, look.id) == 1);
-        CHECK(w.parts.size() == 3 && w.writes == 1 && w.layered == 1 && !w.plain);
+        CHECK(w.parts.size() == 3 && w.writes == 1 && w.starts == 1 && w.commits == 1);
         for (unsigned i = 0; i < 3; ++i) {
             const auto* piece = jason::find_item(look.parts[i]);
             CHECK(piece && w.parts[i] == ((uint64_t(piece->variant) << 32) | piece->id));
         }
-        CHECK(run(s, 0) == 1 && w.wearing == original && w.outfits.empty());
+        CHECK(run(s, 0) == 1 && w.wearing == original && w.outfits.size() == 1);
+        observe(s, 30);
+        CHECK(w.outfits.empty());
     }
     for (unsigned part = 1; part <= 3; ++part) {
         w = {};
         jason::Session s;
         w.fail_insert = part;
         CHECK(run(s, jason::looks[0].id) == 74);
-        CHECK(w.inserted == part && !w.layered && !w.plain && !w.writes);
+        CHECK(w.inserted == part && !w.starts && !w.writes);
         CHECK(w.outfits.empty() && w.wearing == original);
     }
     w = {};
     jason::Session s;
     CHECK(run(s, first) == 1);
     const auto prior = w.wearing;
+    const auto held = w.outfits;
     w.fail_insert = w.inserted + 2;
-    CHECK(run(s, jason::looks[0].id) == 74 && w.wearing == prior);
-    CHECK(run(s, 0) == 1 && w.wearing == original && w.outfits.empty());
+    CHECK(run(s, jason::looks[0].id) == 74 && w.wearing == prior && w.outfits == held);
+    CHECK(run(s, 0) == 1 && w.wearing == original && w.outfits.size() == 1);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
 }
 
 void transitions() {
@@ -258,20 +397,23 @@ void transitions() {
     w = {};
     jason::Session s;
     w.after_insert = [] { ++w.player.b; };
-    CHECK(run(s) == 7 && w.outfits.empty() && !w.layered);
+    CHECK(run(s) == 7 && w.outfits.empty() && !w.starts);
     w.after_insert = [] { w.who = 0xD058819F; };
-    CHECK(run(s) == 71 && w.outfits.empty() && !w.layered);
+    CHECK(run(s) == 71 && w.outfits.empty() && !w.starts);
     w = {};
     CHECK(run(s) == 1);
-    w.refuse_layers = true;
-    w.after_refusal = [] { w.who = 0xD058819F; };
-    CHECK(run(s, 0) == 71 && !w.plain && w.writes == 1 && w.outfits.empty());
+    w.delay = w.waits + 2;
+    w.during_wait = [] { w.who = 0xD058819F; };
+    CHECK(run(s, 0) == 71 && w.commits == 1 && w.writes == 1 && w.outfits.empty());
 }
 } // namespace
 
 int main() {
     validation();
     restore();
+    wait_for_appearance();
+    streaming_lifetime();
+    conflicts();
     failed_first_edit();
     full_looks();
     transitions();

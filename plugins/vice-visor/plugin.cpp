@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <type_traits>
 #include "controls.hpp"
 #include "vitals.hpp"
@@ -24,6 +25,7 @@ Ped local_player() {
 #include "loadouts.hpp"
 #include "scenes.hpp"
 #include "life.hpp"
+#include "jason_stream.hpp"
 #include "jason.hpp"
 #include "story_cash.hpp"
 #include "teleport.hpp"
@@ -258,9 +260,13 @@ void story() {
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
             else if (fan && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 1 / result 1 / FAN-E 72V armed / 68 mph assist", r.id);
+            else if (r.op == 57)
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 57 / result %d / Jason %08X",
+                              r.id, result, static_cast<unsigned>(r.value));
             else if (r.op == 1 || r.op == 41)
-                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d / vehicle %llu ms",
-                              r.id, r.op, result, static_cast<unsigned long long>(GetTickCount64() - started));
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d / vehicle %llu ms / %016llX",
+                              r.id, r.op, result, static_cast<unsigned long long>(GetTickCount64() - started),
+                              static_cast<unsigned long long>(r.value));
             else
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d", r.id, r.op, result);
             logLine(status);
