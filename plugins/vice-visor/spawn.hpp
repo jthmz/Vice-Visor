@@ -134,10 +134,10 @@ struct VehicleSpots {
                 bad_surface = true;
                 continue;
             }
-            // A road-based correction must pass clearance at its actual
-            // height, including against short-lived spawn reservations.
-            if (near_rider && (!std::isfinite(at.z) || distance2(here, at) > 36.f ||
-                (at.z != original_z && occupied(at)))) continue;
+            // Both street and water corrections need clearance at their final
+            // height. Only the E-Moto seat has a six-metre reach.
+            if (!std::isfinite(at.z) || (near_rider && distance2(here, at) > 36.f) ||
+                (at.z != original_z && occupied(at))) continue;
             return 1;
         }
         return bad_surface ? 68 : 30;

@@ -38,7 +38,8 @@ try {
         'settings::menu::spawn::tests::bike_cvt_', 'settings::menu::spawn::tests::live_power_stack_',
         'settings::menu::spawn::tests::all_positions_and_option_ranges_fit',
         'settings::menu::spawn::tests::offline_menu_to_plugin_and_back', 'teleport', 'modules::gameinput::script::',
-        'overlay::visor::tests::'
+        'overlay::visor::tests::', 'settings::menu::spawn::lead::',
+        'settings::menu::life::clothes::', 'life_fitting_room_undo_keep_and_failed_save'
     )
     & cargo test --locked --lib -p larp-gpu -p larp-hle -- @filters --nocapture
     if ($LASTEXITCODE -ne 0) { throw 'Bike, renderer or Garage checks failed.' }

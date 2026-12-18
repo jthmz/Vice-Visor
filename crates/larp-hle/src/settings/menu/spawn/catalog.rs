@@ -1,5 +1,6 @@
-//! Vehicle, civilian and prop keys from ViceHook v0.9.0 (MIT). Vehicle
-//! display names and wildlife codes adapted from Kerosene 9bdbe08 (MIT).
+//! Vehicle, civilian and prop identifiers from ViceHook v0.9.0 (MIT).
+//! Kerosene 9bdbe08 (MIT) supplies the 1.0.2.1 roster, including the two
+//! damaged buses and Sandking XL, vehicle labels and wildlife codes.
 //! See docs/catalog.md and third-party/{vicehook,kerosene}/LICENSE.
 //! The game provides every model.
 
@@ -10,6 +11,37 @@ pub(super) struct Model {
     pub(super) name: &'static str,
     pub(super) code: &'static str,
     pub(super) key: u64,
+}
+
+impl Model {
+    // These models are useful for staging but have no reliable driver seat.
+    // Never ask the game to put the player inside them, even from a pin.
+    pub(super) fn placement_only(self) -> bool {
+        matches!(self.group, "Cargo trailers" | "Utility trailers" | "Trains")
+            || matches!(self.code, "bus2_dmg" | "bus2_frag" | "inflatableflamingo" | "inflatabletowring")
+    }
+
+    pub(super) fn start_wide(self) -> bool {
+        matches!(self.group,
+            "Helicopters" | "Planes" | "Yachts & fishing" | "Buses" | "Industry & farming"
+                | "Cargo trailers" | "Utility trailers" | "Trains" | "Military")
+            || matches!(self.code, "firetruk2" | "riot")
+    }
+
+    pub(super) fn site_tip(self) -> Option<&'static str> {
+        Some(match self.group {
+            "Helicopters" => "Use an open pad. Leave room for the rotors and tail.",
+            "Planes" => "Face an empty runway. Check both wingtips before you spawn.",
+            "Boats & jet skis" | "Yachts & fishing" | "Kayaks & floats" =>
+                "Face open water from a low dock. Check the landing spot.",
+            "Trains" => "Place one piece on open track. No driving or rail alignment.",
+            "Cargo trailers" | "Utility trailers" =>
+                "Use an empty lot. Places one trailer without a tow vehicle.",
+            "Buses" | "Industry & farming" | "Military" | "Emergency & security" =>
+                "Leave space on all sides. Use an empty lot or a wide road.",
+            _ => return None,
+        })
+    }
 }
 
 const fn model(
@@ -157,7 +189,7 @@ pub(super) const MODELS: &[Model] = &[
     model(1, "Luxury & coupes", "Vectre", "vectre", 0xCAD6_2DB3_5E82_D608),
     model(1, "Luxury & coupes", "Vigero ZX Convertible", "vigero3", 0x3003_4415_462A_23E1),
     model(1, "Luxury & coupes", "Windsor Drop", "windsor2", 0xE35F_4C93_2B2E_9C3F),
-    model(1, "Luxury & coupes", "Zion 2", "zion2", 0x460A_E9E4_BC79_92D1),
+    model(1, "Luxury & coupes", "APOC (Zion 2)", "zion2", 0x460A_E9E4_BC79_92D1),
 
     model(1, "SUVs", "Aleutian", "aleutian", 0x96CE_D66C_2114_14ED),
     model(1, "SUVs", "Allander", "allander", 0xF6A2_671D_B763_F034),
@@ -198,6 +230,7 @@ pub(super) const MODELS: &[Model] = &[
     model(1, "Pickups", "Riata", "riata", 0x1798_B68C_10F9_C5D6),
     model(1, "Pickups", "Riata (1970)", "riataclassic", 0xFD9F_B602_2CD2_E727),
     model(1, "Pickups", "Sandking XT", "sandkingxt", 0x0BC3_14DB_3E5F_F14F),
+    model(1, "Pickups", "Sandking XL", "sandking_4dr", 0x5414_B212_485D_F7C9),
     model(1, "Pickups", "Walton (1981)", "walton", 0xB74B_3DC9_EF39_491E),
     model(1, "Pickups", "Yosemite (1967)", "yosemite", 0x3A3B_70BC_9FAE_DEE9),
     model(1, "Pickups", "Yosemite 1500", "yosemite1500", 0x896C_98E9_E590_C2EB),
@@ -212,7 +245,8 @@ pub(super) const MODELS: &[Model] = &[
     model(1, "Bicycles & scooters", "Lombike", "lombike", 0x51FE_2129_8AB0_8763),
     model(1, "Bicycles & scooters", "Nimbe", "nimbe", 0xA4E8_29B7_E368_EF47),
     model(1, "Bicycles & scooters", "Scorcher", "scorcher", 0xB8A9_409B_D69C_586C),
-    model(1, "Bicycles & scooters", "Tribike", "tribike", 0xC688_6898_E7AA_E4AF),
+    model(1, "Bicycles & scooters", "Aerobike (Tribike)", "tribike", 0xC688_6898_E7AA_E4AF),
+    model(1, "Bicycles & scooters", "Wheelchair", "wheelchair", 0x7F65_8022_2551_992E),
 
     model(1, "Vans", "Boxville", "boxville", 0xEFBD_E46D_13A6_E565),
     model(1, "Vans", "Burrito (1998)", "burrito", 0x6D2E_53BD_C086_7BE1),
@@ -248,6 +282,137 @@ pub(super) const MODELS: &[Model] = &[
     model(1, "Trucks & utility", "Ripley", "ripley", 0x61E7_A0A5_901B_7F5C),
     model(1, "Trucks & utility", "Rubble", "rubble", 0xA8E5_B3B7_5595_F855),
     model(1, "Trucks & utility", "Yankee (1980)", "towtruck", 0x3F0D_910B_190D_B6FC),
+
+    model(1, "Emergency & security", "Ambulance", "ambulance", 0x3B06_70BE_A710_2573),
+    model(1, "Emergency & security", "Ambulance 2", "ambulance2", 0x4987_C27A_FC04_1E6D),
+    model(1, "Emergency & security", "Police Riot", "riot", 0x0BB9_FDEF_C4BD_E3DB),
+    model(1, "Emergency & security", "Pumper", "firetruk2", 0x9F17_4535_F077_6A5B),
+    model(1, "Emergency & security", "Stockade (1999)", "stockade", 0xBD61_21AD_5672_9DC4),
+
+    model(1, "Military", "APC", "apc", 0x3E44_C05A_19E2_EBBD),
+    model(1, "Military", "Brigade", "brigade", 0x813B_4B53_0E46_3889),
+    model(1, "Military", "Patriot (1992)", "patriot3", 0x4F97_3E5E_2320_1EB3),
+    model(1, "Military", "Rhino Tank", "rhino", 0x833F_7939_ECB6_A4E3),
+    model(1, "Military", "Ridgway", "ridgway", 0x4F0A_932D_E35A_0E73),
+
+    model(1, "Helicopters", "Buzzard", "buzzard", 0x964E_35F7_7D2E_6F77),
+    model(1, "Helicopters", "Cargobob", "cargobob", 0x2716_9B29_EB40_B641),
+    model(1, "Helicopters", "Crake", "crake", 0x785D_0AEF_E4DF_ABBB),
+    model(1, "Helicopters", "DZY 200", "dzy200", 0xA63B_AA8E_11CB_BCFF),
+    model(1, "Helicopters", "DZY 80", "dzy80", 0x8262_6DC5_93D0_A997),
+    model(1, "Helicopters", "Maverick", "maverick", 0x7261_F9EA_A39B_720E),
+    model(1, "Helicopters", "Police Maverick", "polmav", 0x58FC_7079_F9A3_0ABA),
+    model(1, "Helicopters", "Sea Sparrow", "seasparrow", 0xA71A_14DE_62AB_C578),
+    model(1, "Helicopters", "SuperVolito", "supervolito", 0x1B71_D290_1009_EB57),
+    model(1, "Helicopters", "Swift", "swift", 0x82DB_2B6C_2C21_A79A),
+    model(1, "Helicopters", "Valkyrie", "valkyrie", 0x8BE7_2B31_90F3_264E),
+    model(1, "Helicopters", "Volatus", "volatus", 0xD1AC_77F0_E14D_BC67),
+
+    model(1, "Planes", "015A", "jet2", 0xC4B9_3568_5524_5200),
+    model(1, "Planes", "020", "jet", 0x719E_595B_D68E_4625),
+    model(1, "Planes", "216C Streamer", "216cstreamer", 0xA10B_B1F7_EDA7_D841),
+    model(1, "Planes", "300-H", "duster2", 0x0170_7A89_3E97_0344),
+    model(1, "Planes", "Dodo", "dodo", 0xAFBE_2516_20DA_F34D),
+    model(1, "Planes", "Duster", "duster", 0xA445_99A2_25B9_44EE),
+    model(1, "Planes", "Mallard", "mallard", 0xF9C6_1F0E_9075_2BED),
+    model(1, "Planes", "Mammatus", "mammatus", 0x67A1_CBFE_0ADD_FD54),
+    model(1, "Planes", "Nimbus", "nimbus", 0xE083_1068_7813_3705),
+    model(1, "Planes", "P-996 LAZER", "lazer", 0x6C00_88BE_0B14_40A1),
+    model(1, "Planes", "Shamal", "shamal", 0xA12D_0ADF_B58E_0BC1),
+
+    model(1, "Boats & jet skis", "500", "blade500", 0x0AF5_430C_4343_839E),
+    model(1, "Boats & jet skis", "700 GT", "speeder700gt", 0xEED9_24E1_31E0_F119),
+    model(1, "Boats & jet skis", "Airgator", "airgator", 0x1088_0FEC_5B24_5C35),
+    model(1, "Boats & jet skis", "Azure", "azure", 0x56A1_339A_B42C_C155),
+    model(1, "Boats & jet skis", "Bombora", "bombora", 0xC82C_4ABA_AC78_97A2),
+    model(1, "Boats & jet skis", "Clarion", "clarion", 0xE8C6_6FF6_F335_D9C2),
+    model(1, "Boats & jet skis", "Como", "dinghy", 0xCA0D_7CD2_9165_7C2A),
+    model(1, "Boats & jet skis", "Garda", "coastguard", 0x12AD_0BEC_CB5D_E87C),
+    model(1, "Boats & jet skis", "L20S", "skivvy", 0xAF87_F685_2466_0D3C),
+    model(1, "Boats & jet skis", "Lure Predator", "lurepredator", 0x4788_466D_317A_C90C),
+    model(1, "Boats & jet skis", "Nepa", "nepa", 0x32C2_9D59_D28A_CF7A),
+    model(1, "Boats & jet skis", "Rhode", "rhode", 0x9B5F_FA9D_722E_F2D7),
+    model(1, "Boats & jet skis", "Seashark", "seashark", 0x22E9_AE3C_D4DC_5EFF),
+    model(1, "Boats & jet skis", "Sedna", "sedna", 0x5C11_A6E0_1395_A464),
+    model(1, "Boats & jet skis", "Squalo", "squalo", 0x1894_B0C6_83E7_E218),
+    model(1, "Boats & jet skis", "Tao", "tao", 0xFA7E_8F53_2979_07DC),
+
+    model(1, "Yachts & fishing", "Calder", "calder", 0x7929_BE79_8B1D_0469),
+    model(1, "Yachts & fishing", "Cretacean", "cretacean", 0xEB82_3EA1_DAEE_0460),
+    model(1, "Yachts & fishing", "Dibnah", "dibnah", 0x253F_4593_66E7_DC59),
+    model(1, "Yachts & fishing", "Flatdeck", "flatdeck", 0xC5BD_5234_49A9_3C6F),
+    model(1, "Yachts & fishing", "Fortune", "fortune", 0x14B8_68D4_1CBF_2B96),
+    model(1, "Yachts & fishing", "Hemming (1985)", "hemming", 0x743D_62FA_BE07_D567),
+    model(1, "Yachts & fishing", "Marquis", "marquis", 0xBACE_FD45_7E06_5833),
+    model(1, "Yachts & fishing", "Pontoon", "pontoon", 0x7864_97C0_8FD0_81F8),
+    model(1, "Yachts & fishing", "Sea Enchantress", "seaenchantress", 0x1D60_7A69_053F_1E1D),
+    model(1, "Yachts & fishing", "Seacab", "seacab", 0x0040_8EAD_CA42_BEF4),
+    model(1, "Yachts & fishing", "Shasa", "shasa", 0x5942_8F74_A4FF_74E6),
+    model(1, "Yachts & fishing", "Torlan", "torlan", 0x132A_A45A_E110_FEDB),
+    model(1, "Yachts & fishing", "Yakuruna", "yakuruna", 0x13BE_53D0_08CE_965F),
+
+    model(1, "Kayaks & floats", "Inflatable Flamingo", "inflatableflamingo", 0x3B2B_1267_72B9_9471),
+    model(1, "Kayaks & floats", "Inflatable Tow Ring", "inflatabletowring", 0xB65A_13C5_89DA_A389),
+    model(1, "Kayaks & floats", "Kayak", "kayak", 0x5904_17B3_0B28_3C70),
+
+    model(1, "Buses", "Airport Bus", "airbus", 0xEEBA_E6AD_3830_E800),
+    model(1, "Buses", "Bus", "bus2", 0x684A_6B97_B6B0_AC27),
+    model(1, "Buses", "Bus (Damaged)", "bus2_dmg", 0x0418_3F18_C5BB_63B7),
+    model(1, "Buses", "Bus (Wrecked)", "bus2_frag", 0x8B94_5862_63CA_99C1),
+    model(1, "Buses", "Dashound", "coach", 0x49BC_B0CD_2D5C_EE43),
+    model(1, "Buses", "Rental Bus", "rentalbus", 0x8FDC_F2BD_589C_7CA0),
+    model(1, "Buses", "Shuttle", "shuttle", 0xC387_02A7_8B32_861B),
+
+    model(1, "Industry & farming", "Bulldozer", "bulldozer", 0xDB43_99E4_3A1C_19DE),
+    model(1, "Industry & farming", "CR5013", "crane", 0xF930_24C9_90FA_5BEE),
+    model(1, "Industry & farming", "Digger", "digger", 0xC5D7_B9CD_1CA9_D5DE),
+    model(1, "Industry & farming", "Dump", "dump", 0x14A5_04B2_366C_4081),
+    model(1, "Industry & farming", "Fieldmaster (1999)", "tractor2", 0x3849_76E3_228F_B145),
+    model(1, "Industry & farming", "Furrow TC2350", "furrowtc2350", 0xEF09_B242_B682_B9A9),
+    model(1, "Industry & farming", "Muck Spreader", "muckspreader", 0xF348_2F1C_2BBA_4F6F),
+    model(1, "Industry & farming", "Sprayer", "sprayer", 0x87B4_C6DC_5B0F_23AE),
+    model(1, "Industry & farming", "Spreader", "spreader", 0x9308_1C85_322F_5E40),
+    model(1, "Industry & farming", "TH42 Telehandler", "telehandler", 0xE335_F173_8A07_3FEB),
+
+    model(1, "Utility trailers", "Advert Trailer", "traileradvert", 0x8121_59B6_3354_BDF5),
+    model(1, "Utility trailers", "Boat Trailer 1", "trailerboats1", 0xC604_6E50_D9AA_B079),
+    model(1, "Utility trailers", "Boat Trailer 2", "trailerboats2", 0xB237_161F_01B3_A9AD),
+    model(1, "Utility trailers", "Boat Trailer 3", "trailerboats3", 0x3D4C_96A3_B2BD_14FE),
+    model(1, "Utility trailers", "Boat Trailer 4", "trailerboats4", 0x5E5E_5958_D4AD_69D2),
+    model(1, "Utility trailers", "Boat Trailer 5", "trailerboats5", 0xE9C2_0F73_6C4E_CA84),
+    model(1, "Utility trailers", "Car Trailer", "trailercar", 0x1AE7_FB94_02B1_9C09),
+    model(1, "Utility trailers", "Food Trailer", "trailerfood", 0xC7D1_1853_C8F8_DDBD),
+    model(1, "Utility trailers", "Generator Trailer", "trailergenerator", 0x4828_42F9_30E9_CB85),
+    model(1, "Utility trailers", "Motorbike Trailer", "trailermotorbike", 0xDDAE_B6DE_B3F0_CBDA),
+    model(1, "Utility trailers", "Quad Trailer", "quadtrailer", 0x2E60_77A8_514A_5F6C),
+    model(1, "Utility trailers", "Small Trailer", "trailersmall", 0x7D26_ACDB_D3BC_B481),
+    model(1, "Utility trailers", "Smoker Trailer", "trailersmoker", 0xFD51_227D_82AD_B62F),
+    model(1, "Utility trailers", "Wyman Trailer", "trailerwyman", 0x7B4E_1D9F_1CB8_5552),
+
+    model(1, "Cargo trailers", "Baggage Trailer 1", "trailerbaggage1", 0x9541_9D13_0DB9_CFC8),
+    model(1, "Cargo trailers", "Baggage Trailer 2", "trailerbaggage2", 0x5206_C866_C9A1_2887),
+    model(1, "Cargo trailers", "Bale Trailer", "baletrailer", 0x36A5_5933_34CF_0B3A),
+    model(1, "Cargo trailers", "Box Trailer", "trailerbox", 0x8AB3_B730_A31F_A764),
+    model(1, "Cargo trailers", "Freight Trailer", "freighttrailer", 0x1D8B_67FC_5923_E749),
+    model(1, "Cargo trailers", "Fuel Trailer", "trailerfuel", 0x4B07_DB89_65F3_9AB4),
+    model(1, "Cargo trailers", "Gooseneck Trailer", "trailergooseneck", 0x524E_E43F_2896_3650),
+    model(1, "Cargo trailers", "Grain Trailer", "graintrailer", 0xE629_C671_9A92_536F),
+    model(1, "Cargo trailers", "Jet Fuel Trailer", "trailerjetfuel", 0xDB8C_B92A_4CBA_3353),
+    model(1, "Cargo trailers", "Livestock Trailer", "trailerlivestock", 0x590D_9A86_2B15_0F3B),
+    model(1, "Cargo trailers", "Semi Trailer", "trailers", 0xFE29_572E_616C_25AD),
+    model(1, "Cargo trailers", "Tipper Trailer", "trailertip", 0x8FFF_5E42_7EB5_B1CE),
+    model(1, "Cargo trailers", "ULD Trailer 1", "traileruld1", 0x8970_C692_A0DA_E75C),
+    model(1, "Cargo trailers", "ULD Trailer 2", "traileruld2", 0x15A0_62E3_FD99_3486),
+
+    model(1, "Trains", "Airmule", "airmule", 0x36D5_B35F_2DB4_DECF),
+    model(1, "Trains", "AML 205", "train", 0xB93E_52D4_DD90_36FF),
+    model(1, "Trains", "AML C2", "traincar2", 0x2B33_B068_0B74_5963),
+    model(1, "Trains", "Freight Car", "freightcar", 0x9D6C_E814_87AA_FE39),
+    model(1, "Trains", "Freight Container", "freightgrain", 0x6478_4D26_585B_4C19),
+    model(1, "Trains", "Freight Train", "freight", 0x9C1E_F98E_53D9_15CF),
+    model(1, "Trains", "Metro Train", "metrotrain2", 0x0D9C_A116_D9C1_B64A),
+    model(1, "Trains", "Metromule", "metromule", 0xFC6D_3606_FCE5_C4B4),
+    model(1, "Trains", "TR5000", "tankercar", 0xDDED_95FD_84DE_C483),
 
     model(2, "Locals & visitors", "Cyclist", "a_f_o_aa_cyclist_sports_mixed_mid_00", 0xB5B2_1776_8F8F_56F3),
     model(2, "Locals & visitors", "Golfer", "a_m_o_aa_golfer_sport_mixed_mid_00", 0xAB8D_F6C2_7B09_EB9B),
@@ -380,7 +545,8 @@ mod tests {
                 previous = Some(group);
             }
         }
-        assert_eq!(counts, [206, 36, 12, 32]);
+        assert_eq!(counts, [327, 36, 12, 32]);
+        assert_eq!(groups.iter().filter(|(kind, _)| *kind == 1).count(), 24);
     }
 
     #[test]

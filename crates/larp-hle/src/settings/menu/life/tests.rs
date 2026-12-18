@@ -919,6 +919,8 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     let original = "mod = on\nlucia = mandy\nlucia_look = 6\nlucia_clothes = off\n";
     fs::write(&plugin, []).unwrap();
     fs::write(&config, original).unwrap();
+    // This child already has its own mod directory and story mailbox.
+    check_mandy_clothes(&path, &config, original);
     let mut s = state_for(&path);
     s.menu.page = LIFE;
     let keys = |s: &mut State, buttons: &[u32]| {
@@ -926,7 +928,7 @@ fn life_fitting_room_undo_keep_and_failed_save() {
             act_on(s, b)
         }
     };
-    keys(&mut s, &[CONFIRM, CONFIRM, UP, RIGHT]);
+    keys(&mut s, &[DOWN, CONFIRM, CONFIRM, UP, RIGHT]); // Create a character follows Change clothes.
     assert!(s.menu.life.fitting.is_some());
     assert_eq!(fs::read_to_string(&config).unwrap(), original);
     keys(&mut s, &[CONFIRM]);
@@ -980,6 +982,82 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     }
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
+    let mut s = state_for(path);
+    s.menu.page = LIFE;
+    let before = s.menu.life.book.clone();
+    let main = options(&s.menu.life, None);
+    assert_eq!((main[0].0, main[0].1.as_str()), ("Change clothes", "Jason & Mandy"));
+    assert_eq!(main[1].0, "Create a character");
+    assert!(!main.iter().any(|r| r.4 == Pick::Do(Action::Wardrobe)));
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    act_on(&mut s, CONFIRM);
+    assert!(s.menu.life.page == PageLife::Clothes);
+    let menu = options(&s.menu.life, None);
+    assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
+        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Restore starting outfit", "Mandy's outfits",
+    ]);
+    for row in &menu {
+        assert!(row.1.len() <= 25 && wrap(&row.3, 74).len() <= 3);
+    }
+    for (row, key) in [RIGHT, LEFT, RIGHT, LEFT, RIGHT].into_iter().enumerate() {
+        act_on(&mut s, key);
+        assert_eq!((s.menu.page, s.menu.cursor[LIFE]), (LIFE, row));
+        let line = &options(&s.menu.life, None)[row];
+        let Pick::Dress(id, label) = line.4 else { panic!("missing Jason item") };
+        assert_ne!(id, 0);
+        assert_ne!(line.1, menu[row].1);
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        act_on(&mut s, CONFIRM);
+        let request = visor::poll(1, 0, 0);
+        assert_eq!((request.op, request.value, request.flags, request.reserved), (57, u64::from(id), 0, 0));
+        assert_eq!(visor::poll(1, request.id, 1).id, 0);
+        assert!(s.menu.note.is_none() && visor::status().contains(label));
+        act_on(&mut s, DOWN);
+    }
+    act_on(&mut s, CONFIRM);
+    let restore = visor::poll(1, 0, 0);
+    assert_eq!((restore.op, restore.value, restore.flags, restore.reserved), (57, 0, 0, 0));
+    assert_eq!(visor::poll(1, restore.id, 73).id, 0);
+    assert!(visor::status().contains("No starting outfit"));
+    act_on(&mut s, DOWN);
+    act_on(&mut s, CONFIRM);
+    assert_eq!(s.menu.page, PLAYER);
+    assert_eq!(s.menu.cursor[PLAYER], spawn::wardrobe_index(&s.menu.spawn));
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    // From Mandy's row, move through wardrobe source, shuffle and beachwear.
+    // The Jason shortcut must open the page without dressing either character.
+    for _ in 0..4 {
+        act_on(&mut s, DOWN);
+    }
+    act_on(&mut s, CONFIRM);
+    assert_eq!((s.menu.page, s.menu.cursor[LIFE]), (LIFE, 0));
+    assert!(s.menu.life.page == PageLife::Clothes);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    assert_eq!(fs::read_to_string(config).unwrap(), original);
+    act_on(&mut s, BACK);
+    assert!(s.menu.life.page == PageLife::Today && s.menu.cursor[LIFE] == 0);
+    act_on(&mut s, CONFIRM);
+    fs::write(config, "mod = off\nlucia = mandy\n").unwrap();
+    act_on(&mut s, CONFIRM);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    assert!(s.menu.life.page == PageLife::Today && !s.menu.life.mandy);
+    assert_eq!(options(&s.menu.life, None)[0].0, "Create a character");
+    assert_eq!(s.menu.life.book, before);
+    assert!(!Life::path(path).exists());
+    fs::write(config, original).unwrap();
+    for (studio_mode, story_editor, bike_lab, expected) in [
+        (true, false, false, "Live wardrobe"),
+        (false, true, false, "Live wardrobe"),
+        (false, false, true, "Off in bike lab"),
+    ] {
+        s.menu.life = Life { studio_mode, story_editor, bike_lab, ..Life::default() };
+        refresh_mandy(&mut s);
+        assert!(!s.menu.life.mandy);
+        assert_eq!(options(&s.menu.life, None)[0].1, expected);
+    }
 }
 
 #[test]

@@ -218,6 +218,10 @@ namespace ViceVisorMods
         private static readonly string[] Folders={
             "apps","crates","shaders","third-party",@"plugins\vice-visor"
         };
+        private static readonly string[] BikeModels={
+            @"e-moto\models\light-bee-x.vvbike",@"e-moto\models\ultra-bee.vvbike",
+            @"e-moto\models\volta-72.vvbike",@"e-moto\models\ember-mx.vvbike"
+        };
 
         internal static string Local(string path)
         {
@@ -255,11 +259,30 @@ namespace ViceVisorMods
             CheckPath(file);
         }
 
+        // Earlier runners load packs at runtime. Only the bundled renderer
+        // needs these four files in the Cargo snapshot. Never copy a player's
+        // other models or derive filesystem paths from Rust source text.
+        private static IEnumerable<string> BuildFiles(string root)
+        {
+            foreach(string name in Files) yield return name;
+            string pack=Path.Combine(root,@"crates\larp-gpu\src\emoto\pack.rs");
+            if(!File.Exists(pack)) yield break;
+            CheckPath(pack);
+            if(new FileInfo(pack).Length>32*1024*1024)
+                throw new InvalidDataException("Unexpected size for the E-Moto source file.");
+            foreach(string line in File.ReadLines(pack))
+            {
+                if(!line.Contains("e-moto/models/")) continue;
+                foreach(string name in BikeModels) yield return name;
+                yield break;
+            }
+        }
+
         internal static void Validate(string source)
         {
             string root=Local(source);
             if(!Directory.Exists(root)) throw new DirectoryNotFoundException("Source folder not found.");
-            foreach(string name in Files) Require(root,name);
+            foreach(string name in BuildFiles(root)) Require(root,name);
             foreach(string name in new[]{@"apps\larp\src\main.rs",@"apps\larp\build.rs",
                 @"crates\larp-hle\src\settings\visor.rs",@"plugins\vice-visor\plugin.cpp",
                 @"shaders\replace\README.md",@"third-party\libdeflate-1.27\libdeflate.h"})
@@ -577,7 +600,7 @@ namespace ViceVisorMods
                         try
                         {
                             if(progress!=null) progress("Copying build inputs to a private workspace...");
-                            foreach(string file in Files)
+                            foreach(string file in BuildFiles(source))
                             {
                                 string dest=Path.Combine(work,file);
                                 Directory.CreateDirectory(Path.GetDirectoryName(dest));

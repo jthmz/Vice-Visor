@@ -1240,7 +1240,7 @@ void impact_and_refit() {
         lab.answers[3] = 2;
         step(session);
         CHECK(lab.alpha == 1 && lab.fades == 1);
-        for (auto op : {10u, 11u, 13u, 20u, 23u, 40u}) CHECK(session.before_request(op));
+        for (auto op : {10u, 11u, 13u, 20u, 23u, 40u, 57u, 58u}) CHECK(session.before_request(op));
         CHECK(!lab.calls[4] && !lab.resets);
         if (scenario == 0) {
             // A repair restored stock opacity without a seat change.

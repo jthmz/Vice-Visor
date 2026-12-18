@@ -19,10 +19,13 @@ Ped local_player() {
 }
 
 #include "spawn.hpp"
+#include "marina.hpp"
 #include "wildlife.hpp"
 #include "loadouts.hpp"
 #include "scenes.hpp"
 #include "life.hpp"
+#include "jason.hpp"
+#include "story_cash.hpp"
 #include "teleport.hpp"
 #include "emoto.hpp"
 #include "emoto_session.hpp"
@@ -42,6 +45,8 @@ emoto::FanDeck::Send fan_deck = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
 life::Reporter life_report;
+jason::Session clothes;
+story_cash::Session cash;
 travel::Session travel_session;
 emoto::Session bikes;
 
@@ -119,6 +124,14 @@ int inspect_vehicle(const Request& r, Ped p, const visor::Controls& controls) {
 int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& vitals,
              scene::Scenes& scenes) {
     if (r.op == 53 || r.op == 54 || r.op == 56) return bikes.apply(r, p);
+    if (r.op == 57) return clothes.apply(r, p);
+    if (r.op == story_cash::op) {
+        // Keep all other menu actions usable if the cash export is absent.
+        const auto hook = GetModuleHandleW(L"ViceHook.dll");
+        const auto run = hook ? reinterpret_cast<decltype(&addStoryCash)>(
+            GetProcAddress(hook, "addStoryCash")) : nullptr;
+        return cash.apply(r, p, GetTickCount64(), run);
+    }
     if (!p.valid()) return 7;
     if (r.op == 55) return travel_session.apply(r, p);
     if (r.op == 23) return inspect_vehicle(r, p, controls);
@@ -149,7 +162,9 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
             if (!visor::Controls::valid_fan_spawn(r.value, r.flags, r.reserved)) return 5;
             spawn.flags &= ~visor::Controls::fan_spawn;
         }
-        const int result = create_streamed(spawn, p, &out, &check, stream);
+        const int result = spawn.op == 1 && marina::watercraft(spawn.value)
+            ? create_checked(spawn, p, &out, &check, marina::surface)
+            : create_streamed(spawn, p, &out, &check, stream);
         if (fan && result == 1 && (spawn.flags & 16)) {
             if (local_player() != p) return 8;
             return controls.arm_spawned_fan(p, out);
@@ -209,6 +224,7 @@ void story() {
         }
         const Ped p = local_player();
         travel_session.observe(p);
+        clothes.observe(p);
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
         controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p));

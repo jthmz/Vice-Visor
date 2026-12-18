@@ -99,7 +99,7 @@ struct Session {
         // before touching the current donor. Preserve pending cleanup.
         if (op == 53 && active() && !ending_ && !restore_attempts_) return true;
         if ((op >= 10 && op <= 21) || op == 23 || (op >= 30 && op <= 36) ||
-            op == 40 || op == 54 || op == 56) return true;
+            op == 40 || op == 54 || op == 56 || op == 57 || op == 58) return true;
         return suspend();
     }
 

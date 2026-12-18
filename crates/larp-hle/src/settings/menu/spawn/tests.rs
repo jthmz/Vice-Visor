@@ -28,8 +28,14 @@ fn all_positions_and_option_ranges_fit() {
                 for m in MODELS {
                     let flags = b.flags(*m);
                     assert!(flags < 32);
-                    assert_eq!((flags & 3, (flags >> 2) & 3), (side as u32, dist as u32));
-                    assert_eq!(flags & 16 != 0, enter == 1 && m.kind == 1);
+                    let initial = if m.start_wide() { 2 } else { dist };
+                    assert_eq!((flags & 3, (flags >> 2) & 3), (side as u32, initial as u32));
+                    assert_eq!(flags & 16 != 0, enter == 1 && m.kind == 1 && !m.placement_only());
+                    // An explicit choice always wins over a larger starting distance.
+                    b.parking = Some(b.placement);
+                    assert_eq!((b.flags(*m) >> 2) & 3, dist as u32);
+                    assert_eq!(b.flags(*m) & 16, flags & 16);
+                    b.parking = None;
                 }
             }
         }
@@ -64,7 +70,7 @@ fn all_positions_and_option_ranges_fit() {
                             "Off / reset to 1x", "Off / keep tune"]);
                         4
                     }
-                    33..=37 | 39 => 1,
+                    33..=37 | 39 | visor::STORY_CASH => 1,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -229,6 +235,32 @@ fn live_power_stack_help_matches_the_actual_request() {
             assert!(active.ends_with(&idle));
             assert!(wrap(&active, 74).len() <= 3);
         }
+    }
+}
+
+#[test]
+fn special_vehicle_reviews_keep_defaults_and_never_enter_unseated_models() {
+    let mut b = Browser { placement: [0, 0, 1], ..Default::default() };
+    let car = |code: &str| *MODELS.iter().find(|m| m.code == code).unwrap();
+    let heli = car("polmav");
+    assert_eq!(b.spot(heli), [0, 2, 1]);
+    assert!(b.vehicle_help(heli).contains("12 m / Enter vehicle"));
+    b.parking = Some(b.spot(heli));
+    b.aim(LEFT);
+    b.aim(DOWN);
+    assert_eq!(b.flags(heli), 21);
+    b.cancel();
+    assert_eq!(b.flags(car("sanchez")), 16);
+    assert_eq!(b.placement, [0, 0, 1]);
+    assert_eq!(MODELS.iter().filter(|m| m.placement_only()).count(), 41);
+    for code in ["bus2_frag", "inflatabletowring", "freight", "trailermotorbike", "graintrailer"] {
+        let model = car(code);
+        assert_eq!(b.flags(model) & 16, 0, "{code}");
+        assert!(b.vehicle_help(model).contains("Stay on foot"));
+        assert!(model.site_tip().is_some());
+    }
+    for m in MODELS.iter().filter(|m| m.kind == 1) {
+        assert!(wrap(&b.vehicle_help(*m), 74).len() <= 3, "{}", m.name);
     }
 }
 
@@ -702,6 +734,24 @@ fn offline_menu_to_plugin_and_back() {
         ack(req, 32);
     }
     visor::publish_protection(0);
+    // Story cash starts in review. Neither opening, cancelling, nor holding
+    // Confirm may issue a cheat. One fresh confirmation sends one request.
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    for _ in 0..10 {
+        assert!(input(CONFIRM, true));
+    }
+    input(0, false);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(0));
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("story-cash");
+    press(CONFIRM);
+    let cash = poll();
+    assert_eq!((cash.value, cash.flags, cash.reserved), (0, 0, 0));
+    ack(cash, visor::STORY_CASH);
+    assert!(visor::status().contains("Cash cheat ran"));
+    assert_eq!(poll().id, 0);
     for op in 33..=36 {
         keys(&[DOWN, CONFIRM, CONFIRM]);
         ack(poll(), op);
@@ -783,7 +833,8 @@ fn offline_menu_to_plugin_and_back() {
     assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
     let own = "mod = on\nlucia = mandy\nlucia_clothes = off\nlucia_look = 2 ; keep\n";
     fs::write(&swap, own).unwrap();
-    assert_eq!(lead_rows().last().unwrap().value, "Outside beachwear");
+    assert_eq!(lead_rows()[lead::BEACH_ROW].value, "Outside beachwear");
+    assert!(matches!(lead_rows().last().unwrap().action, Action::JasonClothes));
     keys(&[CONFIRM, LEFT]);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(2));
     #[cfg(debug_assertions)]
@@ -793,7 +844,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[CONFIRM, RIGHT, CONFIRM]);
     let red = own.replace("look = 2", "look = 4");
     assert_eq!(fs::read_to_string(&swap).unwrap(), red);
-    assert_eq!(lead_rows().last().unwrap().value, "05 Red wrap + shorts");
+    assert_eq!(lead_rows()[lead::BEACH_ROW].value, "05 Red wrap + shorts");
     press(CONFIRM);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
     let disabled = red.replace("mod = on", "mod = off");
@@ -804,13 +855,14 @@ fn offline_menu_to_plugin_and_back() {
         Some(LEAD_CHANGED)
     );
     assert_eq!(fs::read_to_string(&swap).unwrap(), disabled);
+    assert!(!lead_rows().iter().any(|row| matches!(row.action, Action::JasonClothes)));
     assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
     check_life_fitting(&swap);
     assert_eq!(poll().id, 0);
     keys(&[UP; 4]);
     fs::remove_file(swap).unwrap();
     fs::remove_file(plugin).unwrap();
-    keys(&[UP; 10]);
+    keys(&[UP; 11]);
     keys(&[CONFIRM, SPAWN_KEY]);
     assert_eq!(page(), SPAWN);
     assert_eq!(poll().id, 0);

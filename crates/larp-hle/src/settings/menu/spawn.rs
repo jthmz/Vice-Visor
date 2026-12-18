@@ -183,12 +183,25 @@ impl Browser {
         }
     }
 
+    // Give larger vehicles more room on the first review. Direction and
+    // distance remain editable for this one spawn. Never change the defaults.
+    fn spot(&self, m: Model) -> [usize; 3] {
+        let mut spot = self.parking.unwrap_or(self.placement);
+        if self.parking.is_none() && m.start_wide() {
+            spot[1] = DISTANCE.len() - 1;
+        }
+        if m.placement_only() {
+            spot[2] = 0;
+        }
+        spot
+    }
+
     fn vehicle_help(&self, m: Model) -> String {
-        let [side, dist, seat] = self.parking.unwrap_or(self.placement);
+        let [side, dist, seat] = self.spot(m);
         let tip = if matches!(visor::life_site(), Some((_, 2 | 3, _))) {
             "Step out of your vehicle and stand on foot first."
         } else {
-            "Choose open ground. If occupied, we'll check nearby spaces."
+            m.site_tip().unwrap_or("Choose open ground. If occupied, we'll check nearby spaces.")
         };
         format!(
             "Spawn {}?   {} / {} / {}.\n{}",
@@ -197,7 +210,7 @@ impl Browser {
     }
 
     fn flags(&self, m: Model) -> u32 {
-        let [side, space, enter] = self.parking.unwrap_or(self.placement);
+        let [side, space, enter] = self.spot(m);
         (side | space << 2 | if m.kind == 1 { enter << 4 } else { 0 }) as u32
     }
 }
@@ -332,6 +345,10 @@ fn lead_file() -> Option<LeadFile> {
     (text.len() <= lead::LIMIT).then_some((path, text))
 }
 
+pub(super) fn mandy_active() -> bool {
+    lead_file().is_some_and(|(_, text)| lead::active(&text))
+}
+
 // Confirm the same file and values the player saw when opening the choice.
 // save() checks the contents again immediately before replacing the file.
 fn change_lead(
@@ -380,6 +397,7 @@ enum Action {
     Clue(usize),
     Inspect,
     Life,
+    JasonClothes,
     Movies,
     MovieBikes,
     Electric(larp_gpu::emoto::Bike, larp_gpu::emoto::Mode),
@@ -466,12 +484,14 @@ fn beachwear(now: Option<lead::Lead>) -> Item {
     }
 }
 
-// The last two shortcuts share the ordinary outfit setting.
+// Mandy's shuffle and beachwear share her outfit setting. The separate
+// Jason shortcut opens Life without making a single change to Mandy.
 fn lead_rows() -> Vec<Item> {
-    let now = lead_file().map(|(_, text)| lead::parse(&text));
+    let file = lead_file();
+    let now = file.as_ref().map(|(_, text)| lead::parse(text));
     [
         ("Play Lucia as", lead::PLAY, "Needs the separate Mandy Love mod, enabled under Mods. Mandy takes Lucia's place in play, missions and cutscenes. Jason stays Jason. Voices do not change."),
-        ("Mandy's outfit", lead::LOOKS, "One of Mandy's nine own outfits. She wears it when the game's wardrobe is off in the mod's settings, or when Mandy wears her own outfit."),
+        ("Mandy's outfit", lead::LOOKS, "Changes Mandy only, even while playing Jason. For Jason, choose Jason's clothes below or open Life > Change clothes."),
         ("Mandy wears", lead::WEARS, "Lucia's wardrobe puts the save's and the story's outfits on Mandy, clothes only. Her own outfit keeps the look chosen above."),
     ]
     .into_iter()
@@ -488,6 +508,12 @@ fn lead_rows() -> Vec<Item> {
         action: Action::Option(LEAD + 3, lead::LOOKS),
     }])
     .chain([beachwear(now)])
+    .chain(file.is_some_and(|(_, text)| lead::active(&text)).then(|| Item {
+        name: "Jason's clothes",
+        value: "12 outfits / 48 items".into(),
+        help: "Open Life > Change clothes. Pick a complete outfit or individual pieces as Jason on foot. Mandy's look stays the same.",
+        action: Action::JasonClothes,
+    }))
     .collect()
 }
 
@@ -646,6 +672,12 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     help: "Press {select} to toggle damage protection. It turns off when you change characters or restart.",
                     action: Action::GodMode,
                 },
+                Item {
+                    name: "Add story cash",
+                    value: "$20,000 carry limit".into(),
+                    help: "Top up your current character's carried cash. A full wallet stays at $20,000. For the separate Life wallet, use Life > Add Life money.",
+                    action: Action::Option(visor::STORY_CASH, &["Run cash cheat once"]),
+                },
                 choice("Restore health", 33, &["Restore health"],
                     "Restore your current character to full health."),
                 choice("Restore armor", 34, &["Restore armor"],
@@ -744,7 +776,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 .chunk_by(|x, y| x.kind == y.kind && x.group == y.group)
                 .filter(|g| g[0].kind == k)
             {
-                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:"Open the list, then use {pin} on a model to save a favorite.",action:Action::Open(Shelf::Models(k,group[0].group))});
+                rows.push(Item{name:group[0].group,value:format!("{} models",group.len()),help:group[0].site_tip().unwrap_or("Open the list, then use {pin} on a model to save a favorite."),action:Action::Open(Shelf::Models(k,group[0].group))});
             }
             if k == 4 {
                 rows.push(Item {
@@ -774,7 +806,8 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
                     1 if m.code == "eboost" => "Stand-up electric scooter. Spawn stock here or open Garage and press Up for Ride + 72V. Vehicle > FAN-E scooter / 72V changes it on the road.",
                     1 if m.code == "mobilityscooter" => "Seated mobility scooter. For the stand-up FAN-E / 72V, open Garage and press Up.",
-                    1=>"Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite.",
+                    1 if m.placement_only() => "Place only. You stay on foot. {select} reviews the spot and {pin} saves a favorite.",
+                    1 => m.site_tip().unwrap_or("Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite."),
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
                     _=>"{select} reviews placement. Press again to spawn. {pin} toggles a favorite."
                 },action:Action::Model(m)});
@@ -875,6 +908,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             if (LEAD..NOW).contains(&op) {
                 let row = if op == LEAD + 3 { 1 } else { (op - LEAD) as usize };
                 s.menu.note = Some(set_lead(b.lead_edit.take(), row, i).into());
+                life::refresh_mandy(s);
                 return;
             }
             let sent = match op {
@@ -942,6 +976,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         && let Action::Model(m) = row.action
         && m.kind == 1
     {
+        if m.placement_only() {
+            s.menu.note = Some("Place only. This model has no Garage controls.".into());
+            return;
+        }
         garage::draft(s, m);
         return;
     }
@@ -989,7 +1027,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
             jump(s, shelf, 0);
         }
-        Action::Model(m) => b.confirm = Some(m),
+        Action::Model(m) => {
+            if m.kind == 1 && m.start_wide() {
+                b.parking = Some(b.spot(m));
+            }
+            b.confirm = Some(m);
+        }
         Action::ShuffleCivilian => {
             b.confirm = shuffle_civilian(b.shelf, b.last_look);
             b.last_look = b.confirm;
@@ -1008,6 +1051,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::MovieBikes => garage::movie_bikes(s),
         Action::Electric(bike, _) => garage::spawn_electric(s, bike),
         Action::Life => { s.menu.page = LIFE; scroll(s); }
+        Action::JasonClothes => life::open_jason_clothes(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
@@ -1078,7 +1122,7 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
     if s.menu.page == SPAWN
         && let Some(Item { action: Action::Model(m), .. }) = items(b, SPAWN).get(s.menu.cursor[SPAWN])
     {
-        return if m.kind == 1 {
+        return if m.kind == 1 && !m.placement_only() {
             "A Review   B Back   Y Pin   RT Studio   LT Garage   LB/RB Tabs   X Spawn"
         } else {
             "A Review   B Back   Y Pin   LT Garage   LB/RB Tabs   X Spawn   RS RAM"
@@ -1174,6 +1218,8 @@ pub(super) fn show(s: &State) {
             .map_or_else(String::new, |row| b.storm.help(row, b.choice))
     } else if let (Some(Item { action: Action::Option(op @ sets::DIRECTOR..=sets::BUILDER, _), .. }), Some(i)) = (list.get(at), b.choice) {
         sets::help(b, *op, i)
+    } else if let (Some(Item { action: Action::Option(visor::STORY_CASH, _), .. }), Some(_)) = (list.get(at), b.choice) {
+        "Run the cash cheat once? You can carry up to $20,000 total. Cash may persist in saves. Press {select} to confirm.".into()
     } else if let (Some(Item { action: Action::Option(38, _), .. }), Some(i)) = (list.get(at), b.choice) {
         set_preview(i)
     } else {
@@ -1212,7 +1258,7 @@ pub(super) fn show(s: &State) {
                 Action::Option(storm::FIRST_PRESET..=storm::LAST_PRESET, _) => "start",
                 Action::Inspect => "scan",
                 Action::Option(storm::START, _) => "review",
-                Action::Option(teleport::OP, _) => "review",
+                Action::Option(teleport::OP | visor::STORY_CASH, _) => "review",
                 Action::Option(..) => "choose",
                 Action::Unavailable => "off",
                 _ => "open",

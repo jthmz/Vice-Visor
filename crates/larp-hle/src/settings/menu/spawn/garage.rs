@@ -197,6 +197,9 @@ impl Build {
     }
     fn checked(key: u64, style: u32) -> Option<Self> {
         let model = *MODELS.iter().find(|m| m.kind == 1 && m.key == key)?;
+        if model.placement_only() {
+            return None;
+        }
         let b = Self { model, style };
         if style & NITROUS != 0 && !b.supports_nitrous() {
             return None;
@@ -623,6 +626,7 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
         && let Some(row) = items(b, SPAWN).get(at)
     {
         match row.action {
+            Action::Model(m) if m.placement_only() => group = m.group,
             Action::Model(m) if m.kind == 1 => ride = Some(Build { model: m, style: 0 }),
             Action::Open(Shelf::Models(1, name)) => group = name,
             Action::Movies => ride = FILMS[0].build(),
@@ -855,7 +859,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
         }
         View::Studio(ride, index) => match at {
-            0 => g.edit = Some(Edit::Spawn),
+            0 => {
+                g.edit = Some(Edit::Spawn);
+                if ride.model.start_wide() {
+                    s.menu.spawn.parking = Some(s.menu.spawn.spot(ride.model));
+                }
+            }
             1 => match g.save_build(&s.path, ride, index) {
                 Ok(i) => {
                     enter(s, View::Home, i + SAVED);

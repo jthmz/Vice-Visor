@@ -66,7 +66,7 @@ pub(super) fn example(page: &str, group: &str, theme: &str) -> Panel {
         ]
     } else {
         [
-            ("Vehicles", "205 models", "open"),
+            ("Vehicles", "327 models", "open"),
             ("Civilian NPCs", "36 models", "open"),
             ("Props", "12 models", "open"),
             ("Wildlife", "32 models", "open"),
@@ -398,6 +398,18 @@ fn illustrated_groups_use_the_catalog_category() {
         ("Sports & supercars", Subject::Coupe),
         ("Sports classics", Subject::Classic),
         ("Quads & off-road", Subject::Utility),
+        ("Helicopters", Subject::Helicopter),
+        ("Planes", Subject::Plane),
+        ("Boats & jet skis", Subject::Boat),
+        ("Yachts & fishing", Subject::Yacht),
+        ("Kayaks & floats", Subject::Kayak),
+        ("Buses", Subject::Bus),
+        ("Industry & farming", Subject::Tractor),
+        ("Military", Subject::Armor),
+        ("Emergency & security", Subject::Rescue),
+        ("Utility trailers", Subject::Trailer),
+        ("Cargo trailers", Subject::Trailer),
+        ("Trains", Subject::Rail),
         ("Wild mammals", Subject::Animal),
         ("Swamp predators", Subject::Animal),
         ("Snakes", Subject::Animal),
@@ -421,6 +433,17 @@ fn menu_previews_cover_themes_paint_and_focus() {
     for (page, group, theme, name) in [
         ("Spawn", "Vehicles", "Coast", "f10-spawn"),
         ("Spawn", "Wildlife", "Midnight", "f10-wildlife"),
+        ("Spawn", "Helicopters", "Sunset", "f10-rotor"),
+        ("Spawn", "Planes", "Lagoon", "f10-flight"),
+        ("Spawn", "Boats & jet skis", "Ocean Drive", "f10-marine"),
+        ("Spawn", "Yachts & fishing", "Lagoon", "f10-marina"),
+        ("Spawn", "Kayaks & floats", "Sunset", "f10-kayak"),
+        ("Spawn", "Industry & farming", "Coast", "f10-farm"),
+        ("Spawn", "Military", "Carbon", "f10-armor"),
+        ("Spawn", "Emergency & security", "Contrast", "f10-rescue"),
+        ("Spawn", "Cargo trailers", "Sunset", "f10-cargo"),
+        ("Spawn", "Trains", "Midnight", "f10-rail"),
+        ("Spawn", "Buses", "Ocean Drive", "f10-bus"),
         ("Garage", "Motorcycles", "Sunset", "f10-moto"),
         ("Garage", "Sports & supercars", "Lagoon", "f10-garage"),
         ("Garage", "Bicycles & scooters", "Midnight", "f10-cycle"),
@@ -431,6 +454,13 @@ fn menu_previews_cover_themes_paint_and_focus() {
         ("Garage", "Sports & supercars", "Contrast", "f10-contrast"),
     ] {
         let mut panel = example(page, group, theme);
+        if page == "Spawn" && !matches!(group, "Wildlife" | "Vehicles") {
+            panel.rows[1].spans[0].text = "Spawn / vehicles".into();
+            panel.rows[1].spans.push(Span { column: 76, text: group.into(), tone: Tone::Dim });
+            panel.rows[3].spans[0].text = group.into();
+            panel.rows[3].spans[1].text = "Open list".into();
+            panel.rows[4..11].fill(Row { band: Band::Plain, spans: vec![] });
+        }
         let menu = Menu::from_panel(&panel).unwrap();
         let style = Style::new(&menu);
         assert_eq!(style.frame, 4);

@@ -28,6 +28,11 @@ pub(super) const RESET_CVT_TUNE: u64 = 0x101;
 pub(super) const EXTENDED_CVT_TUNE: u64 = 0x102;
 pub(super) const FAN_ON: u64 = 0x103;
 pub(super) const FAN_OFF: u64 = 0x104;
+// A catalog item in the low word, or zero for Jason's starting outfit.
+pub(super) const JASON_CLOTHES: u32 = 57;
+// One explicit invocation of ViceHook's fixed story cash cheat. No amount
+// parameter, background deposits, or changes to the separate Life wallet.
+pub(super) const STORY_CASH: u32 = 58;
 // Op 1 only. This one-shot intent never goes into Garage's saved build.
 // Seat bit 16 selects Ride + 72V. Without it the same shortcut parks stock.
 pub(super) const FAN_RIDE: u32 = 32;
@@ -152,11 +157,13 @@ impl Link {
     fn expire(&mut self, now: Instant) {
         if let Some(p) = &self.work {
             let age = now.saturating_duration_since(p.since);
-            let limit = if p.request.op == 56 {
+            let limit = if matches!(p.request.op, 56 | STORY_CASH) {
                 if p.sent { FRESH } else { Duration::from_millis(350) }
             } else if p.sent { LIMIT } else { FRESH };
             if age > limit {
-                self.message = if p.sent {
+                self.message = if p.sent && p.request.op == STORY_CASH {
+                    "No reply. Check story cash before retrying."
+                } else if p.sent {
                     "No reply. Check the scene before trying again."
                 } else {
                     "Request expired before delivery."
@@ -287,6 +294,26 @@ impl Link {
                     BIKE_CVT_TUNE | RESTORE_CVT_TUNE | RESET_CVT_TUNE | EXTENDED_CVT_TUNE);
                 let fan = p.request.op == 13 && matches!(p.request.value, FAN_ON | FAN_OFF);
                 self.message = match result {
+                    code if p.request.op == JASON_CLOTHES => match code {
+                        1 => format!("Game accepted {}. Check Jason's outfit.", p.label),
+                        2 => "Jason's wardrobe is unavailable on this game or plugin build.".into(),
+                        5 => "Invalid clothing choice. Check the Vice Visor plugin version.".into(),
+                        7 => "Player unavailable. Return to free play.".into(),
+                        71 => "Switch to Jason in the game to change his clothes.".into(),
+                        72 => "Get out of the vehicle and stand on foot as Jason.".into(),
+                        73 => "No starting outfit saved for this Jason. Try an item first.".into(),
+                        74 => "The game refused the clothing change. Check Jason's outfit.".into(),
+                        75 => "Could not read Jason's starting outfit. Try again in free play.".into(),
+                        _ => "Clothing change unconfirmed. Check Jason's outfit.".into(),
+                    },
+                    code if p.request.op == STORY_CASH => match code {
+                        1 => "Cash cheat ran. Check your wallet for the actual balance.".into(),
+                        2 | 5 => "Story cash needs the matching ViceVisor.asi and ViceHook 0.9.0.".into(),
+                        7 => "Cash cancelled. Return to free play after loading or switching.".into(),
+                        76 => "Cash cheat unavailable. Return to free play or check ViceHook.log.".into(),
+                        77 => "Repeat blocked. Check your story cash before trying again.".into(),
+                        _ => "Cash request unconfirmed. Check your story wallet.".into(),
+                    },
                     code if p.request.op == 56 => {
                         self.mount_done = Some((p.request.id, code));
                         mount_message(code).into()
@@ -322,6 +349,7 @@ impl Link {
                     40 if p.request.op == 53 => "Restore the current bike before spawning another.".into(),
                     30 if p.request.op == 53 => "Move to open ground and try the bike again.".into(),
                     68 if p.request.op == 53 => "Bike not spawned. Face flat pavement away from curbs.".into(),
+                    68 if p.request.op == 1 => "No open water here. Face deeper water from a low dock.".into(),
                     2 | 5 | 26 if matches!(p.request.op, 53 | 54) =>
                         "Check the matching Vice Visor bike plugin and game build.".into(),
                     1 if p.request.op == 23 && self.inspected.is_some() =>
@@ -876,6 +904,62 @@ fn vehicle_progress(p: &Pending, now: Instant) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn story_cash_requires_fresh_delivery_and_never_infers_a_deposit() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        let cash = Request { op: STORY_CASH, ..Request::default() };
+        assert!(link.submit(cash, None, "Cash", now).is_err());
+        link.exchange(1, 0, 0, now);
+        for (code, hint) in [
+            (1, "Cash cheat ran"), (2, "matching"), (5, "matching"), (7, "cancelled"),
+            (76, "unavailable"), (77, "Repeat blocked"), (0, "unconfirmed"),
+        ] {
+            link.submit(cash, None, "Cash", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_eq!((sent.op, sent.value, sent.flags, sent.reserved), (58, 0, 0, 0));
+            assert!(link.submit(cash, None, "Cash", now).is_err());
+            assert_eq!(link.exchange(1, sent.id + 1, code, now).id, 0);
+            assert!(link.work.is_some() && link.message.is_empty());
+            assert_eq!(link.exchange(1, sent.id, code, now).id, 0);
+            assert!(link.message.contains(hint) && link.message.len() <= 74);
+            assert!(!link.message.contains('$'));
+            assert!(link.work.is_none());
+        }
+        link.submit(cash, None, "Cash", now).unwrap();
+        let later = now + Duration::from_millis(351);
+        assert_eq!(link.exchange(1, 0, 0, later).id, 0);
+        assert!(link.work.is_none() && link.message.contains("expired"));
+        link.submit(cash, None, "Cash", later).unwrap();
+        let sent = link.exchange(1, 0, 0, later);
+        assert_eq!(link.exchange(1, sent.id, 1, later + FRESH + Duration::from_millis(1)).id, 0);
+        assert!(link.work.is_none() && link.message.contains("Check story cash"));
+    }
+
+    #[test]
+    fn clothing_replies_are_scoped_to_the_sent_clothing_request() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        for (code, hint) in [
+            (1, "Game accepted"), (2, "unavailable"), (5, "Invalid"), (7, "Player unavailable"),
+            (71, "Switch to Jason"), (72, "on foot"), (73, "No starting outfit"),
+            (74, "refused"), (75, "Could not read"), (99, "unconfirmed"),
+        ] {
+            let request = Request { op: JASON_CLOTHES, value: 0xffff_ff01, ..Request::default() };
+            link.submit(request, None, "Blue shirt", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_eq!((sent.op, sent.value, sent.flags, sent.reserved), (57, 0xffff_ff01, 0, 0));
+            assert_eq!(link.exchange(1, sent.id + 1, code, now).id, 0);
+            assert!(link.message.is_empty() && link.work.is_some());
+            assert_eq!(link.exchange(1, sent.id, code, now).id, 0);
+            assert!(link.message.contains(hint) && link.message.len() <= 74);
+            if code == 1 {
+                assert_eq!(link.message, "Game accepted Blue shirt. Check Jason's outfit.");
+            }
+        }
+    }
 
     #[test]
     fn exact_mount_is_single_use_and_requires_a_matching_reply() {

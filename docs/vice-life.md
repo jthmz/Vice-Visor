@@ -224,7 +224,7 @@ From 0.4.1 onward, open **F10 → Life** or hold **Menu / Options** and switch t
 2. Check the resident's name and the balance before and after the deposit. Back out to cancel or press **Enter / A / Cross** again to save.
 3. Use the money for Vice Life homes, meals and upgrades. Only the selected resident receives the deposit. The balance limit is $99,999,999.
 
-Story stores, the story wallet and the bank use a separate balance. Adding Life money won't change those.
+Story stores, the story wallet and the bank use a separate balance. Adding Life money won't change those. For carried story cash, builds after 0.4.4 with the matching plugin include [Player → Add story cash](spawn.md#add-story-cash).
 
 **Controller check.** In an isolated story session, the preview showed a $250 deposit taking the resident from $250 to $500. A second press of **A** saved $500 to the test profile. The original wallet file stayed unchanged.
 

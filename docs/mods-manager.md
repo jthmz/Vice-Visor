@@ -38,6 +38,16 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 **Want to ride as Mandy?** With Vice Visor 0.4.4 and dashboard 1.2.6, choose Mandy and start Play. Open [**F10 → Spawn → E-Moto**](e-moto.md#ride-in-regular-play-or-mandy-mode) for the same four built-in bikes as regular Play. Save a fit in each story if you want different rims or paint.
 
+**Dressing Jason in Mandy mode · in development after 0.4.4**
+
+Switch to Jason in free play, get off your vehicle and open **F10 → Life → Change clothes**. The first row, **Jason’s outfit**, has 12 combinations. Browse with Left and Right, then press **Enter / A / Cross** once to wear the top, bottoms and shoes together. Try **Dirt Circuit** for motocross or **Marina Nights** for a linen and silk look. Keep the menu open to try another.
+
+Already in **F10 → Player**? Choose **Jason’s clothes** just below **Beachwear**. **Mandy’s outfit** always edits Mandy, even when you’re playing Jason.
+
+For one piece at a time, use **Tops**, **Bottoms**, **Shoes** or **Extras**. Browsing leaves the character alone. Check Jason on screen before saving. The game can accept a request even if an item fails to appear.
+
+**Restore starting outfit** returns to the outfit Jason wore before the first accepted change in this session. Restore before switching characters or loading another save. Story autosaves can keep a changed outfit. **Mandy’s outfits** takes you to her usual presets. This smaller Jason wardrobe uses 48 items and leaves the full editor in the Lucia profile.
+
 **Since dashboard 1.2.5.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
 
 Switching back resumes the selected story. Later saves never merge. The dashboard reads RAM Assist and changes Dual GPU for the selected profile. Studio, dedicated Vice Life and any separate Americas Launcher installation keep their own setup. If **Americas Launcher settings** appears, it manages an existing swap in that other installation.

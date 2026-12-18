@@ -343,6 +343,19 @@ void bike_placement() {
     scene = {};
     scene.blocked = 5;
     CHECK(place(0) == 30 && scene.checks == 5 && !scene.calls);
+
+    // The same clearance applies to corrected watercraft outside the
+    // E-Moto seat radius. Never spawn through a boat at the waterline.
+    for (bool occupied : {false, true}) {
+        scene = {};
+        scene.bike = true; // allow a second height check in the mock
+        scene.block_corrected = occupied;
+        vehicle_spots = {};
+        auto waterline = [](Vector3& at) { at.z -= .75f; return true; };
+        const int result = create_checked({1, 1, car, 8, 0}, joe, nullptr, nullptr, waterline);
+        CHECK(result == (occupied ? 30 : 1));
+        CHECK(scene.checks == (occupied ? 10 : 2) && scene.calls == (occupied ? 0 : 1));
+    }
 }
 
 void delayed_occupancy() {

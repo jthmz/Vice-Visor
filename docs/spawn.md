@@ -35,7 +35,7 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 
 | Spawn | Pick from | Example |
 | --- | ---: | --- |
-| Vehicles | 206 base models | Sports cars, classics, pickups, 17 motorcycles and city cars |
+| Vehicles | 206 in 0.4.4, 327 in the next build | Sports cars, classics, pickups and 17 motorcycles. [Next-build groups](catalog.md#find-a-ride) include aircraft, boats and emergency vehicles. |
 | E-Moto | 4 conversions | Light Bee X and Volta 72 on the Sanchez, Ultra Bee and Ember MX on the Manchez |
 | Wildlife | 32 | American alligator, Bengal tiger, raccoon, flamingo and Maltese |
 | Civilian NPCs | 36 | A barista, a motocross racer or a [nightlife look](catalog.md#civilian-npcs) |
@@ -47,7 +47,7 @@ The plugin checks the spot for vehicles and people, then tries up to four nearby
 
 **Experimental 72V mode** needs a matching runner and plugin from 0.4.1 or later. While riding the FAN-E, open **F10 → Vehicle → FAN-E scooter / 72V → On / 68 mph target**. Close F10 and wait briefly in third person on level pavement for the wider deck. It sits over the original footboard, which can still show through. Roll straight and hold at least three-quarters throttle. **F9** shows actual speed. Braking, turning or leaving the ground pauses the assist. Dismounting ends it. [See how the target, deck and previous tune work](garage.md#fan-e-scooter-72v).
 
-**Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on any vehicle model for the studio. [Browse the Garage](garage.md).
+**Want the Skyline-inspired finish?** Open **Movie cars → Skyline / Silver Rush**. Pick **Spawn this build** to review its placement, or save it with **Add to Garage**. Press **V** on a compatible vehicle for the studio. [Browse the Garage](garage.md).
 
 **Check the build in F10, then drive with F9.** The earlier 0.3.1 release uses **Quick 5x** acceleration and **Headlights → On** for all 12 movie presets. From 0.4.0, choose [Movie bikes](garage.md#movie-cars-and-night-rides) for the Manchez, Sanchez and Enduro supermotos at **Sport 2x**, or the Carbon RS at **Quick 5x**. You can spawn one parked and climb in later. F9 shows the game's speed reading in mph and km/h alongside the active power multiplier when you're driving. [Compare acceleration settings](garage.md#how-to-check-your-acceleration-with-f9).
 
@@ -165,6 +165,16 @@ Open **F10 → Player** with a playable character in offline story mode. Press *
 | **Restore armor** | Refills armor you're already wearing. Equip a vest first. |
 | **Refill both** | Restores health and refills any equipped armor. Without a vest, you still get the health refill. |
 | **Drop health kit** | Stand on foot facing an open spot. A mint cross marks the kit 3 meters ahead. Walk over it when injured. It lasts up to two minutes. Dropping a new kit replaces the last one. |
+
+## Add story cash
+
+In builds after 0.4.4 with the matching story plugin, open **F10 → Player → Add story cash**, just below God Mode. Use a backup save first. Once you have control in offline story mode, press **Enter / A / Cross** to review, then confirm **Run cash cheat once** or cancel with **Esc / B / Circle**.
+
+The game limits carried cash to **$20,000 total**. If you start with $15,000, there’s room for $5,000. Vice Visor calls [ViceHook's story cash helper](https://github.com/0x000NULL/vicehook/blob/v0.9.0/sdk/inc/main.h#L108-L112) once. **Cash cheat ran** means the cheat executed. Check your in-game balance for the amount received. Repeated requests within two seconds are blocked.
+
+On 0.4.4 with ViceHook 0.9.0, you can also use the [native console](https://github.com/0x000NULL/vicehook/blob/v0.9.0/README.md#native-console). Press the backtick key left of 1, type `cash` and press Enter. This runs the cheat immediately.
+
+This affects your current story session and can carry into a save. It does not set a bank balance. To fund a resident's home or meals, use [Life → Add Life money](vice-life.md#add-spending-money) instead.
 
 ## Ammo and weapon sets
 

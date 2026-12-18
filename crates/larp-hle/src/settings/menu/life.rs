@@ -3,6 +3,7 @@
 use super::*;
 use crate::settings::{read_settings, save, visor};
 use std::path::Path;
+mod clothes;
 mod creator;
 mod gigs;
 mod homes;
@@ -539,6 +540,7 @@ enum Action {
 enum PageLife {
     #[default]
     Today,
+    Clothes,
     Profiles,
     Jobs,
     Gigs,
@@ -563,6 +565,8 @@ pub(super) struct Life {
     studio_mode: bool,
     story_editor: bool,
     bike_lab: bool,
+    mandy: bool,
+    clothes: clothes::Choices,
     life_story: bool,
     welcome: bool,
     welcome_since: Option<Instant>,
@@ -589,6 +593,10 @@ impl Life {
 
     fn has_editor(&self) -> bool {
         self.studio_mode || self.story_editor
+    }
+
+    fn mandy_mode(&self) -> bool {
+        !self.has_editor() && !self.bike_lab && spawn::mandy_active()
     }
 
     fn outfit_save_hint(&self) -> &'static str {
@@ -624,6 +632,7 @@ impl Life {
             welcome: mode == visor::EditorMode::Studio,
             ..Self::default()
         };
+        l.mandy = l.mandy_mode();
         if file.metadata().is_ok_and(|m| m.len() > 4096) {
             l.locked = true;
         } else {
@@ -761,6 +770,7 @@ impl Life {
 enum Pick {
     Go(PageLife),
     Do(Action),
+    Dress(u32, &'static str),
     View(usize),
     GuideHome,
     Starter,
@@ -775,6 +785,7 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
     let (job, _, meters, _) = CAREERS[p.work];
     let at_home = p.home(loc).ok();
     match l.page{
+        Clothes => clothes::rows(&l.clothes),
         Profiles=>(0..3).map(|i|{
             let other=&l.book.people[i];
             let label = if l.life_story { ["Resident 1", "Resident 2", "Resident 3"][i] } else { CAST[i] };
@@ -819,6 +830,10 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                 v.push(Line("Change clothes","Off in bike lab".into(),"help",
                     "Exit the bike lab and choose Play Vice Life in the launcher. On foot, open Life > Change clothes. Vice Life uses its own save.".into(),
                     Do(Wardrobe)));
+            } else if l.mandy {
+                v.push(Line("Change clothes", "Jason & Mandy".into(), "open",
+                    "Play as Jason on foot to change his clothes or restore his outfit. For Mandy, open her outfit settings in Player.".into(),
+                    Go(Clothes)));
             }
             if l.has_editor() {
                 v.push(Line("Random outfit","Clothes only".into(),"roll",
@@ -860,7 +875,7 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
                 Line("Upgrade kitchen",if at_home.is_some_and(|i|p.upgraded[i]){"Installed"}else{"$250"}.into(),"upgrade","Upgrade the home where you are standing. Full breakfast after resting and free parties for this address.".into(),Do(Upgrade)),
                 Line("Dream Garage","3 display bays".into(),"open","Open your real showroom controls. Find a wide, clear spot before placing your three cars.".into(),Do(Garage)),
             ]);
-            if !l.has_editor() && !l.bike_lab {
+            if !l.has_editor() && !l.bike_lab && !l.mandy {
                 v.push(Line("Wardrobe","Player options".into(),"open","Open Player options for the current character. Mandy outfits require the separate mod. Try live looks in Create a character.".into(),Do(Wardrobe)));
             }
             if p.start.is_some(){v.push(Line("Cancel shift","No pay".into(),"cancel","End this shift without spending energy. Your career remains active.".into(),Do(Cancel)));}
@@ -872,7 +887,33 @@ fn options(l: &Life, loc: Location) -> Vec<Line> {
     }
 }
 
+// Refresh at menu open, on a Player edit and before a clothing request.
+// Keep file reads out of the menu's periodic redraws.
+pub(super) fn refresh_mandy(s: &mut State) {
+    let l = &mut s.menu.life;
+    let active = l.mandy_mode();
+    if active != l.mandy {
+        l.mandy = active;
+        if matches!(l.page, PageLife::Today | PageLife::Clothes) && !l.busy() {
+            l.page = PageLife::Today;
+            s.menu.cursor[LIFE] = 0;
+            s.menu.top[LIFE] = 0;
+        }
+    }
+}
+
+pub(super) fn open_jason_clothes(s: &mut State) {
+    refresh_mandy(s);
+    if !s.menu.life.mandy || s.menu.life.busy() {
+        s.menu.note = Some("Open Life > Change clothes in free play.".into());
+        return;
+    }
+    s.menu.page = LIFE;
+    jump(s, PageLife::Clothes, 0);
+}
+
 pub(super) fn first_open(s: &mut State) {
+    refresh_mandy(s);
     if std::mem::take(&mut s.menu.life.welcome) {
         s.menu.page = LIFE;
         if s.menu.life.prev.is_none() && !s.menu.life.locked {
@@ -1069,6 +1110,10 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     if page != PageLife::Today && a & BACK != 0 {
         return today(s, Pick::Go(page));
     }
+    if page == PageLife::Clothes && a & (LEFT | RIGHT) != 0 {
+        clothes::cycle(&mut l.clothes, at, a & RIGHT != 0);
+        return;
+    }
     let lines = options(l, loc);
     if navigate(s, a, lines.len()) || a & CONFIRM == 0 {
         return;
@@ -1099,6 +1144,16 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             s.menu.note = Some("Tour cancelled. No charge.".into());
             s.menu.cursor[LIFE] = 0;
             scroll(s);
+        }
+        Pick::Go(PageLife::Clothes) => open_jason_clothes(s),
+        Pick::Dress(id, label) => {
+            refresh_mandy(s);
+            if !s.menu.life.mandy {
+                s.menu.note = Some("Mandy Love is off. Check your Player settings.".into());
+            } else {
+                s.menu.note = visor::submit(visor::JASON_CLOTHES, u64::from(id), 0, label)
+                    .err().map(String::from);
+            }
         }
         Pick::Go(next) => jump(s, next, 0),
         Pick::Do(Garage) => spawn::garage::dream(s),
@@ -1157,7 +1212,7 @@ fn scroll_after_action(s: &mut State) {
 }
 pub(super) fn keys(s: &State, pad: bool) -> &'static str {
     let l = &s.menu.life;
-    if l.portrait_before.is_some() {
+    if l.portrait_before.is_some() || l.page == PageLife::Clothes {
         return if pad {
             "Up/Down Move   Left/Right Change   A Select   B Back"
         } else {
@@ -1249,7 +1304,9 @@ pub(super) fn show(s: &State) {
         return creator::show(s, d);
     }
     let lines = options(l, loc);
-    let title = if l.page == PageLife::Gigs {
+    let title = if l.page == PageLife::Clothes {
+        "Change clothes   /   Jason & Mandy".into()
+    } else if l.page == PageLife::Gigs {
         format!("Side gigs   /   {}   /   ${}", p.person.name, homes::money(p.cash))
     } else if l.page == PageLife::Wallet {
         format!("Life wallet   /   {}   /   ${}", p.person.name, homes::money(p.cash))
@@ -1286,7 +1343,9 @@ pub(super) fn show(s: &State) {
     } else {
         help
     };
-    let status = if l.locked {
+    let status = if l.page == PageLife::Clothes && s.menu.note.is_none() {
+        visor::status()
+    } else if l.locked {
         SAFE.into()
     } else if let Some(warning) = l.undo_warning {
         format!("Outfit undo failed. {warning}")

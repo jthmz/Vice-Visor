@@ -15,6 +15,15 @@ internal static class SourceBuildTests
         @"shaders\replace\README.md",@"third-party\libdeflate-1.27\libdeflate.h"
     };
     private static readonly string[] Sidecars={"cbvs","srvs","tsrvs","tuavs","views","interface"};
+    private const string Pack=@"crates\larp-gpu\src\emoto\pack.rs";
+    private const string Embedded="include_bytes!(\"../../../../e-moto/models/light-bee-x.vvbike\")";
+    private static readonly string[] Models={
+        @"e-moto\models\light-bee-x.vvbike",@"e-moto\models\ultra-bee.vvbike",
+        @"e-moto\models\volta-72.vvbike",@"e-moto\models\ember-mx.vvbike"
+    };
+    private static readonly string[] SharedHeaders={
+        "jason.hpp","jason_items.hpp","jason_looks.hpp","story_cash.hpp","marina.hpp"
+    };
     private const string Commit="a12f892391abcd12345678ab1234567890abcdef";
     private const string Prefix="Vice-Visor-"+Commit+"/";
 
@@ -141,6 +150,13 @@ internal static class SourceBuildTests
                 return Archive(delegate(ZipArchive z){ z.CreateEntry(Prefix+"link").ExternalAttributes=flags; });
             }); });
         Fails(delegate { SourceFetch.Download(home,head,null,delegate { return Archive(null,false); }); });
+        // An archive for the newer renderer needs the entire bundled lineup.
+        Fails(delegate { SourceFetch.Download(home,head,null,delegate {
+            return Archive(delegate(ZipArchive z) {
+                using(var writer=new StreamWriter(z.CreateEntry(Prefix+Pack.Replace('\\','/')).Open()))
+                    writer.Write(Embedded);
+            });
+        }); });
         Fails(delegate { SourceFetch.Download(home,head,null,delegate { return new byte[10]; }); });
         Fails(delegate { SourceFetch.Download(home,head,null,delegate {
             return Archive(delegate(ZipArchive z) {
@@ -192,6 +208,11 @@ internal static class SourceBuildTests
             File.WriteAllText(manifest,"[package]\nversion = \"0.7.3\"\n[dependencies]\nversion = \"0.0.1\"\n");
             foreach(string suffix in Sidecars) Put(source,@"shaders\replace\fixture."+suffix);
             SourceBuild.Validate(source);
+            Put(source,Pack);
+            File.WriteAllText(Path.Combine(source,Pack),"read(dir.join(\"light-bee-x.vvbike\"))");
+            SourceBuild.Validate(source); // Legacy pack reader, no embedded models.
+            foreach(string header in SharedHeaders) Put(source,@"plugins\vice-visor\"+header);
+            Put(source,@"e-moto\models\private.vvbike");
             Fails(delegate { SourceBuild.Build(source,source,null); });
             Check(!Directory.Exists(Path.Combine(source,"builds")),"Refuse overlapping paths");
             Environment.SetEnvironmentVariable("CARGO_HOME",source);
@@ -226,6 +247,23 @@ internal static class SourceBuildTests
                     Check(p.Arguments=="build --locked --release -p larp --bin vodka","Locked release command");
                     Check(!Directory.Exists(Path.Combine(work,"target")),"No old build products");
                     Check(File.Exists(Path.Combine(work,@"apps\larp\src\main.rs")),"Runner source");
+                    Check(File.Exists(Path.Combine(work,Pack))==File.Exists(Path.Combine(source,Pack)),"Stage the model reader");
+                    bool bundled=File.Exists(Path.Combine(source,Pack)) &&
+                        File.ReadAllText(Path.Combine(source,Pack)).Contains("e-moto/models/");
+                    foreach(string model in Models)
+                    {
+                        string staged=Path.Combine(work,model);
+                        Check(File.Exists(staged)==bundled,"Stage bundled models only: "+model);
+                        if(bundled)
+                            Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(staged),
+                                File.ReadAllBytes(Path.Combine(source,model))),"Unchanged "+model);
+                    }
+                    Check(!File.Exists(Path.Combine(work,@"e-moto\models\private.vvbike")),"No private models in build");
+                    foreach(string header in SharedHeaders)
+                    {
+                        string path=@"plugins\vice-visor\"+header;
+                        Check(File.Exists(Path.Combine(work,path))==File.Exists(Path.Combine(source,path)),"Staged "+header);
+                    }
                     foreach(string suffix in Sidecars)
                     {
                         string name=@"shaders\replace\fixture."+suffix;
@@ -258,6 +296,13 @@ internal static class SourceBuildTests
             var live=new StringBuilder();
             Action<string> report=delegate(string s){progress++; live.AppendLine(s);};
             string a=SourceBuild.Build(source,home,report,fake);
+            File.WriteAllText(Path.Combine(source,Pack),Embedded);
+            foreach(string model in Models)
+            {
+                Check(Fails(delegate { SourceBuild.Validate(source); }).Contains(model),"Report missing "+model);
+                Put(source,model);
+                File.WriteAllBytes(Path.Combine(source,model),new byte[]{0,255,(byte)model.Length,13,10});
+            }
             File.WriteAllText(manifest,"[package]\nversion = \"0.7.5\"\n");
             Environment.SetEnvironmentVariable("CARGO_BUILD_JOBS","1");
             string b=SourceBuild.Build(source,home,null,fake);

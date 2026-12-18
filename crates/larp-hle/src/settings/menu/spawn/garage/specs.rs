@@ -6,7 +6,7 @@ use super::*;
 // The three bars are our coarse class guide for speed, acceleration and
 // handling. They stay fixed when editing a build. F9 reports actual speed.
 pub(super) fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
-    if model.kind != 1 {
+    if model.kind != 1 || model.placement_only() {
         return None;
     }
     Some(match model.code {
@@ -17,6 +17,9 @@ pub(super) fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
         "manchez" | "sanchez" | "enduro" => ("Dirt bike", [3, 4, 5]),
         "mobilityscooter" => ("Mobility scooter", [1, 1, 4]),
         "eboost" => ("Stand-up scooter", [1, 2, 5]),
+        "wheelchair" => ("Wheelchair", [1, 1, 4]),
+        "lazer" => ("Fighter jet", [5, 5, 4]),
+        "seashark" => ("Jet ski", [3, 4, 5]),
         _ => match model.group {
             "Sports & supercars" => ("Sports", [4, 4, 5]),
             "Sports classics" => ("Sports classic", [4, 3, 3]),
@@ -30,6 +33,15 @@ pub(super) fn class_guide(model: Model) -> Option<(&'static str, [u8; 3])> {
             "Pickups" => ("Pickup", [2, 2, 2]),
             "SUVs" => ("SUV", [3, 3, 2]),
             "Vans" => ("Van", [2, 2, 1]),
+            "Emergency & security" => ("Emergency", [2, 2, 2]),
+            "Military" => ("Military", [2, 2, 1]),
+            "Helicopters" => ("Helicopter", [4, 3, 4]),
+            "Planes" => ("Plane", [5, 3, 2]),
+            "Boats & jet skis" => ("Powerboat", [3, 3, 3]),
+            "Yachts & fishing" => ("Boat", [2, 1, 2]),
+            "Kayaks & floats" => ("Kayak", [1, 1, 4]),
+            "Buses" => ("Bus", [1, 1, 1]),
+            "Industry & farming" => ("Industrial", [1, 1, 1]),
             _ => return None,
         },
     })
@@ -66,7 +78,7 @@ pub(super) fn describe(spans: &mut Vec<Span>, build: Build, browser: &Browser, s
         spans.push(span(97, kit, Tone::Dim));
     }
     let detail = if spawn && build.style == 0 {
-        let [side, distance, seat] = browser.placement;
+        let [side, distance, seat] = browser.spot(build.model);
         let after = if seat == 1 { "Driver seat" } else { "On foot" };
         let bay = if build.displayable() {
             "  /  Dream Garage"
@@ -204,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn each_spawn_vehicle_has_a_class_guide() {
+    fn each_driveable_spawn_has_a_guide_and_placement_only_models_have_no_tuning() {
         let mut s = menu(SPAWN);
         s.menu.spawn.shelf = Shelf::Groups(1);
         let mut seen = std::collections::HashSet::new();
@@ -219,13 +231,20 @@ mod tests {
                 };
                 s.menu.cursor[SPAWN] = at;
                 assert!(seen.insert(m.key));
-                assert_eq!(selected(&s, "1x"), class_guide(m).unwrap().1, "{}", m.code);
+                if m.placement_only() {
+                    assert!(Build::checked(m.key, 0).is_none());
+                    let mut spans = vec![];
+                    decorate(&s, &mut spans);
+                    assert!(!spans.iter().any(|v| matches!(v.column, 80..=82 | 104..=107)));
+                } else {
+                    assert_eq!(selected(&s, "1x"), class_guide(m).unwrap().1, "{}", m.code);
+                }
             }
         }
-        assert_eq!(seen.len(), 206);
+        assert_eq!(seen.len(), 327);
         for &m in MODELS {
             assert_eq!(seen.contains(&m.key), m.kind == 1);
-            assert_eq!(class_guide(m).is_some(), m.kind == 1);
+            assert_eq!(class_guide(m).is_some(), m.kind == 1 && !m.placement_only());
         }
     }
 
@@ -318,7 +337,7 @@ mod tests {
             panic!("expected live acceleration option")
         };
         assert_eq!(choices[3], "Smooth 2-1x");
-        for model in MODELS.iter().filter(|m| m.kind == 1) {
+        for model in MODELS.iter().filter(|m| m.kind == 1 && !m.placement_only()) {
             let mut draft = Build::checked(model.key, 0).unwrap();
             assert_eq!(draft.specs()[0], "1x");
             draft.set(5, 4);
@@ -332,7 +351,7 @@ mod tests {
     #[test]
     fn nitrous_kit_survives_every_tune_and_never_overlaps_delete() {
         let mut count = 0;
-        for model in MODELS.iter().filter(|m| m.kind == 1) {
+        for model in MODELS.iter().filter(|m| m.kind == 1 && !m.placement_only()) {
             let mut car = Build::checked(model.key, 0).unwrap();
             if !car.supports_nitrous() {
                 assert!(Build::checked(model.key, NITROUS).is_none());

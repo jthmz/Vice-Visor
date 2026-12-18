@@ -57,9 +57,9 @@ fn entry(line: &str) -> Option<(String, String)> {
     ))
 }
 
-/// The Player picker can display a clamped value so a bad setting can be
-/// repaired there. A reversible fitting needs a valid original outfit.
-pub(super) fn fitting(text: &str) -> Result<usize, &'static str> {
+/// Player can show a clamped value for repair. Life needs a valid config
+/// before offering either a Mandy fitting or Jason's wardrobe.
+fn checked(text: &str) -> Result<Lead, &'static str> {
     for (key, value) in text.lines().filter_map(entry) {
         let valid = match key.as_str() {
             "mod" | "lucia_clothes" => matches!(value.as_str(), "0" | "1" | "off" | "on"),
@@ -75,7 +75,15 @@ pub(super) fn fitting(text: &str) -> Result<usize, &'static str> {
             return Err("Check Mandy Love settings in Mods Manager.");
         }
     }
-    parse(text).own_outfit()
+    Ok(parse(text))
+}
+
+pub(super) fn active(text: &str) -> bool {
+    checked(text).is_ok_and(|lead| lead.picks[0] == 1)
+}
+
+pub(super) fn fitting(text: &str) -> Result<usize, &'static str> {
+    checked(text)?.own_outfit()
 }
 
 /// Read the file the way the mod does: comments after `;`, the last line wins.
@@ -280,6 +288,10 @@ mod tests {
 
     #[test]
     fn fitting_requires_mandy_and_a_recoverable_own_look() {
+        assert!(active(WRITTEN)); // Jason's clothes are independent of Mandy's outfit source.
+        for line in ["mod = off", "mod = unknown", "lucia = lucia", "jason = mandy"] {
+            assert!(!active(&format!("{WRITTEN}{line}\n")));
+        }
         assert!(fitting(WRITTEN).is_err()); // Story wardrobe takes precedence.
         let own = format!("{WRITTEN}lucia_clothes = off\r\nlook = 6\r\n");
         assert_eq!(fitting(&own), Ok(6));

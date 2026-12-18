@@ -5,6 +5,10 @@ use super::{Canvas, Color, Subject};
 pub(super) enum Icon {
     Car,
     Bike,
+    Air,
+    Water,
+    Transit,
+    Haul,
     Person,
     Paw,
     Box,
@@ -48,6 +52,11 @@ pub(super) fn kind(label: &str, subject: Subject) -> Icon {
         _ => match subject {
             Subject::Coupe | Subject::Utility | Subject::Classic => Car,
             Subject::Cycle | Subject::Moto => Bike,
+            Subject::Helicopter | Subject::Plane => Air,
+            Subject::Boat | Subject::Yacht | Subject::Kayak => Water,
+            Subject::Bus | Subject::Rail => Transit,
+            Subject::Tractor | Subject::Trailer | Subject::Armor => Haul,
+            Subject::Rescue => Plus,
             Subject::Animal => Paw,
             Subject::Local => Person,
             Subject::Props => Box,
@@ -96,6 +105,33 @@ pub(super) fn draw(c: &Canvas, k: Icon, x: i32, y: i32, scale: i32, fg: Color, b
             rect(5, 3, 4, 4, 1, fg);
             rect(-8, 1, 4, 2, 1, bg);
             rect(4, 1, 4, 2, 1, bg);
+        }
+        Air => {
+            c.poly([p(-1,-9), p(1,-9), p(2,-3), p(10,2), p(10,4), p(2,2),
+                p(1,6), p(4,8), p(4,9), p(0,8), p(-4,9), p(-4,8), p(-1,6),
+                p(-2,2), p(-10,4), p(-10,2), p(-2,-3)], fg);
+        }
+        Water => {
+            rect(-5,-6,10,6,1,fg);
+            rect(-3,-4,6,3,0,bg);
+            c.poly([p(-10,-1),p(10,-1),p(5,4),p(-5,4)],fg);
+            line(-8,7,8,7);
+        }
+        Transit => {
+            rect(-7,-8,14,14,3,fg);
+            rect(-5,-5,10,5,1,bg);
+            for u in [-4,4] {
+                dot(u,3,1,bg);
+                line(u,5,u*2,9);
+            }
+        }
+        Haul => {
+            rect(-10,-6,12,10,1,fg);
+            c.poly([p(3,-4),p(7,-4),p(10,0),p(10,4),p(3,4)],fg);
+            for u in [-6,6] {
+                dot(u,5,3,fg);
+                dot(u,5,1,bg);
+            }
         }
         Bike => {
             for i in [-7, 7] {

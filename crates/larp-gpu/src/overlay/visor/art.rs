@@ -314,7 +314,8 @@ pub(super) fn scene(c: &Canvas, s: Style, subject: Subject) {
     }
     c.glow(620, 251, 314, 3, 1, 16, s.dusk, 0.34);
     match subject {
-        Coupe | Classic | Utility | Moto | Cycle => super::motors::draw(c, s, subject),
+        Coupe | Classic | Utility | Moto | Cycle | Helicopter | Plane | Boat | Yacht | Kayak
+        | Rescue | Armor | Bus | Tractor | Trailer | Rail => super::motors::draw(c, s, subject),
         Sky => {}
         Animal => wildlife(c, s),
         Local | Props | Star | Map | None => {

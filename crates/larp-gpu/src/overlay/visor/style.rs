@@ -165,6 +165,17 @@ pub(super) enum Subject {
     Utility,
     Moto,
     Cycle,
+    Helicopter,
+    Plane,
+    Boat,
+    Yacht,
+    Kayak,
+    Rescue,
+    Armor,
+    Bus,
+    Tractor,
+    Trailer,
+    Rail,
     Animal,
     Local,
     Props,
@@ -213,6 +224,22 @@ impl Menu<'_> {
         // heading. Never use asset files or treat a name as a model path.
         for hint in [group, value, label, intro] {
             let hint = hint.to_ascii_lowercase();
+            // Check the full category before generic substrings such as
+            // "utility" or "moto" on the Motorbike Trailer row.
+            match hint.as_str() {
+                "helicopters" => return Helicopter,
+                "planes" => return Plane,
+                "boats & jet skis" => return Boat,
+                "yachts & fishing" => return Yacht,
+                "kayaks & floats" => return Kayak,
+                "emergency & security" => return Rescue,
+                "military" => return Armor,
+                "buses" => return Bus,
+                "industry & farming" => return Tractor,
+                "cargo trailers" | "utility trailers" => return Trailer,
+                "trains" => return Rail,
+                _ => {}
+            }
             let has = |terms: &[&str]| terms.iter().any(|t| hint.contains(t));
             if has(&[
                 "wildlife",

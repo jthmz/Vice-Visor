@@ -3,6 +3,7 @@
 use super::{Canvas, Color, Style, Subject, blend};
 mod elegy;
 mod electric;
+mod fleet;
 mod scooter;
 const INK: Color = [7, 10, 24];
 const STEEL: Color = [106, 124, 157];
@@ -103,6 +104,17 @@ pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32
             _ => car.motorcycle(true),
         },
         Subject::Utility => car.utility(),
+        Subject::Helicopter => car.helicopter(),
+        Subject::Plane => car.plane(),
+        Subject::Boat => car.boat(false),
+        Subject::Yacht => car.boat(true),
+        Subject::Kayak => car.kayak(),
+        Subject::Bus => car.transit(false),
+        Subject::Rail => car.transit(true),
+        Subject::Trailer => car.trailer(),
+        Subject::Tractor => car.tractor(),
+        Subject::Rescue => car.rescue(),
+        Subject::Armor => car.armor(),
         Subject::Classic => car.coupe(true, s.kit),
         _ => car.coupe(false, s.kit),
     }
