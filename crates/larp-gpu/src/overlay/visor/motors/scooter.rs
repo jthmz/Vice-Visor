@@ -2,6 +2,33 @@
 use super::{GLOW, INK, LAMP, Profile, STEEL, blend};
 
 impl Profile<'_> {
+    // Twin turbine housings on the luggage rack. Keep the nozzles and
+    // plumes inside the compact preview even on the first slide-in frame.
+    pub(super) fn jets(&self, firing: bool) {
+        let ice = [88, 233, 255];
+        self.line(680, 209, 694, 246, 6, INK);
+        self.line(681, 209, 695, 246, 2, STEEL);
+        for (x, y, tint) in [(663, 207, LAMP), (670, 230, ice)] {
+            if firing {
+                self.shape([(x-6,y-5),(x-28,y+8),(x-18,y+6),(x-30,y+15),
+                            (x-9,y+10),(x-4,y+6)], blend(tint, INK, 0.35));
+                self.shape([(x-7,y-3),(x-24,y+10),(x-6,y+5)], tint);
+                self.line(x-7, y, x-16, y+5, 3, GLOW);
+            }
+            self.shape([(x-9,y-7),(x+1,y-8),(x+22,y-13),(x+33,y-6),
+                        (x+26,y+1),(x,y+6),(x-7,y+9)], INK);
+            self.line(x+4, y-1, x+22, y-6, 11, self.mid);
+            self.line(x+3, y-4, x+22, y-9, 3, STEEL);
+            self.line(x+5, y+2, x+24, y-3, 2, tint);
+            self.line(x+8, y-7, x+11, y+2, 2, INK);
+            self.line(x+20, y-10, x+23, y-1, 2, GLOW);
+            self.line(x-6, y-4, x-4, y+5, 3, tint);
+            if firing {
+                self.line(x-5, y-2, x-4, y+3, 2, GLOW);
+            }
+        }
+    }
+
     pub(super) fn scooter(&self, nos: bool) {
         let trim = self.accent.unwrap_or(self.light);
         let vinyl = [35, 40, 65];

@@ -62,6 +62,26 @@ The first number to check is **Vice Visor power**. It shows the selected acceler
 
 The plugin remembers power settings for up to 12 boosted vehicles at a time. A different car of the same model has its own setting. Switching characters, losing the active player or restarting clears the list. Your saved Garage builds keep their choices for the next spawn.
 
+## Boomazoom rocket flight
+
+**Experimental, in development.** You need the matching runner and plugin. Find an open area with room to land. The jets are for the seated **Boomazoom**. The standing **FAN-E** has a separate 72V tune.
+
+![Offline geometry preview of the twin violet rocket pods at full thrust](art/boomazoom-pods.png)
+
+1. Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS** or **Spawn → Vehicles → Bicycles & scooters → Boomazoom scooter**. Take the driver's seat on level ground.
+2. Choose **Vehicle → Rocket flight → On / Arm jets**. Close F10. In third person, look behind the seat for two violet pods.
+3. Release the gas, then hold **RT / R2** or the mapped accelerator to lift off. Steer as usual. Watch **F9** for measured speed and flight status.
+
+| F9 | What to do |
+| --- | --- |
+| JET READY | Press the accelerator past 65% to take off. |
+| JET POWER | Full throttle climbs and accelerates. About one-third throttle holds height on an analog trigger. |
+| JET GLIDE | Release the gas to descend with momentum. Hold **LT / L2** or your brake to slow down and land sooner. |
+
+The flight controller targets about **18 m** above ground and limits its horizontal velocity request to **48 m/s** (about **107 mph**). Those are design targets. Buildings, poles and traffic still have collision.
+
+**Land before switching off.** Choose **Rocket flight → Off / Cut jets** to stop lift immediately and resume your previous road tune. Changing acceleration also replaces flight. Getting off, switching riders, submerging the scooter or hitting something in the air ends the session. Your garage saves keep the road tune. Flight must be armed again for each ride.
+
 ## FAN-E scooter 72V
 
 **Experimental since 0.4.1.** Use a matching runner and plugin. This option is for the standing **FAN-E**. The seated **Boomazoom** has its own [Aisle 5 boost](midnight.md#aisle-5--nos). No private model pack is required for the FAN-E.

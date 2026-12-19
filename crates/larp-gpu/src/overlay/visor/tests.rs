@@ -425,6 +425,7 @@ fn illustrated_groups_use_the_catalog_category() {
     });
     let menu = Menu::from_panel(&panel).unwrap();
     assert_eq!(menu.subject("Bike CVT", "This ride only"), Subject::Moto);
+    assert_eq!(menu.subject("Rocket flight", "Boomazoom only"), Subject::Cycle);
     assert_eq!(menu.subject("Acceleration", "7 options"), Subject::Coupe);
 }
 
@@ -657,6 +658,24 @@ fn supermoto_and_stripes_change_the_illustration_as_well_as_the_title() {
         assert_ne!(stock, lift(&panel));
         super::super::preview(&panel, true, &format!("f10-{code}"));
     }
+}
+
+#[test]
+fn rocket_scooter_preview_only_fires_on_confirmed_thrust() {
+    let mut panel = example("Vehicle", "Vehicles", "Midnight");
+    panel.rows[1].spans[0].text = "Vehicle / Live studio".into();
+    panel.rows[3].spans[0].text = "Rocket flight".into();
+    panel.rows[3].spans[2].text = "choose".into();
+    for value in ["Boomazoom only", "< On / Arm jets >", "On / Ready", "On / Glide", "On / Thrust"] {
+        panel.rows[3].spans[1].text = value.into();
+        let menu = Menu::from_panel(&panel).unwrap();
+        assert!(Style::new(&menu).kit == motors::Kit::RocketScooter { firing: value == "On / Thrust" });
+    }
+    panel.rows[18].spans[0].text = "Use gas for lift and steer to turn. Release to glide, brake to descend.".into();
+    assert!(render(&panel, Look::menu(1)).is_some());
+    panel.rows[3].spans[0].text = "Nitrous".into();
+    let menu = Menu::from_panel(&panel).unwrap();
+    assert!(Style::new(&menu).kit == motors::Kit::Stock);
 }
 
 #[test]

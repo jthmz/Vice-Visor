@@ -34,8 +34,9 @@ impl Style {
         // Give each electric the same accent as its ride card. Never use the
         // chassis to decide this: two different bikes can share a chassis.
         use crate::emoto::Bike;
+        let selected_label = menu.rows.iter().find(|row| super::selected(row)).map(first);
         let electric = if menu.page() == "Spawn" {
-            match menu.rows.iter().find(|row| super::selected(row)).map(first) {
+            match selected_label {
                 Some("E-Moto" | "Surron / Light Bee X") => Some(Bike::Light),
                 Some("Surron / Ultra Bee") => Some(Bike::Ultra),
                 Some("E-Moto / Volta 72") => Some(Bike::Volta),
@@ -125,6 +126,10 @@ impl Style {
             p,
             kit: if let Some(bike) = electric {
                 super::motors::Kit::Electric(bike)
+            } else if menu.page() == "Vehicle" && selected_label == Some("Rocket flight") {
+                // Only a live thrust sample lights the exhaust. Opening the
+                // confirmation prompt never gives a false ignition signal.
+                super::motors::Kit::RocketScooter { firing: part("Rocket flight") == "On / Thrust" }
             } else if meta(96).is_some_and(|v| v.text == "Mobility scooter") {
                 super::motors::Kit::Scooter {
                     nos: meta(107).is_some_and(|v| v.text == "Burst"),
@@ -214,6 +219,9 @@ impl Menu<'_> {
         // Vehicle defaults to the sports car illustration until a scan.
         if page == "Vehicle" && label == "Bike CVT" {
             return Moto;
+        }
+        if page == "Vehicle" && label == "Rocket flight" {
+            return Cycle;
         }
         if !matches!(page, "Spawn" | "Garage" | "Vehicle") {
             return None;

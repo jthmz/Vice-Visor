@@ -35,7 +35,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
     let sample = (now << TIME_SHIFT) | (speed << 8);
     // Validate the whole wire value. Non-CVT and legacy bare pulls
     // cannot carry auxiliary data. Only a pulling CVT may send a ratio.
-    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210 | 214 | 215) {
+    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210 | 214..=218) {
         return sample | u64::from(power);
     }
     let base = (power >> 16) & 255;
@@ -59,6 +59,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
 /// virtual bike CVT (211 armed, 212 pulling, optionally OR'd with the
 /// virtual drive ratio in tenths, 45..=100 shifted left by eight).
 /// FAN-E 72V uses 214 armed or 215 pulling, with no additional flags.
+/// Boomazoom uses 216 armed, 217 thrust or 218 glide, also without flags.
 /// CVT may include the base tune in bits 16..23 (zero for stock) and
 /// extended assist in bit 24 and an active Ultra Bee or Ember MX ride in bit 25.
 /// All higher bits are reserved.
@@ -100,6 +101,17 @@ fn cvt_stack(sample: u64, now: u64) -> Option<(u32, bool)> {
 /// The menu follows the live driver, never a saved acceleration setting.
 pub fn fan_e_enabled() -> bool {
     matches!(fresh_power(DRIVE.load(Ordering::Relaxed), now_ms()), Some(214 | 215))
+}
+
+/// Show only the flight state the plugin last observed on the current ride.
+/// Confirmation alone never arms the menu or carries flight into Garage.
+pub fn rocket_flight_status() -> Option<&'static str> {
+    match fresh_power(DRIVE.load(Ordering::Relaxed), now_ms())? {
+        216 => Some("On / Ready"),
+        217 => Some("On / Thrust"),
+        218 => Some("On / Glide"),
+        _ => None,
+    }
 }
 
 /// Live base tune (0 means stock) and extended assist for F10.
@@ -249,6 +261,9 @@ fn render(sample: u64, now: u64) -> Option<Row> {
         212 => cvt_ink(PULL),
         214 => READY,
         215 => PULL,
+        216 => cvt_ink(READY),
+        217 => cvt_ink(ACTIVE),
+        218 => cvt_ink(PULL),
         _ => return None,
     };
     let mps = ((sample >> 8) & SPEED_MASK) as f64 / 1_000.0;
@@ -287,6 +302,9 @@ fn tune_label(power: u64, compact: bool) -> String {
         212 => "CVT PULL".to_owned(),
         214 => "72V READY".to_owned(),
         215 => "72V PULL".to_owned(),
+        216 => "JET READY".to_owned(),
+        217 => "JET POWER".to_owned(),
+        218 => "JET GLIDE".to_owned(),
         _ => format!("Power {power}x"),
     }
 }
@@ -307,6 +325,25 @@ mod tests {
             assert!(render(sample, 2_100).is_none());
             assert_eq!(pack(10.0, wire | (1 << 24), 100), 0);
         }
+    }
+
+    #[test]
+    fn rocket_states_show_real_speed_and_expire_without_a_ratio_or_nos_meter() {
+        for (wire, label) in [(216, "JET READY"), (217, "JET POWER"), (218, "JET GLIDE")] {
+            let sample = pack(30.0, wire, 100);
+            let mut rows = Vec::new();
+            append(&mut rows, sample, 200);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].spans[0].text, "67 mph / 108 km/h");
+            assert_eq!(rows[0].spans[1].text, label);
+            assert_eq!(cvt_stack(sample, 200), None);
+            assert_eq!(cvt_ratio(sample, 200), None);
+            assert_eq!(fresh_power(sample, 2_100), None);
+            for extra in [1 << 8, 5 << 16, 1 << 24, 1 << 25] {
+                assert_eq!(pack(30.0, wire | extra, 100), 0);
+            }
+        }
+        assert_eq!(pack(30.0, 219, 100), 0);
     }
 
     #[test]

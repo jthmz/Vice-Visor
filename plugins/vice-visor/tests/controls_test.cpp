@@ -40,6 +40,9 @@ struct Scene {
     bool extended = false, ultra = false;
     bool dismount = false, ragdoll = false;
     Vector3 position{}, forward{0, 1, 0};
+    Vector3 velocity{}, attitude{};
+    unsigned velocity_calls = 0, attitude_calls = 0;
+    float clearance = 0.f, upright = 1.f;
     uint32_t game_ms = 0;
     uint64_t missing_native = 0;
     bool air = false, water = false, collision = false, wheels = true, burnout = false;
@@ -102,6 +105,23 @@ float GET_ENTITY_SPEED(Entity e) {
 }
 Vector3 GET_ENTITY_COORDS(Entity e, bool flag) { scene.check_car(e); CHECK(!flag); return scene.position; }
 Vector3 GET_ENTITY_FORWARD_VECTOR(Entity e) { scene.check_car(e); return scene.forward; }
+float GET_ENTITY_HEIGHT_ABOVE_GROUND(Entity e, bool flag) {
+    scene.check_car(e); CHECK(!flag); return scene.clearance;
+}
+float GET_ENTITY_UPRIGHT_VALUE(Entity e) { scene.check_car(e); return scene.upright; }
+void SET_ENTITY_VELOCITY(Entity e, Vector3 v) {
+    scene.check_car(e);
+    CHECK(scene.gameplay && !scene.faded && !scene.collision && !scene.water && !scene.dead);
+    CHECK(!scene.dismount && !scene.ragdoll && !scene.dying && scene.upright >= .5f);
+    scene.velocity = v;
+    ++scene.velocity_calls;
+}
+void SET_ENTITY_ROTATION(Entity e, Vector3 v, int order, bool check_dead) {
+    scene.check_car(e);
+    CHECK(scene.air && order == 2 && check_dead);
+    scene.attitude = v;
+    ++scene.attitude_calls;
+}
 int IS_ENTITY_DEAD(Entity e) { scene.check_car(e); return scene.dead; }
 int IS_ENTITY_IN_AIR(Entity e) { scene.check_car(e); return scene.air ? 0x180 : 0x100; }
 int IS_ENTITY_IN_WATER(Entity e) { scene.check_car(e); return scene.water; }
@@ -217,6 +237,8 @@ bool nativeExists(uint64_t hash) {
     case 0xB68DFF497791C813ull: case 0x53BB98DC221A3EDAull: case 0x38B06F0020E78AE1ull:
     case 0xD69AB11FF2A2EE6Aull: case 0x03F9F3B7C0AFD657ull: case 0x7736AFC7CCE82124ull:
     case 0xB7CB1BED799F158Eull: case 0x0430B50DC8065BD9ull: return true;
+    case 0xAE9F3C41A9C67419ull: case 0x5F709C16F2C4A451ull:
+    case 0x95BE623A0D24F67Eull: case 0x91692E90E3664484ull: case 0x0121BBE16337CEB2ull: return true;
     default: break;
     }
     if (hash == 0xAC7E989CA0303B7Aull) return scene.can_read_slots;
@@ -225,6 +247,11 @@ bool nativeExists(uint64_t hash) {
     return scene.can_read_model;
 }
 namespace vh {
+template<class T> T invoke(uint64_t hash, Vehicle car, bool relative) {
+    scene.check_car(car);
+    CHECK(hash == 0x95BE623A0D24F67Eull && !relative && nativeExists(hash));
+    return scene.velocity;
+}
 template<class T> T invoke(uint64_t hash, Vehicle car) {
     CHECK(nativeExists(hash) && (car == scene.ride || car == scene.parked));
     return static_cast<T>(scene.model);
@@ -843,6 +870,94 @@ void scooter_setup(Controls& c, uint64_t model = Controls::mobility_scooter, flo
     scene.speed = 4.f;
     scene.throttle = gas;
     CHECK(c.apply(13, 4, joe) == 1 && c.power_sample() == 201);
+}
+
+void scooter_flight() {
+    constexpr auto on = Controls::rocket_on, off = Controls::rocket_off;
+    static_assert(on == 0x105 && off == 0x106);
+    Controls c;
+    scene = {};
+    CHECK(c.apply(13, on, joe) == 3);
+    scene.ride = coupe;
+    scene.model = visor::FanEDrive::model;
+    CHECK(c.apply(13, on, joe) == 41);
+    scene.model = Controls::mobility_scooter ^ (1ull << 40);
+    CHECK(c.apply(13, on, joe) == 41);
+    scene.model = Controls::mobility_scooter;
+    scene.driver = other;
+    CHECK(c.apply(13, on, joe) == 6);
+    scene.driver = joe;
+    for (auto key : {0x91692E90E3664484ull, 0x0121BBE16337CEB2ull, 0x95BE623A0D24F67Eull}) {
+        scene.missing_native = key;
+        CHECK(c.apply(13, on, joe) == 42 && !c.active());
+    }
+    scene.missing_native = 0;
+    scene.air = true;
+    CHECK(c.apply(13, on, joe) == 44);
+    scene.air = false;
+    CHECK(c.apply(13, off, joe) == 43);
+    CHECK(c.apply(13, 4, joe) == 1);
+    scene.throttle = 1.f;
+    CHECK(c.apply(13, on, joe) == 1 && c.power_sample() == 216);
+    CHECK(c.rocket_ride() == coupe && c.selected_tune(joe, coupe) == 5);
+    for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f);
+    CHECK(!scene.velocity_calls && !scene.attitude_calls && !c.rocket_thrust());
+    scooter_frame(c, 0.f);
+    scooter_frame(c, 1.f);
+    CHECK(scene.velocity_calls == 1 && !scene.attitude_calls && scene.velocity.z > 0);
+    CHECK(c.power_sample() == 217 && c.rocket_thrust() > .9f);
+    scene.air = true;
+    scene.wheels = false;
+    scene.clearance = 6.f;
+    scene.steer = 1.f;
+    c.tick(joe); // a paused simulation never writes a second velocity
+    CHECK(scene.velocity_calls == 1);
+    scooter_frame(c, 1.f);
+    CHECK(scene.velocity_calls == 2 && scene.attitude_calls == 1);
+    CHECK(scene.velocity.x > 0.f && scene.attitude.z < 0.f && scene.attitude.z > -.1f);
+    CHECK(scene.attitude.y > 0.f && scene.attitude.y < .5f);
+    scooter_frame(c, 0.f);
+    CHECK(c.power_sample() == 218 && scene.nudges.empty());
+    scene.air = false;
+    scene.wheels = true;
+    scooter_frame(c, 0.f);
+    CHECK(c.power_sample() == 216 && c.rocket_thrust() == 0.f);
+    CHECK(c.apply(13, off, joe) == 1 && c.power_sample() == 201);
+    CHECK(!c.rocket_ride().valid() && !c.rocket_thrust());
+    CHECK(c.apply(13, on, joe) == 1);
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
+}
+
+void scooter_flight_interruption() {
+    for (unsigned i = 0; i < 12; ++i) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = Controls::mobility_scooter;
+        CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+        scooter_frame(c, 0.f);
+        scooter_frame(c, 1.f);
+        CHECK(scene.velocity_calls == 1);
+        scene.air = true;
+        scene.wheels = false;
+        switch (i) {
+        case 0: scene.ride = van; break;
+        case 1: scene.driver = other; break;
+        case 2: scene.model ^= 1ull << 32; break;
+        case 3: scene.deleted = coupe; break;
+        case 4: scene.water = true; break;
+        case 5: scene.collision = true; break;
+        case 6: scene.dying = true; break;
+        case 7: scene.dead = true; break;
+        case 8: scene.ragdoll = true; break;
+        case 9: scene.exit_control = 1.f; break;
+        case 10: scene.upright = -.8f; break;
+        case 11: scene.dismount = true; break;
+        }
+        scooter_frame(c, 1.f);
+        CHECK(!c.active() && !c.rocket_ride().valid() && !c.rocket_thrust());
+        CHECK(scene.velocity_calls == 1 && !scene.attitude_calls);
+    }
 }
 
 void fan_e_activation() {
@@ -2186,6 +2301,8 @@ int main() {
     factory_wheel_positions();
     nitrous();
     boomazoom();
+    scooter_flight();
+    scooter_flight_interruption();
     fan_e_activation();
     fan_e_interruptions();
     fan_e_trace();
@@ -2215,5 +2332,5 @@ int main() {
     world_and_appearance();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 37 groups passed, including FAN-E 72V, Light and Ultra Bee ride curves, Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
+    std::puts("Vice Visor offline controls: 39 groups passed, including Boomazoom flight, FAN-E 72V, Light and Ultra Bee ride curves, Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

@@ -14,6 +14,7 @@ const LAMP: Color = [255, 68, 124];
 pub(super) enum Kit {
     Stock,
     Scooter { nos: bool },
+    RocketScooter { firing: bool },
     Supermoto,
     Electric(crate::emoto::Bike),
     Elegy,
@@ -101,6 +102,13 @@ pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32
         },
         Subject::Cycle => match s.kit {
             Kit::Scooter { nos } => car.scooter(nos),
+            Kit::RocketScooter { firing } => {
+                // Keep the shadow on the lift as the jets pick up the scooter.
+                let rise = if firing { car.px(9) } else { 0 };
+                let flying = Profile { floor: floor - rise, ..car };
+                flying.scooter(false);
+                flying.jets(firing);
+            }
             _ => car.motorcycle(true),
         },
         Subject::Utility => car.utility(),

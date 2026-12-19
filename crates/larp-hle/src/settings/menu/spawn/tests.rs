@@ -64,6 +64,10 @@ fn all_positions_and_option_ranges_fit() {
                         assert_eq!(values, ["On / 68 mph target", "Off / resume tune"]);
                         2
                     }
+                    ROCKET => {
+                        assert_eq!(values, ["On / Arm jets", "Off / Cut jets"]);
+                        2
+                    }
                     BIKE_CVT => {
                         // The two ways to leave CVT have different effects on a stacked tune.
                         assert_eq!(values, ["On / 120 or 135", "Extended / 150 or 165",
@@ -204,6 +208,22 @@ fn fan_e_drive_is_optional_and_limited_to_the_standing_scooter() {
     assert_eq!(live[cvt + 1].name, "FAN-E scooter / 72V");
     assert_eq!(garage::FIELDS[5].2.len(), 7);
     for help in [FAN_HELP, FAN_ON, FAN_OFF] {
+        assert!(wrap(help, 74).len() <= 3);
+    }
+}
+
+#[test]
+fn rocket_flight_points_to_the_seated_scooter_and_stays_out_of_saved_tunes() {
+    let seated = MODELS.iter().find(|m| m.code == "mobilityscooter").unwrap();
+    assert_eq!((seated.name, seated.key), ("Boomazoom scooter", 0x3CBD_42C5_0F14_6E14));
+    let rows = items(&Browser::default(), RIDE);
+    let fan = rows.iter().position(|row| row.name == "FAN-E scooter / 72V").unwrap();
+    let rocket = &rows[fan + 1];
+    assert_eq!(rocket.name, "Rocket flight");
+    assert!(matches!(rocket.action, Action::Option(ROCKET, _)));
+    assert!(rocket.help.contains("Aisle 5 / NOS"));
+    assert_eq!(garage::FIELDS[5].2.len(), 7);
+    for help in [ROCKET_HELP, ROCKET_ON, ROCKET_OFF] {
         assert!(wrap(help, 74).len() <= 3);
     }
 }
@@ -570,6 +590,32 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(off.value, 0x104);
     ack(off, 13);
     assert!(visor::status().contains("Previous tune restored"));
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let arm = poll();
+    assert_eq!((arm.value, arm.flags, arm.reserved), (0x105, 0, 0));
+    ack(arm, 13);
+    assert!(visor::status().contains("Jets armed"));
+    assert!(overlay::perf::rocket_flight_status().is_none());
+    for (power, text) in [(216, "On / Ready"), (217, "On / Thrust"), (218, "On / Glide")] {
+        overlay::perf::publish_drive(11.0, power);
+        assert_eq!(overlay::perf::rocket_flight_status(), Some(text));
+        assert!(!overlay::perf::fan_e_enabled() && !overlay::perf::bike_cvt_enabled());
+        #[cfg(debug_assertions)]
+        if power == 217 {
+            input(0, false);
+            preview("vehicle-rocket-flight");
+        }
+    }
+    keys(&[CONFIRM, CONFIRM]); // Active telemetry defaults to Off, no arrows.
+    let cut = poll();
+    assert_eq!((cut.value, cut.flags, cut.reserved), (0x106, 0, 0));
+    ack(cut, 13);
+    assert!(visor::status().contains("Rocket flight off"));
+    overlay::perf::publish_drive(0.0, 0);
+    assert!(overlay::perf::rocket_flight_status().is_none());
+    press(UP);
     press(UP);
     press(UP);
     keys(&vec![UP; acceleration]);

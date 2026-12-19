@@ -32,6 +32,8 @@ In one live Windows test the Boomazoom held **55.0 mph** on the gas alone. With 
 
 For a factory scooter, use **Spawn → Vehicles → Bicycles & scooters → Boomazoom scooter**. Press **V** or **RT / R2** on its row to build your own version.
 
+**In development** · The optional [Boomazoom rocket flight](garage.md#boomazoom-rocket-flight) switch adds two jets behind the seat. Arm them on level ground in **F10 → Vehicle → Rocket flight**. Flying pauses the road tune. Land before you switch back to NOS.
+
 ## Build a supermoto pair
 
 In **Midnight Customs**, try **Manchez / Supermoto** in navy and gold or **Sanchez / Supermoto** in blue and silver. Both use raised front guards, handguards, dropped mirrors and custom seats. The Manchez adds custom bars and Streamlines graphics. The Sanchez has padded bars and its Signature graphic.

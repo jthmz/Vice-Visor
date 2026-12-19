@@ -62,6 +62,7 @@ struct World {
 bool nativeExists(uint64_t id) { return id != world.missing; }
 namespace visor {
 struct StreetTires { static constexpr uint64_t sanchez = light, manchez = ultra; };
+struct Controls { static constexpr uint64_t mobility_scooter = 0x3CBD42C50F146E14ull; };
 struct PaintReport {
     static uint64_t model_key(Vehicle) { ++world.model_queries; return world.model; }
 };
@@ -355,6 +356,68 @@ int GET_VEHICLE_NUMBER_OF_PASSENGERS(Vehicle v) { CHECK(v == ride); return lab.p
 }
 
 #include "../emoto_session.hpp"
+
+namespace GRAPHICS {
+void DRAW_LIGHT_WITH_RANGE(Vector3 v, int r, int g, int b, float radius, float brightness) {
+    CHECK(world.missing != 0xF206D80B2D261FB3ull);
+    const float x = lab.calls[2] % 2 == 0 ? 9.653f : 10.347f;
+    CHECK(std::abs(v.x - x) < .001f && std::abs(v.y - 19.175f) < .001f);
+    CHECK(std::abs(v.z - 5.145f) < .001f && r == 87 && g == 192 && b == 255);
+    CHECK(radius > 0.f && brightness > 0.f && brightness <= 1.f);
+    ++lab.calls[2];
+}
+}
+
+#include "../scooter_jets.hpp"
+
+void rocket_pods() {
+    world = {};
+    lab = {};
+    lab.driver = player;
+    emoto::ScooterJets jets;
+    const auto receive = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
+        if (!pose) {
+            CHECK(!bytes && power == 0.f);
+            ++lab.calls[0];
+            return 0;
+        }
+        CHECK(bytes == 112 && pose->bike[2] == 5.f && pose->speed_mps == world.speed);
+        CHECK(power >= 0.f && power <= 1.f);
+        ++lab.calls[1];
+        return lab.answers[1];
+    };
+    world.model = visor::Controls::mobility_scooter ^ (1ull << 32);
+    jets.tick(receive, ride, 1.f, 50);
+    CHECK(!lab.calls[1] && !lab.calls[2]);
+    world.model = visor::Controls::mobility_scooter;
+    jets.tick(nullptr, ride, 1.f, 100);
+    jets.tick(receive, ride, 0.f, 150);
+    CHECK(lab.calls[1] == 1 && !lab.calls[2]);
+    world.air = 0x101;
+    jets.tick(receive, ride, 1.f, 200);
+    CHECK(lab.calls[1] == 2 && lab.calls[2] == 2 && !world.ground_queries);
+    lab.driver = stranger;
+    jets.tick(receive, ride, 1.f, 250);
+    lab.driver = player;
+    jets.tick(receive, ride, nan_value, 300);
+    lab.focused = false;
+    jets.tick(receive, ride, 1.f, 350);
+    lab.focused = true;
+    lab.visible = false;
+    jets.tick(receive, ride, 1.f, 400);
+    CHECK(lab.calls[0] == 1 && lab.calls[1] == 2 && lab.calls[2] == 2);
+    lab.visible = true;
+    lab.answers[1] = 0;
+    jets.tick(receive, ride, 1.f, 450);
+    CHECK(lab.calls[1] == 3 && lab.calls[2] == 2);
+    jets.tick(receive, {}, 0.f, 500);
+    world.missing = 0xF206D80B2D261FB3ull;
+    lab.answers[1] = 1;
+    jets.tick(receive, ride, .65f, 550);
+    jets.tick(receive, {}, 0.f, 600);
+    CHECK(lab.calls[0] == 2 && lab.calls[1] == 4 && lab.calls[2] == 2);
+    CHECK(!lab.hides && !lab.fades);
+}
 
 void fan_deck_calibration() {
     world = {};
@@ -2178,6 +2241,7 @@ float corner(uint64_t model, float angle, float travel) {
 
 int main() {
     fan_deck_calibration();
+    rocket_pods();
     daylight_samples();
     identity();
     orientation();

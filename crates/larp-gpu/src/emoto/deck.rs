@@ -1,5 +1,6 @@
-//! An additive, rider-only FAN-E footboard. The stock wheels, stem, deck,
-//! rider and collision stay in the world. No private pack or bike-lab flag.
+//! Rider-only scooter accessories. The stock vehicle, rider and collision
+//! stay in the world. No private pack or bike-lab flag.
+mod jets;
 use super::{Asset, FRESH, Frame, Mode, Part, SampleV2, Vertex, pose};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -101,11 +102,16 @@ fn geometry() -> [Part; 4] {
     parts
 }
 
-// All four passes use the same rigid pose. No axle fitting, road patch,
-// audio, model replacement or interaction with a rider's bike session.
-fn asset() -> Arc<Asset> {
-    static MESH: OnceLock<Arc<Asset>> = OnceLock::new();
-    Arc::clone(MESH.get_or_init(|| {
+#[derive(Clone, Copy, PartialEq)]
+enum Accessory { Deck, Jets }
+
+// One immutable mesh per accessory. The plume uses a separate transform
+// so changing throttle never reuploads a model.
+fn asset(kind: Accessory) -> Arc<Asset> {
+    static BOARD: OnceLock<Arc<Asset>> = OnceLock::new();
+    static PODS: OnceLock<Arc<Asset>> = OnceLock::new();
+    let mesh = match kind { Accessory::Deck => &BOARD, Accessory::Jets => &PODS };
+    Arc::clone(mesh.get_or_init(|| {
         let fixed = pose::Part {
             pivot: [0.; 3],
             #[cfg(test)]
@@ -114,7 +120,10 @@ fn asset() -> Arc<Asset> {
         };
         Arc::new(Asset {
             ultra_1380: false,
-            parts: geometry(),
+            parts: match kind {
+                Accessory::Deck => geometry(),
+                Accessory::Jets => jets::geometry(),
+            },
             rig: pose::Rig {
                 schema: 1,
                 parts: pose::Parts { frame: fixed, steering: fixed, front: fixed, rear: fixed },
@@ -155,10 +164,13 @@ struct Ride {
     last: Option<Frame>,
     generation: u32,
     visible: bool,
+    kind: Accessory,
 }
 
 impl Ride {
-    const fn new() -> Self { Self { last: None, generation: 0, visible: false } }
+    const fn new() -> Self {
+        Self { last: None, generation: 0, visible: false, kind: Accessory::Deck }
+    }
 
     fn fresh(&self, now: Instant) -> Option<&Frame> {
         self.last.as_ref().filter(|f| now.saturating_duration_since(f.taken) <= FRESH)
@@ -170,7 +182,12 @@ impl Ride {
                 && last.sequence >= frame.sequence && Arc::ptr_eq(&last.asset, &frame.asset))
     }
 
-    fn update(&mut self, sample: SampleV2, matrix: [f32; 16], now: Instant) {
+    fn update(&mut self, sample: SampleV2, matrix: [f32; 16], now: Instant,
+              kind: Accessory, thrust: f32) {
+        if self.kind != kind {
+            self.last = None;
+            self.kind = kind;
+        }
         let sequence = match self.fresh(now) {
             Some(previous) => previous.sequence + 1,
             None => {
@@ -180,9 +197,13 @@ impl Ride {
             }
         };
         let s = sample.pose;
+        let mut transforms = [matrix; 4];
+        if kind == Accessory::Jets {
+            transforms[3] = jets::plume(matrix, thrust);
+        }
         self.last = Some(Frame {
             bike: None, generation: self.generation, sequence, taken: now,
-            asset: asset(), transforms: [matrix; 4],
+            asset: asset(kind), transforms,
             sun: None, sun_strength: 0., contact: false, mounted: true,
             front_in: 0, rear_in: 0, style: 0, burnout: false,
             speed_mps: s.speed_mps, travel_m: 0.,
@@ -202,19 +223,30 @@ pub(super) fn probe(stage: u32, reason: &'static str) {
     let bit = 1u32 << stage;
     if *super::RIDE_PROBE && REPORTED.load(Ordering::Relaxed) & bit == 0 &&
         REPORTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
-        tracing::info!(stage, reason, "FAN-E deck probe");
+        tracing::info!(stage, reason, "Scooter accessory probe");
     }
 }
 
 /// The plugin verifies the exact tuned model, visibility and driver on
 /// every tick. Reject malformed samples immediately, including on remount.
 pub fn publish(sample: Option<SampleV2>) -> bool {
+    submit(sample, Accessory::Deck, 0.)
+}
+
+/// Coordinates are measured relative to the live chassis. The pods stay
+/// attached over ramps and in the air, without sampling a road underneath.
+pub fn publish_jets(pose: Option<super::Sample>, thrust: f32) -> bool {
+    let sample = pose.filter(|_| (0.0..=1.0).contains(&thrust)).map(SampleV2::from);
+    submit(sample, Accessory::Jets, thrust)
+}
+
+fn submit(sample: Option<SampleV2>, kind: Accessory, thrust: f32) -> bool {
     let next = sample.and_then(|s| transform(&s).map(|m| (s, m)));
     let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((s, m)) = next
         && !super::bike_view() && !super::draw::unavailable()
     {
-        ride.update(s, m, Instant::now());
+        ride.update(s, m, Instant::now(), kind, thrust);
         ACTIVE.store(true, Ordering::Release);
         probe(0, "pose accepted");
         true
@@ -224,8 +256,12 @@ pub fn publish(sample: Option<SampleV2>) -> bool {
                 "bike active"
             } else { "renderer unavailable" });
         }
-        ride.last = None;
-        ACTIVE.store(false, Ordering::Release);
+        // A dismount callback from the old attachment can arrive after a
+        // new mount in the same tick. A bike takeover always clears both.
+        if ride.kind == kind || super::bike_view() {
+            ride.last = None;
+            ACTIVE.store(false, Ordering::Release);
+        }
         false
     }
 }
@@ -257,8 +293,12 @@ pub(super) fn complete(f: &Frame, visible: bool, opportunistic: bool) -> bool {
     };
     if !ride.visible && ride.accepts(f, Instant::now()) {
         ride.visible = true;
+        let kind = ride.kind;
         drop(ride);
-        tracing::info!("FAN-E 72V deck visible samples confirmed");
+        match kind {
+            Accessory::Deck => tracing::info!("FAN-E 72V deck visible samples confirmed"),
+            Accessory::Jets => tracing::info!("Boomazoom rocket pods visible samples confirmed"),
+        }
     }
     true
 }
@@ -334,10 +374,10 @@ mod tests {
         let s = rider();
         let now = Instant::now();
         let m = transform(&s).unwrap();
-        ride.update(s, m, now);
+        ride.update(s, m, now, Accessory::Deck, 0.);
         let f = ride.fresh(now).unwrap().clone();
         assert!(f.bike.is_none() && !f.contact && f.transforms == [m; 4]);
-        ride.update(s, m, now);
+        ride.update(s, m, now, Accessory::Deck, 0.);
         assert!(ride.accepts(&f, now));
         let mut donor = f.clone();
         donor.bike = Some(Bike::Light);
@@ -345,15 +385,27 @@ mod tests {
         let stale = now + FRESH + Duration::from_millis(1);
         assert!(ride.fresh(stale).is_none() && !ride.accepts(&f, stale));
         let warm = now + Duration::from_millis(1507);
-        ride.update(s, m, warm);
+        ride.update(s, m, warm, Accessory::Deck, 0.);
         let replacement = ride.fresh(warm).unwrap().clone();
         assert_ne!(replacement.generation, f.generation);
         assert!(!ride.accepts(&f, warm));
         assert!(ride.accepts(&replacement, warm));
         ride.last = None;
         assert!(!ride.accepts(&replacement, warm));
-        ride.update(s, m, warm);
+        ride.update(s, m, warm, Accessory::Deck, 0.);
         assert!(!ride.accepts(&replacement, warm));
+        assert!(Arc::ptr_eq(&f.asset, &ride.last.as_ref().unwrap().asset));
+        ride.update(s, m, warm, Accessory::Jets, 0.);
+        let jets = ride.fresh(warm).unwrap().clone();
+        assert!(!ride.accepts(&replacement, warm));
+        assert!(!Arc::ptr_eq(&jets.asset, &f.asset));
+        ride.update(s, m, warm, Accessory::Jets, 1.);
+        let hot = ride.fresh(warm).unwrap();
+        assert!(ride.accepts(&jets, warm));
+        assert_eq!(jets.transforms[..3], hot.transforms[..3]);
+        assert_ne!(jets.transforms[3], hot.transforms[3]);
+        ride.update(s, m, warm, Accessory::Deck, 0.);
+        assert!(!ride.accepts(&jets, warm));
         assert!(Arc::ptr_eq(&f.asset, &ride.last.unwrap().asset));
     }
 }

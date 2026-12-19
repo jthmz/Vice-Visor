@@ -12,7 +12,7 @@ $compiler = Get-Command cl.exe -CommandType Application -ErrorAction SilentlyCon
 if (-not $compiler) { throw 'Run from x64 Developer PowerShell for Visual Studio.' }
 $out = Join-Path $root 'target\vice-visor\bike-checks'
 [void][IO.Directory]::CreateDirectory($out)
-foreach ($suite in 'emoto', 'scenes', 'spawn', 'controls', 'teleport', 'life', 'jason', 'story_cash', 'marina') {
+foreach ($suite in 'emoto', 'scenes', 'spawn', 'controls', 'rocket_flight', 'teleport', 'life', 'jason', 'story_cash', 'marina') {
     $source = Join-Path $root "plugins\vice-visor\tests\$($suite)_test.cpp"
     $test = Join-Path $out "$suite.exe"
     $obj = Join-Path $out "$suite.obj"

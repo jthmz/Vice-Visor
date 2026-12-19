@@ -267,6 +267,10 @@ const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
 const BIKE_CVT: u32 = 700;
 const FAN_E: u32 = 701;
+const ROCKET: u32 = 704;
+const ROCKET_HELP: &str = "Ride the seated Boomazoom from Garage > Midnight Customs > Aisle 5 / NOS. Arm on level ground, then close F10. F9 shows jet status.";
+const ROCKET_ON: &str = "Release gas, then push past 65% throttle to launch. Use gas for lift and steer to turn. Release to glide, brake to descend. Getting off ends flight.";
+const ROCKET_OFF: &str = "Land first. Cutting the jets stops lift immediately and restores your road tune. Getting off also ends flight.";
 const FAN_HELP: &str = "Need a stand-up scooter? Open Garage and press Up for FAN-E / 72V. Already riding one? Switch on the 68 mph assist here. F9 shows speed.";
 const FAN_ON: &str = "Pause on flat ground for the wide deck. Roll straight at 75% throttle or more. Turning, braking or jumping pauses the pull.";
 const FAN_OFF: &str = "Turn off 72V and resume your previous power tune. Dismounting or choosing another acceleration tune also ends 72V.";
@@ -594,6 +598,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                         help: FAN_HELP,
                         action: Action::Option(FAN_E, &["On / 68 mph target", "Off / resume tune"]),
                     });
+                    let flight = overlay::perf::rocket_flight_status();
+                    list.push(Item {
+                        name: "Rocket flight",
+                        value: flight.unwrap_or("Boomazoom only").into(),
+                        help: if flight.is_some() { ROCKET_ON } else { ROCKET_HELP },
+                        action: Action::Option(ROCKET, &["On / Arm jets", "Off / Cut jets"]),
+                    });
                 }
             }
             list.push(choice(
@@ -805,7 +816,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
                     1 if m.code == "eboost" => "Stand-up electric scooter. Spawn stock here or open Garage and press Up for Ride + 72V. Vehicle > FAN-E scooter / 72V changes it on the road.",
-                    1 if m.code == "mobilityscooter" => "Seated mobility scooter. For the stand-up FAN-E / 72V, open Garage and press Up.",
+                    1 if m.code == "mobilityscooter" => "Seated Boomazoom. Get aboard and choose Vehicle > Rocket flight for jets. For the stand-up FAN-E / 72V, open Garage and press Up.",
                     1 if m.placement_only() => "Place only. You stay on foot. {select} reviews the spot and {pin} saves a favorite.",
                     1 => m.site_tip().unwrap_or("Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite."),
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
@@ -913,6 +924,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
             let sent = match op {
                 FAN_E => visor::submit(13, if i == 0 { visor::FAN_ON } else { visor::FAN_OFF }, 0, values[i]),
+                ROCKET => visor::submit(13, if i == 0 { visor::ROCKET_ON } else { visor::ROCKET_OFF }, 0, values[i]),
                 BIKE_CVT => {
                     let tune = match i {
                         0 => visor::BIKE_CVT_TUNE,
@@ -1080,6 +1092,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::Option(op, _) => {
             b.choice = Some(match op {
                 FAN_E => usize::from(overlay::perf::fan_e_enabled()),
+                ROCKET => usize::from(overlay::perf::rocket_flight_status().is_some()),
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
                 night::THEORY => match b.world_root {
                     Some((_, WorldView::Case(case))) if page == WORLD => b.night.answer(case),
@@ -1204,6 +1217,8 @@ pub(super) fn show(s: &State) {
         live_power_help(22, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(FAN_E, _), .. }), Some(i)) = (list.get(at), b.choice) {
         if i == 0 { FAN_ON } else { FAN_OFF }.into()
+    } else if let (Some(Item { action: Action::Option(ROCKET, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        if i == 0 { ROCKET_ON } else { ROCKET_OFF }.into()
     } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
         match i {
             0 if visor::ember_rideable() => "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph, or 135 mph on Ultra Bee and Ember MX trials.",

@@ -28,6 +28,9 @@ pub(super) const RESET_CVT_TUNE: u64 = 0x101;
 pub(super) const EXTENDED_CVT_TUNE: u64 = 0x102;
 pub(super) const FAN_ON: u64 = 0x103;
 pub(super) const FAN_OFF: u64 = 0x104;
+// Session-only Boomazoom jets. These values never enter a Garage tune.
+pub(super) const ROCKET_ON: u64 = 0x105;
+pub(super) const ROCKET_OFF: u64 = 0x106;
 // A catalog item in the low word, or zero for Jason's starting outfit.
 pub(super) const JASON_CLOTHES: u32 = 57;
 // One explicit invocation of ViceHook's fixed story cash cheat. No amount
@@ -293,7 +296,19 @@ impl Link {
                 let bike_cvt = p.request.op == 13 && matches!(p.request.value,
                     BIKE_CVT_TUNE | RESTORE_CVT_TUNE | RESET_CVT_TUNE | EXTENDED_CVT_TUNE);
                 let fan = p.request.op == 13 && matches!(p.request.value, FAN_ON | FAN_OFF);
+                let rocket = p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF);
                 self.message = match result {
+                    code if rocket => match code {
+                        1 if p.request.value == ROCKET_ON => "Jets armed. Close F10, release gas, then push past 65% throttle.".into(),
+                        1 => "Rocket flight off. Previous road tune restored.".into(),
+                        2 | 5 => "Update ViceVisor.asi to use Rocket flight.".into(),
+                        3 | 41 => "Ride a Boomazoom from Garage > Midnight Customs > Aisle 5 / NOS.".into(),
+                        6 => "Take the Boomazoom driver's seat first.".into(),
+                        42 => "Rocket flight unavailable on this game build.".into(),
+                        43 => "Jets already off. Power unchanged.".into(),
+                        44 => "Start on level ground with room overhead.".into(),
+                        _ => "Jet change unconfirmed. Check your ride and F9.".into(),
+                    },
                     code if p.request.op == JASON_CLOTHES => match code {
                         1 => format!("Game accepted {}. Check Jason's outfit.", p.label),
                         2 => "Jason's wardrobe is unavailable on this game or plugin build.".into(),
@@ -1233,6 +1248,32 @@ mod tests {
             assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
             assert!(link.message.contains(message), "{}", link.message);
             assert!(link.work.is_none());
+        }
+    }
+
+    #[test]
+    fn rocket_flight_rejects_missing_or_wrong_rides_without_retrying() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        assert_eq!(link.exchange(1, 0, 0, now).id, 0);
+        for (value, result, message) in [
+            (ROCKET_ON, 2, "Update ViceVisor.asi"),
+            (ROCKET_ON, 3, "Boomazoom"),
+            (ROCKET_ON, 5, "Update ViceVisor.asi"),
+            (ROCKET_ON, 6, "driver"),
+            (ROCKET_ON, 41, "Aisle 5 / NOS"),
+            (ROCKET_ON, 42, "unavailable"),
+            (ROCKET_ON, 44, "level ground"),
+            (ROCKET_ON, 1, "65% throttle"),
+            (ROCKET_OFF, 1, "Rocket flight off"),
+            (ROCKET_OFF, 43, "already off"),
+        ] {
+            link.submit(Request { op: 13, value, ..Request::default() }, None, "Rocket flight", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_ne!(sent.id, 0);
+            assert_eq!(link.exchange(1, sent.id, result, now).id, 0);
+            assert!(link.message.contains(message), "{}", link.message);
+            assert!(link.work.is_none() && link.captured.is_none());
         }
     }
 
