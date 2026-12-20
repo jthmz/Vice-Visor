@@ -177,6 +177,7 @@ Scroll past **Ride trial** to see the extra rows. You can change **Motor sound**
 | --- | --- |
 | Front rim / Rear rim | The Surrons take a 19 or 21 inch front and a 16 or 17 inch rear. **Reset fit** restores **19/16** on the Light Bee X and **19/17** on the full-length Ultra Bee (**21/17** on the original lab fit). Ember MX also offers a 19 inch rear. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
+| Grip height · upcoming | Park any of the four included bikes and end the ride trial. Left lowers the grips and Right raises them in 2 mm steps, up to 20 mm either way. Mount and steer both ways to check your hands. |
 | Motor sound | Select or press Right to cycle **Off → Soft → Strong → Electric + street → Whine only → Off** on a supported Bee. Press Left to go back. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
 
@@ -190,7 +191,7 @@ Stand beside the parked custom bike with the model in view. Open its fitting pan
 | Apply my fit | V | RT | R2 |
 | Undo fit once the bike redraws | V | RT | R2 |
 
-Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt`, `volta-72-fit.txt` or `ember-mx-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. Ride confirmation, power and sound stay separate.
+Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt`, `volta-72-fit.txt` or `ember-mx-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. The next build also saves grip height. Earlier presets load at **0 mm**. Ride confirmation, power and sound stay separate.
 
 On the next spawn, choose **Apply my fit**. Keep the parked bike in view until the custom model redraws. **Undo fit** restores the previous settings on that same spawn while the applied fit is unchanged. Neither undo nor **Reset fit** erases the saved preset.
 

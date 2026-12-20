@@ -203,7 +203,7 @@ impl Ride {
         }
         self.last = Some(Frame {
             bike: None, generation: self.generation, sequence, taken: now,
-            studio: false, jet_power: (kind == Accessory::Jets).then_some(thrust),
+            studio: false, grip_mm: 0, jet_power: (kind == Accessory::Jets).then_some(thrust),
             asset: asset(kind), transforms,
             sun: None, sun_strength: 0., contact: false, mounted: true,
             front_in: 0, rear_in: 0, style: 0, burnout: false,

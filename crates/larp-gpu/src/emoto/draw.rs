@@ -314,6 +314,10 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
         let grip_axis = if [22., 26.].contains(&c[6][3]) { 2 } else { 1 };
         bounds[0][grip_axis] += c[9][3].min(0.);
         bounds[1][grip_axis] += c[9][3].max(0.);
+        // The optional height trim is vertical even on Ember, where
+        // the fixed grip correction above adjusts longitudinal reach.
+        bounds[0][1] += c[4][3].min(0.);
+        bounds[1][1] += c[4][3].max(0.);
         // A compressed fork can raise the grips even without a static lift.
         bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
     }
@@ -666,8 +670,9 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         let [compensation, profile] = rider_fit(bike, &frame.transforms[0]);
         parts[0][4][3] = compensation;
         parts[0][5][3] = profile;
-        // Preserve the measured stationary hand targets in rigid steering
-        // space. The wheel-only taper lane is free on this draw.
+        // Keep the personal trim separate from the measured bar fit.
+        // On steering only, use the wheel's bead and taper lanes.
+        parts[1][4][3] = super::fitting::grip_trim(frame.grip_mm, &frame.transforms[1]);
         parts[1][5][3] = crown_ratio(&frame.transforms[1]);
         parts[1][9][3] = match bike {
             super::Bike::Light => -0.028,
@@ -1677,6 +1682,28 @@ mod tests {
     }
 
     #[test]
+    fn grip_trim_keeps_the_visible_bar_in_bounds_without_expanding_the_other_parts() {
+        let bounds = [[-0.39, -0.42, -0.13], [0.39, 0.2, 0.33]];
+        let mut c = [[0.;4];10];
+        c[1][1] = 1.;
+        c[5][3] = 1.;
+        for (edge, trim) in [(-1.215, 0.020), (1.435, -0.020)] {
+            c[3] = [0., edge, 0.5, 1.];
+            for slot in [2., 6., 14., 18., 22., 26.] {
+                c[6][3] = slot;
+                c[4][3] = 0.;
+                assert!(!in_frustum(bounds, &c));
+                c[4][3] = trim;
+                assert!(in_frustum(bounds, &c));
+            }
+            for slot in [0., 3., 4., 8., 10., 12., 15., 20., 23., 28.] {
+                c[6][3] = slot;
+                assert!(!in_frustum(bounds, &c));
+            }
+        }
+    }
+
+    #[test]
     fn rear_joints_weld_the_arm_across_hard_normals_and_isolate_the_frame() {
         let v = |y,z| DrawVertex {
             source: Vertex { position: [0., y, z], normal: [1.,0.,0.], rgba: [68,69,81,255] },
@@ -1765,11 +1792,22 @@ mod tests {
         };
         // The synthetic pack is not a matched rig.
         assert_eq!(encode(&frame), [[[0.; 4]; 10]; 4]);
+        frame.grip_mm = 20;
+        assert_eq!(encode(&frame), [[[0.; 4]; 10]; 4]);
+        frame.grip_mm = 0;
         frame.front_in = 21;
         frame.rear_in = 16;
         frame.style = 1;
         frame.contact = false;
         let parts = encode(&frame);
+        for mm in [-20,-2,2,20] {
+            frame.grip_mm = mm;
+            let trimmed = encode(&frame);
+            let mut expected = parts;
+            expected[1][4][3] = mm as f32 * 0.001;
+            assert_eq!(trimmed, expected);
+        }
+        frame.grip_mm = 0;
         for (i, c) in parts.iter().enumerate() {
             assert_eq!(c[6][3], (i + 1) as f32);
             assert_eq!(c[9][3], if i == 1 { 0.078 } else { 0. });
@@ -1803,6 +1841,7 @@ mod tests {
         assert_eq!(encode(&frame), expected);
         // The additive footboard never inherits a rim or grip adjustment.
         frame.bike = None;
+        frame.grip_mm = 20;
         let mut deck = [[[0.; 4]; 10]; 4];
         for (i, c) in deck.iter_mut().enumerate() { c[6][3] = 9. + i as f32; }
         assert_eq!(encode(&frame), deck);

@@ -232,6 +232,7 @@ impl From<Sample> for SampleV2 {
 #[derive(Clone)]
 pub(crate) struct Frame {
     pub(crate) studio: bool,
+    pub(crate) grip_mm: i32,
     // The additive scooter deck has no donor-replacement session.
     pub bike: Option<Bike>,
     // Only the Boomazoom has a thrust envelope. No change to the sample ABI.
@@ -276,7 +277,7 @@ pub(crate) fn select_scene<T>(probe_only: bool, bike: Option<T>, scene: Option<T
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Adjustment {
     Forward, Height, Scale, Reset, Compare, Trial,
-    FrontRim, RearRim, Ground, MotorSound, Livery,
+    FrontRim, RearRim, Ground, GripHeight, MotorSound, Livery,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -330,6 +331,7 @@ pub struct Status {
     pub front_in: u8,
     pub rear_in: u8,
     pub ground_cm: i32,
+    pub grip_mm: i32,
     pub motor_sound: MotorMix,
     pub style: u8,
     pub forward_cm: i32,
@@ -403,6 +405,7 @@ impl Status {
             front_in,
             rear_in,
             ground_cm: 0,
+            grip_mm: 0,
             motor_sound: if !available && (volta || ember) {
                 // Preserve the winding layer in runners without a source filter.
                 MotorMix::Strong
@@ -564,6 +567,9 @@ struct Session {
     frame: Option<Frame>,
     sequence: u64,
     revision: u64,
+    // A parked cosmetic edit retires its readbacks without taking the
+    // visible mesh away while waiting for the first adjusted pose.
+    prior_fit: u64,
     last_sample: Option<Instant>,
     acknowledged: Option<Visibility>,
     seat_view: Option<SeatView>,
@@ -584,7 +590,7 @@ impl Session {
             sprint: sprint::Sprint::default(),
             preload: preload::RiderLoad::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
-            roll: pose::Roll::default(), sequence: 0, revision: 0,
+            roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
             interruptions: [0; 5], confirmed: false, masked: None, last_pass: None, resume_card: false, announced: false,
             frame: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
         }
@@ -630,6 +636,7 @@ impl Session {
         }
     }
     fn invalidate(&mut self) {
+        self.prior_fit = 0;
         self.masked = None;
         self.last_pass = None;
         self.sprint.interrupt();
@@ -642,6 +649,18 @@ impl Session {
         self.fit.occluded = false;
         self.fit.waiting = WAIT_FOR_GUIDES;
         self.revision = self.sequence;
+    }
+    fn refit(&mut self, now: Instant) {
+        if self.owns_image(now) && self.fit.stationary &&
+            self.frame.as_ref().is_some_and(|f| !f.mounted && !f.studio && SeatView::slow(f)) {
+            self.prior_fit = self.sequence;
+            self.acknowledged = None;
+            self.seat_view = None;
+            self.stand_since = None;
+            self.fit.waiting = WAIT_FOR_GUIDES;
+        } else {
+            self.invalidate();
+        }
     }
     fn status(&self, now: Instant) -> Status {
         let mut state = self.fit;
@@ -705,7 +724,7 @@ impl Session {
             }
             let d = step.signum();
             if current.front_in == 0 && matches!(what, Adjustment::FrontRim | Adjustment::RearRim |
-                Adjustment::Ground | Adjustment::Livery) {
+                Adjustment::Ground | Adjustment::GripHeight | Adjustment::Livery) {
                 return Err("This pack has no matching wheel and body measurements.");
             }
             match what {
@@ -715,6 +734,7 @@ impl Session {
                     self.fit.rear_in = fitting::cycle(current.rear_in, sizes, d);
                 }
                 Adjustment::Ground => self.fit.ground_cm = (current.ground_cm + d).clamp(-8, 8),
+                Adjustment::GripHeight => self.fit.grip_mm = (current.grip_mm + 2*d).clamp(-20, 20),
                 Adjustment::Livery => self.fit.style = current.style ^ 1,
                 Adjustment::Forward => self.fit.forward_cm = (current.forward_cm+d).clamp(-60,60),
                 Adjustment::Height => self.fit.height_cm = (current.height_cm+d).clamp(-100,50),
@@ -745,7 +765,11 @@ impl Session {
                 Adjustment::Compare | Adjustment::MotorSound => unreachable!(),
             }
         }
-        self.invalidate();
+        if matches!(what, Adjustment::Compare | Adjustment::Trial) {
+            self.invalidate();
+        } else {
+            self.refit(now);
+        }
         Ok(())
     }
     #[cfg(test)]
@@ -913,7 +937,7 @@ impl Session {
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
-            studio: false, jet_power: None, sun: None, sun_strength: 0.,
+            studio: false, grip_mm: shift.grip_mm, jet_power: None, sun: None, sun_strength: 0.,
             bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
@@ -1083,6 +1107,7 @@ impl Session {
                 && now.saturating_duration_since(live.taken) <= FRESH)
     }
     fn acknowledge(&mut self, f: &Frame, now: Instant) {
+        if f.sequence <= self.prior_fit { return; }
         if f.studio { self.studio_pass(f, now); return; }
         if self.accepts(f, now)
             && self.acknowledged.is_none_or(|ack| f.sequence > ack.sequence)
@@ -1107,13 +1132,14 @@ impl Session {
                     mounted=f.mounted, moving, speed_mps=f.speed_mps,
                     scale=self.fit.percent, forward_cm=self.fit.forward_cm,
                     height_cm=self.fit.height_cm, burnout=f.burnout, front_in=f.front_in, rear_in=f.rear_in,
-                    ground_cm=self.fit.ground_cm, style=f.style, "E-Moto visible samples confirmed");
+                    ground_cm=self.fit.ground_cm, grip_mm=f.grip_mm, style=f.style, "E-Moto visible samples confirmed");
             }
             self.fit.occluded = false;
             self.fit.waiting = WAIT_FOR_GUIDES;
         }
     }
     fn missed(&mut self, f: &Frame, now: Instant, hint: &'static str) {
+        if f.sequence <= self.prior_fit { return; }
         if f.studio {
             if matches!(hint, "zero visible samples" | "outside camera frustum") { self.studio_pass(f, now); }
             return;
@@ -1139,7 +1165,7 @@ impl Session {
         }
     }
     fn skipped(&mut self, f: &Frame, hint: &'static str) {
-        if f.studio { return; }
+        if f.studio || f.sequence <= self.prior_fit { return; }
         // A missing guide or busy frame isn't evidence of occlusion. Revoke
         // the last positive result, without rejecting newer in-flight work.
         if !self.belongs(f) || self.acknowledged.is_some_and(|ack| ack.sequence > f.sequence)

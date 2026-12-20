@@ -6,7 +6,7 @@ Texture2D<float2> bikeMask : register(t2); // coverage, blocker height
 SamplerState maskFilter : register(s0);
 cbuffer Bike : register(b0) {
     row_major float4x4 toClip;
-    float4 normalX; // w = wheel bead displacement or rider compensation
+    float4 normalX; // w = wheel bead, steering grip height or rider compensation
     float4 normalY; // w = wheel taper end, crown ratio or negative frame profile
     float4 normalZ; // road: opacity, grade, gap, -4 ambient/-3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
@@ -24,7 +24,7 @@ struct Varyings {
     float4 clipPos : SV_Position;
     float3 n : NORMAL;
     float4 tint : COLOR;
-    float4 paint : TEXCOORD0; // stripe position, decal ID, specular weight, edge weight
+    float4 paint : TEXCOORD0; // stripe + ID or negative-Y drive UV, specular weight, edge weight
     float4 finish : TEXCOORD1; // highlight exponent, metal response, lamp fill, clear coat
     float3 toEye : TEXCOORD4;
     float3 lightSpace : TEXCOORD5;
@@ -80,6 +80,22 @@ void fitBars(inout float3 p, inout float3 n) {
     n.y /= 1.0 + lift * back * 6.0 * h * (1.0 - h) / .12;
     n.z += n.y * lift * rise * 6.0 * z * (1.0 - z) / .09;
     p.y += lift * rise * back;
+}
+
+// Personal grip trim, after the fixed model correction. The widest
+// instrument bracket ends at 128 mm. Finish the bend before the levers
+// and clear the whole crown, front blade and lower cable attachments.
+void trimGrips(inout float3 p, inout float3 n) {
+    float x = saturate((abs(p.x) - .130) / .090);
+    float y = saturate((p.y - .045) / .075);
+    float side = x*x*(3.0 - 2.0*x);
+    float top = y*y*(3.0 - 2.0*y);
+    float trim = normalX.w;
+    // Inverse transpose of the bend. At -20 mm on the smallest
+    // frame the vertical derivative is still at least 0.5.
+    n.y /= 1.0 + trim * side * (6.0/.075) * y*(1.0-y);
+    n.x -= trim * top * sign(p.x) * (6.0/.090) * x*(1.0-x) * n.y;
+    p.y += trim * side * top;
 }
 
 // The axle follows the road by stretching the steering matrix below
@@ -247,6 +263,17 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
             color = float3(.435,.452,.484);
             gloss = .098;
             finish.xy = float2(56.0,.81);
+            // Only the Bee rear sprocket uses this grey on the drive side.
+            // The rotor and spokes are separate silver geometry. Keep the
+            // hub-local YZ pair so the machined edge follows the real teeth.
+            if (part == 4.0 && p.x < -.055 && p.x > -.067 && radius > .033 && radius < .121) {
+                float tooth = p.x < -.061 ? .12044 : .10039;
+                position = p.y / tooth;
+                material = p.z / tooth - 3.0;
+                color = float3(.689,.484,.269);
+                gloss = .139;
+                finish = float4(75.0,.84,0.0,.17);
+            }
         }
     } else if (part > 1.5 && all(id == uint3(217,153,71))) {
         // Anodized stanchions. Darker at the dust seal, with a warm
@@ -300,10 +327,34 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
         edge = .24;
         finish = float4(caliper ? 57.0 : 38.0,.68,0.0,.12);
     } else if (all(id == uint3(196,172,147))) {
-        // Warm alloy hardware and the chain.
+        // The Ultra motor cover shares this material on the opposite side.
         color = float3(.719,.599,.41);
         gloss = .146;
         finish = float4(71.0,.91,0.0,.13);
+        bool light = normalY.w > -1.5;
+        float side = abs(p.x + (light ? .058 : .064));
+        bool outer = abs(side - .006) < .0001;
+        if (part == 1.0 && normalY.w < 0.0 && p.z < -.087 &&
+            (outer || abs(side - .00435) < .0001)) {
+            // Modelled links alternate 8.7 and 12 mm widths. The outer
+            // plates overlap the inner ones. Tint both, pin only the former.
+            color = outer ? float3(.486,.356,.207) : float3(.325,.270,.218);
+            gloss = .107;
+            // rear_joints supplies one centre weight for the entire plate.
+            // Only the straight spans have a unique centre from that weight.
+            // The tight wraps retain the alternating finishes without pins.
+            if (outer && joint > .01 && joint < .92) {
+                bool upper = p.y > (light ? .432 : .468) - .14 * joint;
+                float2 span = light
+                    ? (upper ? float2(.10295,.47291) : float2(.38348,.44858))
+                    : (upper ? float2(.11105,.52014) : float2(.43944,.50435));
+                float z = light ? lerp(-.122,-.6275,joint) : lerp(-.166,-.690,joint);
+                float2 delta = (p.yz - float2(span.x * z + span.y,z)) / (light ? .015002 : .016656);
+                float2 axis = normalize(float2(span.x,1.0));
+                position = dot(delta,axis);
+                material = dot(delta,float2(axis.y,-axis.x)) - 1.0;
+            }
+        }
     } else if (all(id == uint3(255,122,26))) {
         color = float3(.835,.302,.061);
         gloss = .068;
@@ -433,7 +484,8 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     float part = integrated ? normalZ.w - (ember ? 20.0 : 12.0) - (afterDark ? 4.0 : 0.0)
                        : (normalZ.w > 4.5 ? normalZ.w - 4.0 : normalZ.w);
     float r = 0.0;
-    if ((integrated || normalZ.w < 8.5) && (part > 2.5 || (normalX.w != 0.0 && normalY.w > 0.0))) {
+    bool genericRim = normalZ.w == 0.0 && normalX.w != 0.0 && normalY.w > 0.0;
+    if ((integrated || normalZ.w < 8.5) && (part > 2.5 || genericRim)) {
         r = length(objectPos.yz);
         float2 band = ember ? (part == 3.0 ? float2(.248,.278) : float2(.222,.253))
                             : integrated ? (part == 3.0 ? float2(.212,.238) : float2(.190,.216))
@@ -533,6 +585,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     // crown compensation, including Volta with its zero static lift.
     if (part == 2.0 && normalY.w > 0.0) {
         if (jitterAndReverse.w != 0.0) fitBars(objectPos, n);
+        if (normalX.w != 0.0) trimGrips(objectPos, n);
         stabilizeControls(objectPos, n);
         if (joint == 4.0) clearFrontTire(objectPos, n);
     }
@@ -588,6 +641,31 @@ float3 speedStripes(float3 color, float2 paint, float footprint) {
     coated = lerp(coated, float3(.92,.17,.455), bands.y);
     coated = lerp(coated, float3(.945,.645,.285), bands.z);
     return lerp(coated, color, smoothstep(.05, .17, footprint));
+}
+
+// Mutually exclusive intervals of the existing paint pair. Filter in
+// unfitted local space so suspension and rim options cannot slide the detail.
+float3 driveFinish(float3 color, float2 uv, float width) {
+    if (uv.y < -1.5) {
+        float radius = length(uv + float2(0.0,3.0));
+        float aa = clamp(.5 * width,.001,.08);
+        float root = smoothstep(.86-aa,.893+aa,radius);
+        float tip = smoothstep(.920-aa,.948+aa,radius);
+        float groove = 1.0-smoothstep(.008-aa,.012+aa,abs(radius-.804));
+        float3 alloy = lerp(color,float3(.417,.319,.236),root);
+        alloy = lerp(alloy,float3(.801,.708,.562),tip);
+        alloy *= 1.0 - .26 * groove * (1.0-smoothstep(.012,.040,width));
+        return lerp(alloy,color,smoothstep(.042,.106,width));
+    }
+    // Each pin sits at half a link pitch. Dissolve the head and its
+    // darker bushing together once a whole link is only a few pixels wide.
+    float dist = length(float2(abs(uv.x)-.5,uv.y+1.0));
+    float aa = clamp(.5*width,.005,.16);
+    float collar = 1.0-smoothstep(.161-aa,.178+aa,dist);
+    float head = 1.0-smoothstep(.100-aa,.119+aa,dist);
+    float3 rivet = lerp(color,float3(.172,.156,.141),collar);
+    rivet = lerp(rivet,float3(.925,.736,.438),head);
+    return lerp(rivet,color,smoothstep(.10,.32,width));
 }
 
 float3 pq(float3 rgb) {
@@ -891,7 +969,7 @@ float4 shadeExhaust(float4 plume, float3 n, float3 eye) {
 }
 
 float4 shadeBike(Varyings v) : SV_Target {
-    float footprint = fwidth(v.paint.x);
+    float2 footprint = fwidth(v.paint.xy);
     [branch] if (normalZ.w < 0.0) {
         float skyFill;
         float opacity = tireContact(v.clipPos.xy, skyFill);
@@ -927,8 +1005,10 @@ float4 shadeBike(Varyings v) : SV_Target {
     float nh = saturate(dot(n, halfway));
     float rim = pow(1.0 - saturate(dot(n, eye)), 4.0);
     float3 paint = v.tint.rgb;
-    if (v.paint.y > .5)
-        paint = speedStripes(paint, v.paint.xy, footprint);
+    if (v.paint.y < -.5)
+        paint = driveFinish(paint,v.paint.xy,max(footprint.x,footprint.y));
+    else if (v.paint.y > .5)
+        paint = speedStripes(paint, v.paint.xy, footprint.x);
     float3 base = pow(saturate(paint), 2.2);
     float3 radiance;
     if (normalZ.w > .5) {

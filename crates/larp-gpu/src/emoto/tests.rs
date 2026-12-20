@@ -64,6 +64,34 @@ fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof
 }
 
 #[test]
+fn parked_grip_edits_preserve_the_bike_but_require_new_mount_proof() {
+    let now = Instant::now();
+    let mut s = Session::new(Bike::Ember, 7, Arc::new(ember_rig()));
+    let f = s.update(parked(), false, now).unwrap();
+    s.frame = Some(f.clone());
+    s.acknowledge(&f, now);
+    s.confirmed = true;
+    assert!(s.mark_masked(now));
+    assert!(s.mount_candidate(now));
+    for _ in 0..12 { s.edit(Adjustment::GripHeight, 1, now).unwrap(); }
+    assert_eq!(s.fit.grip_mm, 20);
+    assert!(!s.guide(now).unwrap().probe_only);
+    s.acknowledge(&f, now);
+    assert!(!s.mount_candidate(now));
+    let adjusted = s.update(parked(), false, now).unwrap();
+    assert_eq!(adjusted.grip_mm, 20);
+    s.frame = Some(adjusted.clone());
+    assert!(s.mark_masked(now));
+    s.acknowledge(&adjusted, now);
+    assert!(s.mount_candidate(now));
+    s.edit(Adjustment::Reset, 0, now).unwrap();
+    assert_eq!(s.fit.grip_mm, 0);
+    s.edit(Adjustment::Compare, 0, now).unwrap();
+    assert!(s.guide(now).is_none());
+    assert!(!s.owns_image(now));
+}
+
+#[test]
 fn no_dispatch_expires_the_orbit_even_when_the_script_keeps_asking() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
@@ -914,7 +942,7 @@ fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_filter_without_an
     changed.rig.parts.steering.pivot[2] += 0.002;
     assert_eq!(Status::new(bike, &changed).front_in, 0);
     let fit = profile::Fit {
-        bike, percent: 86, forward_cm: 0, height_cm: -47, front_in: 21, rear_in: 19, ground_cm: 0, style: 0,
+        bike, percent: 86, forward_cm: 0, height_cm: -47, front_in: 21, rear_in: 19, ground_cm: 0, grip_mm: 0, style: 0,
     };
     assert!(fit.valid());
     for other in [Bike::Light, Bike::Ultra, Bike::Volta] {
@@ -924,6 +952,12 @@ fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_filter_without_an
     let mut s = Session::new(bike, 4, Arc::new(ember_rig()));
     let original = s.update(parked(), false, now).unwrap();
     assert_eq!((original.front_in, original.rear_in), (21, 19));
+    for (direction, expected) in [(1, 2), (1, 4), (-1, 2), (-1, 0)] {
+        s.edit(Adjustment::GripHeight, direction, now).unwrap();
+        let adjusted = s.update(parked(), false, now).unwrap();
+        assert_eq!(adjusted.grip_mm, expected);
+        assert_eq!(adjusted.transforms[2..], original.transforms[2..]);
+    }
     assert_ne!(s.fit.motor_sound, MotorMix::Street);
     for _ in 0..6 {
         s.edit(Adjustment::MotorSound, 1, now).unwrap();

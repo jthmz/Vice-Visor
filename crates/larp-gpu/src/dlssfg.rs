@@ -1031,9 +1031,11 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
         &mut solo
     };
     let (crate::emoto::Guide { frame, probe_only }, output) = i.bike.take()?;
-    // A photo lens cut resets temporal history. The bike is projected in
-    // world space using only the current viewport and this dispatch's depth.
-    if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || (i.reset && !frame.studio) || output.contains(&0)
+    // A mount or photo lens cut resets temporal history, not geometry.
+    // Keep a live replacement on cuts with this dispatch's real viewport.
+    // Never bootstrap a hide from a cut or an unverified fallback camera.
+    let cut_visible = !probe_only && frame.bike.is_some() && (frame.studio || i.camera.is_some());
+    if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || (i.reset && !cut_visible) || output.contains(&0)
         || i.render.contains(&0) || size.contains(&0)
         || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
     {
@@ -1042,7 +1044,7 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
     // Prefer the actual viewport record. A build without a viewport hook
     // may use the final-render camera supplied with the bike pose. Its
     // orientation and projection still have to agree with the dispatch.
-    let camera = i.camera.unwrap_or_else(|| {
+    let final_lens = || {
         let axis = |[x, y, z]: [f32; 3], w| [x, y, z, w];
         Camera {
             matrix: [
@@ -1056,11 +1058,16 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
             fov_degrees: frame.fov_deg,
             aspect: output[0] as f32 / output[1] as f32,
         }
-    });
-    let view = View::of(&camera, i)?;
-    if (view.aspect - size[0] as f32 / size[1] as f32).abs() > 0.04 {
-        return None;
-    }
+    };
+    let view_for = |camera: &Camera| View::of(camera, i)
+        .filter(|view| (view.aspect - size[0] as f32 / size[1] as f32).abs() <= 0.04);
+    // During a studio cut the game's ordinary camera can still be in
+    // the viewport table. Only use the alternate lens if its planes,
+    // axes, FOV and output dimensions validate against this very image.
+    let view = match i.camera {
+        Some(camera) => view_for(&camera).or_else(|| if frame.studio { view_for(&final_lens()) } else { None }),
+        None => view_for(&final_lens()),
+    }?;
     Some(BikeInputs {
         frame,
         probe_only,

@@ -261,6 +261,20 @@ pub(super) fn ember_grip_shift(width: f32, length: f32) -> f32 {
     span * (width / length - 1.).clamp(EMBER_RIDER - 1., 0.)
 }
 
+pub(super) fn valid_grip(mm: i32) -> bool {
+    (-20..=20).contains(&mm) && mm % 2 == 0
+}
+
+// stabilizeControls cancels fork travel above the crown, leaving the
+// steering X scale on both grips. Convert the trim to model space using
+// that axis, never the loaded fork Y or Ember's adjustable frame length.
+pub(super) fn grip_trim(mm: i32, fork: &[f32;16]) -> f32 {
+    if mm == 0 || !valid_grip(mm) { return 0.; }
+    let scale = fork[0].hypot(fork[1]).hypot(fork[2]);
+    if !(0.799..=1.201).contains(&scale) { return 0.; }
+    mm as f32 * 0.001 / scale
+}
+
 /// Apply the fixed part of the fit once, before occlusion and GPU upload.
 /// The donor owns the rider's skeleton. Aim for the normal riding pose,
 /// never chase the moving hand or planted foot of an idle animation.
@@ -1015,6 +1029,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn grip_trim_is_constant_in_millimetres_through_bank_scale_and_fork_travel() {
+        let mut fork = [0.;16];
+        assert_eq!(super::grip_trim(20, &fork), 0.);
+        for size in [0.8_f32,0.86,0.92,1.,1.2] {
+            // All four models use the same transverse scale for their
+            // controls. Tilt the steering axis and vary travel separately.
+            fork[0] = 0.8*size;
+            fork[2] = 0.6*size;
+            for travel in [0.73,1.,1.5] {
+                fork[5] = size*travel;
+                fork[9] = 1.;
+                for mm in (-20..=20).step_by(2) {
+                    let dy = super::grip_trim(mm, &fork);
+                    assert!((size * dy - mm as f32 * 0.001).abs() < 1e-7);
+                    // Vertical derivative at the steepest point of trimGrips.
+                    assert!(1. + 1.5*dy/0.075 >= 0.49999);
+                }
+                for mm in [-22,-1,1,22] { assert_eq!(super::grip_trim(mm, &fork), 0.); }
+            }
+        }
+        fork[0] = f32::NAN;
+        assert_eq!(super::grip_trim(20, &fork), 0.);
     }
 
     #[test]

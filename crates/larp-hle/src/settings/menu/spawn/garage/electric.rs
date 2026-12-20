@@ -5,9 +5,13 @@ use larp_gpu::emoto::{self, Adjustment, Bike, Mode, MotorMix, Status};
 mod preset;
 
 const BIKES: [Bike; 4] = [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember];
-const ROWS: usize = 13;
+const ROWS: usize = 14;
 const WINDOW: usize = 8;
 const TRIAL: usize = 5;
+const GRIP_HEIGHT: usize = 9;
+const MOTOR_SOUND: usize = 10;
+const LIVERY: usize = 11;
+const RESET_FIT: usize = 12;
 const RESTORE: usize = ROWS - 1;
 type RowSpec = (String, String, &'static str);
 
@@ -206,8 +210,9 @@ fn fit_control(row: usize) -> Option<Adjustment> {
         6 => Some(Adjustment::FrontRim),
         7 => Some(Adjustment::RearRim),
         8 => Some(Adjustment::Ground),
-        9 => Some(Adjustment::MotorSound),
-        10 => Some(Adjustment::Livery),
+        GRIP_HEIGHT => Some(Adjustment::GripHeight),
+        MOTOR_SOUND => Some(Adjustment::MotorSound),
+        LIVERY => Some(Adjustment::Livery),
         _ => None,
     }
 }
@@ -352,7 +357,11 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
         }
         0 if other_active(bike).is_some() => Err("Choose Restore original first to switch bikes."),
         0 => visor::submit(53, bike.model(), bike as u32, bike.label()),
-        1..=3 | 6..=8 => Err("Use Left and Right while the bike is parked."),
+        GRIP_HEIGHT if mode != Mode::Manual || live.is_some_and(|s| s.front_in == 0) =>
+            Err("Grip height needs a measured, adjustable bike."),
+        GRIP_HEIGHT if live.is_some_and(|s| s.trial) =>
+            Err("Park and choose Ride trial → End trial to adjust the grips."),
+        1..=3 | 6..=GRIP_HEIGHT => Err("Use Left and Right while the bike is parked."),
         4 => emoto::edit(bike, Adjustment::Compare, 0),
         TRIAL if mode == Mode::Parked => Err("This study is parked only."),
         TRIAL if live.is_some_and(|v| v.trial) && mode == Mode::Manual => {
@@ -364,9 +373,9 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
             return;
         }
         TRIAL => Err("Stay on foot. Face the parked bike and wait for the custom model."),
-        9 => emoto::edit(bike, Adjustment::MotorSound, 1),
-        10 => emoto::edit(bike, Adjustment::Livery, 1),
-        11 => emoto::edit(bike, Adjustment::Reset, 0),
+        MOTOR_SOUND => emoto::edit(bike, Adjustment::MotorSound, 1),
+        LIVERY => emoto::edit(bike, Adjustment::Livery, 1),
+        RESET_FIT => emoto::edit(bike, Adjustment::Reset, 0),
         RESTORE if live.is_some() || other_active(bike).is_some() =>
             visor::submit(54, 0, 0, "Restore original bike"),
         _ => Err("Spawn this bike first."),
@@ -405,7 +414,7 @@ fn instructions(
         0 if mode == Ok(Mode::Parked) => "Spawn on level ground and inspect the parked model. Mounting shows the original bike.",
         0 if mode == Ok(Mode::Aligned) => "Spawn on level ground. Wait for the fitted model, close the menu and get on normally.",
         0 => "Stand outside on level ground. Spawn once, wait for the model and choose Ride this bike to mount.",
-        1..=3 | 6..=11 if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
+        1..=3 | 6..=RESET_FIT if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
         1 => "Match the distance between the two hubs. Left and Right resize the model by 1%. Set the rims separately below.",
         2 => "Move the bike under the rider. Left slides it back 1 cm. Right slides it forward. Check the seat and grips.",
         3 => "Set the seat under the rider. Left lowers the frame 1 cm. Right raises it. Use Ground for tire contact.",
@@ -416,9 +425,10 @@ fn instructions(
         6 => "Choose a 19-inch or 21-inch front rim. Either fits all rear sizes. Handling stays the same.",
         7 => "Choose a 16-inch or 17-inch rear rim. Both fit either front. Handling stays the same.",
         8 => "Check both tires from the side. Left lowers them if they float. Right lifts them if they sink. Range ±8 cm.",
-        9 => motor_help(mix, solo_available),
-        10 => "{select} switches between the original paint and Vice Visor’s 80s Signature colors.",
-        11 => "Reset fit, rims, paint and sound. Saved fits stay safe. Park for {pin} Save my fit or {studio} Apply / undo.",
+        GRIP_HEIGHT => "Left lowers the grips. Right raises them. Adjust in 2 mm steps up to ±20 mm. Mount and steer both ways to check your hands.",
+        MOTOR_SOUND => motor_help(mix, solo_available),
+        LIVERY => "{select} switches between the original paint and Vice Visor’s 80s Signature colors.",
+        RESET_FIT => "Reset fit, rims, paint and sound. Saved fits stay safe. Park for {pin} Save my fit or {studio} Apply / undo.",
         _ => "Restore the original model and clear the temporary fit. The motorcycle stays in the world.",
     }
 }
@@ -460,6 +470,11 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
         value("Front rim", |s| rim(s.front_in)),
         value("Rear rim", |s| rim(s.rear_in)),
         value("Ground", |s| format!("{:+} cm", s.ground_cm)),
+        if live.is_some_and(|s| s.front_in == 0) {
+            ("Grip height".into(), "Fixed".into(), "fixed")
+        } else {
+            value("Grip height", |s| if s.grip_mm == 0 { "0 mm".into() } else { format!("{:+} mm", s.grip_mm) })
+        },
         motor,
         value("Livery", |s| if s.style == 1 { "Signature" } else { "Original" }.into()),
         if manual { ("Reset fit".into(), "Defaults".into(), "reset") }
@@ -476,7 +491,7 @@ fn model_rows(bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>
     if bike == Bike::Ember && mode == Ok(Mode::Manual) {
         items[1].0 = "Length".into();
         if let Some(v) = live {
-            items[10].1 = if v.style == 1 { "Ice Flash" } else { "Scarlet" }.into();
+            items[LIVERY].1 = if v.style == 1 { "Ice Flash" } else { "Scarlet" }.into();
         }
     }
     items
@@ -557,11 +572,13 @@ pub(super) fn show(s: &State, bike: Bike) {
         (0, Some(v)) if mode == Ok(Mode::Aligned) && !v.stock =>
             "Close the menu and get on normally. The custom model uses the original bike's handling and sound.",
         (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
-        (1..=3 | 6..=8 | 10..=11, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
+        (GRIP_HEIGHT, Some(v)) if mode == Ok(Mode::Manual) && v.front_in == 0 =>
+            "This model has no grip measurements. Try one of the four included bikes.",
+        (1..=3 | 6..=GRIP_HEIGHT | LIVERY..=RESET_FIT, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
             "Get off and choose Ride trial → End trial before changing the setup. Keep the parked bike in view.",
         (1, _) if bike == Bike::Ember && mode == Ok(Mode::Manual) =>
             "Left and Right change axle spacing. Try 86% for a compact fit or 100% for full length. Rim sizes stay separate.",
-        (10, _) if bike == Bike::Ember && mode == Ok(Mode::Manual) =>
+        (LIVERY, _) if bike == Bike::Ember && mode == Ok(Mode::Manual) =>
             "{select} switches between Scarlet and the deep blue Ice Flash finish. Save my fit remembers the look.",
         (7, _) if bike == Bike::Ember && mode == Ok(Mode::Manual) =>
             "Choose 16, 17 or 19 inches at the rear. Ember MX starts on a 21-inch front and 19-inch rear. Handling stays the same.",
@@ -614,16 +631,16 @@ mod tests {
         let full = model_rows(Bike::Ember, mode, Some(live), false);
         assert_eq!(full[1].0, "Length");
         assert_eq!(full[1].1, "1487 mm / 100%");
-        assert_eq!(full[10].1, "Scarlet");
+        assert_eq!(full[LIVERY].1, "Scarlet");
         live.style = 1;
         live.percent = 86;
         live.wheelbase_mm = 1279;
         let compact = model_rows(Bike::Ember, mode, Some(live), false);
         assert_eq!(compact[1].1, "1279 mm / 86%");
-        assert_eq!(compact[10].1, "Ice Flash");
-        assert_eq!(model_rows(Bike::Ember, mode, None, false)[10].1, "Park first");
-        assert_eq!(model_rows(Bike::Ember, Ok(Mode::Parked), Some(live), false)[10].1, "Fixed");
-        assert_eq!(model_rows(Bike::Ultra, mode, Some(live), false)[10].1, "Signature");
+        assert_eq!(compact[LIVERY].1, "Ice Flash");
+        assert_eq!(model_rows(Bike::Ember, mode, None, false)[LIVERY].1, "Park first");
+        assert_eq!(model_rows(Bike::Ember, Ok(Mode::Parked), Some(live), false)[LIVERY].1, "Fixed");
+        assert_eq!(model_rows(Bike::Ultra, mode, Some(live), false)[LIVERY].1, "Signature");
         assert_eq!(model_rows(Bike::Volta, mode, Some(live), false)[1].0, "Wheelbase");
     }
 
@@ -783,7 +800,7 @@ mod tests {
     fn parked() -> Status {
         Status {
             forward_cm: 0, height_cm: -32, percent: 100, wheelbase_mm: 1255,
-            front_in: 19, rear_in: 16, ground_cm: 0, motor_sound: emoto::MotorMix::Off, style: 0,
+            front_in: 19, rear_in: 16, ground_cm: 0, grip_mm: 0, motor_sound: emoto::MotorMix::Off, style: 0,
             stock: false, trial: false, observed: true, drawing: true,
             occluded: false, waiting: "", stationary: true,
         }
@@ -816,7 +833,7 @@ mod tests {
             }
         }
         assert_eq!(items[RESTORE].0, "Restore original");
-        assert_eq!((ROWS, TRIAL, RESTORE), (13, 5, 12));
+        assert_eq!((ROWS, TRIAL, RESTORE), (14, 5, 13));
         for key in [PIN, STUDIO_KEY] {
             fitting_action(&mut state, key, bike, Mode::Manual, &BIKES);
             assert_eq!(state.menu.cursor[GARAGE], 0);
@@ -842,6 +859,24 @@ mod tests {
     }
 
     #[test]
+    fn measured_grip_height_is_visible_only_as_a_parked_adjustment() {
+        let mode = Ok(Mode::Manual);
+        for bike in BIKES {
+            for (grip_mm, text) in [(-20, "-20 mm"), (0, "0 mm"), (2, "+2 mm"), (20, "+20 mm")] {
+                let live = Status { grip_mm, ..parked() };
+                let items = model_rows(bike, mode, Some(live), false);
+                let row = &items[GRIP_HEIGHT];
+                assert_eq!((row.0.as_str(), row.1.as_str(), row.2), ("Grip height", text, "adjust"));
+            }
+        }
+        let fixed = Status { front_in: 0, rear_in: 0, ..parked() };
+        assert_eq!(rows(mode, Some(fixed), false)[GRIP_HEIGHT].2, "fixed");
+        assert_eq!(rows(mode, None, false)[GRIP_HEIGHT].1, "Park first");
+        let help = instructions(GRIP_HEIGHT, false, mode, None, false);
+        assert!(help.contains("2 mm") && help.contains("±20 mm") && help.contains("steer both ways"));
+    }
+
+    #[test]
     fn only_motor_sound_remains_adjustable_during_a_manual_ride() {
         let mode = Ok(Mode::Manual);
         let live = Status {
@@ -855,20 +890,21 @@ mod tests {
             (6, Adjustment::FrontRim, "21 in"),
             (7, Adjustment::RearRim, "17 in"),
             (8, Adjustment::Ground, "-3 cm"),
-            (9, Adjustment::MotorSound, "Strong"),
-            (10, Adjustment::Livery, "Signature"),
+            (GRIP_HEIGHT, Adjustment::GripHeight, "0 mm"),
+            (MOTOR_SOUND, Adjustment::MotorSound, "Strong"),
+            (LIVERY, Adjustment::Livery, "Signature"),
         ] {
             assert_eq!(fit_control(at), Some(adjustment));
             assert_eq!(custom[at].1, value);
             assert_eq!(custom[at].2, "adjust");
-            assert_eq!(riding[at].2, if at == 9 { "adjust" } else { "fixed" });
+            assert_eq!(riding[at].2, if at == MOTOR_SOUND { "adjust" } else { "fixed" });
             assert_eq!(fixed[at].1, "Fixed");
         }
         assert_eq!(rim(0), "Original");
-        assert_eq!(rows(mode, Some(parked()), false)[9].1, "Off");
+        assert_eq!(rows(mode, Some(parked()), false)[MOTOR_SOUND].1, "Off");
         let soft = Status { motor_sound: emoto::MotorMix::Soft, ..live };
-        assert_eq!(rows(mode, Some(soft), false)[9].1, "Soft");
-        assert_eq!(rows(mode, Some(parked()), false)[10].1, "Original");
+        assert_eq!(rows(mode, Some(soft), false)[MOTOR_SOUND].1, "Soft");
+        assert_eq!(rows(mode, Some(parked()), false)[LIVERY].1, "Original");
         assert_eq!(riding[TRIAL].1, "End trial");
     }
 
@@ -879,19 +915,19 @@ mod tests {
         let on_bike = Status {
             trial: true, stationary: false, motor_sound: MotorMix::Solo, ..parked()
         };
-        let row = &rows(mode, Some(on_bike), false)[9];
+        let row = &rows(mode, Some(on_bike), false)[MOTOR_SOUND];
         assert_eq!((row.1.as_str(), row.2), ("Whine only", "adjust"));
         let warning = instructions(TRIAL, true, mode, mix, true);
         assert!(warning.contains("all other game audio") && warning.contains("{back}"));
         for sound in [MotorMix::Off, MotorMix::Strong] {
             assert!(motor_help(Some(sound), true).contains("all other game audio"));
         }
-        let active = instructions(9, false, mode, mix, true);
+        let active = instructions(MOTOR_SOUND, false, mode, mix, true);
         assert!(active.contains("dialogue") && active.contains("Press Left"));
         let street = motor_help(Some(MotorMix::Street), true);
         assert!(street.contains("keep street audio") && street.contains("stock sound returns"));
         assert!(motor_help(Some(MotorMix::Off), false).contains("unavailable"));
-        assert!(instructions(9, false, Ok(Mode::Aligned), mix, true).contains("fixed"));
+        assert!(instructions(MOTOR_SOUND, false, Ok(Mode::Aligned), mix, true).contains("fixed"));
     }
 
     #[test]
@@ -902,7 +938,7 @@ mod tests {
             assert!(!list.contains("Choose rims"));
             assert!(!first.contains("Ride this bike"));
             let items = rows(Ok(mode), Some(parked()), false);
-            assert_eq!(items[11].2, "fixed");
+            assert_eq!(items[RESET_FIT].2, "fixed");
             if mode == Mode::Parked {
                 assert!(list.contains("--manual-fit"));
                 assert!(first.contains("parked"));
@@ -914,7 +950,7 @@ mod tests {
         }
         assert!(!parked_help(Bike::Light).contains("--manual-fit"));
         assert!(instructions(0, false, Ok(Mode::Manual), None, false).contains("Ride this bike"));
-        assert_eq!(rows(Ok(Mode::Manual), Some(parked()), false)[11].2, "reset");
+        assert_eq!(rows(Ok(Mode::Manual), Some(parked()), false)[RESET_FIT].2, "reset");
     }
 
     #[test]

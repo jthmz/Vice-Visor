@@ -16,7 +16,7 @@ fn icon(row: &Row) -> Icon {
         "Forward" => Icon::Dial,
         "Height" => Icon::Seat,
         "Front rim" | "Rear rim" => Icon::Wheel,
-        "Ground" => Icon::Ruler,
+        "Ground" | "Grip height" => Icon::Ruler,
         "Livery" => Icon::Paint,
         _ => match field(row,60) {
             "switch" => Icon::Film,
@@ -129,8 +129,7 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     c.text(&model, 0, 34, width, 31, 27, 700, [249; 3], super::CENTER);
 }
 
-// Keep the original 13 controls and their scroll stops. This six-key
-// legend appears only beside a visible, parked, adjustable bike.
+// This six-key legend appears only beside a visible, parked, adjustable bike.
 fn fit_controls(c: &mut Canvas, s: Style, prompts: super::Prompts, action: &str, accent: Color) {
     let p = s.p;
     let keyboard = prompts == super::Prompts::Keyboard;
@@ -268,11 +267,11 @@ mod tests {
         let mut panel = example("Garage","","Coast");
         let span = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
         panel.rows[1].spans[0].text = "Ultra Bee".into();
-        panel.rows[1].spans[1].text = "13/13".into();
+        panel.rows[1].spans[1].text = "14/14".into();
         panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2")]);
         for (i,(label,value)) in [
-            ("Ride trial","Check fit"), ("Front rim","21 in"), ("Rear rim","16 in"),
-            ("Ground","-3 cm"), ("Motor sound","Strong"), ("Livery","Signature"),
+            ("Front rim","21 in"), ("Rear rim","16 in"), ("Ground","-3 cm"),
+            ("Grip height","+20 mm"), ("Motor sound","Strong"), ("Livery","Signature"),
             ("Reset fit","Defaults"), ("Restore original","Release bike"),
         ].into_iter().enumerate() {
             panel.rows[3+i] = Row {
@@ -287,10 +286,14 @@ mod tests {
         assert!(offset > 0);
         assert_eq!(offset + thumb,316);
         let before = render(&panel,Look::menu(1)).unwrap();
-        panel.rows[5].spans[1].text = "17 in".into();
+        panel.rows[4].spans[1].text = "17 in".into();
         let after = render(&panel,Look::menu(1)).unwrap();
         // The wheel choice changes the silhouette above the rows too.
         assert!(before.pixels[..88*428] != after.pixels[..88*428]);
+        assert!(matches!(icon(&panel.rows[6]), Icon::Ruler));
+        panel.rows[6].spans[1].text = "-20 mm".into();
+        let lowered = render(&panel,Look::menu(1)).unwrap();
+        assert!(after.pixels[222*428..258*428] != lowered.pixels[222*428..258*428]);
         panel.rows[7].spans[1].text = "Whine only".into();
         let solo = render(&panel,Look::menu(1)).unwrap();
         let changed = (102+4*40..102+5*40).any(|y| {

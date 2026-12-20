@@ -8,6 +8,9 @@ on:
       - 'crates/larp-gpu/src/emoto*'
       - 'crates/larp-gpu/src/emoto/**'
       - 'crates/larp-gpu/src/dlssfg.rs'
+      - 'crates/larp-gpu/src/overlay/visor/emoto.rs'
+      - 'crates/larp-hle/src/settings/menu/spawn/garage/electric*'
+      - 'crates/larp-hle/src/settings/menu/spawn/garage/electric/**'
       - 'e-moto/models/**'
       - 'scripts/Test-ViceVisorRideMocks.ps1'
       - '.github/workflows/ride-checks.yml'
@@ -38,6 +41,13 @@ jobs:
           Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           .\scripts\Test-ViceVisorRideMocks.ps1
+      - name: Link the real plugin with the checksum-verified ViceHook SDK
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ride/')
+        shell: pwsh
+        run: |
+          $id = $env:GITHUB_SHA.Substring(0,12) + '-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
+          ./scripts/build-vice-visor-plugin.ps1 -BuildId $id
+          ./scripts/Assert-ViceVisorBuildId.ps1 -Path ./target/vice-visor/ViceVisor.asi -ExpectedBuildId $id -Commit $env:GITHUB_SHA
 
   renderer:
     # Exercise the actual Windows shader compiler, model decoder and menu
@@ -54,5 +64,5 @@ jobs:
       - name: Check the ride renderer, rider bridge and F9 and F10 panels
         shell: pwsh
         run: |
-          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'ride_slot::' 'run::'
+          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'host::photo::' 'ride_slot::' 'run::'
           if ($LASTEXITCODE) { throw "Ride renderer tests failed" }
