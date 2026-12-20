@@ -275,6 +275,15 @@ pub(super) fn grip_trim(mm: i32, fork: &[f32;16]) -> f32 {
     mm as f32 * 0.001 / scale
 }
 
+// Reach follows the turned bar. Ember can lengthen independently of
+// the transverse and vertical axes, so use its actual fore/aft axis.
+pub(super) fn grip_reach(mm: i32, fork: &[f32;16]) -> f32 {
+    if mm == 0 || !valid_grip(mm) { return 0.; }
+    let length = fork[8].hypot(fork[9]).hypot(fork[10]);
+    if !(0.799..=1.201).contains(&length) { return 0.; }
+    mm as f32 * 0.001 / length
+}
+
 /// Apply the fixed part of the fit once, before occlusion and GPU upload.
 /// The donor owns the rider's skeleton. Aim for the normal riding pose,
 /// never chase the moving hand or planted foot of an idle animation.
@@ -1029,6 +1038,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn grip_reach_tracks_the_turned_controls_at_each_length() {
+        let mut fork = [0.;16];
+        fork[0] = 0.86;
+        fork[5] = 0.74;
+        assert_eq!(super::grip_reach(20, &fork), 0.);
+        for length in [0.8_f32,0.86,0.92,1.,1.2] {
+            for turn in [-0.6_f32,0.,0.6] {
+                fork[8] = length * turn.sin();
+                fork[10] = length * turn.cos();
+                for mm in (-20..=20).step_by(2) {
+                    let dz = super::grip_reach(mm, &fork);
+                    assert!((length * dz - mm as f32 * 0.001).abs() < 1e-7);
+                }
+                for mm in [-22,-1,1,22] { assert_eq!(super::grip_reach(mm, &fork), 0.); }
+            }
+        }
+        fork[9] = f32::NAN;
+        assert_eq!(super::grip_reach(20, &fork), 0.);
     }
 
     #[test]

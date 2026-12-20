@@ -604,6 +604,9 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
         if let View::Electric(bike, _) = g.view {
             spans.push(span(127, "e-moto", Tone::Dim));
             spans.push(span(128, (bike as u32).to_string(), Tone::Dim));
+            if let Some(front) = electric::hidden_front_rim(s.menu.top[GARAGE], bike) {
+                spans.push(span(130, front.to_string(), Tone::Dim));
+            }
             if let Some(label) = electric::fit_action_label(g, bike) {
                 spans.push(span(129, label, Tone::Dim));
             }

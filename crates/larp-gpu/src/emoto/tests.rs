@@ -336,11 +336,57 @@ fn parked_grip_edits_preserve_the_bike_but_require_new_mount_proof() {
     assert!(s.mark_masked(now));
     s.acknowledge(&adjusted, now);
     assert!(s.mount_candidate(now));
+    s.edit(Adjustment::GripReach, -1, now).unwrap();
+    assert!(!s.guide(now).unwrap().probe_only);
+    s.acknowledge(&adjusted, now);
+    assert!(!s.mount_candidate(now));
+    let refitted = s.update(parked(), false, now).unwrap();
+    assert_eq!((refitted.grip_mm, refitted.reach_mm), (20, -2));
+    s.frame = Some(refitted.clone());
+    assert!(s.mark_masked(now));
+    s.acknowledge(&refitted, now);
+    assert!(s.mount_candidate(now));
     s.edit(Adjustment::Reset, 0, now).unwrap();
-    assert_eq!(s.fit.grip_mm, 0);
+    assert_eq!((s.fit.grip_mm, s.fit.reach_mm), (0, 0));
     s.edit(Adjustment::Compare, 0, now).unwrap();
     assert!(s.guide(now).is_none());
     assert!(!s.owns_image(now));
+}
+
+#[test]
+fn grip_reach_is_independent_of_height_and_chassis_on_every_measured_bike() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        let mut s = Session::new(bike, 7, pack::bundled(bike).unwrap());
+        assert!(s.edit(Adjustment::GripReach, 1, now).is_err());
+        let initial = s.update(parked(), false, now).unwrap();
+        assert_eq!((initial.grip_mm, initial.reach_mm), (0, 0));
+        let wheelbase = s.status(now).wheelbase_mm;
+        s.edit(Adjustment::GripHeight, 1, now).unwrap();
+        for (step, expected) in [(i32::MAX, 2), (0, 2), (i32::MIN, 0), (-1, -2)] {
+            s.edit(Adjustment::GripReach, step, now).unwrap();
+            let f = s.update(parked(), false, now).unwrap();
+            assert_eq!((f.grip_mm, f.reach_mm), (2, expected));
+            assert_eq!(s.status(now).reach_mm, expected);
+            assert_eq!(f.transforms, initial.transforms);
+        }
+        for direction in [-1, 1] {
+            for _ in 0..21 { s.edit(Adjustment::GripReach, direction, now).unwrap(); }
+            let f = s.update(parked(), false, now).unwrap();
+            assert_eq!((f.grip_mm, f.reach_mm), (2, direction * 20));
+            assert_eq!(s.status(now).wheelbase_mm, wheelbase);
+            assert_eq!(f.transforms, initial.transforms);
+        }
+        s.fit.trial = true;
+        assert!(s.edit(Adjustment::GripReach, -1, now).is_err());
+        assert_eq!(s.update(parked(), true, now).unwrap().reach_mm, 20);
+    }
+    for mode in [Mode::Aligned, Mode::Parked, Mode::Manual] {
+        let mut s = session(Bike::Light, mode);
+        s.update(parked(), false, now).unwrap();
+        assert_eq!(s.fit.front_in, 0);
+        assert!(s.edit(Adjustment::GripReach, 1, now).is_err());
+    }
 }
 
 #[test]
@@ -1194,7 +1240,8 @@ fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_filter_without_an
     changed.rig.parts.steering.pivot[2] += 0.002;
     assert_eq!(Status::new(bike, &changed).front_in, 0);
     let fit = profile::Fit {
-        bike, percent: 86, forward_cm: 0, height_cm: -47, front_in: 21, rear_in: 19, ground_cm: 0, grip_mm: 0, style: 0,
+        bike, percent: 86, forward_cm: 0, height_cm: -47, front_in: 21, rear_in: 19,
+        ground_cm: 0, grip_mm: 0, reach_mm: 0, style: 0,
     };
     assert!(fit.valid());
     for other in [Bike::Light, Bike::Ultra, Bike::Volta] {

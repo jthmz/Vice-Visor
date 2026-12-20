@@ -16,7 +16,7 @@ fn icon(row: &Row) -> Icon {
         "Forward" => Icon::Dial,
         "Height" => Icon::Seat,
         "Front rim" | "Rear rim" => Icon::Wheel,
-        "Ground" | "Grip height" => Icon::Ruler,
+        "Ground" | "Grip height" | "Grip reach" => Icon::Ruler,
         "Livery" => Icon::Paint,
         _ => match field(row,60) {
             "switch" => Icon::Film,
@@ -41,15 +41,19 @@ fn rail(menu: &Menu<'_>) -> Option<(i32, i32)> {
     Some((y as i32, thumb as i32))
 }
 
-fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row]) {
+fn badge(c: &Canvas, accent: Color, large: bool, menu: &Menu<'_>) {
     let ink = [17,15,38];
     let chrome = [224,244,252];
     let hub = if large { 281 } else { 293 };
     let y = if large { 49 } else { 53 };
     c.glow(264, 12, 142, 66, 70, 26, accent, 0.30);
     for (x, label) in [(hub, "Rear rim"), (382, "Front rim")] {
-        let row = rows.iter().find(|row| first(row) == label);
-        let size = row.and_then(|r| field(r,34).strip_suffix(" in")?.parse::<u8>().ok()).unwrap_or(0);
+        let row = menu.rows.iter().find(|row| first(row) == label);
+        let size = match row {
+            Some(r) => field(r,34).strip_suffix(" in").and_then(|n| n.parse::<u8>().ok()),
+            None if label == "Front rim" => field(menu.intro,130).parse::<u8>().ok(),
+            None => None,
+        }.unwrap_or(0);
         let radius = match size {
             16 => 18,
             17 => 19,
@@ -178,7 +182,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     c.text("E-MOTO   /   FITTING BAY",22,11,176,22,14,700,accent,LEFT);
     c.text(field(menu.intro,66),199,11,49,22,14,700,p.fg,RIGHT);
     c.text(first(menu.intro),20,32,230,46,32,900,p.fg,LEFT);
-    badge(c,accent,large,menu.rows);
+    badge(c,accent,large,menu);
     art::beam(c,0,88,428,accent,s.dusk);
     if let Some((top,height)) = rail(menu) {
         c.tile(419,102,3,316,1,p.border);
@@ -265,15 +269,41 @@ mod tests {
     }
 
     #[test]
+    fn ultra_bee_grip_reach_preview() {
+        let mut panel = example("Garage","","Coast");
+        let span = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
+        panel.rows[1].spans[0].text = "Ultra Bee".into();
+        panel.rows[1].spans[1].text = "11/15".into();
+        panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2")]);
+        for (i,(label,value)) in [
+            ("Ride trial","Off"), ("Front rim","21 in"), ("Rear rim","17 in"),
+            ("Ground","0 cm"), ("Grip height","+4 mm"), ("Grip reach","-6 mm"),
+            ("Motor sound","Electric + street"), ("Livery","Signature"),
+        ].into_iter().enumerate() {
+            panel.rows[3+i] = Row {
+                band: if i == 5 { Band::Selected } else { Band::Plain },
+                spans: vec![span(2,label),span(34,value),span(60,"adjust")],
+            };
+        }
+        panel.rows[11..17].fill(Row { band: Band::Plain, spans: vec![] });
+        panel.rows[18].spans[0].text = "Left brings the grips closer. Right moves them forward.".into();
+        panel.rows[19].spans[0].text = "Adjust in 2 mm steps up to ±20 mm. The seat stays put.".into();
+        panel.rows[20] = Row { band: Band::Plain, spans: vec![] };
+        panel.rows[21].spans[0].text = "Ultra Bee   /   Parked".into();
+        assert_eq!(dock_size(&panel),Some(SIZE));
+        crate::overlay::preview(&panel, true, "f10-ultra-grips");
+    }
+
+    #[test]
     fn last_window_keeps_restore_selected_and_size_preview_live() {
         let mut panel = example("Garage","","Coast");
         let span = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
         panel.rows[1].spans[0].text = "Ultra Bee".into();
-        panel.rows[1].spans[1].text = "14/14".into();
-        panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2")]);
+        panel.rows[1].spans[1].text = "15/15".into();
+        panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2"),span(130,"21")]);
         for (i,(label,value)) in [
-            ("Front rim","21 in"), ("Rear rim","16 in"), ("Ground","-3 cm"),
-            ("Grip height","+20 mm"), ("Motor sound","Strong"), ("Livery","Signature"),
+            ("Rear rim","16 in"), ("Ground","-3 cm"), ("Grip height","+20 mm"),
+            ("Grip reach","-20 mm"), ("Motor sound","Strong"), ("Livery","Signature"),
             ("Reset fit","Defaults"), ("Restore original","Release bike"),
         ].into_iter().enumerate() {
             panel.rows[3+i] = Row {
@@ -288,19 +318,26 @@ mod tests {
         assert!(offset > 0);
         assert_eq!(offset + thumb,316);
         let before = render(&panel,Look::menu(1)).unwrap();
-        panel.rows[4].spans[1].text = "17 in".into();
+        panel.rows[3].spans[1].text = "17 in".into();
         let after = render(&panel,Look::menu(1)).unwrap();
         // The wheel choice changes the silhouette above the rows too.
         assert!(before.pixels[..88*428] != after.pixels[..88*428]);
+        panel.rows[1].spans.last_mut().unwrap().text = "19".into();
+        let small = render(&panel,Look::menu(1)).unwrap();
+        assert!(after.pixels[..88*428] != small.pixels[..88*428], "Front rim preview survives scrolling");
+        assert!(matches!(icon(&panel.rows[5]), Icon::Ruler));
         assert!(matches!(icon(&panel.rows[6]), Icon::Ruler));
-        panel.rows[6].spans[1].text = "-20 mm".into();
+        panel.rows[5].spans[1].text = "-20 mm".into();
         let lowered = render(&panel,Look::menu(1)).unwrap();
-        assert!(after.pixels[222*428..258*428] != lowered.pixels[222*428..258*428]);
+        assert!(small.pixels[182*428..218*428] != lowered.pixels[182*428..218*428]);
+        panel.rows[6].spans[1].text = "+20 mm".into();
+        let forward = render(&panel,Look::menu(1)).unwrap();
+        assert!(lowered.pixels[222*428..258*428] != forward.pixels[222*428..258*428]);
         panel.rows[7].spans[1].text = "Whine only".into();
         let solo = render(&panel,Look::menu(1)).unwrap();
         let changed = (102+4*40..102+5*40).any(|y| {
             let icon = y*428+22..y*428+52;
-            after.pixels[icon.clone()] != solo.pixels[icon]
+            forward.pixels[icon.clone()] != solo.pixels[icon]
         });
         assert!(changed, "The motor icon must distinguish Whine only from Strong");
         panel.rows[1].spans.push(span(129,"Apply my fit"));

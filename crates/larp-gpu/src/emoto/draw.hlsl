@@ -1,5 +1,8 @@
 // The world has already been upscaled. Only the scene-depth lookup uses
 // the render-pixel jitter. Geometry is positioned in unjittered display space.
+cbuffer BarFit : register(b1) {
+    float gripReach;
+};
 Texture2D<float> sceneZ : register(t0);
 Texture2D<float4> sceneColor : register(t1);
 Texture2D<float2> bikeMask : register(t2); // coverage, blocker height
@@ -93,9 +96,10 @@ void trimGrips(inout float3 p, inout float3 n) {
     float trim = normalX.w;
     // Inverse transpose of the bend. At -20 mm on the smallest
     // frame the vertical derivative is still at least 0.5.
-    n.y /= 1.0 + trim * side * (6.0/.075) * y*(1.0-y);
-    n.x -= trim * top * sign(p.x) * (6.0/.090) * x*(1.0-x) * n.y;
-    p.y += trim * side * top;
+    float slope = side * (6.0/.075) * y*(1.0-y);
+    n.y = (n.y - gripReach * slope * n.z) / (1.0 + trim * slope);
+    n.x -= (trim * n.y + gripReach * n.z) * top * sign(p.x) * (6.0/.090) * x*(1.0-x);
+    p.yz += float2(trim, gripReach) * side * top;
 }
 
 // The axle follows the road by stretching the steering matrix below
@@ -585,7 +589,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     // crown compensation, including Volta with its zero static lift.
     if (part == 2.0 && normalY.w > 0.0) {
         if (jitterAndReverse.w != 0.0) fitBars(objectPos, n);
-        if (normalX.w != 0.0) trimGrips(objectPos, n);
+        if (normalX.w != 0.0 || gripReach != 0.0) trimGrips(objectPos, n);
         stabilizeControls(objectPos, n);
         if (joint == 4.0) clearFrontTire(objectPos, n);
     }

@@ -5,20 +5,29 @@ use larp_gpu::emoto::{self, Adjustment, Bike, Mode, MotorMix, Status};
 mod preset;
 
 const BIKES: [Bike; 4] = [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember];
-const ROWS: usize = 14;
+const ROWS: usize = 15;
 const WINDOW: usize = 8;
 const TRIAL: usize = 5;
+const FRONT_RIM: usize = 6;
 const GRIP_HEIGHT: usize = 9;
-const MOTOR_SOUND: usize = 10;
-const LIVERY: usize = 11;
-const RESET_FIT: usize = 12;
+const GRIP_REACH: usize = 10;
+const MOTOR_SOUND: usize = 11;
+const LIVERY: usize = 12;
+const RESET_FIT: usize = 13;
 const RESTORE: usize = ROWS - 1;
 type RowSpec = (String, String, &'static str);
 
 // The narrow dock expects exactly eight populated rows, even when the
-// regular menu has room for more. Keep the two rims visible as we scroll.
+// regular menu has room for more.
 fn first_visible(at: usize) -> usize {
     at.saturating_sub(WINDOW - 3).min(ROWS - WINDOW)
+}
+
+// The last window scrolls past the front rim. Keep the header silhouette
+// accurate without another status lookup while both rows are in view.
+pub(super) fn hidden_front_rim(top: usize, bike: Bike) -> Option<u8> {
+    if top <= FRONT_RIM { return None; }
+    emoto::status(bike).map(|s| s.front_in)
 }
 
 // The runner validates packs once at startup. Never add a placeholder
@@ -207,10 +216,11 @@ fn fit_control(row: usize) -> Option<Adjustment> {
         1 => Some(Adjustment::Scale),
         2 => Some(Adjustment::Forward),
         3 => Some(Adjustment::Height),
-        6 => Some(Adjustment::FrontRim),
+        FRONT_RIM => Some(Adjustment::FrontRim),
         7 => Some(Adjustment::RearRim),
         8 => Some(Adjustment::Ground),
         GRIP_HEIGHT => Some(Adjustment::GripHeight),
+        GRIP_REACH => Some(Adjustment::GripReach),
         MOTOR_SOUND => Some(Adjustment::MotorSound),
         LIVERY => Some(Adjustment::Livery),
         _ => None,
@@ -375,11 +385,11 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
         }
         0 if other_active(bike).is_some() => Err("Choose Restore original first to switch bikes."),
         0 => visor::submit(53, bike.model(), bike as u32, bike.label()),
-        GRIP_HEIGHT if mode != Mode::Manual || live.is_some_and(|s| s.front_in == 0) =>
-            Err("Grip height needs a measured, adjustable bike."),
-        GRIP_HEIGHT if live.is_some_and(|s| s.trial) =>
+        GRIP_HEIGHT | GRIP_REACH if mode != Mode::Manual || live.is_some_and(|s| s.front_in == 0) =>
+            Err("Grip adjustments need a measured, adjustable bike."),
+        GRIP_HEIGHT | GRIP_REACH if live.is_some_and(|s| s.trial) =>
             Err("Park and choose Ride trial → End trial to adjust the grips."),
-        1..=3 | 6..=GRIP_HEIGHT => Err("Use Left and Right while the bike is parked."),
+        1..=3 | FRONT_RIM..=GRIP_REACH => Err("Use Left and Right while the bike is parked."),
         4 => emoto::edit(bike, Adjustment::Compare, 0),
         TRIAL if mode == Mode::Parked => Err("This study is parked only."),
         TRIAL if live.is_some_and(|v| v.trial) && mode == Mode::Manual => {
@@ -446,18 +456,19 @@ fn instructions(
         0 if mode == Ok(Mode::Parked) => "Spawn on level ground and inspect the parked model. Mounting shows the original bike.",
         0 if mode == Ok(Mode::Aligned) => "Spawn on level ground. Wait for the fitted model, close the menu and get on normally.",
         0 => "Stand outside on level ground. Spawn once, wait for the model and choose Ride this bike to mount.",
-        1..=3 | 6..=RESET_FIT if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
+        1..=3 | FRONT_RIM..=RESET_FIT if mode != Ok(Mode::Manual) => "This package has a fixed setup. Use a manual-fit package for live adjustments.",
         1 => "Match the distance between the two hubs. Left and Right resize the model by 1%. Set the rims separately below.",
-        2 => "Move the bike under the rider. Left slides it back 1 cm. Right slides it forward. Check the seat and grips.",
-        3 => "Set the seat under the rider. Left lowers the frame 1 cm. Right raises it. Use Ground for tire contact.",
+        2 => "Left slides the whole bike back 1 cm. Right moves it forward. If the seat fits, use Grip reach for your hands.",
+        3 => "Left lowers the frame 1 cm. Right raises it. Use Grip height for your hands and Ground for tire contact.",
         4 => "Switch between the original motorcycle and the new model. Compare both wheels, seat, handlebars and foot pegs.",
         TRIAL if mode == Ok(Mode::Parked) => "This study stays parked. Mounting always shows the original motorcycle.",
         TRIAL if mode == Ok(Mode::Aligned) => "Mount the bike, then try Vehicle > Bike CVT for a steadier pull. Handling, collision and sound still come from the original.",
         TRIAL => "Approve the fit only. Mount manually or choose Ride this bike. To adjust the fit, get off and choose End trial.",
-        6 => "Choose a 19-inch or 21-inch front rim. Either fits all rear sizes. Handling stays the same.",
+        FRONT_RIM => "Choose a 19-inch or 21-inch front rim. Either fits all rear sizes. Handling stays the same.",
         7 => "Choose a 16-inch or 17-inch rear rim. Both fit either front. Handling stays the same.",
         8 => "Check both tires from the side. Left lowers them if they float. Right lifts them if they sink. Range ±8 cm.",
         GRIP_HEIGHT => "Left lowers the grips. Right raises them. Adjust in 2 mm steps up to ±20 mm. Mount and steer both ways to check your hands.",
+        GRIP_REACH => "Left brings the grips closer. Right moves them forward. Adjust in 2 mm steps up to ±20 mm. The seat stays put.",
         MOTOR_SOUND => motor_help(mix, solo_available),
         LIVERY => "{select} switches between the original paint and Vice Visor’s 80s Signature colors.",
         RESET_FIT => "Reset fit, rims, paint and sound. Saved fits stay safe. Park for {pin} Save my fit or {studio} Apply / undo.",
@@ -469,6 +480,10 @@ fn rim(inches: u8) -> String {
     if inches == 0 { "Original".into() } else { format!("{inches} in") }
 }
 
+fn trim_mm(mm: i32) -> String {
+    if mm == 0 { "0 mm".into() } else { format!("{mm:+} mm") }
+}
+
 fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) -> [RowSpec; ROWS] {
     let manual = mode == Ok(Mode::Manual);
     let trial = live.is_some_and(|v| v.trial);
@@ -477,6 +492,10 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
             live.map(data).unwrap_or_else(|| "Park first".into())
         };
         (label.into(),line,if manual && live.is_some_and(|v| v.stationary && !trial) { "adjust" } else { "fixed" })
+    };
+    let grip = |label: &str, data: fn(Status) -> String| -> RowSpec {
+        if live.is_some_and(|s| s.front_in == 0) { (label.into(), "Fixed".into(), "fixed") }
+        else { value(label, data) }
     };
     let mut motor = value("Motor sound", |s| s.motor_sound.label().into());
     if manual && trial { motor.2 = "adjust"; }
@@ -502,11 +521,8 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
         value("Front rim", |s| rim(s.front_in)),
         value("Rear rim", |s| rim(s.rear_in)),
         value("Ground", |s| format!("{:+} cm", s.ground_cm)),
-        if live.is_some_and(|s| s.front_in == 0) {
-            ("Grip height".into(), "Fixed".into(), "fixed")
-        } else {
-            value("Grip height", |s| if s.grip_mm == 0 { "0 mm".into() } else { format!("{:+} mm", s.grip_mm) })
-        },
+        grip("Grip height", |s| trim_mm(s.grip_mm)),
+        grip("Grip reach", |s| trim_mm(s.reach_mm)),
         motor,
         value("Livery", |s| if s.style == 1 { "Signature" } else { "Original" }.into()),
         if manual { ("Reset fit".into(), "Defaults".into(), "reset") }
@@ -609,9 +625,9 @@ pub(super) fn show(s: &State, bike: Bike) {
         (0, Some(v)) if mode == Ok(Mode::Aligned) && !v.stock =>
             "Close the menu and get on normally. The custom model uses the original bike's handling and sound.",
         (0, Some(_)) => "Close the menu and view the current bike. This won’t spawn a second one.",
-        (GRIP_HEIGHT, Some(v)) if mode == Ok(Mode::Manual) && v.front_in == 0 =>
+        (GRIP_HEIGHT | GRIP_REACH, Some(v)) if mode == Ok(Mode::Manual) && v.front_in == 0 =>
             "This model has no grip measurements. Try one of the four included bikes.",
-        (1..=3 | 6..=GRIP_HEIGHT | LIVERY..=RESET_FIT, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
+        (1..=3 | FRONT_RIM..=GRIP_REACH | LIVERY..=RESET_FIT, Some(v)) if mode == Ok(Mode::Manual) && v.trial =>
             "Get off and choose Ride trial → End trial before changing the setup. Keep the parked bike in view.",
         (1, _) if bike == Bike::Ember && mode == Ok(Mode::Manual) =>
             "Left and Right change axle spacing. Try 86% for a compact fit or 100% for full length. Rim sizes stay separate.",
@@ -837,14 +853,15 @@ mod tests {
     fn parked() -> Status {
         Status {
             forward_cm: 0, height_cm: -32, percent: 100, wheelbase_mm: 1255,
-            front_in: 19, rear_in: 16, ground_cm: 0, grip_mm: 0, motor_sound: emoto::MotorMix::Off, style: 0,
+            front_in: 19, rear_in: 16, ground_cm: 0, grip_mm: 0, reach_mm: 0,
+            motor_sound: emoto::MotorMix::Off, style: 0,
             stock: false, trial: false, observed: true, drawing: true,
             occluded: false, waiting: "", stationary: true,
         }
     }
 
     #[test]
-    fn scroll_keeps_both_rims_and_the_selected_row_in_the_dock() {
+    fn scroll_keeps_both_grip_rows_together_and_restore_one_step_from_spawn() {
         let mut state = State {
             path: Default::default(),
             file: crate::settings::file::File::parse(""),
@@ -865,12 +882,16 @@ mod tests {
                 let top = state.menu.top[GARAGE];
                 let visible = &items[top..top+WINDOW];
                 assert_eq!(visible[at-top], items[at]);
-                assert!(visible.iter().any(|row| row.0 == "Front rim"));
                 assert!(visible.iter().any(|row| row.0 == "Rear rim"));
+                assert_eq!(visible.iter().any(|row| row.0 == "Front rim"), top <= FRONT_RIM);
+                if matches!(at, GRIP_HEIGHT | GRIP_REACH) {
+                    assert!(visible.iter().any(|row| row.0 == "Grip height"));
+                    assert!(visible.iter().any(|row| row.0 == "Grip reach"));
+                }
             }
         }
         assert_eq!(items[RESTORE].0, "Restore original");
-        assert_eq!((ROWS, TRIAL, RESTORE), (14, 5, 13));
+        assert_eq!((ROWS, TRIAL, RESTORE), (15, 5, 14));
         for key in [PIN, STUDIO_KEY] {
             fitting_action(&mut state, key, bike, Mode::Manual, &BIKES);
             assert_eq!(state.menu.cursor[GARAGE], 0);
@@ -896,21 +917,31 @@ mod tests {
     }
 
     #[test]
-    fn measured_grip_height_is_visible_only_as_a_parked_adjustment() {
+    fn parked_grip_height_and_reach_are_independent_on_measured_bikes() {
         let mode = Ok(Mode::Manual);
         for bike in BIKES {
-            for (grip_mm, text) in [(-20, "-20 mm"), (0, "0 mm"), (2, "+2 mm"), (20, "+20 mm")] {
-                let live = Status { grip_mm, ..parked() };
+            for (grip_mm, height, reach) in [
+                (-20, "-20 mm", "+20 mm"), (0, "0 mm", "0 mm"),
+                (2, "+2 mm", "-2 mm"), (20, "+20 mm", "-20 mm"),
+            ] {
+                let live = Status { grip_mm, reach_mm: -grip_mm, ..parked() };
                 let items = model_rows(bike, mode, Some(live), false);
-                let row = &items[GRIP_HEIGHT];
-                assert_eq!((row.0.as_str(), row.1.as_str(), row.2), ("Grip height", text, "adjust"));
+                for (at, label, text) in [(GRIP_HEIGHT, "Grip height", height), (GRIP_REACH, "Grip reach", reach)] {
+                    let row = &items[at];
+                    assert_eq!((row.0.as_str(), row.1.as_str(), row.2), (label, text, "adjust"));
+                }
             }
         }
         let fixed = Status { front_in: 0, rear_in: 0, ..parked() };
-        assert_eq!(rows(mode, Some(fixed), false)[GRIP_HEIGHT].2, "fixed");
-        assert_eq!(rows(mode, None, false)[GRIP_HEIGHT].1, "Park first");
-        let help = instructions(GRIP_HEIGHT, false, mode, None, false);
-        assert!(help.contains("2 mm") && help.contains("±20 mm") && help.contains("steer both ways"));
+        for at in [GRIP_HEIGHT, GRIP_REACH] {
+            assert_eq!(rows(mode, Some(fixed), false)[at].2, "fixed");
+            assert_eq!(rows(mode, None, false)[at].1, "Park first");
+            let help = instructions(at, false, mode, None, false);
+            assert!(help.contains("2 mm") && help.contains("±20 mm"));
+        }
+        assert!(instructions(GRIP_HEIGHT, false, mode, None, false).contains("steer both ways"));
+        let reach = instructions(GRIP_REACH, false, mode, None, false);
+        assert!(reach.contains("closer") && reach.contains("forward"));
     }
 
     #[test]
@@ -928,6 +959,7 @@ mod tests {
             (7, Adjustment::RearRim, "17 in"),
             (8, Adjustment::Ground, "-3 cm"),
             (GRIP_HEIGHT, Adjustment::GripHeight, "0 mm"),
+            (GRIP_REACH, Adjustment::GripReach, "0 mm"),
             (MOTOR_SOUND, Adjustment::MotorSound, "Strong"),
             (LIVERY, Adjustment::Livery, "Signature"),
         ] {

@@ -26,12 +26,13 @@ fn record(f: Fit, with_grip: bool) -> String {
         f.bike as u32, f.percent, f.forward_cm, f.height_cm,
         f.front_in, f.rear_in, f.ground_cm, f.style
     );
-    if with_grip { format!("VV-FIT-2 {fields} {}\n", f.grip_mm) }
+    if f.reach_mm != 0 { format!("VV-FIT-3 {fields} {} {}\n", f.grip_mm, f.reach_mm) }
+    else if with_grip { format!("VV-FIT-2 {fields} {}\n", f.grip_mm) }
     else { format!("VV-FIT-1 {fields}\n") }
 }
 
 fn encode(f: Fit) -> String {
-    // Keep a default-height fit portable to the previous game runner.
+    // Use the oldest compatible format. Only a reach offset requires v3.
     record(f, f.grip_mm != 0)
 }
 
@@ -40,9 +41,10 @@ fn decode(bike: Bike, text: &str) -> Option<Fit> {
         return None;
     }
     let mut parts = text.split_ascii_whitespace();
-    let with_grip = match parts.next()? {
-        "VV-FIT-1" => false,
-        "VV-FIT-2" => true,
+    let (with_grip, with_reach) = match parts.next()? {
+        "VV-FIT-1" => (false, false),
+        "VV-FIT-2" => (true, false),
+        "VV-FIT-3" => (true, true),
         _ => return None,
     };
     if Bike::from_id(parts.next()?.parse().ok()?)? != bike {
@@ -58,8 +60,11 @@ fn decode(bike: Bike, text: &str) -> Option<Fit> {
         ground_cm: parts.next()?.parse().ok()?,
         style: parts.next()?.parse().ok()?,
         grip_mm: if with_grip { parts.next()?.parse().ok()? } else { 0 },
+        reach_mm: if with_reach { parts.next()?.parse().ok()? } else { 0 },
     };
     let line = text.strip_suffix("\r\n").or_else(|| text.strip_suffix('\n'))?;
+    // Preserve v2's explicit zero-height spelling on read. A v3 record
+    // with zero reach cannot match the older format produced by record().
     (f.valid() && line == record(f, with_grip).trim_end()).then_some(f)
 }
 
@@ -104,6 +109,7 @@ mod tests {
         rear_in: 16,
         ground_cm: -8,
         grip_mm: 0,
+        reach_mm: 0,
         style: 0,
     };
     const ULTRA: Fit = Fit {
@@ -115,16 +121,17 @@ mod tests {
         rear_in: 17,
         ground_cm: 8,
         grip_mm: 0,
+        reach_mm: 0,
         style: 1,
     };
     const VOLTA: Fit = Fit {
         bike: Bike::Volta, percent: 100, forward_cm: 0, height_cm: 0,
-        front_in: 21, rear_in: 16, ground_cm: -2, style: 1, grip_mm: 0,
+        front_in: 21, rear_in: 16, ground_cm: -2, style: 1, grip_mm: 0, reach_mm: 0,
     };
 
     const EMBER: Fit = Fit {
         bike: Bike::Ember, percent: 100, forward_cm: 0, height_cm: 0,
-        front_in: 21, rear_in: 19, ground_cm: 0, style: 0, grip_mm: 0,
+        front_in: 21, rear_in: 19, ground_cm: 0, style: 0, grip_mm: 0, reach_mm: 0,
     };
 
     #[test]
@@ -156,6 +163,7 @@ mod tests {
     #[test]
     fn old_fits_keep_the_original_bars_and_new_heights_round_trip() {
         assert_eq!(decode(Bike::Light, "VV-FIT-1 1 80 -60 -100 19 16 -8 0\r\n"), Some(LIGHT));
+        assert_eq!(decode(Bike::Light, "VV-FIT-2 1 80 -60 -100 19 16 -8 0 0\n"), Some(LIGHT));
         for original in [LIGHT, ULTRA, VOLTA, EMBER] {
             for grip_mm in (-20..=20).step_by(2) {
                 let fit = Fit { grip_mm, ..original };
@@ -174,6 +182,31 @@ mod tests {
     }
 
     #[test]
+    fn reach_round_trips_independently_of_height_and_requires_a_valid_pair() {
+        for original in [LIGHT, ULTRA, VOLTA, EMBER] {
+            for grip_mm in [-20, 0, 20] {
+                for reach_mm in (-20..=20).step_by(2).filter(|&mm| mm != 0) {
+                    let fit = Fit { grip_mm, reach_mm, ..original };
+                    let text = encode(fit);
+                    assert!(text.starts_with("VV-FIT-3 "));
+                    assert!(text.ends_with(&format!(" {grip_mm} {reach_mm}\n")));
+                    assert_eq!(decode(fit.bike, &text), Some(fit));
+                    assert_eq!(decode(fit.bike, &text.replace('\n', "\r\n")), Some(fit));
+                }
+            }
+        }
+        for pair in [
+            "0", "0 0", "0 -22", "0 22", "0 1", "0 -3", "0 +2", "0 02", "0 2.0", "0 NaN",
+            "1 2", "22 2", "2 2 0", "2 2 Solo", "2 2\ntrial 1",
+        ] {
+            let text = format!("VV-FIT-3 1 80 -60 -100 19 16 -8 0 {pair}\n");
+            assert_eq!(decode(Bike::Light, &text), None, "{pair}");
+        }
+        assert_eq!(decode(Bike::Light, "VV-FIT-3 1 80 -60 -100 0 0 0 0 0 2\n"), None);
+        assert_eq!(decode(Bike::Ultra, &encode(Fit { reach_mm: 2, ..LIGHT })), None);
+    }
+
+    #[test]
     fn files_survive_reload_stay_separate_and_reject_overwriting_bad_data() {
         let base = std::env::temp_dir().join(format!("vv-fit-{}", std::process::id()));
         std::fs::create_dir(&base).unwrap();
@@ -185,8 +218,9 @@ mod tests {
         save_fit(&ini, VOLTA).unwrap();
         assert!(load_fit(&ini, Bike::Ember).is_err());
         save_fit(&ini, EMBER).unwrap();
-        let tuned = Fit { style: 1, grip_mm: -6, ..LIGHT };
+        let tuned = Fit { style: 1, grip_mm: -6, reach_mm: 8, ..LIGHT };
         save_fit(&ini, tuned).unwrap();
+        assert_eq!(save_fit(&ini, Fit { reach_mm: -21, ..tuned }), Err(BAD));
         assert_eq!(load_fit(&ini, Bike::Light), Ok(tuned));
         assert_eq!(load_fit(&ini, Bike::Ultra), Ok(ULTRA));
         assert_eq!(load_fit(&ini, Bike::Volta), Ok(VOLTA));

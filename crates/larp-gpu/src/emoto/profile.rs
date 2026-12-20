@@ -13,6 +13,7 @@ pub struct Fit {
     pub rear_in: u8,
     pub ground_cm: i32,
     pub grip_mm: i32,
+    pub reach_mm: i32,
     pub style: u8,
 }
 
@@ -23,11 +24,12 @@ impl Fit {
             && (-100..=50).contains(&self.height_cm)
             && (-8..=8).contains(&self.ground_cm)
             && super::fitting::valid_grip(self.grip_mm)
+            && super::fitting::valid_grip(self.reach_mm)
             && self.style <= 1
             && match (self.front_in, self.rear_in) {
                 (19 | 21, 16 | 17) => true,
                 (19 | 21, 19) => self.bike == Bike::Ember,
-                (0, 0) => self.ground_cm == 0 && self.grip_mm == 0 && self.style == 0,
+                (0, 0) => self.ground_cm == 0 && self.grip_mm == 0 && self.reach_mm == 0 && self.style == 0,
                 _ => false,
             }
     }
@@ -61,6 +63,7 @@ fn snapshot(s: &Session, now: Instant) -> Result<Parked, &'static str> {
         rear_in: s.fit.rear_in,
         ground_cm: s.fit.ground_cm,
         grip_mm: s.fit.grip_mm,
+        reach_mm: s.fit.reach_mm,
         style: s.fit.style,
     };
     if !fit.valid() {
@@ -94,6 +97,7 @@ fn replace(s: &mut Session, expected: Parked, fit: Fit, now: Instant) -> Result<
     s.fit.rear_in = fit.rear_in;
     s.fit.ground_cm = fit.ground_cm;
     s.fit.grip_mm = fit.grip_mm;
+    s.fit.reach_mm = fit.reach_mm;
     s.fit.style = fit.style;
     s.refit(now);
     Ok(Parked { fit, generation: s.generation })
@@ -132,32 +136,36 @@ mod tests {
         observed(&mut s, now, false);
         let plain = snapshot(&s, now).unwrap();
         let custom = Fit {
-            front_in: 19, rear_in: 16, ground_cm: -3, grip_mm: -12, style: 1, ..plain.fit
+            front_in: 19, rear_in: 16, ground_cm: -3, grip_mm: -12, reach_mm: 8, style: 1, ..plain.fit
         };
-        assert_eq!(plain.fit.grip_mm, 0);
+        assert_eq!((plain.fit.grip_mm, plain.fit.reach_mm), (0, 0));
         assert!(!(Fit { grip_mm: 2, ..plain.fit }).valid());
+        assert!(!(Fit { reach_mm: 2, ..plain.fit }).valid());
         assert!(replace(&mut s, plain, custom, now).is_err());
         s.fit.front_in = 21;
         s.fit.rear_in = 17;
         let measured = snapshot(&s, now).unwrap();
-        for grip_mm in [-22,-19,-1,1,19,22,i32::MIN,i32::MAX] {
-            assert!(replace(&mut s, measured, Fit { grip_mm, ..custom }, now).is_err());
+        for mm in [-22,-19,-1,1,19,22,i32::MIN,i32::MAX] {
+            assert!(replace(&mut s, measured, Fit { grip_mm: mm, ..custom }, now).is_err());
+            assert!(replace(&mut s, measured, Fit { reach_mm: mm, ..custom }, now).is_err());
             assert_eq!(snapshot(&s, now), Ok(measured));
         }
         for grip_mm in (-20..=20).step_by(2) {
-            assert!((Fit { grip_mm, ..custom }).valid());
+            for reach_mm in (-20..=20).step_by(2) {
+                assert!((Fit { grip_mm, reach_mm, ..custom }).valid());
+            }
         }
         assert!(replace(&mut s, measured, plain.fit, now).is_err());
         assert!(replace(&mut s, measured, measured.fit, now).is_err());
         assert_eq!(replace(&mut s, measured, custom, now).unwrap().fit, custom);
         assert_eq!((s.fit.front_in, s.fit.rear_in, s.fit.ground_cm, s.fit.style), (19, 16, -3, 1));
-        assert_eq!(s.fit.grip_mm, -12);
+        assert_eq!((s.fit.grip_mm, s.fit.reach_mm), (-12, 8));
         assert!(!s.fit.trial && s.frame.is_none());
         observed(&mut s, now, false);
         assert_eq!(snapshot(&s, now).unwrap().fit, custom);
         let after = snapshot(&s, now).unwrap();
         assert_eq!(replace(&mut s, after, measured.fit, now), Ok(measured));
-        assert_eq!(s.fit.grip_mm, 0);
+        assert_eq!((s.fit.grip_mm, s.fit.reach_mm), (0, 0));
     }
 
     #[test]

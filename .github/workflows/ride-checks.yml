@@ -9,6 +9,7 @@ on:
       - 'apps/larp/src/weather.rs'
       - 'crates/larp-hle/src/modules/gameinput.rs'
       - 'crates/larp-hle/src/modules/gameinput/mnk.rs'
+      - 'crates/larp-hle/src/modules/gameinput/haptics/emoto/**'
       - 'crates/larp-hle/src/settings/menu.rs'
       - 'crates/larp-hle/src/settings/menu/spawn.rs'
       - 'crates/larp-hle/src/settings/menu/prompts.rs'
@@ -88,23 +89,24 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'modules::gameinput::' 'host::photo::' 'ride_slot::' 'run::' 'rain::' 'weather::'
           if ($LASTEXITCODE) { throw "Ride renderer tests failed" }
-      - name: Render the F10 wardrobe previews from bundled screenshots
+      - name: Render the F10 wardrobe and bike fit previews
         shell: pwsh
         env:
           VICE_VISOR_PREVIEW: ${{ runner.temp }}\ride-panels
         run: |
           New-Item -ItemType Directory -Force -Path $env:VICE_VISOR_PREVIEW | Out-Null
-          cargo test --locked -p larp-gpu --lib -- 'life_fitting_room_clears_the_center' 'mandy'
-          if ($LASTEXITCODE) { throw "Wardrobe preview failed" }
-          foreach ($name in 'f10-player-mandy.bmp','f10-life-fitting-xbox.bmp') {
+          cargo test --locked -p larp-gpu --lib -- 'life_fitting_room_clears_the_center' 'mandy' 'ultra_bee_grip_reach_preview'
+          if ($LASTEXITCODE) { throw "F10 preview failed" }
+          foreach ($name in 'f10-player-mandy.bmp','f10-life-fitting-xbox.bmp','f10-ultra-grips.bmp') {
             if (!(Test-Path -LiteralPath (Join-Path $env:VICE_VISOR_PREVIEW $name))) { throw "Missing $name" }
           }
-      - name: Keep the two menu previews for review
+      - name: Keep the menu previews for review
         uses: actions/upload-artifact@v4
         with:
           name: f10-wardrobe
           path: |
             ${{ runner.temp }}/ride-panels/f10-player-mandy.bmp
             ${{ runner.temp }}/ride-panels/f10-life-fitting-xbox.bmp
+            ${{ runner.temp }}/ride-panels/f10-ultra-grips.bmp
           if-no-files-found: error
           retention-days: 7

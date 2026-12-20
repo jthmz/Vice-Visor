@@ -238,6 +238,7 @@ impl From<Sample> for SampleV2 {
 pub(crate) struct Frame {
     pub(crate) studio: bool,
     pub(crate) grip_mm: i32,
+    pub(crate) reach_mm: i32,
     // The additive scooter deck has no donor-replacement session.
     pub bike: Option<Bike>,
     // Only the Boomazoom has a thrust envelope. No change to the sample ABI.
@@ -282,7 +283,7 @@ pub(crate) fn select_scene<T>(probe_only: bool, bike: Option<T>, scene: Option<T
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Adjustment {
     Forward, Height, Scale, Reset, Compare, Trial,
-    FrontRim, RearRim, Ground, GripHeight, MotorSound, Livery,
+    FrontRim, RearRim, Ground, GripHeight, GripReach, MotorSound, Livery,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -337,6 +338,7 @@ pub struct Status {
     pub rear_in: u8,
     pub ground_cm: i32,
     pub grip_mm: i32,
+    pub reach_mm: i32,
     pub motor_sound: MotorMix,
     pub style: u8,
     pub forward_cm: i32,
@@ -411,6 +413,7 @@ impl Status {
             rear_in,
             ground_cm: 0,
             grip_mm: 0,
+            reach_mm: 0,
             motor_sound: if !available && (volta || ember) {
                 // Preserve the winding layer in runners without a source filter.
                 MotorMix::Strong
@@ -768,7 +771,7 @@ impl Session {
             }
             let d = step.signum();
             if current.front_in == 0 && matches!(what, Adjustment::FrontRim | Adjustment::RearRim |
-                Adjustment::Ground | Adjustment::GripHeight | Adjustment::Livery) {
+                Adjustment::Ground | Adjustment::GripHeight | Adjustment::GripReach | Adjustment::Livery) {
                 return Err("This pack has no matching wheel and body measurements.");
             }
             match what {
@@ -779,6 +782,7 @@ impl Session {
                 }
                 Adjustment::Ground => self.fit.ground_cm = (current.ground_cm + d).clamp(-8, 8),
                 Adjustment::GripHeight => self.fit.grip_mm = (current.grip_mm + 2*d).clamp(-20, 20),
+                Adjustment::GripReach => self.fit.reach_mm = (current.reach_mm + 2*d).clamp(-20, 20),
                 Adjustment::Livery => self.fit.style = current.style ^ 1,
                 Adjustment::Forward => self.fit.forward_cm = (current.forward_cm+d).clamp(-60,60),
                 Adjustment::Height => self.fit.height_cm = (current.height_cm+d).clamp(-100,50),
@@ -983,7 +987,8 @@ impl Session {
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
-            studio: false, grip_mm: shift.grip_mm, jet_power: None, sun: None, sun_strength: 0.,
+            studio: false, grip_mm: shift.grip_mm, reach_mm: shift.reach_mm,
+            jet_power: None, sun: None, sun_strength: 0.,
             bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
@@ -1272,7 +1277,8 @@ impl Session {
                     mounted=f.mounted, moving, speed_mps=f.speed_mps,
                     scale=self.fit.percent, forward_cm=self.fit.forward_cm,
                     height_cm=self.fit.height_cm, burnout=f.burnout, front_in=f.front_in, rear_in=f.rear_in,
-                    ground_cm=self.fit.ground_cm, grip_mm=f.grip_mm, style=f.style, "E-Moto visible samples confirmed");
+                    ground_cm=self.fit.ground_cm, grip_mm=f.grip_mm, reach_mm=f.reach_mm, style=f.style,
+                    "E-Moto visible samples confirmed");
             }
             self.fit.occluded = false;
             self.fit.waiting = WAIT_FOR_GUIDES;

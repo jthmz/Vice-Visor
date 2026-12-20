@@ -18,7 +18,7 @@ const SHADER: &str = include_str!("draw.hlsl");
 const FLIGHTS: usize = 4;
 const WORDS: u32 = 40;
 // Rig-wide meter, sunlight, projection bounds and two tire footprints.
-// Including the descriptor table this uses 61 of 64 root DWORDs.
+// One vertex-only reach value and the descriptor table take us to 62 of 64 root DWORDs.
 const LIGHT_WORDS: u32 = 20;
 const CAST_SIZE: u32 = 256;
 // draw.hlsl uses a fixed 256-texel grid for road coverage, bilinear
@@ -28,7 +28,7 @@ const CAST_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8_UNORM;
 type Constants = [[f32; 4]; 10];
 type Lighting = [[f32; 4]; 5];
 const _: () = assert!(size_of::<Vertex>() == 28 && size_of::<Constants>() == WORDS as usize * 4);
-const _: () = assert!(size_of::<Lighting>() == LIGHT_WORDS as usize * 4 && WORDS + LIGHT_WORDS < 64);
+const _: () = assert!(size_of::<Lighting>() == LIGHT_WORDS as usize * 4 && WORDS + LIGHT_WORDS + 2 <= 64);
 
 struct Pass {
     root: ID3D12RootSignature,
@@ -74,6 +74,15 @@ impl Pass {
                     },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+            },
+            D3D12_ROOT_PARAMETER {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+                Anonymous: D3D12_ROOT_PARAMETER_0 {
+                    Constants: D3D12_ROOT_CONSTANTS {
+                        ShaderRegister: 1, RegisterSpace: 0, Num32BitValues: 1,
+                    },
+                },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
             },
         ];
         let sampler = D3D12_STATIC_SAMPLER_DESC {
@@ -292,7 +301,7 @@ struct Region {
 
 // Conservative frustum check in homogeneous clip coordinates. Behind-camera
 // geometry alone must never acknowledge a replacement or hide the donor.
-fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
+fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants, reach: f32) -> bool {
     if c[5][3] < 0. && (c[6][3] == 1. || c[6][3] == 5.) {
         // Include the wheel-mounted hugger even at the smallest frame
         // scale. Its source lies within 0.38 m of the rear axle in Z.
@@ -318,6 +327,8 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
         // the fixed grip correction above adjusts longitudinal reach.
         bounds[0][1] += c[4][3].min(0.);
         bounds[1][1] += c[4][3].max(0.);
+        bounds[0][2] += reach.min(0.);
+        bounds[1][2] += reach.max(0.);
         // A compressed fork can raise the grips even without a static lift.
         bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
     }
@@ -946,7 +957,8 @@ impl Flight {
         }
     }
 
-    fn record(&self, host: &Host, scene: &HostTexture, frame: &Held, depth_format: DXGI_FORMAT, parts: &[Constants; 4]) -> Result<()> {
+    fn record(&self, host: &Host, scene: &HostTexture, frame: &Held, depth_format: DXGI_FORMAT,
+        parts: &[Constants; 4], reach: f32) -> Result<()> {
         let surface = &frame.surface;
         let color = &surface.color.texture;
         let depth = &frame.inputs.depth;
@@ -1013,6 +1025,8 @@ impl Flight {
             ]);
             list.SetDescriptorHeaps(&[Some(self.srv.clone())]);
             list.SetGraphicsRootSignature(&surface.pass.root);
+            // The sun and camera passes must see the very same controls.
+            list.SetGraphicsRoot32BitConstant(2, reach.to_bits(), 0);
             list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
             let lights = cast.as_ref().map_or(&lighting, |c| &c.lighting);
             list.SetGraphicsRoot32BitConstants(1, LIGHT_WORDS, lights.as_ptr().cast(), WORDS);
@@ -1233,7 +1247,9 @@ impl Renderer {
             self.mesh = Some((Arc::new(m), Some(upload)));
         }
         let Some((mesh, staging)) = self.mesh.as_mut() else { return Ok(None) };
-        if !mesh.ranges.iter().zip(&parts).any(|(part, c)| in_frustum(part.bounds, c)) {
+        let pose = &inputs.frame;
+        let reach = super::fitting::grip_reach(pose.reach_mm, &pose.transforms[1]);
+        if !mesh.ranges.iter().zip(&parts).any(|(part, c)| in_frustum(part.bounds, c, reach)) {
             super::complete(&inputs.frame, Err("outside camera frustum"), false);
             return Ok(None);
         }
@@ -1242,7 +1258,7 @@ impl Renderer {
             _source: scene.texture.clone(),
         };
         let flight = &mut self.flights[index];
-        flight.record(host, scene, &draw, srv, &parts)?;
+        flight.record(host, scene, &draw, srv, &parts, reach)?;
         // A queue failure may occur after execution and before Signal. Pin
         // the list and its references *before* submission. On any driver
         // error the renderer is permanently quarantined, no resets or frees.
@@ -1665,18 +1681,39 @@ mod tests {
         c[5][3] = 1.25;
         for slot in [14., 18., 22., 26.] {
             c[6][3] = slot;
-            assert!(in_frustum(bounds, &c));
+            assert!(in_frustum(bounds, &c, 0.));
         }
         for slot in [0., 10., 13., 15., 17., 19.] {
             c[6][3] = slot;
-            assert!(!in_frustum(bounds, &c));
+            assert!(!in_frustum(bounds, &c, 0.));
         }
         // A grounded wheel carries a radius in the steering-lift lane.
         // It must not make an off-screen wheel pass the visibility gate.
         c[9][3] = 0.3273;
         for slot in [3., 4., 7., 8., 15., 16., 19., 20., 23., 24., 27., 28.] {
             c[6][3] = slot;
-            assert!(!in_frustum(bounds, &c));
+            assert!(!in_frustum(bounds, &c, 0.));
+        }
+    }
+
+    #[test]
+    fn grip_reach_extends_only_the_steering_bounds_and_only_in_the_trim_direction() {
+        let bounds = [[-0.39, -0.42, -0.13], [0.39, 0.2, 0.33]];
+        let mut c = [[0.;4];10];
+        c[2][0] = 1.;
+        c[5][3] = 1.;
+        for (edge, trim) in [(-1.345, 0.020), (1.145, -0.020)] {
+            c[3] = [edge, 0., 0.5, 1.];
+            for slot in [2., 6., 14., 18., 22., 26.] {
+                c[6][3] = slot;
+                assert!(!in_frustum(bounds, &c, 0.));
+                assert!(!in_frustum(bounds, &c, -trim));
+                assert!(in_frustum(bounds, &c, trim));
+            }
+            for slot in [0., 1., 3., 4., 8., 10., 12., 15., 20., 23., 28.] {
+                c[6][3] = slot;
+                assert!(!in_frustum(bounds, &c, trim));
+            }
         }
     }
 
@@ -1691,13 +1728,13 @@ mod tests {
             for slot in [2., 6., 14., 18., 22., 26.] {
                 c[6][3] = slot;
                 c[4][3] = 0.;
-                assert!(!in_frustum(bounds, &c));
+                assert!(!in_frustum(bounds, &c, 0.));
                 c[4][3] = trim;
-                assert!(in_frustum(bounds, &c));
+                assert!(in_frustum(bounds, &c, 0.));
             }
             for slot in [0., 3., 4., 8., 10., 12., 15., 20., 23., 28.] {
                 c[6][3] = slot;
-                assert!(!in_frustum(bounds, &c));
+                assert!(!in_frustum(bounds, &c, 0.));
             }
         }
     }
@@ -1978,9 +2015,9 @@ mod tests {
         assert_eq!(c[8], [0.5,0.5,959.,539.]);
         assert_eq!(c[9], [0.25,-0.25,1.,0.]);
         let bounds = [[-0.25;3], [0.25;3]];
-        assert!(in_frustum(bounds, &c));
+        assert!(in_frustum(bounds, &c, 0.));
         m[12] += 3.0;
-        assert!(!in_frustum(bounds, &encode(&m).unwrap()));
+        assert!(!in_frustum(bounds, &encode(&m).unwrap(), 0.));
         m[1] = 0.0;
         assert!(encode(&m).is_none());
     }
