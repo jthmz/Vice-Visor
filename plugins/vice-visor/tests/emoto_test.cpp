@@ -1922,7 +1922,7 @@ void confirmed_entry_handoff() {
     }
 }
 
-void bind_bee(emoto::Session& session, unsigned bike, bool receipts = true) {
+void bind_bike(emoto::Session& session, unsigned bike, bool receipts = true) {
     world = {};
     lab = {};
     wait_count = 0;
@@ -1930,7 +1930,7 @@ void bind_bee(emoto::Session& session, unsigned bike, bool receipts = true) {
     world.speed = 0.f;
     world.paired = world.center_probe = true;
     world.rider = world.bike;
-    world.model = bike == 1 ? light : ultra;
+    world.model = expects_manchez(bike) ? ultra : light;
     lab.expected_bike = bike;
     lab.script_only = bike == 1;
     lab.normal_alpha = lab.alpha = bike == 1 ? 0 : 255;
@@ -1982,7 +1982,7 @@ void lineup_ground() {
         terrain = {};
         terrain.fault = fault;
         emoto::Session session;
-        bind_bee(session, 2);
+        bind_bike(session, 2);
         session.lineup = terrain_exchange;
         step(session);
         CHECK(terrain.requests == 1 && !lab.visible && !lab.calls[4]);
@@ -1998,7 +1998,7 @@ void lineup_ground() {
     terrain = {};
     for (int fault = 0; fault < 6; ++fault) {
         emoto::Session session;
-        bind_bee(session, fault == 1 ? 1u : 2u, fault != 2);
+        bind_bike(session, fault == 1 ? 1u : 2u, fault != 2);
         session.lineup = terrain_exchange;
         if (fault == 0) { lab.driver = player; lab.mounted = ride; lab.foot = false; }
         if (fault == 3) lab.answers[2] = 1;
@@ -2056,7 +2056,7 @@ void alternate_ride_receipts() {
 void bee_mount_receipts() {
     for (unsigned bike : {1u, 2u}) for (unsigned fault = 0; fault <= 14; ++fault) {
         emoto::Session session;
-        bind_bee(session, bike, fault != 12);
+        bind_bike(session, bike, fault != 12);
         if (fault == 8) lab.answers[2] = 1; // no GPU approval yet
         if (fault == 9) lab.mask_answer = 0; // negotiated receipt lost on first hide
         step(session);
@@ -2109,7 +2109,7 @@ void bee_mount_receipts() {
 }
 
 void fallen_bee(emoto::Session& session, unsigned bike) {
-    bind_bee(session, bike);
+    bind_bike(session, bike);
     lab.driver = player;
     lab.mounted = ride;
     lab.foot = false;
@@ -2255,7 +2255,7 @@ void negotiated_parked_fade() {
 void bee_parked_fade() {
     for (unsigned bike : {1u, 2u}) {
         emoto::Session session;
-        bind_bee(session, bike);
+        bind_bike(session, bike);
         step(session);
         CHECK(!lab.visible && lab.hides == 1);
         lab.entering = ride;
@@ -2285,11 +2285,14 @@ void bee_parked_fade() {
     wait_count = 0;
 }
 
-void bee_idle_orbit() {
-    for (unsigned bike : {1u, 2u}) for (bool mounted : {false, true})
-    for (int fault = 0; fault < 12; ++fault) {
+void idle_orbit() {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) for (bool mounted : {false, true})
+    for (int fault = 0; fault < (bike <= 2 ? 14 : 16); ++fault) {
         emoto::Session session;
-        bind_bee(session, bike);
+        bind_bike(session, bike, fault != 15);
+        // A legacy bridge can acknowledge command 8 without committing
+        // to per-pose receipts. That alone cannot qualify Volta or Ember.
+        if (fault == 15) lab.mask_answer = 1;
         if (mounted) {
             lab.foot = false;
             lab.mounted = ride;
@@ -2315,20 +2318,30 @@ void bee_idle_orbit() {
         case 9: world.missing = 0xE140157F368C1995ull; break;
         case 10: world.frame = 0.f; break;
         case 11: lab.photo_answer = 0; break;
+        case 12: lab.mask_answer = 0; break;
+        case 13: lab.focused = false; break;
+        case 14: world.loading = 0x101; break;
         }
         step(session);
         if (!fault) {
             CHECK(lab.photo_calls == 1 && lab.suppressed == 2 && !lab.calls[4]);
             world.camera.y = 15.f;
             world.bike.x += .003f;
-            step(session);
-            CHECK(lab.photo_calls == 2 && !lab.calls[4]);
+            // Continue past the 120 ms seat deadline, even when the
+            // broader cinematic flag drops during the automatic orbit.
+            world.cinematic = 0x100;
+            for (int i = 0; i < 12; ++i) step(session);
+            CHECK(lab.photo_calls == 13 && lab.suppressed == 14 && !lab.calls[4]);
+            CHECK(!lab.restores && !lab.resets && !session.light_trial(player).valid() &&
+                  !session.ultra_trial(player).valid());
             world.gameplay = 0x101;
-            world.cinematic = world.idle = 0x100;
+            world.idle = 0x100;
             step(session);
-            CHECK(!lab.calls[4] && lab.suppressed == 4 && lab.calls[mounted ? 3 : 2] == 2);
+            CHECK(!lab.calls[4] && lab.suppressed == 15 && lab.calls[mounted ? 3 : 2] == 2);
+            CHECK(!lab.restores && !lab.resets && lab.hides + lab.fades == 1);
         } else {
-            CHECK(lab.photo_calls == unsigned(fault == 11) && lab.visible && lab.alpha == lab.normal_alpha);
+            CHECK(lab.photo_calls == unsigned(fault == 11 || fault == 12));
+            CHECK(lab.calls[4] && lab.visible && lab.alpha == lab.normal_alpha);
         }
         CHECK(session.apply(stock, player) == 1);
     }
@@ -2387,7 +2400,7 @@ void live_exterior_cinema() {
     }
     for (int fault = 0; fault <= 24; ++fault) {
         emoto::Session session;
-        bind_bee(session, 2, fault != 20);
+        bind_bike(session, 2, fault != 20);
         if (fault != 0) step(session); // cannot acquire from cinema
         world.gameplay = 0x100;
         world.cinematic = 0x101;
@@ -2426,7 +2439,7 @@ void live_exterior_cinema() {
 void parked_inspection() {
     for (unsigned bike : {1u, 2u}) for (int fault = 0; fault <= 12; ++fault) {
         emoto::Session session;
-        bind_bee(session, bike, fault != 3);
+        bind_bike(session, bike, fault != 3);
         if (fault == 2) {
             lab.foot = false;
             lab.driver = player;
@@ -3966,7 +3979,7 @@ int main() {
     bee_pickup();
     bee_parked_fade();
     negotiated_parked_fade();
-    bee_idle_orbit();
+    idle_orbit();
     live_exterior_cinema();
     parked_inspection();
     frozen_studio();

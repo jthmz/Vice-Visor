@@ -259,7 +259,13 @@ struct Session {
             (mounted ? faded_ : hidden_ || parked_fade) && seat_.riding == mounted) {
             const bool recent = mask_confirmed_ && seat_.ack_ms && now_ms >= seat_.ack_ms &&
                                 now_ms - seat_.ack_ms <= 120;
-            camera = tracker_.studio_view(sample.pose, bee(), recent);
+            // An idle orbit may last longer than the last seat pose. Command
+            // 7 checks the current mask and GPU deadline on each lens update.
+            // Never renew seat eligibility from a camera-only receipt.
+            const bool allow_idle = bee() || (receipts_ && mask_confirmed_);
+            camera = tracker_.studio_view(sample.pose, allow_idle, recent);
+            if (camera.state == Check::Idle && !bee() && !detail::live_exterior_world())
+                camera.state = Check::Protected;
             camera.allow_inspection = recent && parking;
             if (camera.state != Check::Gameplay && camera.state != Check::Cinema) {
                 if (camera.state == Check::Frozen || camera.state == Check::Stationary ||
