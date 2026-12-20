@@ -75,7 +75,7 @@ impl Garage {
                     ("Spawning…", "Stay on foot and face the road. {back} cancels the ride. The bike may still appear."),
                 (Mode::Manual, Some(Edit::QuickFit(_, _, id))) if id == bike =>
                     ("Getting on…", "Keep the bike in view. Waiting for the parked model before checking the seat. {back} cancels."),
-                (Mode::Manual, Some(Edit::Boarding(_))) if active == Some(bike) =>
+                (Mode::Manual, Some(Edit::QuickSeat(_, id, _) | Edit::Seated { bike: id, .. })) if id == bike =>
                     ("Checking seat…", "Wait for the driver seat. F10 closes when you’re on the bike."),
                 (Mode::Manual, _) if active == Some(bike) =>
                     ("Ride parked bike", "Face the empty bike from within 6 m. {select} gets on this bike. {studio} opens tuning."),
@@ -286,7 +286,7 @@ fn begin_ride(
         // Never adopt a newer spawn of the same model, even on a remount.
         if previous != bike { return Err("Another bike is active. Choose your bike again."); }
         if generation(bike) != Some(id) { return Err(WAIT_TO_MOUNT); }
-        seat(bike, id).map(Edit::Boarding)
+        seat(bike, id).map(|ticket| Edit::QuickSeat(ticket, bike, id))
     } else {
         spawn(bike).map(|id| Edit::QuickRide(id, now, bike))
     }
@@ -329,20 +329,54 @@ fn advance_ride(
         if actual != id {
             Err("The bike changed. Select it again to ride.")
         } else {
-            seat(bike, id).map(Edit::Boarding)
+            seat(bike, id).map(|ticket| Edit::QuickSeat(ticket, bike, id))
         }
     };
     set_ride_step(s, step);
     true
 }
 
+// The native seat reply can precede the mounted GPU draw by several
+// presents. Keep the shelf up until this spawn is visible, with a hard
+// limit so a blocked camera or renderer never strands the player in F10.
+pub(super) fn reveal_mount(
+    s: &mut State, now: Instant, mounted: impl FnOnce(Bike, u32, Instant) -> bool,
+) -> bool {
+    let Some(Edit::Seated { bike, generation, since, drawn }) = s.menu.spawn.garage.edit else {
+        return false;
+    };
+    if !selected_ride(s, bike) {
+        s.menu.spawn.garage.edit = None;
+        return false;
+    }
+    if now.saturating_duration_since(since) < Duration::from_millis(350) {
+        let first = mounted(bike, generation, now).then(|| drawn.unwrap_or(now));
+        if !first.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_millis(60)) {
+            s.menu.spawn.garage.edit = Some(Edit::Seated { bike, generation, since, drawn: first });
+            return false;
+        }
+    }
+    close_with(s, CONFIRM);
+    true
+}
+
 pub(super) fn finish_mount(s: &mut State, ticket: u32, result: Result<(), &'static str>) -> bool {
+    if let Some(Edit::QuickSeat(id, bike, generation)) = s.menu.spawn.garage.edit {
+        if id != ticket { return false; }
+        if !selected_ride(s, bike) {
+            s.menu.spawn.garage.edit = None;
+            return false;
+        }
+        set_ride_step(s, result.map(|()| Edit::Seated {
+            bike, generation, since: Instant::now(), drawn: None,
+        }));
+        return true;
+    }
     if !matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(id)) if id == ticket) {
         return false;
     }
     s.menu.spawn.garage.edit = None;
-    let from_spawn = s.menu.page == SPAWN && s.menu.spawn.shelf == Shelf::Electric;
-    if !s.menu.open || !(s.menu.page == GARAGE || from_spawn) { return false; }
+    if !s.menu.open || s.menu.page != GARAGE { return false; }
     match result {
         Ok(()) => close_with(s, CONFIRM),
         Err(why) => s.menu.note = Some(why.into()),
@@ -943,9 +977,46 @@ mod tests {
             assert!(!finish_mount(&mut s, 72, Ok(())));
             assert!(s.menu.open && selected_ride(&s, bike));
             assert!(finish_mount(&mut s, 73, Ok(())));
+            assert!(s.menu.open && super::super::riding_from_spawn(&s));
+            let Some(Edit::Seated { since, .. }) = s.menu.spawn.garage.edit else { panic!() };
+            let at = |ms| since + Duration::from_millis(ms);
+            let visible = |b: Bike, generation: u32, _: Instant| (b, generation) == (bike, 72);
+            assert!(!reveal_mount(&mut s, at(5), |_, generation, _| generation == 73));
+            assert!(!reveal_mount(&mut s, at(80), visible));
+            assert!(!reveal_mount(&mut s, at(139), visible));
+            assert!(reveal_mount(&mut s, at(140), visible));
             assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
             assert_eq!(s.menu.swallow.as_ref().unwrap().sources & CONFIRM, CONFIRM);
         }
+    }
+
+    #[test]
+    fn mounted_handoff_loses_stale_proof_and_never_waits_past_the_deadline() {
+        let bike = Bike::Light;
+        let mut s = ride_shelf(bike);
+        let pending = begin_ride(bike, Some((bike, 17)), Instant::now(),
+            |_| panic!("duplicate spawn"), |_| Some(17), |_, _| Ok(31));
+        set_ride_step(&mut s, pending);
+        assert!(finish_mount(&mut s, 31, Ok(())));
+        let Some(Edit::Seated { since, generation: 17, .. }) = s.menu.spawn.garage.edit else { panic!() };
+        let at = |ms| since + Duration::from_millis(ms);
+        assert!(!reveal_mount(&mut s, at(0), |_, _, _| true));
+        assert!(!reveal_mount(&mut s, at(40), |_, _, _| false));
+        assert!(!reveal_mount(&mut s, at(80), |_, _, _| true));
+        assert!(!reveal_mount(&mut s, at(349), |_, _, _| false));
+        assert!(s.menu.open);
+        assert!(reveal_mount(&mut s, at(350), |_, _, _| panic!("past the deadline")));
+        assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
+    }
+
+    #[test]
+    fn cancelled_handoff_cannot_close_the_next_menu() {
+        let mut s = ride_shelf(Bike::Ember);
+        s.menu.spawn.garage.edit = Some(Edit::QuickSeat(18, Bike::Ember, 17));
+        assert!(finish_mount(&mut s, 18, Ok(())));
+        s.menu.spawn.cancel();
+        assert!(!reveal_mount(&mut s, Instant::now() + Duration::from_secs(1), |_, _, _| true));
+        assert!(s.menu.open);
     }
 
     #[test]

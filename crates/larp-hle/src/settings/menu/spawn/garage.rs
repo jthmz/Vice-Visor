@@ -389,6 +389,11 @@ enum Edit {
     SwitchRide(u32, std::time::Instant, larp_gpu::emoto::Bike),
     QuickRide(u32, std::time::Instant, larp_gpu::emoto::Bike),
     QuickFit(u32, std::time::Instant, larp_gpu::emoto::Bike),
+    QuickSeat(u32, larp_gpu::emoto::Bike, u32), // seat ticket, bike, spawn generation
+    Seated {
+        bike: larp_gpu::emoto::Bike, generation: u32,
+        since: std::time::Instant, drawn: Option<std::time::Instant>,
+    },
     Boarding(u32), // separate one-shot request ID
     Delete,
     Finish(usize),
@@ -477,7 +482,7 @@ impl Garage {
     }
     pub(super) fn cancel(&mut self) {
         match self.edit {
-            Some(Edit::Boarding(ticket)) => visor::cancel_mount(ticket),
+            Some(Edit::Boarding(ticket) | Edit::QuickSeat(ticket, ..)) => visor::cancel_mount(ticket),
             Some(Edit::SwitchRide(ticket, ..) | Edit::QuickRide(ticket, ..)) => visor::cancel_bike(ticket),
             _ => {}
         }
@@ -580,7 +585,7 @@ pub(super) fn ride_electric(s: &mut State, bike: larp_gpu::emoto::Bike, mode: la
 pub(in crate::settings::menu) fn riding_from_spawn(s: &State) -> bool {
     s.menu.page == SPAWN && s.menu.spawn.shelf == Shelf::Electric &&
         matches!(s.menu.spawn.garage.edit, Some(Edit::QuickRide(..) | Edit::QuickFit(..)
-            | Edit::SwitchRide(..) | Edit::Boarding(_)))
+            | Edit::SwitchRide(..) | Edit::QuickSeat(..) | Edit::Seated { .. }))
 }
 
 pub(in crate::settings::menu) fn poll_ride(s: &mut State) -> bool {
@@ -620,7 +625,12 @@ pub(in crate::settings::menu) fn recall(s: &mut State) {
         .map(String::from);
 }
 pub(in crate::settings::menu) fn capture(s: &mut State) -> bool {
-    if let Some(Edit::Boarding(ticket)) = s.menu.spawn.garage.edit
+    if matches!(s.menu.spawn.garage.edit, Some(Edit::Seated { .. }))
+        && electric::reveal_mount(s, std::time::Instant::now(), larp_gpu::emoto::mounted_ride)
+    {
+        return true;
+    }
+    if let Some(Edit::Boarding(ticket) | Edit::QuickSeat(ticket, ..)) = s.menu.spawn.garage.edit
         && let Some(result) = visor::mount_result(ticket)
     {
         return electric::finish_mount(s, ticket, result);

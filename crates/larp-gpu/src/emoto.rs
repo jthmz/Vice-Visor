@@ -1333,8 +1333,8 @@ pub(crate) fn active() -> bool {
     SOURCE.load(Ordering::Acquire) != UNBOUND || deck::active()
 }
 
-/// Only cover a vehicle header while the original mount is still fresh.
-pub(crate) fn mounted_ride(bike: Bike, generation: u32, now: Instant) -> bool {
+/// The nameplate and Spawn handoff share fresh, mounted draw evidence.
+pub fn mounted_ride(bike: Bike, generation: u32, now: Instant) -> bool {
     if !bike_view() { return false; }
     let Ok(guard) = LIVE.try_lock() else { return false };
     guard.as_ref().is_some_and(|s| s.bike == bike && s.generation == generation
