@@ -8,9 +8,11 @@
 
 [![A rider on the yellow and graphite Ultra Bee outside the Food Mart in an earlier Windows test](art/ultra-fit-076.jpg)](https://jthmz.github.io/Vice-Visor/street-test/#ember)
 
+**[MAXAPACITY shorts](https://jthmz.github.io/Vice-Visor/street-test/#street-shorts)** · [Unpause · Light Bee X](https://www.youtube.com/shorts/NvI_h4C1lz0) and [Triple Digits · Ember MX](https://www.youtube.com/shorts/IPufJJGM95w) show assisted runs in a Windows test build on VODKA 0.8.1. [Play both on Vice Visor](https://vice-visor.lovable.app/#emoto-shorts) · [More from MAXAPACITY](https://maxapacitybikes.com/#vice-visor)
+
 [Watch all four · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember) · [Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees) · [Real rides on MAXAPACITY](https://www.youtube.com/@MAXAPACITY)
 
-The footage comes from earlier test builds. Solstice, the rally body shown in Blender, is a separate creator option.
+The lineup and comparison films come from earlier test builds. Solstice, the rally body shown in Blender, is a separate creator option.
 
 ## Ride in regular Play or Mandy mode
 

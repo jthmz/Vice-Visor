@@ -47,6 +47,8 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
   <a href="https://jthmz.github.io/Vice-Visor/street-test/#bees"><img width="38%" src="docs/art/bee-duel.jpg" alt="Watch Light Bee X vs Ultra Bee · 20 seconds"></a>
 </p>
 
+**[Two new MAXAPACITY rides](https://jthmz.github.io/Vice-Visor/street-test/#street-shorts)** · [Freeze the Light Bee X over traffic](https://www.youtube.com/shorts/NvI_h4C1lz0) or [watch the Ember MX hit 101 mph](https://www.youtube.com/shorts/IPufJJGM95w). Joe recorded both in a Windows test build on VODKA 0.8.1 with assists on. [Watch on Vice Visor](https://vice-visor.lovable.app/#emoto-shorts) · [MAXAPACITY](https://maxapacitybikes.com/#vice-visor)
+
 **[Electric lineup · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember)** · Ride along with both Bees, Volta 72 and our Ember MX concept in the Windows lab. Solstice appears as a Blender preview at 0:18.
 
 **[Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees)** · [Ultra Bee burnout · 6 s](https://jthmz.github.io/Vice-Visor/street-test/#ultra-smoke) · [Compare three fits](https://jthmz.github.io/Vice-Visor/street-test/#fit) ([GIF](docs/art/electric-trio.gif)) · [Two S-turns](https://jthmz.github.io/Vice-Visor/art/bee-steering.html)

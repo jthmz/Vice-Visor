@@ -16,7 +16,7 @@ street_test: true
       <h1>Can two jobs buy a home?</h1>
       <p class="lede">Yes. Nova Cruz started with $450, earned $800 and bought a $1,200 address. We did it all on one fresh Vice Life profile, then walked back in for a free meal.</p>
     </div>
-    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Light Bee X vs Ultra Bee</a> <a href="#ember">Electric lineup</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
+    <p class="tags"><a href="#nova">Nova's first home</a> <a href="#bees">Light Bee X vs Ultra Bee</a> <a href="#street-shorts">MAXAPACITY shorts</a> <a href="#ember">Electric lineup</a> <a href="#street-sound">Motor sound</a> <a href="#door">Luca's walk-in</a> <a href="#life">Job readings</a> <a href="#frames">Frame times</a> <a href="#fan-e">FAN-E at 67.4 mph</a> <a href="#night-cases">Night cases</a> <a href="#pc">Test PC</a> <a href="#play">What can I play?</a></p>
   </div>
   <section id="nova" class="spread" aria-labelledby="nova-title">
     <div>
@@ -209,6 +209,31 @@ street_test: true
       </div>
     </div>
   </section>
+  <section id="street-shorts" aria-labelledby="shorts-title">
+    <p class="label">MAXAPACITY &nbsp; / &nbsp; Two rides on VODKA 0.8.1</p>
+    <h2 id="shorts-title">Over traffic on the Light Bee X, past 100 on the Ember</h2>
+    <p>Joe Martin recorded both rides in an offline Windows test build with assists on. The speeds come from the game. The <a href="https://github.com/jthmz/Vice-Visor/releases/latest">signed 0.4.4 release</a> runs VODKA 0.7.6. Setup requires a PC and GitHub downloads. No PS5 build is available.</p>
+    <div class="spread">
+      <figure>
+        <a href="https://www.youtube.com/shorts/NvI_h4C1lz0"><img class="plot" loading="lazy" width="900" height="720" src="{{ '/art/short-unpause.webp' | relative_url }}" alt="Play Unpause on YouTube Shorts. The Light Bee X is above traffic on Farmers Walk."></a>
+        <figcaption>
+          <p><strong>Unpause · 13 s</strong></p>
+          <p>Look down. That's the traffic on Farmers Walk. Joe froze one jump in Photo Mode, then moved the camera around the bike. The rewind shows the 120 mph approach.</p>
+          <p class="tags"><a href="https://www.youtube.com/shorts/NvI_h4C1lz0">YouTube Shorts</a> <a href="https://www.tiktok.com/@maxapacitybikes/video/7721497431963110687">TikTok</a> <a href="https://www.youtube.com/shorts/grKYwk7t_2Y">Earlier film · Air Time</a></p>
+        </figcaption>
+      </figure>
+      <figure>
+        <a href="https://www.youtube.com/shorts/IPufJJGM95w"><img class="plot" loading="lazy" width="900" height="720" src="{{ '/art/short-triple-digits.webp' | relative_url }}" alt="Play Triple Digits on YouTube Shorts. Ember MX on a speed run."></a>
+        <figcaption>
+          <p><strong>Triple Digits · 11 s</strong></p>
+          <p>Watch the F9 speed display at 0:07. The Ember MX reaches 101 mph with Extended CVT and NOS working together. The Stark VARG inspired this original build.</p>
+          <p class="tags"><a href="https://www.youtube.com/shorts/IPufJJGM95w">YouTube Shorts</a> <a href="https://www.tiktok.com/@maxapacitybikes/video/7721497651203673375">TikTok</a> <a href="https://www.youtube.com/shorts/slzFj2wUQUk">Earlier film · High Voltage</a></p>
+        </figcaption>
+      </figure>
+    </div>
+    <p class="tags"><a href="https://vice-visor.lovable.app/#emoto-shorts">Watch both on Vice Visor</a> <a href="https://maxapacitybikes.com/#vice-visor">MAXAPACITY</a> <a href="{{ '/bee-showroom/' | relative_url }}">Rotate the Surrons</a> <a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Ride your first bike</a></p>
+  </section>
+
   <section id="ember" aria-labelledby="ember-title">
     <p class="label">Electric Division &nbsp; / &nbsp; 24 seconds</p>
     <h2 id="ember-title">Four rides and a studio preview</h2>

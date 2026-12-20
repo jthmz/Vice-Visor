@@ -79,6 +79,8 @@ Take the **Light Bee X** through a tight turn or open up the longer **Ultra Bee*
 
 In Vice Visor 0.4.4, open **F10 → Spawn → E-Moto** in regular Play or Mandy mode. Choose **Spawn parked**, stay close, then select **Ride this bike → Confirm & mount**. To swap bikes, dismount and choose **Restore original**.
 
+[Light Bee X over traffic and Ember MX at 101 mph](street-test.md#street-shorts) · Two MAXAPACITY shorts from the VODKA 0.8.1 Windows test build.
+
 [Ride guide](e-moto.md) · [Watch all four · 24 s](street-test.md#ember) · [Light Bee X vs Ultra Bee · 20 s](street-test.md#bees)
 
 </div>
