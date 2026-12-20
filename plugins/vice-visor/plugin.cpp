@@ -236,7 +236,8 @@ void story() {
         done = 0;
         controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p));
         deck.tick(fan_deck, controls.fan_ride(), GetTickCount64());
-        jets.tick(jets_send, controls.rocket_ride(), controls.rocket_thrust(), GetTickCount64());
+        jets.tick(jets_send, controls.rocket_mount(), controls.rocket_thrust(), GetTickCount64(),
+                  !controls.rocket_ride().valid());
         vitals.tick(p);
         const auto now = GetTickCount64();
         new_car_checks.tick(p, now);
@@ -297,7 +298,7 @@ void story() {
             if (life_report) report_life();
             next_scene = scene_now + 250;
         }
-        scriptWait((done || controls.active() || vitals.active() || bikes.active()) ? 0 : 60);
+        scriptWait((done || controls.active() || jets.visible() || vitals.active() || bikes.active()) ? 0 : 60);
     }
 }
 } // namespace

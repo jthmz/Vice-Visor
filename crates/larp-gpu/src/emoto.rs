@@ -1612,6 +1612,10 @@ pub(crate) fn guide() -> Option<Guide> {
 /// another thread can be one sample either side of that image. Only
 /// resolve a clear mismatch, never wait for another sample to arrive.
 pub(crate) fn align_ride(frame: &mut Frame, viewport: &crate::dlssfg::Camera) {
+    if frame.bike.is_none() && frame.jet_power.is_some() {
+        deck::align_jets(frame, viewport);
+        return;
+    }
     if !frame.moving_bee() || frame.camera_offset(viewport) < 0.08 || !bike_view() || story_paused() {
         return;
     }

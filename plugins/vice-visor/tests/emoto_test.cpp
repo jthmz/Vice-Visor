@@ -481,8 +481,13 @@ void rocket_pods() {
     jets.tick(receive, ride, 0.f, 150);
     CHECK(lab.calls[1] == 1 && !lab.calls[2]);
     world.air = 0x101;
+    world.speed = 245.f; // Jet telemetry follows F9 beyond the old 220 m/s guard.
     jets.tick(receive, ride, 1.f, 200);
     CHECK(lab.calls[1] == 2 && lab.calls[2] == 2 && !world.ground_queries);
+    world.speed = 1001.f;
+    jets.tick(receive, ride, 1.f, 225);
+    CHECK(lab.calls[0] == 1 && lab.calls[1] == 2 && lab.calls[2] == 2);
+    world.speed = 10.f;
     lab.driver = stranger;
     jets.tick(receive, ride, 1.f, 250);
     lab.driver = player;
@@ -525,6 +530,31 @@ void rocket_pods() {
     const float fast = ignition(700, 10);
     const float slow = ignition(1100, 50);
     CHECK(std::abs(fast - slow) < .00001f);
+
+    // A chassis occlusion flag can flip on a curb. Keep submitting real
+    // poses for depth testing, even when the rider is thrown clear.
+    world = {};
+    lab = {};
+    lab.driver = player;
+    world.model = visor::Controls::mobility_scooter;
+    world.occluded = 0x101;
+    jets.tick(receive, ride, 1.f, 1500);
+    CHECK(delivered > 0.f && lab.calls[1] == 1 && lab.calls[2] == 2);
+    lab.driver = {};
+    world.right = {-1.f, 0.f, 0.f};
+    world.up = {0.f, 0.f, -1.f};
+    jets.tick(receive, ride, 1.f, 1516, true);
+    CHECK(jets.visible() && !delivered && lab.calls[1] == 2 && lab.calls[2] == 2);
+    world.speed = 0.f;
+    jets.tick(receive, ride, 0.f, 1532, true);
+    CHECK(jets.visible() && !delivered && lab.calls[1] == 3 && lab.calls[2] == 2);
+    lab.visible = false;
+    jets.tick(receive, ride, 0.f, 1548, true);
+    CHECK(!jets.visible() && lab.calls[0] == 1);
+    lab.visible = true;
+    jets.tick(receive, ride, 0.f, 1564, true);
+    jets.tick(receive, {}, 0.f, 1580, true);
+    CHECK(!jets.visible() && lab.calls[0] == 2 && lab.calls[1] == 4);
 }
 
 void fan_deck_calibration() {

@@ -1,7 +1,9 @@
-//! Rider-only scooter accessories. The stock vehicle, rider and collision
+//! Scooter accessories. The stock vehicle, rider and collision
 //! stay in the world. No private pack or bike-lab flag.
 mod jets;
 use super::{Asset, FRESH, Frame, Mode, Part, SampleV2, Vertex, pose};
+use crate::dlssfg::Camera;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -138,7 +140,7 @@ fn asset(kind: Accessory) -> Arc<Asset> {
     }))
 }
 
-fn transform(sample: &SampleV2) -> Option<[f32; 16]> {
+fn transform(sample: &SampleV2, kind: Accessory) -> Option<[f32; 16]> {
     let s = sample.pose;
     let camera = pose::Placement {
         origin: s.camera, right: s.camera_right, forward: s.camera_forward,
@@ -147,8 +149,11 @@ fn transform(sample: &SampleV2) -> Option<[f32; 16]> {
     let mut chassis = pose::Placement {
         origin: s.bike, right: s.right, forward: s.forward, up: s.up, scale: 1.,
     };
-    if !camera.valid() || !chassis.valid() || s.up[2] < 0.80
-        || !(5.0..=150.).contains(&s.fov_deg) || !(0.0..=220.).contains(&s.speed_mps)
+    // The standing deck is road-relative. The Boomazoom hardware is
+    // bolted to the chassis, including when it rolls over or comes to rest.
+    let speed_limit = match kind { Accessory::Deck => 220., Accessory::Jets => 1000. };
+    if !camera.valid() || !chassis.valid() || (kind == Accessory::Deck && s.up[2] < 0.80)
+        || !(5.0..=150.).contains(&s.fov_deg) || !(0.0..=speed_limit).contains(&s.speed_mps)
         || !(-1.0..=0.25).contains(&sample.floor_m)
         || s.bike.into_iter().chain(s.camera).any(|x| x.abs() > 100_000.)
     {
@@ -162,6 +167,9 @@ fn transform(sample: &SampleV2) -> Option<[f32; 16]> {
 
 struct Ride {
     last: Option<Frame>,
+    // Only the jets need to match an already-rendered stock chassis. Keep
+    // whole samples together, including throttle, plume phase and tilt.
+    previous_jets: VecDeque<Frame>,
     generation: u32,
     visible: bool,
     kind: Accessory,
@@ -169,7 +177,15 @@ struct Ride {
 
 impl Ride {
     const fn new() -> Self {
-        Self { last: None, generation: 0, visible: false, kind: Accessory::Deck }
+        Self {
+            last: None, previous_jets: VecDeque::new(),
+            generation: 0, visible: false, kind: Accessory::Deck,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.last = None;
+        self.previous_jets.clear();
     }
 
     fn fresh(&self, now: Instant) -> Option<&Frame> {
@@ -182,10 +198,35 @@ impl Ride {
                 && last.sequence >= frame.sequence && Arc::ptr_eq(&last.asset, &frame.asset))
     }
 
+    // The final viewport can lag the script at dispatch or lead it by
+    // the time the copy reaches Present. A sequence alone is not unique
+    // across scooters. A new owner starts a new generation at sequence 1.
+    fn paired_jets(&self, queued: &Frame, viewport: &Camera, now: Instant) -> Option<Frame> {
+        if self.kind != Accessory::Jets || queued.jet_power.is_none()
+            || !self.accepts(queued, now) || queued.matches_viewport(viewport)
+        { return None; }
+        let last = self.last.as_ref()?;
+        let mut poses = std::iter::once(last).chain(self.previous_jets.iter().rev());
+        if !poses.clone().any(|p| p.sequence == queued.sequence && p.taken == queued.taken) {
+            return None;
+        }
+        if let Some(exact) = poses.find(|p| {
+            p.matches_viewport(viewport) && self.accepts(p, now)
+        }) {
+            return Some(exact.clone());
+        }
+        // No newer script sample exists for this image. Only a measured,
+        // straight chase can carry its rigid attachment through that gap.
+        if last.sequence != queued.sequence { return None; }
+        let before = self.previous_jets.back()?;
+        if !self.accepts(before, now) { return None; }
+        jets::chase_pose(before, last, viewport)
+    }
+
     fn update(&mut self, sample: SampleV2, matrix: [f32; 16], now: Instant,
               kind: Accessory, thrust: f32) {
         if self.kind != kind {
-            self.last = None;
+            self.clear();
             self.kind = kind;
         }
         let sequence = match self.fresh(now) {
@@ -201,7 +242,7 @@ impl Ride {
         if kind == Accessory::Jets {
             transforms[3] = jets::plume(matrix, thrust);
         }
-        self.last = Some(Frame {
+        let next = Frame {
             bike: None, generation: self.generation, sequence, taken: now,
             studio: false, grip_mm: 0, reach_mm: 0, jet_power: (kind == Accessory::Jets).then_some(thrust),
             asset: asset(kind), transforms,
@@ -210,7 +251,19 @@ impl Ride {
             speed_mps: s.speed_mps, travel_m: 0.,
             camera: s.camera, camera_right: s.camera_right,
             camera_forward: s.camera_forward, camera_up: s.camera_up, fov_deg: s.fov_deg,
-        });
+        };
+        if kind == Accessory::Jets && sequence > 1
+            && let Some(previous) = self.last.take()
+            && jets::continuous(&previous, &next)
+        {
+            // Fixed bound even if the script publishes multiple times
+            // per display tick. FRESH is still enforced on every lookup.
+            if self.previous_jets.len() == 8 { self.previous_jets.pop_front(); }
+            self.previous_jets.push_back(previous);
+        } else {
+            self.previous_jets.clear();
+        }
+        self.last = Some(next);
     }
 }
 
@@ -242,7 +295,7 @@ pub fn publish_jets(pose: Option<super::Sample>, thrust: f32) -> bool {
 }
 
 fn submit(sample: Option<SampleV2>, kind: Accessory, thrust: f32) -> bool {
-    let next = sample.and_then(|s| transform(&s).map(|m| (s, m)));
+    let next = sample.and_then(|s| transform(&s, kind).map(|m| (s, m)));
     let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((s, m)) = next
         && !super::bike_view() && !super::draw::unavailable()
@@ -260,7 +313,7 @@ fn submit(sample: Option<SampleV2>, kind: Accessory, thrust: f32) -> bool {
         // A dismount callback from the old attachment can arrive after a
         // new mount in the same tick. A bike takeover always clears both.
         if ride.kind == kind || super::bike_view() {
-            ride.last = None;
+            ride.clear();
             ACTIVE.store(false, Ordering::Release);
         }
         false
@@ -274,7 +327,7 @@ pub(super) fn frame() -> Option<Frame> {
     let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(frame) = ride.fresh(Instant::now()) { return Some(frame.clone()); }
     probe(6, "pose expired before dispatch");
-    ride.last = None;
+    ride.clear();
     ACTIVE.store(false, Ordering::Release);
     None
 }
@@ -282,6 +335,20 @@ pub(super) fn frame() -> Option<Frame> {
 pub(super) fn current(f: &Frame) -> bool {
     !super::bike_view()
         && RIDE.lock().unwrap_or_else(|e| e.into_inner()).accepts(f, Instant::now())
+}
+
+pub(super) fn align_jets(frame: &mut Frame, viewport: &Camera) {
+    if frame.matches_viewport(viewport) || super::bike_view() || super::story_paused() {
+        return;
+    }
+    let Ok(ride) = RIDE.try_lock() else { return; };
+    let matched = ride.paired_jets(frame, viewport, Instant::now());
+    drop(ride);
+    if let Some(paired) = matched {
+        if paired.sequence == frame.sequence { probe(8, "jet chase translation"); }
+        else { probe(7, "jet viewport paired"); }
+        *frame = paired;
+    }
 }
 
 pub(super) fn complete(f: &Frame, visible: bool, opportunistic: bool) -> bool {
@@ -320,6 +387,128 @@ mod tests {
         v
     }
 
+    fn viewport(frame: &Frame) -> Camera {
+        let axis = |[x, y, z]: Point, w| [x, y, z, w];
+        Camera {
+            matrix: [
+                axis(frame.camera_right, 0.), axis(frame.camera_up, 0.),
+                axis(frame.camera_forward.map(|x| -x), 0.), axis(frame.camera, 1.),
+            ],
+            near: 0.1, far: 1000., fov_degrees: frame.fov_deg, aspect: 16. / 9.,
+        }
+    }
+
+    fn jets_at(ride: &mut Ride, now: Instant, distance: f32, speed: f32, power: f32) -> Frame {
+        let mut pose = rider().pose;
+        pose.bike[1] += distance;
+        pose.camera[1] += distance;
+        pose.speed_mps = speed;
+        let sample = SampleV2::from(pose);
+        ride.update(sample, transform(&sample, Accessory::Jets).unwrap(), now, Accessory::Jets, power);
+        ride.last.as_ref().unwrap().clone()
+    }
+
+    #[test]
+    fn jet_hardware_tracks_tipped_and_stationary_scooters_without_relaxing_the_deck() {
+        let mut s = SampleV2::from(rider().pose);
+        for (speed, deck, jets) in [
+            (220., true, true), (221., false, true), (1000., false, true),
+            (1000.1, false, false), (-1., false, false), (f32::NAN, false, false),
+        ] {
+            s.pose.speed_mps = speed;
+            assert_eq!(transform(&s, Accessory::Deck).is_some(), deck);
+            assert_eq!(transform(&s, Accessory::Jets).is_some(), jets);
+        }
+        let mut ride = Ride::new();
+        s.pose.speed_mps = 0.;
+        for (right, up) in [
+            ([0., 0., 1.], [-1., 0., 0.]),
+            ([-1., 0., 0.], [0., 0., -1.]),
+        ] {
+            s.pose.right = right;
+            s.pose.up = up;
+            assert!(transform(&s, Accessory::Deck).is_none());
+            let m = transform(&s, Accessory::Jets).unwrap();
+            ride.update(s, m, Instant::now(), Accessory::Jets, 0.);
+            let frame = ride.last.as_ref().unwrap();
+            assert_eq!(frame.jet_power, Some(0.));
+            assert_eq!(frame.transforms[..3], [m; 3]);
+            assert_eq!(&m[4..7], &up);
+            assert_eq!(&m[12..15], &s.pose.bike);
+        }
+        s.pose.up = s.pose.forward;
+        assert!(transform(&s, Accessory::Jets).is_none());
+    }
+
+    #[test]
+    fn jet_viewport_selects_the_whole_pose_across_ticks_without_crossing_owners() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut ride = Ride::new();
+        // At 45 m/s a single 30 Hz script tick moves the mount by 1.5 m.
+        // Simulate one cold and two lit poses in flight at the same time.
+        let a = jets_at(&mut ride, at(0), 0., 45., 0.);
+        let b = jets_at(&mut ride, at(33), 1.5, 45., 0.4);
+        let c = jets_at(&mut ride, at(67), 3., 45., 1.);
+        for (queued, actual) in [(&c, &a), (&a, &c), (&b, &a), (&b, &c)] {
+            let paired = ride.paired_jets(queued, &viewport(actual), at(70)).unwrap();
+            assert_eq!(paired.sequence, actual.sequence);
+            assert_eq!(paired.taken, actual.taken);
+            assert_eq!(paired.jet_power, actual.jet_power);
+            assert_eq!(paired.transforms, actual.transforms);
+            assert!(ride.accepts(&paired, at(70)));
+        }
+        assert!(ride.paired_jets(&c, &viewport(&c), at(70)).is_none());
+        assert!(ride.paired_jets(&c, &viewport(&a), at(121)).is_none());
+        assert_eq!(ride.last.as_ref().unwrap().sequence, c.sequence);
+        // The bridge ends the previous owner even if the very next
+        // callback publishes a new scooter in the same game tick.
+        ride.clear();
+        let other = jets_at(&mut ride, at(70), 0., 45., 0.);
+        assert_eq!(other.sequence, a.sequence);
+        assert_ne!(other.generation, a.generation);
+        let next = jets_at(&mut ride, at(103), 1.5, 45., 1.);
+        assert!(!ride.accepts(&a, at(104)));
+        assert!(ride.paired_jets(&a, &viewport(&next), at(104)).is_none());
+        assert!(ride.paired_jets(&next, &viewport(&c), at(104))
+            .is_none_or(|f| f.generation == other.generation && f.taken == next.taken));
+    }
+
+    #[test]
+    fn jet_chase_bridges_only_the_measured_motion_without_changing_the_flame() {
+        let start = Instant::now();
+        let mut ride = Ride::new();
+        let at = |ms| start + Duration::from_millis(ms);
+        let _ = jets_at(&mut ride, at(0), 0., 1000., 0.3);
+        let now = jets_at(&mut ride, at(20), 20., 1000., 0.7);
+        for distance in [-10., 20.] {
+            let mut lens = viewport(&now);
+            lens.matrix[3][1] += distance;
+            let pose = ride.paired_jets(&now, &lens, at(22)).unwrap();
+            for (mut original, translated) in now.transforms.into_iter().zip(pose.transforms) {
+                original[13] += distance;
+                assert_eq!(translated, original);
+            }
+            assert_eq!(pose.taken, now.taken);
+            assert_eq!(pose.jet_power, now.jet_power);
+        }
+        for fault in 0..5 {
+            let mut lens = viewport(&now);
+            lens.matrix[3][1] += 20.;
+            match fault {
+                0 => lens.fov_degrees += 1.,
+                1 => lens.matrix[3][0] += 0.2,
+                2 => lens.matrix[3][1] += 10.,
+                3 => lens.matrix[0][2] += 0.01,
+                _ => lens.matrix[3][1] = f32::NAN,
+            }
+            assert!(ride.paired_jets(&now, &lens, at(22)).is_none());
+        }
+        let cut = jets_at(&mut ride, at(41), 500., 1000., 1.);
+        assert!(ride.paired_jets(&cut, &viewport(&now), at(42)).is_none());
+        assert!(ride.previous_jets.is_empty());
+    }
+
     #[test]
     fn grip_and_tail_clear_the_road_and_rear_wheel() {
         let parts = geometry();
@@ -352,21 +541,21 @@ mod tests {
     #[test]
     fn floor_tracks_chassis_up_and_rejects_bad_input() {
         let mut s = rider();
-        assert_eq!(&transform(&s).unwrap()[12..15], &[3., 4., 0.75]);
+        assert_eq!(&transform(&s, Accessory::Deck).unwrap()[12..15], &[3., 4., 0.75]);
         s.pose.right = [0.8, 0., 0.6];
         s.pose.up = [-0.6, 0., 0.8];
-        let m = transform(&s).unwrap();
+        let m = transform(&s, Accessory::Deck).unwrap();
         assert!((m[12] - 3.15).abs() < 0.0001 && (m[14] - 0.8).abs() < 0.0001);
         s.pose.up = [0., 0., 1.];
-        assert!(transform(&s).is_none());
+        assert!(transform(&s, Accessory::Deck).is_none());
         for height in [f32::NAN, -1.1, 0.26] {
             let mut s = rider();
             s.floor_m = height;
-            assert!(transform(&s).is_none());
+            assert!(transform(&s, Accessory::Deck).is_none());
         }
         let mut s = rider();
         s.pose.camera[1] = f32::INFINITY;
-        assert!(transform(&s).is_none());
+        assert!(transform(&s, Accessory::Deck).is_none());
     }
 
     #[test]
@@ -374,7 +563,7 @@ mod tests {
         let mut ride = Ride::new();
         let s = rider();
         let now = Instant::now();
-        let m = transform(&s).unwrap();
+        let m = transform(&s, Accessory::Deck).unwrap();
         ride.update(s, m, now, Accessory::Deck, 0.);
         let f = ride.fresh(now).unwrap().clone();
         assert!(f.bike.is_none() && !f.contact && f.transforms == [m; 4]);

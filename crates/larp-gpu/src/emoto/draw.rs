@@ -1389,6 +1389,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tipped_jet_hardware_projects_with_the_chassis_and_still_obeys_the_frustum() {
+        // A chase camera three metres behind the scooter, looking along +Y.
+        let view = View {
+            to_world: [[1.,0.,0.,0.], [0.,0.,1.,0.], [0.,-1.,0.,0.], [0.,-3.,0.,1.]],
+            from_world: [[1.,0.,0.,0.], [0.,0.,-1.,0.], [0.,1.,0.,0.], [0.,0.,-3.,1.]],
+            to_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,-1.], [0.,0.,0.1,0.]],
+            from_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,10.], [0.,0.,-1.,0.]],
+            near: 0.1, far: 10000., fov: 1., aspect: 1.,
+        };
+        let visible = |m: &[f32; 16]| {
+            let mut c = constants(m, &view, [1080; 2], [1080; 2], [0.; 2], true, 0.).unwrap();
+            c[6][3] = 9.; // casing
+            in_frustum([[-0.44, 0.07, -0.71], [0.44, 0.27, -0.115]], &c, 0.)
+        };
+        for mut m in [
+            [0.,0.,-1.,0., -1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,0.,1.],
+            [1.,0.,0.,0., 0.,0.,-1.,0., 0.,1.,0.,0., 0.,0.,0.,1.],
+        ] {
+            assert!(visible(&m));
+            m[13] = -6.;
+            assert!(!visible(&m));
+        }
+    }
+
+    #[test]
     fn underbody_follows_fitted_frame_and_suspension_without_moving_the_tires() {
         let view = View {
             to_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [0.,0.,3.,1.]],

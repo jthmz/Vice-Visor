@@ -24,14 +24,18 @@ public:
         float turn{}, bank{};                // degrees/s and degrees, positive right
         float thrust{}, dt{};                // plume intensity and elapsed seconds
     };
-    static constexpr float top_speed = 48.f; // horizontal m/s
     static constexpr float ceiling = 18.f;   // neutral pitch, metres above ground
 
     bool flying() const { return flying_; }
     void reset() { *this = RocketFlight{}; }
 
     Output step(const Input& in) {
-        if (!valid(in)) {
+        const float speed = planar(in.velocity);
+        // A discontinuity larger than the whole telemetry range in a single
+        // tick is a corrupt sample. No absolute horizontal speed is commanded.
+        if (!valid(in) || !std::isfinite(speed) ||
+            (primed_ && in.now > last_ && in.now - last_ <= 120 &&
+             std::abs(speed - last_speed_) > 1000.f)) {
             reset();
             return {};
         }
@@ -45,9 +49,11 @@ public:
             } else reset();
             primed_ = true;
             last_ = in.now;
+            last_speed_ = speed;
             return {};
         }
         if (last_ == in.now) return {};
+        last_speed_ = speed;
         const float dt = float(in.now - last_) * .001f;
         last_ = in.now;
         const bool powered = in.throttle >= .65f && in.brake <= .05f && in.pitch > -.5f;
@@ -65,17 +71,20 @@ public:
             flying_ = true;
         }
 
-        const float speed = planar(in.velocity);
         const float gas = in.throttle;
         const float brake = in.brake > .05f ? in.brake : 0.f;
+        const float tick = std::fmin(.05f, dt);
         // Integrate the filtered stick over this exact interval. Slower
         // turns at high speed limit side force and keep stick reversals soft.
         constexpr float response = .14f;
         const float steer = std::abs(in.steer) <= .06f ? 0.f :
             std::copysign((std::abs(in.steer) - .06f) / .94f, in.steer);
         const float desired = steer * 1.65f / (1.f + speed * speed / 680.f);
-        const float delta = (desired - yaw_) * (1.f - std::exp(-dt / response));
-        const float angle = desired * dt - delta * response;
+        const float delta = (desired - yaw_) * (1.f - std::exp(-tick / response));
+        // Bound the lateral impulse too, including residual yaw after a
+        // sudden change in measured road speed at takeoff.
+        const float max_turn = 22.f * tick / std::fmax(1.f, speed);
+        const float angle = std::fmin(max_turn, std::fmax(-max_turn, desired * tick - delta * response));
         yaw_ += delta;
         const float cs = std::cos(angle), sn = std::sin(angle);
         const auto rotate = [cs, sn](Vec3 v) -> Vec3 {
@@ -86,21 +95,24 @@ public:
         heading_.x /= length;
         heading_.y /= length;
 
-        // Rotate momentum with the turn, then steer the remaining drift
-        // towards the nose with a bounded change in horizontal velocity.
+        // Rotate actual momentum with the turn. One-third throttle sustains
+        // altitude and coasts. Above it, add thrust along the nose and trim
+        // sideways drift within the same 15 m/s² budget. No drag repayment.
         Vec3 v = rotate(in.velocity);
-        const float target = brake ? 0.f : top_speed * gas;
-        const float limit = brake ? 10.f + 15.f * brake : target > speed ? 15.f : gas > .05f ? 10.f : 4.f;
-        const Vec3 diff{target * heading_.x - v.x, target * heading_.y - v.y, 0.f};
-        const float error = planar(diff);
-        const float scale = error > limit * dt ? limit * dt / error : 1.f;
-        v.x += diff.x * scale;
-        v.y += diff.y * scale;
-        const float horizontal = planar(v);
-        if (horizontal > top_speed) {
-            v.x *= top_speed / horizontal;
-            v.y *= top_speed / horizontal;
+        if (brake || gas <= 1.f / 3.f) {
+            const float decel = brake ? 10.f + 15.f * brake : 4.f * (1.f - 3.f * gas);
+            const float keep = speed > 0.f ? std::fmax(0.f, 1.f - decel * tick / speed) : 0.f;
+            v.x *= keep;
+            v.y *= keep;
+        } else {
+            const float power = 15.f * (1.5f * gas - .5f);
+            const float slip = v.x * heading_.y - v.y * heading_.x;
+            const float scrub = std::fmin(10.f, std::fmax(-10.f, slip * 4.f));
+            const float scale = tick * 15.f / std::fmax(15.f, std::hypot(power, scrub));
+            v.x += (power * heading_.x - scrub * heading_.y) * scale;
+            v.y += (power * heading_.y + scrub * heading_.x) * scale;
         }
+        const float horizontal = planar(v);
 
         // Keep a relative height estimate through missing ground probes.
         // Ease into a ceiling without commanding a dive when crossing a cliff.
@@ -142,7 +154,7 @@ private:
     bool primed_{}, flying_{};
     std::uint64_t last_{};
     Vec3 heading_{};
-    float yaw_{}, altitude_{}, last_z_{};
+    float yaw_{}, altitude_{}, last_z_{}, last_speed_{};
 
     static float planar(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
     void seed_heading(Vec3 forward) {
@@ -155,7 +167,7 @@ private:
         const float xy = f.x * f.x + f.y * f.y;
         const auto v = in.velocity;
         return xy >= .4f && std::abs(xy + f.z * f.z - 1.f) <= .05f &&
-            v.x * v.x + v.y * v.y <= 75.f * 75.f && std::abs(v.z) <= 40.f &&
+            std::abs(v.z) <= 40.f &&
             in.throttle >= 0.f && in.throttle <= 1.f && in.brake >= 0.f && in.brake <= 1.f &&
             std::abs(in.steer) <= 1.f && std::abs(in.pitch) <= 1.f &&
             (in.height == -1.f || (in.height >= 0.f && in.height <= 10000.f));

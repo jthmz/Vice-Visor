@@ -22,7 +22,7 @@ public:
         Vec3 velocity{};
         float thrust{}, measured{};
     };
-    static constexpr float mph = .44704f, target = 125.f * mph;
+    static constexpr float mph = .44704f;
 
     void reset() { *this = {}; }
 
@@ -34,7 +34,7 @@ public:
               in.throttle >= .65f && in.throttle <= 1.f && in.brake >= 0.f && in.brake <= 1.f &&
               in.handbrake >= 0.f && in.handbrake <= .05f && std::abs(in.steer) <= 1.f &&
               std::abs(xy + f.z * f.z - 1.f) <= .03f && std::abs(f.z) <= .32f &&
-              speed <= 85.f && std::abs(v.z) <= 1.5f + .32f * speed))
+              std::isfinite(speed) && std::abs(v.z) <= 1.5f + .32f * speed))
             return idle();
 
         const float length = std::sqrt(xy);
@@ -69,19 +69,17 @@ public:
 
         // Street kicks harder off the line. Grip brings power in more
         // gradually and removes at most 4 m/s² of sideways slip. Both
-        // use current speed as the baseline on every script tick.
+        // use measured momentum each tick. Throttle scales the impulse,
+        // never a speed target. Drag and slopes stay in the measured input.
         const float gas = (in.throttle - .5f) * 2.f;
         spool_ = std::fmin(1.f, spool_ + dt * (in.grip ? 2.5f : 5.f));
         const float load = (.20f + .80f * spool_) * gas * turn;
         const float strength = (in.grip ? 13.f + 5.f * fast : 18.f) * load * traction;
-        const float room = target * in.throttle - speed;
         Output out{};
         out.measured = speed;
-        if (room < -1.f) return idle();
         out.phase = Phase::Drive;
         out.thrust = std::fmax(.15f, load * traction);
-        if (room <= 0.f) return out; // Keep exhaust at cruise, never force a slowdown.
-        const float add = std::fmin(room, dt * strength);
+        const float add = dt * strength;
         const float scrub = in.grip ? std::copysign(std::fmin(slip * 4.f, 4.f) * dt * turn * gas, across) : 0.f;
         out.velocity = {v.x + add * x - scrub * y, v.y + add * y + scrub * x, v.z};
         out.apply = add > 0.f;

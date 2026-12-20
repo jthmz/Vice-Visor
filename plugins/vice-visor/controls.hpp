@@ -162,6 +162,9 @@ struct Controls {
     // and generation have been checked on that same story frame.
     Vehicle fan_ride() const { return fan_.armed() ? ride_ : Vehicle{}; }
     Vehicle rocket_ride() const { return jets_armed() ? ride_ : Vehicle{}; }
+    // The metalwork belongs to the exact scooter, not the driver's current
+    // throttle session. The renderer has one accessory slot, shared with FAN-E.
+    Vehicle rocket_mount() const { return fan_.armed() ? Vehicle{} : mount_.car; }
     float rocket_thrust() const { return road_.armed() ? road_.thrust() : rocket_.thrust(); }
     // Called once, straight after spawn/entry. Never remember a request
     // for the next seat, even on a different FAN-E with the same model key.
@@ -223,7 +226,9 @@ struct Controls {
         tires_.tick();
         // The renderer can own exactly one mounted vehicle. Reject ambiguous input.
         const bool has_trial = ultra_trial.valid() != light_trial.valid();
-        if (!player.valid() || (!active() && !count_ && !has_trial)) return;
+        if (!player.valid()) return;
+        if (mount_.car.valid() && !live_vehicle(mount_.car)) discard_vehicle(mount_.car);
+        if (!active() && !count_ && !has_trial && !mount_.car.valid()) return;
         // Amortize parked-car cleanup. A selected ride is always checked now.
         if (count_) {
             if (scan_ >= count_) scan_ = 0;
@@ -231,21 +236,49 @@ struct Controls {
             if (parked != ride_ && !live_vehicle(parked)) discard_vehicle(parked);
         }
         if (active() && !ride_.valid()) {
-            if (PED::IS_PED_ON_FOOT(player)) {
+            if (PED::IS_PED_ON_FOOT(player) & 0xff) {
                 write_rate(player, {}, rate_);
                 return;
             }
             reset();
         }
-        if (!count_ && !ride_.valid() && !has_trial) return;
+        if (!count_ && !ride_.valid() && !has_trial && !mount_.car.valid()) return;
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         if (ride_.valid() && ride_ != car) reset();
-        if (jets_armed()) {
-            if (car == player || !live_vehicle(car) || PaintReport::model_key(car) != mobility_scooter)
-                return discard_vehicle(car);
+        if (mount_.car.valid() && car == mount_.car) {
+            // A thrown rider must not power an empty scooter, a passenger
+            // seat or the next vehicle to reuse this slot. Arm cold on a
+            // verified remount, never continuing a pre-crash flight vector.
+            if (car == player) return discard_vehicle(car);
             if ((PED::IS_PED_ON_FOOT(player) & 0xff) ||
                 VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) return forget();
-            if (!(road_.armed() ? road_.step(player, car) : rocket_.step(player, car))) forget();
+            const auto model = PaintReport::model_key(car);
+            if (!model || model == UINT64_MAX) {
+                // The same seat and handle survived. Suppress all motion
+                // until a fresh model read and stable contact confirm it.
+                if (road_.armed()) road_.interrupt();
+                if (rocket_.armed()) rocket_.interrupt();
+                return;
+            }
+            if (model != mobility_scooter) return discard_vehicle(car);
+            if (jets_armed()) {
+                if (!(road_.armed() ? road_.step(player, car) : rocket_.step(player, car))) {
+                    if (ENTITY::IS_ENTITY_DEAD(car) & 0xff) return discard_vehicle(car);
+                    forget();
+                }
+                return;
+            }
+            if (ENTITY::IS_ENTITY_DEAD(car) & 0xff) return discard_vehicle(car);
+            const auto exit = PAD::GET_CONTROL_NORMAL(0, 0xFEFAB9B4u);
+            if (!(exit >= 0.f && exit <= .05f)) return;
+            if (mount_.mode == rocket_on) {
+                if (!ScooterRocket::launchable(player, car)) return;
+                rocket_.arm();
+            } else {
+                if (!ScooterRoad::launchable(player, car)) return;
+                road_.arm(mount_.mode == rocket_grip);
+            }
+            ride_ = car;
             return;
         }
         if (fan_.armed()) {
@@ -381,6 +414,7 @@ private:
         if (field >= 8 || field == 4 || idx >= sizes[field]) return false;
         if (field == 5) {
             const auto tune = static_cast<Tune>(idx + 1);
+            if (mount_.car == car) mount_ = {};
             remember_power(car, tune);
             if (PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == car &&
                 VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p)
@@ -403,6 +437,9 @@ private:
     ScooterBoost scooter_{};
     ScooterRocket rocket_{};
     ScooterRoad road_{};
+    // One reversible, session-only fit. Never serialize a vehicle handle.
+    struct RocketMount { Vehicle car{}; uint32_t mode{}; };
+    RocketMount mount_{};
     bool jets_armed() const { return rocket_.armed() || road_.armed(); }
     FanEDrive fan_{};
     BikeCvt cvt_{};
@@ -432,6 +469,7 @@ private:
     void select_player(Ped player) {
         if (owner_ == player) return;
         owner_ = player;
+        mount_ = {};
         tires_ = {};
         forget();
         count_ = scan_ = 0;
@@ -462,6 +500,7 @@ private:
         powers_[count_++] = {car, power};
     }
     void discard_vehicle(Vehicle car) {
+        if (mount_.car == car) mount_ = {};
         remove_power(car);
         if (car == ride_) forget();
         if (car == tracked_) {
@@ -598,7 +637,8 @@ private:
             if (model != mobility_scooter) return 41;
             const bool current = jets_armed() && ride_ == car;
             if (value == rocket_off) {
-                if (!current) return 43;
+                if (!current && mount_.car != car) return 43;
+                mount_ = {};
                 forget();
                 const auto tune = power_for(car);
                 if (tune != Tune::Normal) apply_tune(player, car, tune);
@@ -619,6 +659,7 @@ private:
             // Pause NOS or the driver's tune without changing the Garage snapshot.
             if (active()) reset();
             ride_ = car;
+            mount_ = {car, static_cast<uint32_t>(value)};
             if (road) road_.arm(grip);
             else rocket_.arm();
             return 1;

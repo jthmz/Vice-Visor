@@ -437,6 +437,34 @@ mod tests {
     }
 
     #[test]
+    fn boomazoom_high_speed_keeps_the_mode_and_fits_the_f9_row() {
+        // The telemetry range is independent of the scooter's thrust.
+        // Four-digit readings must not overlap the label or set CVT bits.
+        for (mode, label) in [
+            (201, "NOS READY"), (204, "NOS 5x 3s"), (210, "NOS in 6s"),
+            (216, "JET READY"), (217, "JET POWER"), (218, "JET GLIDE"),
+            (219, "ROAD IDLE"), (220, "ROAD JETS"), (221, "WHEELSPIN"),
+            (222, "GRIP IDLE"), (223, "GRIP JETS"),
+        ] {
+            for (mps, speed) in [
+                (223.52, "500 mph / 805 km/h"),
+                (447.04, "1000 mph / 1609 km/h"),
+                (1_000., "2237 mph / 3600 km/h"),
+            ] {
+                let sample = pack(mps, mode, 100);
+                let row = render(sample, 200).unwrap();
+                assert_eq!(row.spans[0].text, speed);
+                assert_eq!(row.spans[1].text, label);
+                assert!(speed.len() < usize::from(row.spans[1].column));
+                assert_eq!(cvt_stack(sample, 200), None);
+                assert_eq!(road_grip(sample, 200), (mode >= 219).then_some(mode >= 222));
+                assert!(render(sample, 2_100).is_none());
+            }
+            assert_eq!(pack(1_000.1, mode, 100), 0);
+        }
+    }
+
+    #[test]
     fn parked_is_valid_but_stale_or_invalid_readings_disappear() {
         let now = (1 << 32) + 123;
         let parked = pack(0.0, 1, now);

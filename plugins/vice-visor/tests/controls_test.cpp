@@ -176,8 +176,8 @@ void SET_VEHICLE_FORWARD_SPEED(Vehicle v, float speed, bool flag) {
     scene.check_car(v);
     CHECK(!flag && !scene.missing_native && scene.gameplay && !scene.faded);
     if (scene.model == 0x3CBD42C50F146E14ull) {
-        CHECK(scene.speed >= .75f && speed > scene.speed && speed <= 80.f * .44704f);
-        CHECK(speed <= scene.speed + .75001f);
+        CHECK(scene.speed >= .75f && speed > scene.speed && speed <= scene.speed + .60005f);
+        CHECK(scene.handbrake <= .05f && scene.exit_control <= .05f && !scene.ragdoll);
     } else if (scene.model == 0x8EA8FC103C513F9Aull) {
         CHECK(scene.speed >= 1.5f && speed > scene.speed && speed <= 68.f * .44704f);
         CHECK(speed <= scene.speed + .43001f && std::abs(scene.steer) < .16f);
@@ -1046,6 +1046,75 @@ void scooter_road() {
     CHECK(c.power_sample() == 201);
 }
 
+void scooter_rough_road() {
+    for (const auto mode : {Controls::rocket_street, Controls::rocket_grip}) {
+        Controls c;
+        scooter_setup(c);
+        CHECK(c.apply(13, mode, joe) == 1);
+        scene.velocity = {0.f, 125.f * .44704f, .25f};
+        for (int i = 0; i < 25; ++i) scooter_frame(c, 1.f, 0.f, 20);
+        CHECK(scene.velocity_calls == 25 && c.rocket_thrust() > .99f);
+        CHECK(scene.velocity.y > 125.f * .44704f && scene.velocity.z == .25f);
+        // Intermittent contact and genuine airtime never receive velocity
+        // writes. With the same rider and pedal, full spool survives chatter.
+        for (int i = 0; i < 6; ++i) {
+            const auto before = scene.velocity_calls;
+            scene.wheels = false;
+            scene.air = i % 2 != 0;
+            scooter_frame(c, 1.f, 0.f, 20);
+            CHECK(scene.velocity_calls == before && c.rocket_ride() == coupe);
+            if (scene.air) CHECK(!c.rocket_thrust());
+            else {
+                CHECK(c.rocket_thrust() > 0.f && c.rocket_thrust() < 1.f);
+                CHECK(c.power_sample() == (mode == Controls::rocket_grip ? 223u : 220u));
+            }
+            scene.air = false;
+            scene.wheels = true;
+            scene.velocity.y -= .2f;
+            const float measured = scene.velocity.y;
+            scooter_frame(c, 1.f, 0.f, 20);
+            CHECK(scene.velocity_calls == before + 1);
+            CHECK(std::abs(scene.velocity.y - measured - .36f) < .0001f);
+        }
+        // A single contact pulse at speed should not latch the gas off or
+        // reset spool. Neither the hit nor the debounce interval adds speed.
+        const auto pre_hit = scene.velocity_calls;
+        const float approach = scene.velocity.y;
+        scene.collision = true;
+        scooter_frame(c, 1.f, 0.f, 20);
+        scene.collision = false;
+        for (int i = 0; i < 2; ++i) scooter_frame(c, 1.f, 0.f, 20);
+        CHECK(scene.velocity_calls == pre_hit && !c.rocket_thrust());
+        scooter_frame(c, 1.f, 0.f, 20);
+        CHECK(scene.velocity_calls == pre_hit + 1 && std::abs(scene.velocity.y - approach - .36f) < .0001f);
+        for (int event = 0; event < 3; ++event) {
+            const auto before = scene.velocity_calls;
+            scene.collision = event == 0;
+            scene.ragdoll = event == 1;
+            scene.upright = event == 2 ? -.8f : 1.f;
+            for (int i = 0; i < 12; ++i) scooter_frame(c, 1.f, 0.f, 20);
+            CHECK(c.rocket_ride() == coupe && !c.rocket_thrust() && scene.velocity_calls == before);
+            scene.collision = scene.ragdoll = false;
+            scene.upright = 1.f;
+            scene.velocity.y = 5.f; // an impact cannot restore pre-crash momentum
+            for (int i = 0; i < 2; ++i) scooter_frame(c, 1.f, 0.f, 20);
+            CHECK(scene.velocity_calls == before);
+            scooter_frame(c, 1.f, 0.f, 20);
+            CHECK(scene.velocity_calls == before + 1 && scene.velocity.y > 5.f && scene.velocity.y < 5.2f);
+        }
+        const auto before = scene.velocity_calls;
+        scooter_frame(c, 1.f, 0.f, 180); // same driver, one slow script tick
+        CHECK(c.rocket_ride() == coupe && scene.velocity_calls == before);
+        const float speed = scene.velocity.y;
+        scooter_frame(c, 1.f, 0.f, 20);
+        CHECK(scene.velocity_calls == before + 1 && scene.velocity.y < speed + .2f);
+        scene.brake = 1.f;
+        scooter_frame(c, 1.f);
+        CHECK(scene.velocity_calls == before + 1);
+        CHECK(c.apply(13, Controls::rocket_off, joe) == 1 && !c.rocket_ride().valid());
+    }
+}
+
 void scooter_flight_tune_guard() {
     Controls c;
     scooter_setup(c);
@@ -1130,6 +1199,21 @@ void scooter_flight_interruption() {
         case 11: scene.dismount = true; break;
         }
         scooter_frame(c, 1.f);
+        if (i == 5 || i == 8 || i == 10) {
+            CHECK(c.active() && c.rocket_ride() == coupe && !c.rocket_thrust());
+            CHECK(c.power_sample() == 216 && scene.velocity_calls == 1 && !scene.attitude_calls);
+            scene.collision = scene.ragdoll = false;
+            scene.upright = 1.f;
+            for (int n = 0; n < 5; ++n) scooter_frame(c, 1.f);
+            CHECK(scene.velocity_calls == 1 && !scene.attitude_calls); // no airborne relaunch
+            scene.air = false;
+            scene.wheels = true;
+            scene.velocity = {0.f, 2.f, 0.f};
+            for (int n = 0; n < 3; ++n) scooter_frame(c, 1.f);
+            CHECK(scene.velocity_calls == 2 && scene.velocity.y > 2.f && scene.velocity.z > 0.f);
+            CHECK(c.power_sample() == 217 && c.rocket_ride() == coupe);
+            continue;
+        }
         CHECK(!c.active() && !c.rocket_ride().valid() && !c.rocket_thrust());
         CHECK(scene.velocity_calls == 1 && !scene.attitude_calls);
     }
@@ -1294,8 +1378,7 @@ void fan_e_trace() {
     }
 }
 
-// Synthetic drive with a loss of 1 m/s per second. A speed write is a
-// request. Only the next measured value may establish a held speed.
+// Synthetic drive with a loss of 1 m/s per second, read back next tick.
 void scooter_drive(Controls& c, float gas = 1.f) {
     const auto count = scene.nudges.size();
     scooter_frame(c, gas, scene.speed * .05f);
@@ -1303,15 +1386,17 @@ void scooter_drive(Controls& c, float gas = 1.f) {
     scene.speed -= .05f;
 }
 
-void scooter_hold() {
+void scooter_sustained_drive() {
     Controls c;
     scooter_setup(c);
     for (int i = 0; i < 160; ++i) {
+        const float before = scene.speed;
         scooter_drive(c, .75f);
         CHECK(c.power_sample() == 201 && c.power_multiplier() == 1.f);
-        if (i > 80) CHECK(std::abs(scene.speed - 55.f * .44704f) < .1f);
+        // Once spooled, 7 m/s² forward minus 1 m/s² of simulated resistance.
+        if (i > 4) CHECK(std::abs(scene.speed - before - .30f) < .0001f);
     }
-    CHECK(scene.logs.size() == 1 && scene.logs[0].find("held for 1 s / target 55.0 mph") != std::string::npos);
+    CHECK(scene.logs.empty() && scene.speed > 80.f * .44704f);
     const auto count = scene.nudges.size();
     scooter_drive(c, .74f);
     scooter_drive(c, 0.f);
@@ -1325,17 +1410,20 @@ void scooter_hold() {
         for (int i = 0; i < 20; ++i) scooter_frame(other_ride, 1.f);
         CHECK(other_ride.power_sample() == 201 && scene.nudges.empty() && scene.logs.empty());
     }
-    // If the game ignores every request, do not mistake the requested
-    // speed for real progress or emit one message per failed frame.
+    // An ignored request can't build up a stronger kick for the next tick.
     Controls blocked;
     scooter_setup(blocked);
     for (int i = 0; i < 125; ++i) scooter_frame(blocked, 1.f);
-    CHECK(scene.logs.size() == 1 && scene.logs[0].find("not settled after 5 s") != std::string::npos);
-    CHECK(scene.logs[0].find("measured 8.9 mph") != std::string::npos);
-    CHECK(!scene.nudges.empty() && scene.nudges.back() <= 4.50001f);
-    // The first five seconds are a diagnostic, not the end of the pull.
-    for (int i = 0; i < 140; ++i) scooter_drive(blocked);
-    CHECK(scene.logs.size() == 2 && scene.logs[1].find("held for 1 s / target 55.0 mph") != std::string::npos);
+    CHECK(scene.logs.empty() && !scene.nudges.empty() && scene.nudges.back() <= 4.35001f);
+    scooter_drive(blocked, 0.f);
+    CHECK(scene.logs.size() == 1 && scene.logs[0].find("measured peak 4.00 m/s") != std::string::npos);
+    for (float speed : {55.f * .44704f, 80.f * .44704f, 230.f}) {
+        Controls fast;
+        scooter_setup(fast);
+        scene.speed = speed;
+        for (int n = 0; n < 6; ++n) scooter_drive(fast);
+        CHECK(scene.speed > speed && scene.nudges.size() >= 4);
+    }
 }
 
 void scooter_double_tap(Controls& c, uint64_t missing = 0) {
@@ -1354,22 +1442,23 @@ void scooter_after_nos() {
     // Stay on the pedal through NOS, recharge and another two seconds.
     // A new NOS cycle still requires a deliberate double tap.
     for (unsigned ms = 50; ms <= 11000; ms += 50) {
+        const float before = scene.speed;
         scooter_drive(c);
         const unsigned state = ms < 3000 ? 204 - ms / 1000 :
             ms < 9000 ? 210 - (ms - 3000) / 1000 : 201;
         CHECK(c.power_sample() == state && c.power_multiplier() == (ms < 3000 ? 5.f : 1.f));
-        if (ms >= 3000) CHECK(std::abs(scene.speed - 80.f * .44704f) < .15f);
+        if (ms >= 300) CHECK(std::abs(scene.speed - before - (ms < 3000 ? .55f : .30f)) < .0001f);
     }
-    CHECK(scene.logs.size() == 3 && scene.logs[1].find("NOS ended / timer / 3000 ms") != std::string::npos);
-    CHECK(scene.logs[2].find("held for 1 s") != std::string::npos);
+    CHECK(scene.logs.size() == 2 && scene.logs[1].find("NOS ended / timer / 3000 ms") != std::string::npos);
     const auto count = scene.nudges.size();
     scooter_drive(c, 0.f);
+    CHECK(scene.nudges.size() == count);
     for (int i = 0; i < 12; ++i) scooter_drive(c);
-    CHECK(scene.nudges.size() == count && c.power_sample() == 201); // no latch, no downward clamp
+    CHECK(scene.nudges.size() > count && c.power_sample() == 201); // normal drive resumes without a new burst
     CHECK(c.apply(13, 6, joe) == 1 && scene.logs.back().find("tune changed") != std::string::npos);
 
-    // Simulate an engine reaching only 29 m/s. Never chase the unachieved
-    // 80 mph target after the three-second window. A hazard drops the hold.
+    // Persistent drag at 29 m/s during NOS cannot create extra thrust
+    // during recharge. A hazard drops the spool until contact is verified.
     for (int event = 0; event < 4; ++event) {
         Controls limited;
         scooter_double_tap(limited);
@@ -1379,8 +1468,9 @@ void scooter_after_nos() {
         }
         const auto before = scene.nudges.size();
         for (int i = 0; i < 15; ++i) {
+            const float measured = scene.speed;
             scooter_drive(limited);
-            CHECK(scene.speed >= 28.9f && scene.speed <= 29.f && scene.nudges.back() <= 29.f);
+            CHECK(std::abs(scene.speed - measured - .30f) < .0001f);
         }
         CHECK(scene.nudges.size() > before);
         const auto held = scene.nudges.size();
@@ -1389,16 +1479,19 @@ void scooter_after_nos() {
         if (event == 2) scene.brake = 1.f;
         if (event == 3) scene.position.x += 20.f;
         scooter_drive(limited);
+        CHECK(scene.nudges.size() == held);
         scene.air = scene.collision = false;
         scene.brake = 0.f;
-        for (int i = 0; i < 8; ++i) scooter_drive(limited);
+        scooter_drive(limited);
         CHECK(scene.nudges.size() == held);
+        for (int i = 0; i < 8; ++i) scooter_drive(limited);
+        CHECK(scene.nudges.size() > held && limited.power_multiplier() == 1.f);
     }
 }
 
 void scooter_motion() {
     for (auto missing : {0x60ED09180606D50Bull, 0xA44F6468DBED263Full,
-                         0x5ACC207E04945AEFull, 0xD69AB11FF2A2EE6Aull}) {
+                         0x5ACC207E04945AEFull, 0xD69AB11FF2A2EE6Aull, 0xA7E3A4AAB81B1688ull}) {
         Controls c;
         scooter_double_tap(c, missing);
         scooter_frame(c, 1.f);
@@ -1407,7 +1500,7 @@ void scooter_motion() {
     }
     // Reject unknown state, stale frames, skids, reverse, impacts, walls,
     // ramps and jumps. None of these may bank a later catch-up impulse.
-    for (int event = 0; event < 21; ++event) {
+    for (int event = 0; event < 24; ++event) {
         Controls c;
         scooter_double_tap(c);
         float travel = .2f;
@@ -1434,6 +1527,9 @@ void scooter_motion() {
         case 18: scene.faded = true; break;
         case 19: scene.dying = true; break;
         case 20: scene.dead = true; break;
+        case 21: scene.handbrake = .5f; break;
+        case 22: scene.ragdoll = true; break;
+        case 23: scene.exit_control = 1.f; break;
         }
         scooter_frame(c, 1.f, travel, ms);
         CHECK(scene.nudges.empty());
@@ -2713,9 +2809,74 @@ void reset_and_transitions() {
         CHECK(!c.active() && scene.calls == before);
     }
 }
+void scooter_mount_recovery() {
+    for (auto mode : {Controls::rocket_street, Controls::rocket_grip, Controls::rocket_on}) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = Controls::mobility_scooter;
+        CHECK(c.apply(13, mode, joe) == 1);
+        const auto armed = c.power_sample();
+        scooter_frame(c, 0.f);
+        scooter_frame(c, 1.f);
+        const auto before = scene.velocity_calls;
+        CHECK(before && c.rocket_mount() == coupe);
+        scene.can_read_model = false;
+        scooter_frame(c, 1.f);
+        CHECK(c.rocket_mount() == coupe && !c.rocket_thrust() && scene.velocity_calls == before);
+        scene.can_read_model = true;
+        for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f);
+        const auto pushes = scene.velocity_calls;
+        CHECK(pushes > before && c.rocket_thrust() > 0.f);
+
+        scene.parked = coupe;
+        scene.ride = {};
+        scene.dismount = scene.ragdoll = true;
+        scooter_frame(c, 1.f);
+        CHECK(!c.active() && !c.rocket_ride().valid() && !c.rocket_thrust());
+        CHECK(c.rocket_mount() == coupe);
+        CHECK(c.apply(30, 1, joe) == 1); // on-foot speed ends at the next seat
+        scene.padded_foot_flag = true;
+        scene.ride = van; // same slot, different generation
+        scene.dismount = scene.ragdoll = false;
+        scooter_frame(c, 1.f);
+        CHECK(!c.active() && c.rocket_mount() == coupe);
+        scene.ride = coupe;
+        scene.driver = other;
+        scooter_frame(c, 1.f);
+        CHECK(!c.active() && c.rocket_mount() == coupe);
+        scene.driver = joe;
+        for (int i = 0; i < 4; ++i) scooter_frame(c, 1.f);
+        CHECK(c.rocket_ride() == coupe && c.power_sample() == armed);
+        CHECK(scene.velocity_calls == pushes && !c.rocket_thrust() && !scene.attitude_calls);
+        scooter_frame(c, 0.f);
+        scooter_frame(c, 1.f);
+        CHECK(scene.velocity_calls > pushes && c.rocket_thrust() > 0.f);
+        CHECK(c.apply(13, Controls::rocket_off, joe) == 1);
+        scooter_frame(c, 1.f);
+        CHECK(!c.active() && !c.rocket_mount().valid());
+    }
+    for (int i = 0; i < 5; ++i) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = Controls::mobility_scooter;
+        CHECK(c.apply(13, Controls::rocket_street, joe) == 1);
+        switch (i) {
+        case 0: scene.ride = {}; scene.deleted = coupe; break;
+        case 1: c.tick({}); break;
+        case 2: scene.model ^= 1ull << 32; break;
+        case 3: CHECK(c.apply(13, Controls::reset_all_power, joe) == 1); break;
+        case 4: scene.dead = true; break;
+        }
+        scooter_frame(c, 1.f);
+        CHECK(!c.active() && !c.rocket_mount().valid() && !scene.velocity_calls);
+    }
+}
 } // namespace
 
 int main() {
+    scooter_mount_recovery();
     reject_bad_commands();
     garage();
     model_trim();
@@ -2726,12 +2887,13 @@ int main() {
     boomazoom();
     scooter_flight();
     scooter_road();
+    scooter_rough_road();
     scooter_flight_tune_guard();
     scooter_flight_interruption();
     fan_e_activation();
     fan_e_interruptions();
     fan_e_trace();
-    scooter_hold();
+    scooter_sustained_drive();
     scooter_after_nos();
     scooter_motion();
     scooter_interruptions();
@@ -2762,5 +2924,5 @@ int main() {
     storm_ownership();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 46 groups passed, including weather readback and Max thunderstorm, Boomazoom flight, FAN-E 72V, electric drive vectors, Light and Ultra Bee ride curves, Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
+    std::puts("Vice Visor offline controls passed, including weather readback and Max thunderstorm, Boomazoom flight, jet mounts and impact recovery, FAN-E 72V, electric drive vectors, Light and Ultra Bee ride curves, Bike CVT, stacked power, steering and extended assist, Boomazoom drive and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

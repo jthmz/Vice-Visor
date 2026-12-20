@@ -50,7 +50,7 @@ If the shortcut already says **NOS Burst**, it shows the current status. Before 
 
 **Try a burst.** Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge.
 
-**Boomazoom since 0.4.1.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
+**Boomazoom.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. In the upcoming build, hold at least 75% throttle through the second press to keep the 5× burst going. Easing below 75% or braking ends it early. Both ordinary assist and NOS add to measured speed without a fixed speed target. Watch the timer and segmented meter on F9.
 
 **The game also has a nitrous part.** In **Nitrous** or **NOS options**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
 
@@ -85,7 +85,9 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 | **Grip / traction** | Gentler launch and less sideways slip. Grip waits for the wheels to stop spinning. | **GRIP IDLE** or **GRIP JETS** |
 | **Off / resume tune** | Restores your previous power setting, including NOS. This is the first choice when you reopen an active mode. | Your usual power or NOS status |
 
-Road rockets push forward without adding lift. They ease off in turns and stop pushing when the wheels lose contact. The target is **125 mph** on a straight at full throttle. Check F9 for actual speed. Grip changes how thrust is applied. The tires, rims and collision stay stock, so a curb can still send you airborne.
+**Speed and bumps.** Street and Grip add forward thrust without a fixed top speed. Turns, slip, slopes and drag affect the result. Check F9 for measured speed. The tires, rims and suspension stay stock. If a curb lifts the wheels or you hit something, thrust pauses while the scooter settles. With the rider still aboard, it can resume on stable ground if you keep holding the gas. Release the accelerator to coast instead.
+
+**Parking and remounting.** The twin pods stay on that same Boomazoom when you step off or get thrown. Thrust stops while the seat is empty. Get back in the driver's seat, settle on all wheels, release the gas fully and press again past 65%. To remove the pods, choose **Vehicle → Road rockets → Off / resume tune**. This restores your previous tune. The same parking behavior applies to flight.
 
 ## Boomazoom rocket flight
 
@@ -103,9 +105,11 @@ Road rockets push forward without adding lift. They ease off in turns and stop p
 | JET POWER | Full throttle climbs and accelerates. About one-third throttle holds height on an analog trigger. |
 | JET GLIDE | Release the gas to descend with momentum. Hold **LT / L2** or your brake to slow down and land sooner. |
 
-The flight controller targets about **18 m** above ground and limits its horizontal velocity request to **48 m/s** (about **107 mph**). Those are design targets. Buildings, poles and traffic still have collision.
+**Flight speed and height.** Hold full throttle to keep adding forward thrust. There’s no fixed horizontal speed target. The flight controller still eases off the climb around **18 m** above ground with neutral pitch. Allow extra room to turn and land as speed builds.
 
-**Land before switching off.** The **Arm jets** row changes to **Rocket flight**. Choose **F10 → Vehicle → Rocket flight → Off / Cut jets** and confirm to stop lift immediately and resume your previous road tune. Wait until you land to change acceleration. Getting off, switching riders, submerging the scooter or hitting something in the air ends the session. Your garage saves keep the road tune. Flight must be armed again for each ride.
+**After an impact.** A collision or rollover interrupts lift. The pods stay fitted. Wait for the scooter to settle upright on all wheels. If you stayed aboard, held gas can launch you again, so release it to stay down. If you were thrown, remount the same scooter, let go of the gas and press again past 65%.
+
+**Land before switching off.** The **Arm jets** row changes to **Rocket flight**. Choose **F10 → Vehicle → Rocket flight → Off / Cut jets** and confirm to stop lift immediately, remove the pods and resume your previous road tune. Garage saves retain the road tune only. Arm jets separately on a newly spawned scooter.
 
 ## FAN-E scooter 72V
 

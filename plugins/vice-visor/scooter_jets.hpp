@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 
-// Include after emoto.hpp. Only Controls' armed Boomazoom supplies a ride.
+// Include after emoto.hpp. Only Controls' fitted Boomazoom supplies a ride.
 // The renderer receives axes and scalar thrust, never an entity reference.
 namespace emoto {
 class ScooterJets {
@@ -25,7 +25,7 @@ class ScooterJets {
         return heat_;
     }
 
-    static bool capture(Vehicle car, Sample& s) {
+    static bool capture(Vehicle car, Sample& s, bool parked) {
         using namespace detail;
         DWORD process = 0;
         const auto window = GetForegroundWindow();
@@ -33,18 +33,23 @@ class ScooterJets {
             !(MISC::GET_FRAME_TIME() > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
             !(CAM::IS_SCREEN_FADED_IN() & 0xff) || (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff))
             return false;
+        // The chassis can briefly report occlusion behind the rider or a
+        // curb while the nozzles are still visible. The renderer depth-tests
+        // each pixel against the actual road, rider and other vehicles.
         if (!(ENTITY::DOES_ENTITY_EXIST(car) & 0xff) || !(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) ||
-            (ENTITY::IS_ENTITY_DEAD(car) & 0xff) || (ENTITY::IS_ENTITY_OCCLUDED(car) & 0xff) ||
+            (ENTITY::IS_ENTITY_DEAD(car) & 0xff) ||
             (!(ENTITY::IS_ENTITY_VISIBLE(car) & 0xff) &&
              !(ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(car) & 0xff)) ||
             visor::PaintReport::model_key(car) != visor::Controls::mobility_scooter)
             return false;
         const auto p = local_player();
-        if (!p.valid() || VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p) return false;
+        if (!p.valid() || car == p || (!parked && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p))
+            return false;
         Pose body, view;
-        if (!chassis(car, body) || !camera(body.pos, view, s.fov_deg)) return false;
+        if (!chassis(car, body) || !camera(body.pos, view, s.fov_deg, false, parked)) return false;
         s.speed_mps = ENTITY::GET_ENTITY_SPEED(car);
-        if (!(s.speed_mps >= 0.f && s.speed_mps <= 220.f)) return false;
+        // Match F9's telemetry range. This affects the jet visuals only.
+        if (!(s.speed_mps >= 0.f && s.speed_mps <= 1000.f)) return false;
         store(s.bike, body.pos); store(s.right, body.right);
         store(s.forward, body.forward); store(s.up, body.up);
         store(s.camera, view.pos); store(s.camera_right, view.right);
@@ -69,21 +74,25 @@ class ScooterJets {
 
 public:
     using Send = uint32_t (*)(const Sample*, uint32_t, float);
-    void tick(Send send, Vehicle car, float thrust, uint64_t now) {
+    bool visible() const { return sent_; }
+    void tick(Send send, Vehicle car, float thrust, uint64_t now, bool parked = false) {
         if (!send) return;
         if (car != owner_) {
             if (sent_) send(nullptr, 0, 0.f);
             sent_ = false;
             owner_ = car;
-            supported_ = car.valid() && detail::supported() && nativeExists(0x7B9BA9DBEBFE7717ull) &&
+            supported_ = car.valid() && detail::supported() &&
                 nativeExists(0x805BFB3500369134ull) && nativeExists(0x1880CDE50DEC38DBull) &&
                 nativeExists(0x8F49AC9944BF22DDull);
             glow_ = supported_ && nativeExists(0xF206D80B2D261FB3ull);
         }
         if (!supported_) return;
         Sample pose{};
-        if (thrust >= 0.f && thrust <= 1.f && capture(car, pose)) {
-            const float power = spool(thrust, now);
+        if (thrust >= 0.f && thrust <= 1.f && capture(car, pose, parked)) {
+            // Never leave even a residual exhaust or light on a riderless
+            // scooter. Still submit the rigid attachment during an ejection.
+            if (parked) { heat_ = 0.f; sampled_ = now; }
+            const float power = parked ? 0.f : spool(thrust, now);
             sent_ = send(&pose, sizeof(pose), power) == 1;
             if (sent_ && glow_ && power > .05f) glow(pose, power, now);
         } else if (sent_) {

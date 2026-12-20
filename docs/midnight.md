@@ -21,20 +21,24 @@ The F10 drawings use vehicle silhouettes, paint samples and stylized reflections
 
 **Upcoming shortcuts** · Choose **F10 → Garage → Rocket scooter** for the same build. Press **Up** twice from the first Garage row, then review the spot and confirm **Ride now** or **Park only**. Already driving a stock Boomazoom? Choose **Vehicle → Add NOS** to replace its acceleration tune. **Vehicle → NOS options → Reset power 1x** clears the boost.
 
+**Upcoming build** · Aisle 5 adds thrust from your measured speed with no fixed top speed. Watch F9 to see how much speed you gain on each run.
+
 | To do this | Use the accelerator (RT on Xbox, R2 on PlayStation) |
 | --- | --- |
-| Build speed | Close the menu and get rolling on a clear, straight road. Hold full throttle. The assist targets **55 mph**. |
-| Hit NOS | Let go, tap the gas, release and press again within 0.4 seconds. Hold the second press. The three-second burst targets **80 mph**. |
-| Carry speed | Stay on the gas through the six-second recharge. On a straight, the assist tries to maintain the speed you actually reached. |
+| Build speed | Close F10, get rolling on a clear straight and hold full throttle. Slopes, turns and drag affect your speed. |
+| Hit NOS | Let go, tap the gas, release and press again within 0.4 seconds. Hold at least 75% on that second press for up to three seconds. Easing below 75% or braking ends the burst. |
+| Keep accelerating | Stay on the gas through the six-second recharge for ordinary drive assist. Once F9 shows **NOS READY**, release and repeat the tap to start another burst. |
 | Slow down | Release the gas or brake. Select **Normal 1x** to switch the tune off. |
 
-In one live Windows test the Boomazoom held **55.0 mph** on the gas alone. With a rolling start at **47.5 mph**, NOS reached **80.0 mph**. One second into recharge we measured **79.8 mph**. Starting speed and road conditions matter. Bumps, hard turns and collisions can interrupt the assist.
+**Earlier Windows test.** The previous tune held **55.0 mph** on the gas alone. From a rolling start at **47.5 mph**, NOS reached **80.0 mph** and measured **79.8 mph** one second into recharge. Those figures describe the earlier tune. The updated assist still needs a measured run.
 
 **F9** shows measured speed and a six-segment gauge that drains during boost and refills during recharge. The tune never drives for you. The scooter has no compatible shop kit, so the bottle is Garage artwork. Changing **Acceleration** to a different power setting replaces the entire scooter tune.
 
 For a factory scooter, use **Spawn → Vehicles → Bicycles & scooters → Boomazoom scooter**. Press **V** or **RT / R2** on its row to build your own version.
 
-**Upcoming [Boomazoom rocket flight](garage.md#boomazoom-rocket-flight)** · Jets start off. Sit on level ground, release the gas and choose **F10 → Vehicle → Arm jets** to pause the road tune. Close F10, then squeeze past 65% for lift. Land before choosing **Vehicle → Rocket flight → Off / Cut jets** to resume NOS. Regular Play 0.4.4 supports road boost only.
+**Upcoming rocket modes** · Jets start off. Sit on level ground and choose **F10 → Vehicle → [Road rockets](garage.md#boomazoom-road-rockets)** for Street or Grip, or **[Arm jets](garage.md#boomazoom-rocket-flight)** for flight. Either choice pauses NOS. Close F10, release the gas and press past 65% for thrust. Both modes can keep adding forward speed. Regular Play 0.4.4 supports road boost only.
+
+**After a bump or crash**, let the wheels settle. If you’re still seated, held gas can restart thrust. Step off and the pods stay on that scooter with thrust off. Remount, release the gas fully and press again. To remove the pods and restore NOS, land and choose **Road rockets → Off / resume tune** or **Rocket flight → Off / Cut jets** from Vehicle.
 
 ## Build a supermoto pair
 

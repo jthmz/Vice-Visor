@@ -66,19 +66,28 @@ float straight_run(bool grip, unsigned ms) {
         CHECK(out.phase == Phase::Drive && out.apply);
         CHECK(out.thrust > 0.f && out.thrust <= 1.f);
         CHECK(std::abs(out.measured - in.velocity.y) < .0001f);
-        CHECK(out.velocity.y > in.velocity.y && out.velocity.y <= Road::target + .0001f);
+        CHECK(out.velocity.y > in.velocity.y);
         CHECK(out.velocity.y - in.velocity.y <= 18.f * dt + .0001f);
         CHECK(out.velocity.x == 0.f && out.velocity.z == in.velocity.z);
         in.velocity = out.velocity;
         in.velocity.y -= 2.f * dt; // constant drag, even between the last two ticks
         if (t == 1000) at_one_second = in.velocity.y;
-        if (t >= 6000) CHECK(in.velocity.y >= 124.f * Road::mph);
+        if (t >= 6000) CHECK(in.velocity.y > 75.f);
     }
-    in.velocity.y = Road::target;
-    const auto steady = jets.step(in);
-    CHECK(!steady.apply && steady.thrust > .9f);
-    in.velocity.y += 2.f;
-    CHECK(!jets.step(in).apply); // coast downhill, not a speed limiter
+    // Hold and taper throttle across the old 125 mph target, the old
+    // launch envelope and a much faster sample. No cruise or catch-up.
+    for (float speed : {125.f * Road::mph, 86.f, 245.f}) {
+        in.velocity.y = speed;
+        in.throttle = 1.f;
+        const auto full = jets.step(in);
+        CHECK(full.apply && full.thrust > .9f && full.velocity.y > speed);
+        CHECK(std::abs(full.velocity.y - speed - 18.f * dt) < .0001f);
+        in.throttle = .7f;
+        const auto reduced = jets.step(in);
+        CHECK(reduced.apply && reduced.velocity.y > speed && reduced.velocity.y < full.velocity.y);
+    }
+    in.throttle = 0.f;
+    CHECK(!jets.step(in).apply);
     return at_one_second;
 }
 

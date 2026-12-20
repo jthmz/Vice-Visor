@@ -9,17 +9,19 @@ namespace visor {
 class ScooterRocket {
     RocketFlight flight_{};
     bool armed_ = false, released_ = false;
-    uint32_t last_ = 0, sample_ = 216;
+    uint32_t last_ = 0, sample_ = 216, recovery_ = 0;
     uint64_t clock_ = 0;
     float thrust_ = 0.f, peak_ = 0.f, launch_z_ = 0.f, climb_ = 0.f;
     bool airborne_ = false;
     unsigned launches_ = 0;
     static constexpr uint64_t world_speed = 0x95BE623A0D24F67Eull;
 
-    static bool ready(Ped p, Vehicle v) {
+    static bool live(Ped p, Vehicle v) {
         return !(PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) &&
-            !(PED::IS_PED_RAGDOLL(p) & 0xff) && !(ENTITY::IS_ENTITY_DEAD(v) & 0xff) &&
-            !(ENTITY::IS_ENTITY_IN_WATER(v) & 0xff) &&
+            !(ENTITY::IS_ENTITY_DEAD(v) & 0xff) && !(ENTITY::IS_ENTITY_IN_WATER(v) & 0xff);
+    }
+    static bool upright(Ped p, Vehicle v) {
+        return !(PED::IS_PED_RAGDOLL(p) & 0xff) &&
             ENTITY::GET_ENTITY_UPRIGHT_VALUE(v) >= .5f;
     }
 
@@ -32,6 +34,12 @@ public:
     bool armed() const { return armed_; }
     float thrust() const { return thrust_; }
     uint32_t sample() const { return sample_; }
+    void interrupt() {
+        flight_.reset();
+        recovery_ = 80;
+        idle();
+        last_ = static_cast<uint32_t>(MISC::GET_GAME_TIMER());
+    }
 
     static bool supported() {
         constexpr uint64_t required[] = {
@@ -49,14 +57,17 @@ public:
         return true;
     }
     static bool launchable(Ped p, Vehicle car) {
-        return ready(p, car) && !(ENTITY::IS_ENTITY_IN_AIR(car) & 0xff) &&
+        return live(p, car) && upright(p, car) && !(ENTITY::IS_ENTITY_IN_AIR(car) & 0xff) &&
+            !(ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(car) & 0xff) &&
             (VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car) & 0xff);
     }
     void arm() {
+        *this = ScooterRocket{};
         armed_ = true;
         last_ = static_cast<uint32_t>(MISC::GET_GAME_TIMER());
         // Opening the menu at full road throttle must not launch the rider.
-        released_ = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u) <= .1f;
+        const float gas = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u);
+        released_ = gas >= 0.f && gas <= .1f;
     }
     void finish() {
         if (!armed_) return;
@@ -76,7 +87,8 @@ public:
         last_ = now;
         if (!elapsed) return true;
         clock_ += elapsed;
-        if (!ready(p, car) || (PAD::GET_CONTROL_NORMAL(0, 0xFEFAB9B4u) > .05f)) return false;
+        const float exit = PAD::GET_CONTROL_NORMAL(0, 0xFEFAB9B4u);
+        if (!live(p, car) || !(exit >= 0.f && exit <= .05f)) return false;
         if (!(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) || !(CAM::IS_SCREEN_FADED_IN() & 0xff)) {
             idle();
             return true;
@@ -90,12 +102,17 @@ public:
             airborne_ = false;
             logLine("Vice Visor / Boomazoom flight / wheel contact restored");
         }
-        if (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(car) & 0xff) {
-            if (air) return false;
-            flight_.reset();
-            released_ = false;
-            idle();
+        // A crash suspends lift without uninstalling jets on a verified
+        // rider. Wait for stable ground, seed heading again, then allow
+        // previously accepted throttle. Mounts still need a fresh release.
+        if (!upright(p, car) || (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(car) & 0xff)) {
+            interrupt();
             return true;
+        }
+        if (recovery_) {
+            if (!ground || elapsed > 120) recovery_ = 80;
+            else recovery_ = elapsed < recovery_ ? recovery_ - elapsed : 0;
+            if (recovery_) return true;
         }
         RocketFlight::Input in{};
         in.throttle = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u);

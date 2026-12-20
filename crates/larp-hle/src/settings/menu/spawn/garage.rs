@@ -119,7 +119,7 @@ pub(super) const TIPS: [&str; 8] = [
 ];
 
 pub(super) const SCOOTER_POWER: &str = "Drive + NOS";
-pub(super) const SCOOTER_HELP: &str = "Hold gas for a 55 mph target. Tap, release, then hold for 3s of NOS toward 80 mph. F9 shows actual speed.";
+pub(super) const SCOOTER_HELP: &str = "Hold gas to build speed without a fixed target. For NOS, tap, release, then press again within 0.4s. Hold at least 75% for up to 3s. F9 shows actual speed.";
 
 // One-based Garage choices. Live Vehicle choices use zero-based indices.
 pub(super) fn power_help(slot: usize) -> &'static str {
@@ -1187,8 +1187,7 @@ pub(super) fn show(s: &State) {
                 Some(Edit::Spawn)=>b.vehicle_help(ride.model),
                 Some(Edit::Delete)=>"Remove this saved build? {select} confirms. {back} cancels.".into(),
                 _=>match at{
-                    0 if ride.scooter_nos() =>
-                        "Hold gas for speed. Tap, release, then hold for NOS. Keep holding after the burst to carry speed. Brake to cancel.".into(),
+                    0 if ride.scooter_nos() => SCOOTER_HELP.into(),
                     0=>"Check placement and spawn this design. The picture previews your colors. The game supplies the vehicle.".into(),
                     1=>"Save this combination. The game chooses the remaining factory parts.".into(),
                     FINISH=>"Preview a complete color treatment. Confirm to apply it to this design. Power and headlights stay as set.".into(),

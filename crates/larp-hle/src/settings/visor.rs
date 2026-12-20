@@ -328,9 +328,9 @@ impl Link {
                     45 if p.request.op == 13 => "Land on all wheels before changing power. Jets still armed.".into(),
                     code if rocket => match code {
                         1 if p.request.value == ROCKET_ON => "Jets armed. Close F10, release gas, then push past 65% throttle.".into(),
-                        1 if p.request.value == ROCKET_STREET => "Street jets ready. Release gas, then accelerate. Brake + gas to stage a launch.".into(),
-                        1 if p.request.value == ROCKET_GRIP => "Grip jets ready. Release gas, then accelerate with traction assist.".into(),
-                        1 => "Jets off. Previous road tune restored.".into(),
+                        1 if p.request.value == ROCKET_STREET => "Street jets ready. Release gas, then press past 65% for thrust.".into(),
+                        1 if p.request.value == ROCKET_GRIP => "Grip jets ready. Release gas, then press past 65% for traction assist.".into(),
+                        1 => "Jets off. Pods removed and previous road tune restored.".into(),
                         2 | 5 => "Update ViceVisor.asi to use these jets.".into(),
                         3 | 41 => "Ride the Boomazoom. Garage > Rocket scooter or Aisle 5 / NOS.".into(),
                         6 => "Take the Boomazoom driver's seat first.".into(),

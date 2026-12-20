@@ -1,6 +1,6 @@
 //! Twin turbine pods for the seated Boomazoom. The mesh is additive and
 //! uses the same depth, occlusion and street lighting as the FAN-E deck.
-use super::{Color, Part, Point, face, slab};
+use super::{Camera, Color, Frame, Part, Point, face, pose::dot, slab};
 
 const GRAPHITE: Color = [42, 42, 57, 255];
 const TITANIUM: Color = [161, 169, 182, 255];
@@ -15,6 +15,63 @@ const AXIS: f32 = 0.170;
 const ROOT: f32 = -0.686;
 const LENGTH: f32 = 0.70;
 const RADIUS: f32 = 0.047;
+
+fn difference(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+fn chassis_step(before: &Frame, after: &Frame) -> Point {
+    std::array::from_fn(|i| after.transforms[0][12 + i] - before.transforms[0][12 + i])
+}
+
+// Refuse to reach across a cut, teleport or long stall, even in the
+// same ride. A bump can rotate the chassis independently of the lens.
+pub(super) fn continuous(before: &Frame, after: &Frame) -> bool {
+    let dt = after.taken.saturating_duration_since(before.taken).as_secs_f32();
+    let distance = 0.35 + 1.75 * before.speed_mps.max(after.speed_mps) * dt.max(0.008);
+    let travel = chassis_step(before, after);
+    let drift = difference(difference(after.camera, before.camera), travel);
+    dt <= 0.080 && dot(travel, travel) <= distance * distance
+        && dot(drift, drift) <= 1.0 && dot(before.camera_forward, after.camera_forward) >= 0.94
+        && dot(before.camera_up, after.camera_up) >= 0.94
+        && (before.fov_deg - after.fov_deg).abs() <= 5.
+}
+
+// A viewport can arrive between ticks or just ahead of the script.
+// Only bridge one measured step when the camera and scooter are moving
+// together. Never advance by wall time or estimate speed from the HUD.
+pub(super) fn chase_pose(before: &Frame, last: &Frame, viewport: &Camera) -> Option<Frame> {
+    let aligned_lens = |f: &Frame| {
+        let mut at_sample = *viewport;
+        at_sample.matrix[3][..3].copy_from_slice(&f.camera);
+        f.matches_viewport(&at_sample)
+    };
+    if before.speed_mps.min(last.speed_mps) < 2.
+        || (before.speed_mps - last.speed_mps).abs() > 3.
+        || !aligned_lens(before) || !aligned_lens(last)
+    { return None; }
+    // No reuse during a bank, tumble or hard turn. In those cases only
+    // a genuine, matching full pose can describe the mounts and exhaust.
+    for axis in [0, 4, 8] {
+        let delta = std::array::from_fn(|i| last.transforms[0][axis+i] - before.transforms[0][axis+i]);
+        if dot(delta, delta) > 0.02 * 0.02 { return None; }
+    }
+    let step = difference(last.camera, before.camera);
+    let drift = difference(chassis_step(before, last), step);
+    let delta = std::array::from_fn(|i| viewport.matrix[3][i] - last.camera[i]);
+    let step2 = dot(step, step);
+    if step2 < 0.08 * 0.08 || dot(drift, drift) > 0.05 * 0.05 { return None; }
+    let ticks = dot(delta, step) / step2;
+    let off_path = difference(delta, step.map(|v| ticks * v));
+    if !(-1.0..=1.1).contains(&ticks) || dot(off_path, off_path) > 0.02 * 0.02 { return None; }
+    let mut paired = last.clone();
+    // Translate all four pieces equally. Leave the title's viewport,
+    // depth, generation, timestamp and throttle phase alone.
+    for m in &mut paired.transforms {
+        for i in 0..3 { m[12 + i] += delta[i]; }
+    }
+    Some(paired)
+}
 
 // Revolve a stepped radial profile around the local forward axis.
 // Every entry after the first supplies the finish of the preceding band.
