@@ -379,6 +379,7 @@ enum Edit {
     Part(usize, usize),
     Theme(usize),
     Spawn,
+    RocketRide,
     FanRide,
     RideTrial,
     MountBike(u32), // original spawn generation
@@ -474,9 +475,13 @@ impl Garage {
         }
         self.edit = None;
     }
-    // Append after saved slots. Garage then Up always lands on this shortcut.
-    fn fan_row(&self) -> usize {
+    // Put both shortcuts after the saved slots. Up once still opens the
+    // standing FAN-E, and Up twice reaches the seated Boomazoom.
+    fn rocket_row(&self) -> usize {
         SAVED + self.data.cars.len()
+    }
+    fn fan_row(&self) -> usize {
+        self.rocket_row() + 1
     }
     fn preview(&self, at: usize) -> Option<Build> {
         match self.view {
@@ -485,6 +490,9 @@ impl Garage {
             View::Home if at == 2 => FILMS.first()?.build(),
             View::Home if at == 3 => MOVIE_BIKES.first()?.build(),
             View::Home if at == 6 => recent(),
+            View::Home if at == self.rocket_row() => {
+                CUSTOMS.iter().find(|preset| preset.1 == "mobilityscooter")?.build()
+            }
             View::Home if at == self.fan_row() => {
                 let model = *MODELS.iter().find(|m| m.kind == 1 && m.code == "eboost")?;
                 Some(Build { model, style: 0 })
@@ -745,6 +753,18 @@ pub(super) fn act(s: &mut State, a: u32) {
                 s.menu.spawn.parking = None;
             }
             Edit::Spawn => s.menu.spawn.aim(a),
+            Edit::RocketRide if yes => {
+                // Only place the Aisle 5 build. Jets require a separate,
+                // explicit action after the player takes the driver's seat.
+                g.cancel();
+                let ride = g.preview(at).filter(|r| at == g.rocket_row() && r.scooter_nos());
+                let b = &mut s.menu.spawn;
+                s.menu.note = ride.filter(|_| b.parking.is_some())
+                    .ok_or("Boomazoom unavailable. Reopen Garage.")
+                    .and_then(|ride| ride.spawn(b))
+                    .err().map(String::from);
+                b.parking = None;
+            }
             Edit::FanRide if yes => {
                 g.cancel();
                 let ride = g.preview(at).filter(|r| at == g.fan_row() && r.model.code == "eboost");
@@ -758,7 +778,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 }).err().map(String::from);
                 b.parking = None;
             }
-            Edit::FanRide => {
+            Edit::FanRide | Edit::RocketRide => {
                 if a & (PREV_PAGE | NEXT_PAGE) != 0 {
                     if let Some(spot) = &mut s.menu.spawn.parking {
                         spot[2] ^= 1;
@@ -837,8 +857,8 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
         }
         View::Home if at == 4 => g.edit = Some(Edit::Theme(g.data.theme)),
-        View::Home if at == g.fan_row() => {
-            g.edit = Some(Edit::FanRide);
+        View::Home if at == g.fan_row() || at == g.rocket_row() => {
+            g.edit = Some(if at == g.fan_row() { Edit::FanRide } else { Edit::RocketRide });
             // Local to this review. Never alter the regular Spawn preference.
             let [side, dist, _] = s.menu.spawn.placement;
             s.menu.spawn.parking = Some([side, dist, 1]);
@@ -899,7 +919,7 @@ pub(super) fn act(s: &mut State, a: u32) {
 pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_PAD,
-        Some(Edit::FanRide) => "LB/RB Ride/Park   Left/Right Side   Up/Down Distance   A Spawn   B Cancel",
+        Some(Edit::FanRide | Edit::RocketRide) => "LB/RB Ride/Park   Left/Right Side   Up/Down Distance   A Spawn   B Cancel",
         Some(Edit::Delete) => "A Remove   B Cancel",
         Some(Edit::MountBike(_)) => "A Confirm & mount   B Cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
@@ -915,7 +935,7 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
 pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
     match b.garage.edit {
         Some(Edit::Spawn) => PARK_KEYS,
-        Some(Edit::FanRide) => "PgUp/PgDn Ride/Park   Arrows Place   Enter Spawn   Esc Cancel",
+        Some(Edit::FanRide | Edit::RocketRide) => "PgUp/PgDn Ride/Park   Arrows Place   Enter Spawn   Esc Cancel",
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
         Some(Edit::MountBike(_)) => "Enter/A confirm & mount    Esc/B cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
@@ -969,15 +989,24 @@ pub(super) fn show(s: &State) {
                     "edit",
                 ));
             }
-            let review = matches!(g.edit, Some(Edit::FanRide));
             let [side, dist, seat] = b.parking.unwrap_or([0, 0, 1]);
+            let rocket = matches!(g.edit, Some(Edit::RocketRide));
+            let rocket_action = if seat == 1 { "Ride now" } else { "Park only" };
+            rows.push((
+                "Rocket scooter".into(),
+                if rocket { rocket_action } else { "Boomazoom / NOS" }.into(),
+                if rocket { "SPAWN?" } else { "review" },
+            ));
+            let review = matches!(g.edit, Some(Edit::FanRide));
             let action = if seat == 1 { "Ride + 72V" } else { "Park stock" };
             rows.push((
                 "FAN-E / 72V".into(),
                 if review { action } else { "Stand-up scooter" }.into(),
                 if review { "SPAWN?" } else { "review" },
             ));
-            help = if review {
+            help = if rocket {
+                format!("{rocket_action}   /   {}   /   {}\nJets start off. Once seated on level ground, choose Vehicle > Arm jets.", SIDE[side], DISTANCE[dist])
+            } else if review {
                 let tip = if seat == 1 {
                     "Arms only in this driver's seat at low speed. Roll straight, then hold gas."
                 } else {
@@ -985,13 +1014,14 @@ pub(super) fn show(s: &State) {
                 };
                 format!("{action}   /   {}   /   {}\n{tip}", SIDE[side], DISTANCE[dist])
             } else { match at {
-                0=>"Up for the FAN-E 72V stand-up scooter. Open Midnight Customs for supermotos, paint and showroom builds.",
+                0=>"Open Midnight Customs for custom builds. Press Up once for the stand-up FAN-E or twice for the seated Rocket scooter.",
                 1=>"Pick three builds. Stand in a wide, empty lot and open your own walkable display. Take any car out for a drive.",
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
                 3=>"Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike.",
                 4=>"Preview seven palettes with Left or Right. Try Contrast for brighter text. Confirm to save.",
                 5=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
                 6=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
+                n if n == g.rocket_row() => "Aisle 5 with NOS. Choose Ride or Park. Once seated, choose Vehicle > Arm jets. Release gas, then squeeze to fly.",
                 n if n == g.fan_row() => "Stand on foot in the open. Choose Ride + 72V or Park stock. Assist targets 68 mph. F9 shows actual speed.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
             }.into() };
@@ -1141,6 +1171,36 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
     keys(&[TOGGLE, GARAGE_KEY]);
     #[cfg(debug_assertions)]
     super::tests::preview("midnight-home");
+    // Garage > Up twice opens Aisle 5. Neither a confirmed seat nor
+    // failed boarding may queue a jet command against a later vehicle.
+    keys(&[UP, UP, CONFIRM, NEXT_PAGE, BACK]);
+    assert_eq!(poll().id, 0);
+    assert!(!state().as_ref().unwrap().menu.spawn.busy());
+    let rocket = snapshot();
+    assert_eq!(rocket.model.key, 0x3CBD_42C5_0F14_6E14);
+    assert_eq!(rocket.spawn_style(), 0x3250_0007);
+    keys(&[CONFIRM, RIGHT, UP]);
+    #[cfg(debug_assertions)]
+    super::tests::preview("garage-rocket-scooter");
+    press(CONFIRM);
+    let ride = poll();
+    assert_eq!((ride.op, ride.value, ride.flags, ride.reserved),
+               (1, rocket.model.key, 16 | 4 | 2, rocket.spawn_style()));
+    assert_eq!(visor::poll(1, ride.id, 8).id, 0);
+    keys(&[CONFIRM, PREV_PAGE, CONFIRM]);
+    let park = poll();
+    assert_eq!((park.op, park.value, park.flags, park.reserved),
+               (1, rocket.model.key, 0, rocket.spawn_style()));
+    assert_eq!(visor::poll(1, park.id, 1).id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let seated = poll();
+    assert_eq!((seated.op, seated.value, seated.flags, seated.reserved),
+               (1, rocket.model.key, 16, rocket.spawn_style()));
+    assert_eq!(visor::poll(1, seated.id, 1).id, 0);
+    assert_eq!(poll().id, 0);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.placement, [0, 0, 0]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.parking, None);
+    press(GARAGE_KEY);
     keys(&[DOWN, CONFIRM]);
     #[cfg(debug_assertions)]
     super::tests::preview("dream-neon");

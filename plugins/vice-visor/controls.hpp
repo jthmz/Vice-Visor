@@ -99,6 +99,12 @@ struct Controls {
     Fit restore(Ped p, Vehicle car, uint32_t style, uint32_t request = 0, uint64_t expected = 0) {
         select_player(p);
         if (!p.valid() || car == p || !valid_style(style, expected) || !live_vehicle(car)) return Fit::Partial;
+        // Garage and showroom restores bypass vehicle_action. Never let a
+        // packed acceleration field replace the suspended tune mid-flight.
+        if ((style & (7u << 20)) && rocket_.armed() && ride_ == car &&
+            (PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car ||
+             VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p || needs_landing(car)))
+            return Fit::Partial;
         const bool kit = (style & body_kit) != 0;
         const bool street = (style & StreetTires::flag) != 0;
         const bool nitrous = (style & Nitrous::flag) != 0;
@@ -186,7 +192,7 @@ struct Controls {
             return Nitrous::apply(player, value);
         case 30: {
             if (value > 2) return 5;
-            if (!PED::IS_PED_ON_FOOT(player)) return 4;
+            if (!(PED::IS_PED_ON_FOOT(player) & 0xff)) return 4;
             constexpr float speeds[] = {1.0f, 1.25f, 1.5f};
             set_rate(player, Vehicle{}, speeds[value]);
             return 1;
@@ -405,6 +411,14 @@ private:
         return car.valid() && (ENTITY::DOES_ENTITY_EXIST(car) & 0xff) &&
                (ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff);
     }
+    // Read contact on the command tick. The HUD can still say "armed" on
+    // takeoff, or show thrust briefly after landing. Require both probes.
+    bool needs_landing(Vehicle car) const {
+        if (!rocket_.armed() || ride_ != car) return false;
+        return !nativeExists(0xB68DFF497791C813ull) || !nativeExists(0xD69AB11FF2A2EE6Aull) ||
+               (ENTITY::IS_ENTITY_IN_AIR(car) & 0xff) ||
+               !(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car) & 0xff);
+    }
     void select_player(Ped player) {
         if (owner_ == player) return;
         owner_ = player;
@@ -561,6 +575,9 @@ private:
         if (op == 13) {
             if (!nativeExists(0x4C80A64DFE011982ull)) return 42;
             if (PED::IS_PED_ON_FOOT(player) & 0xff) return 6;
+            // Reject before changing the saved road tune or resetting CVT.
+            // Explicit disarm and repeat arm remain available while flying.
+            if (!rocket && needs_landing(car)) return 45;
         }
         if (rocket) {
             const auto model = PaintReport::model_key(car);

@@ -15,6 +15,7 @@ pub(super) struct RiderLoad {
     // Retained across the visibility handoff but never across bikes.
     motion: Option<Motion>,
     applied: Option<f32>,
+    loading_request: f32,
     reported: Option<(bool, f32)>,
 }
 
@@ -56,6 +57,7 @@ impl RiderLoad {
         up_z: f32,
         now: Instant,
     ) -> f32 {
+        self.loading_request = 0.;
         if !supported || !(mounted || resting) {
             // No extrapolated reach in air. A seat change can occur before
             // the first pair of hits. Start its clock now, never on landing.
@@ -104,10 +106,21 @@ impl RiderLoad {
             m.free = free;
         }
         m.last = now;
+        if mounted {
+            self.loading_request = current;
+        }
         current
     }
 
     pub(super) fn applied(&mut self, lift: f32) {
+        // A fork or swingarm stop can limit even the first mounted sample.
+        // The loaded curve is proportional to its starting extension. Scale
+        // that amplitude to the fitted pose, keeping the same clock and rate
+        // so opening up travel cannot spring the rider back up or delay sag.
+        let requested = std::mem::take(&mut self.loading_request);
+        if lift >= 0. && lift < requested && let Some(m) = &mut self.motion {
+            m.from *= lift / requested;
+        }
         self.applied = Some(lift);
     }
 
@@ -125,6 +138,52 @@ impl RiderLoad {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volta_first_mount_settles_from_the_actual_fork_limit() {
+        let t = Instant::now();
+        let mut s = RiderLoad::default();
+        assert_eq!(s.sample(false, true, true, 1., t), FREE_M);
+        s.applied(FREE_M);
+        assert_eq!(s.sample(true, true, false, 1., t), FREE_M);
+        // First mount in docs/art/volta-suspension.csv. The next sample
+        // previously rose to 47.35 mm when the fork regained travel.
+        s.applied(0.04224506);
+        let at = |us| t + Duration::from_micros(us);
+        let next = s.sample(true, true, false, 1., at(51_192));
+        assert!((next - 0.03230).abs() < 0.00001);
+        s.applied(next);
+        let mut prev = next;
+        for us in [83_301, 125_302, 218_788, 350_083, 667_924] {
+            let lift = s.sample(true, true, false, 1., at(us));
+            assert!(lift < prev);
+            s.applied(lift);
+            prev = lift;
+        }
+        assert_eq!(prev, 0.);
+        assert_eq!(s.sample(false, true, true, 1., at(667_924)), 0.);
+        let parked = s.sample(false, true, true, 1., at(1_800_000));
+        assert_eq!(parked, FREE_M);
+        s.applied(parked);
+        assert_eq!(s.sample(true, true, false, 1., at(1_800_000)), FREE_M);
+    }
+
+    #[test]
+    fn later_limit_keeps_the_original_clock_through_missing_contact() {
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let mut s = RiderLoad::default();
+        s.sample(false, true, true, 1., t);
+        s.sample(true, true, false, 1., t);
+        let before = s.sample(true, true, false, 1., at(100));
+        s.applied(before * 0.5);
+        assert_eq!(s.sample(true, false, false, 1., at(125)), 0.);
+        let after = s.sample(true, true, false, 1., at(200));
+        // Half the normal 200 ms lift, independent of the missing probe.
+        assert!((after - 0.003896).abs() < 0.00001);
+        s.applied(0.);
+        assert_eq!(s.sample(true, true, false, 1., at(210)), 0.);
+    }
 
     #[test]
     fn seat_handoff_preserves_travel_after_the_first_visible_probe() {

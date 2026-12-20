@@ -39,11 +39,20 @@ The first number to check is **Vice Visor power**. It shows the selected acceler
 | NOS Burst 5× | Normally 1×. Double-tap the accelerator and hold the second press for up to three seconds at 5×. |
 | Overdrive 7× and Max 10× | Experimental. Traction, handling and gearing can limit the benefit. Existing builds keep their chosen settings. |
 
-**Try a burst.** Choose **Vehicle → Nitrous → NOS Burst 5x**. Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge. Each tune replaces the last one, so selecting Burst on a 10× build gives you 1× between bursts. Choose **Reset power 1x** to turn it off.
+**Equip a burst from the driver's seat.** This replaces your acceleration tune. A 10× build returns to 1× between bursts. Bike CVT stays on.
+
+| Play build | Equip NOS | Reset power or manage the optional shop kit |
+| --- | --- | --- |
+| 0.4.4 | **F10 → Vehicle → Nitrous → NOS Burst 5x** | **Vehicle → Nitrous** |
+| Upcoming shortcuts | **F10 → Vehicle → Add NOS** | **Vehicle → NOS options** |
+
+If the shortcut already says **NOS Burst**, it shows the current status. Turn off **FAN-E 72V** or land and cut the jets before changing power. To remove the burst, choose **Reset power 1x** under **Nitrous** or **NOS options**.
+
+**Try a burst.** Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge.
 
 **Boomazoom since 0.4.1.** The [Aisle 5 scooter](midnight.md#aisle-5--nos) gets sustained forward assistance while you hold the gas, including during recharge. Its 5× engine burst uses the same double tap. Watch the timer and segmented meter on F9.
 
-**The game also has a nitrous part.** In **Vehicle → Nitrous**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
+**The game also has a nitrous part.** In **Nitrous** or **NOS options**, use **Install game kit**, **Check game kit** or **Remove game kit**. The catalog lists it for 29 models including the Elegy, Banshee, Sultan and SFB 1000. The plugin checks the boost slot and reads the parts back. A different boost system, such as KERS, stays in place. In Garage, **Nitrous kit → Fit on spawn** requests the part for that design. Verify the result in the driver’s seat. The game's own activation control and effects still need a live check. The double-tap tune works independently of that part.
 
 **Read the parts list.** A named entry identifies an item returned by the game. A row such as **Engine — Fitted / …** means the slot is known but the item has no matching name. The count includes original equipment. It cannot tell you how many upgrades you bought. Garage saves still cover only supported settings and parts. Catalog credit goes to [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) (revision fa6cc9a, [MIT license](../third-party/kerosene/LICENSE)) and the ViceHook 0.9.0 team.
 
@@ -64,13 +73,13 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 
 ## Boomazoom rocket flight
 
-**Experimental, in development.** You need the matching runner and plugin. Find an open area with room to land. The jets are for the seated **Boomazoom**. The standing **FAN-E** has a separate 72V tune.
+**Upcoming, experimental.** Jets require a matching runner and plugin. Regular Play **0.4.4** has the [Aisle 5 road boost](midnight.md#aisle-5--nos) only. The jets are for the seated **Boomazoom**. The standing **FAN-E** has a separate 72V tune.
 
 ![Offline geometry preview of the twin violet rocket pods at full thrust](art/boomazoom-pods.png)
 
-1. Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS** or **Spawn → Vehicles → Bicycles & scooters → Boomazoom scooter**. Take the driver's seat on level ground.
-2. Choose **Vehicle → Rocket flight → On / Arm jets**. Close F10. In third person, look behind the seat for two violet pods.
-3. Release the gas, then hold **RT / R2** or the mapped accelerator to lift off. Steer as usual. Watch **F9** for measured speed and flight status.
+1. Stand in an open area with room to land. Open **F10 → Garage**, press **Up** twice from the first row and select **Rocket scooter**. Review placement and confirm **Ride now**. Use **Page Up / Page Down** or a bumper to choose **Park only** if you want to board later. Both options include road NOS. Jets start off.
+2. In the driver's seat on level ground, let go of the accelerator. Select **F10 → Vehicle → Arm jets** once. This pauses your road tune. On earlier experimental builds, choose **Vehicle → Rocket flight → On / Arm jets**. Close F10 and look behind the seat in third person for two violet pods.
+3. Release the gas, then hold **RT / R2** or the mapped accelerator past 65% to lift off. Steer as usual. Watch **F9** for measured speed and flight status.
 
 | F9 | What to do |
 | --- | --- |
@@ -80,7 +89,7 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 
 The flight controller targets about **18 m** above ground and limits its horizontal velocity request to **48 m/s** (about **107 mph**). Those are design targets. Buildings, poles and traffic still have collision.
 
-**Land before switching off.** Choose **Rocket flight → Off / Cut jets** to stop lift immediately and resume your previous road tune. Changing acceleration also replaces flight. Getting off, switching riders, submerging the scooter or hitting something in the air ends the session. Your garage saves keep the road tune. Flight must be armed again for each ride.
+**Land before switching off.** The **Arm jets** row changes to **Rocket flight**. Choose **F10 → Vehicle → Rocket flight → Off / Cut jets** and confirm to stop lift immediately and resume your previous road tune. Wait until you land to change acceleration. Getting off, switching riders, submerging the scooter or hitting something in the air ends the session. Your garage saves keep the road tune. Flight must be armed again for each ride.
 
 ## FAN-E scooter 72V
 

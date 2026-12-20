@@ -126,7 +126,8 @@ impl Style {
             p,
             kit: if let Some(bike) = electric {
                 super::motors::Kit::Electric(bike)
-            } else if menu.page() == "Vehicle" && selected_label == Some("Rocket flight") {
+            } else if (menu.page() == "Vehicle" && matches!(selected_label, Some("Arm jets" | "Rocket flight")))
+                || (menu.page() == "Garage" && selected_label == Some("Rocket scooter")) {
                 // Only a live thrust sample lights the exhaust. Opening the
                 // confirmation prompt never gives a false ignition signal.
                 super::motors::Kit::RocketScooter { firing: part("Rocket flight") == "On / Thrust" }
@@ -220,7 +221,8 @@ impl Menu<'_> {
         if page == "Vehicle" && label == "Bike CVT" {
             return Moto;
         }
-        if page == "Vehicle" && label == "Rocket flight" {
+        if (page == "Vehicle" && matches!(label, "Arm jets" | "Rocket flight"))
+            || (page == "Garage" && label == "Rocket scooter") {
             return Cycle;
         }
         if !matches!(page, "Spawn" | "Garage" | "Vehicle") {

@@ -38,7 +38,7 @@ struct Scene {
     float body = 0, engine = 0, tank = 0, speed = 0;
     float throttle = 0, brake = 0, handbrake = 0, exit_control = 0, steer = 0;
     bool extended = false, ultra = false;
-    bool dismount = false, ragdoll = false;
+    bool dismount = false, ragdoll = false, padded_foot_flag = false;
     Vector3 position{}, forward{0, 1, 0};
     Vector3 velocity{}, attitude{};
     unsigned velocity_calls = 0, attitude_calls = 0;
@@ -138,7 +138,10 @@ int IS_PED_DEAD_OR_DYING(Ped p, bool flag) { scene.check_player(p); CHECK(!flag)
 Vehicle GET_VEHICLE_PED_IS_USING(Ped p, bool last) {
     scene.check_player(p); CHECK(!last); return scene.ride;
 }
-int IS_PED_ON_FOOT(Ped p) { scene.check_player(p); return !scene.ride.valid() || scene.dismount; }
+int IS_PED_ON_FOOT(Ped p) {
+    scene.check_player(p);
+    return (scene.padded_foot_flag ? 0x100 : 0) | int(!scene.ride.valid() || scene.dismount);
+}
 int IS_PED_RAGDOLL(Ped p) { scene.check_player(p); return scene.ragdoll ? 0x101 : 0x100; }
 void SET_PED_MOVE_RATE_OVERRIDE(Ped p, float rate) {
     scene.check_player(p); scene.rates.push_back({p, rate});
@@ -926,6 +929,62 @@ void scooter_flight() {
     CHECK(!c.rocket_ride().valid() && !c.rocket_thrust());
     CHECK(c.apply(13, on, joe) == 1);
     CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
+}
+
+void scooter_flight_tune_guard() {
+    Controls c;
+    scooter_setup(c);
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+    // The HUD has not updated yet. Reject inconsistent contact reports
+    // even with the idle 216 sample and a high byte set on native BOOLs.
+    scene.air = true;
+    CHECK(c.apply(13, 4, joe) == 45 && c.power_sample() == 216);
+    scene.air = false;
+    scene.wheels = false;
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 45);
+    scene.wheels = true;
+    for (auto key : {0xB68DFF497791C813ull, 0xD69AB11FF2A2EE6Aull}) {
+        scene.missing_native = key;
+        CHECK(c.apply(13, 1, joe) == 45);
+    }
+    scene.missing_native = 0;
+    scooter_frame(c, 0.f); // prime the flight clock
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 217 && c.rocket_thrust() > .9f);
+    scene.air = true;
+    scene.wheels = false;
+    scene.clearance = 6.f;
+    const auto rates = scene.rates.size();
+    const auto thrust = c.rocket_thrust();
+    constexpr uint32_t commands[] = {
+        0, 1, 2, 3, 4, 5, 6, Controls::live_cvt, Controls::extended_cvt,
+        Controls::restore_cvt_tune, Controls::reset_all_power, Controls::fan_on, Controls::fan_off
+    };
+    for (auto command : commands) CHECK(c.apply(13, command, joe) == 45);
+    CHECK(c.apply(13, 8, joe) == 5);
+    scene.padded_foot_flag = true;
+    CHECK(c.apply(30, 1, joe) == 4);
+    scene.padded_foot_flag = false;
+    CHECK(c.apply(22, 0, joe) == 33); // Shop bottle cannot replace the throttle tune.
+    CHECK(c.restore(joe, coupe, 7u << 20, 1, Controls::mobility_scooter) == Fit::Partial);
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+    CHECK(c.rocket_ride() == coupe && c.rocket_thrust() == thrust && c.power_sample() == 217);
+    CHECK(scene.rates.size() == rates && c.selected_tune(joe, coupe) == 5);
+    scooter_frame(c, 0.f);
+    CHECK(c.power_sample() == 218);
+    CHECK(c.apply(13, 0, joe) == 45 && c.rocket_ride() == coupe);
+    CHECK(c.apply(13, Controls::rocket_off, joe) == 1);
+    CHECK(!c.rocket_ride().valid() && c.selected_tune(joe, coupe) == 5);
+
+    // The driver can choose any road tune immediately upon wheel contact.
+    scene.air = false;
+    scene.wheels = true;
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+    CHECK(c.apply(13, 6, joe) == 1 && !c.rocket_ride().valid());
+    scene.last_rate(coupe, 10.f);
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+    CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
+    CHECK(c.selected_tune(joe, coupe) == 1);
 }
 
 void scooter_flight_interruption() {
@@ -2302,6 +2361,7 @@ int main() {
     nitrous();
     boomazoom();
     scooter_flight();
+    scooter_flight_tune_guard();
     scooter_flight_interruption();
     fan_e_activation();
     fan_e_interruptions();

@@ -2147,6 +2147,63 @@ fn route_bits(layout: PadLayout, pressed: u32) -> u32 {
     routed
 }
 
+// F10 sends a neutral pad even when the rider never lets go. The jets
+// and NOS see that zero as a release, so a continuous hold could otherwise
+// become a takeoff or a second tap when menu capture ends.
+#[derive(Default)]
+pub(super) enum MenuThrottle {
+    #[default]
+    Free,
+    Masked,
+    Held(u32),
+}
+
+pub(super) fn boost_layout() -> Option<PadLayout> {
+    use larp_gpu::overlay::perf::{BurstState, nos_burst_state};
+    match nos_burst_state() {
+        BurstState::Jets | BurstState::Equipped(_) => Some(crate::native_actions::pad_layout(Seat::Driver)),
+        _ => None,
+    }
+}
+
+impl MenuThrottle {
+    pub(super) fn filter(
+        &mut self, captured: bool, holding: bool, pad: &mut PadState, typed: &mut PadState,
+        layout: impl FnOnce() -> Option<PadLayout>,
+    ) {
+        if captured {
+            *self = Self::Masked;
+            return;
+        }
+        // Pipeline and fitting holds also supply artificial zeroes.
+        if holding || matches!(self, Self::Free) {
+            return;
+        }
+        let previous = std::mem::take(self);
+        let Some(layout) = layout() else { return };
+        let gas = route_bits(layout, RT);
+        // Never carry the guard onto a different control after a remap.
+        if matches!(previous, Self::Held(old) if old != gas) {
+            return;
+        }
+        let down = |p: &PadState| match gas {
+            RT => p.right_trigger > 0.1,
+            LT => p.left_trigger > 0.1,
+            _ => p.buttons & gas != 0,
+        };
+        if down(pad) || down(typed) {
+            *self = Self::Held(gas);
+            for input in [pad, typed] {
+                match gas {
+                    RT => input.right_trigger = 0.0,
+                    LT => input.left_trigger = 0.0,
+                    _ => input.buttons &= !gas,
+                }
+            }
+        }
+    }
+}
+
 impl GameplayControls {
     fn route(self, buttons: u32, left_trigger: f32, right_trigger: f32) -> (u32, f32, f32) {
         let pressed = buttons
@@ -4178,6 +4235,54 @@ mod tests {
         assert_eq!(caps.foot_label(12), Some(11));
         assert_eq!(controls.route(0, 1.0, 0.0), (LEFT_SHOULDER, 0.0, 0.0));
         assert_eq!(caps.foot_label(8), Some(9));
+    }
+
+    #[test]
+    fn boost_throttle_waits_for_a_real_release_after_f10() {
+        let mut gate = MenuThrottle::default();
+        let rest = PadState { buttons: A, left_trigger: 0.7, left_x: -0.8, ..Default::default() };
+        let gas = PadState { right_trigger: 1.0, ..rest };
+        let mut poll = |captured, holding, mut pad, mut typed| {
+            gate.filter(captured, holding, &mut pad, &mut typed, || Some(PadLayout::default()));
+            (pad, typed)
+        };
+        assert_eq!(poll(false, false, gas, rest), (gas, rest)); // ordinary driving
+        poll(true, false, rest, rest);
+        poll(false, true, rest, rest); // loading zeros cannot release the guard
+        assert_eq!(poll(false, false, gas, rest), (rest, rest));
+        assert_eq!(poll(false, false, gas, gas), (rest, rest));
+        assert_eq!(poll(false, false, rest, gas), (rest, rest)); // keyboard still down
+        let partial = PadState { right_trigger: 0.11, ..rest };
+        assert_eq!(poll(false, false, partial, rest), (rest, rest));
+        poll(false, false, rest, rest);
+        assert_eq!(poll(false, false, gas, rest), (gas, rest));
+        poll(true, false, rest, rest);
+        poll(false, false, rest, rest); // already released when closing
+        assert_eq!(poll(false, false, rest, gas), (rest, gas));
+    }
+
+    #[test]
+    fn boost_throttle_ignores_inactive_rides_and_honors_remaps_before_tap_retention() {
+        let mut gate = MenuThrottle::default();
+        let mut taps = Taps::default();
+        let layout = PadLayout::with_routes(&[(12, 7), (11, 12)]); // gas X, fire RT
+        let rest = PadState::default();
+        let driving = PadState { buttons: A | X, right_trigger: 1.0, ..rest };
+        let fire = PadState { buttons: A, right_trigger: 1.0, ..rest };
+        let mut poll = |captured, active: bool, mut pad, mut typed| {
+            gate.filter(captured, false, &mut pad, &mut typed, || active.then_some(layout));
+            (pad, typed)
+        };
+        poll(true, false, rest, rest);
+        assert_eq!(poll(false, false, driving, driving), (driving, driving));
+        poll(true, true, rest, rest);
+        let (pad, typed) = poll(false, true, driving, driving);
+        assert_eq!((pad, typed), (fire, fire));
+        assert_eq!(taps.poll(typed, true, 1), fire);
+        // Unrelated taps survive. No held throttle is replayed on release.
+        assert_eq!(taps.poll(rest, true, 2), fire);
+        assert_eq!(poll(false, false, driving, driving), (driving, driving)); // driver lost
+        assert_eq!(poll(false, true, driving, driving), (driving, driving)); // new ride
     }
 
     #[test]

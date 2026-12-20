@@ -217,11 +217,11 @@ fn rocket_flight_points_to_the_seated_scooter_and_stays_out_of_saved_tunes() {
     let seated = MODELS.iter().find(|m| m.code == "mobilityscooter").unwrap();
     assert_eq!((seated.name, seated.key), ("Boomazoom scooter", 0x3CBD_42C5_0F14_6E14));
     let rows = items(&Browser::default(), RIDE);
-    let fan = rows.iter().position(|row| row.name == "FAN-E scooter / 72V").unwrap();
-    let rocket = &rows[fan + 1];
-    assert_eq!(rocket.name, "Rocket flight");
+    let rocket = &rows[1];
+    assert_eq!(rocket.name, "Arm jets");
     assert!(matches!(rocket.action, Action::Option(ROCKET, _)));
     assert!(rocket.help.contains("Aisle 5 / NOS"));
+    assert!(matches!(rows[2].name, "NOS Burst" | "Add NOS"));
     assert_eq!(garage::FIELDS[5].2.len(), 7);
     for help in [ROCKET_HELP, ROCKET_ON, ROCKET_OFF] {
         assert!(wrap(help, 74).len() <= 3);
@@ -590,9 +590,34 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(off.value, 0x104);
     ack(off, 13);
     assert!(visor::status().contains("Previous tune restored"));
-    keys(&[DOWN, CONFIRM, BACK]);
+    // Navigate from FAN-E to the shortcuts next to Inspect. A missing driver
+    // must never defer a tune until the next seat. Existing Burst is read-only.
+    let fan = ride_rows.iter().position(|row| row.name == "FAN-E scooter / 72V").unwrap();
+    keys(&vec![UP; fan - 2]);
+    overlay::perf::publish_drive(0., 0);
+    press(CONFIRM);
     assert_eq!(poll().id, 0);
-    keys(&[CONFIRM, CONFIRM]);
+    keys(&[UP, CONFIRM, DOWN]); // No driver, no deferred jet request.
+    assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(0., 1);
+    #[cfg(debug_assertions)]
+    { keys(&[UP, DOWN]); preview("vehicle-add-nos"); }
+    overlay::perf::publish_drive(0., 1);
+    press(CONFIRM);
+    let boost = poll();
+    assert_eq!((boost.value, boost.flags, boost.reserved), (4, 0, 0));
+    ack(boost, 13);
+    for power in [201, 204, 210, 211 | (205 << 16), 214, 215] {
+        overlay::perf::publish_drive(0., power);
+        press(CONFIRM);
+        assert_eq!(poll().id, 0);
+    }
+    overlay::perf::publish_drive(0., 201);
+    press(UP);
+    #[cfg(debug_assertions)]
+    preview("vehicle-arm-jets");
+    overlay::perf::publish_drive(0., 201);
+    press(CONFIRM);
     let arm = poll();
     assert_eq!((arm.value, arm.flags, arm.reserved), (0x105, 0, 0));
     ack(arm, 13);
@@ -608,6 +633,26 @@ fn offline_menu_to_plugin_and_back() {
             preview("vehicle-rocket-flight");
         }
     }
+    keys(&[DOWN, CONFIRM, UP]); // NOS must not cut jets.
+    assert_eq!(poll().id, 0);
+    for (name, selection) in [("Acceleration", 0), ("NOS options", 0), ("NOS options", LEFT), ("Bike CVT", 0)] {
+        overlay::perf::publish_drive(11., 218);
+        let distance = ride_rows.iter().position(|r| r.name == name).unwrap() - 1;
+        keys(&vec![DOWN; distance]);
+        press(CONFIRM);
+        if selection != 0 { press(selection); }
+        press(CONFIRM);
+        assert_eq!(poll().id, 0, "{name} must not cut jets");
+        keys(&vec![UP; distance]);
+    }
+    overlay::perf::publish_drive(11., 218);
+    keys(&[CONFIRM, BACK]); // Cancel the cut.
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    overlay::perf::publish_drive(0., 0);
+    press(CONFIRM); // Lost the seat while confirming.
+    assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(0., 216);
     keys(&[CONFIRM, CONFIRM]); // Active telemetry defaults to Off, no arrows.
     let cut = poll();
     assert_eq!((cut.value, cut.flags, cut.reserved), (0x106, 0, 0));
@@ -615,10 +660,8 @@ fn offline_menu_to_plugin_and_back() {
     assert!(visor::status().contains("Rocket flight off"));
     overlay::perf::publish_drive(0.0, 0);
     assert!(overlay::perf::rocket_flight_status().is_none());
-    press(UP);
-    press(UP);
-    press(UP);
-    keys(&vec![UP; acceleration]);
+    let paint = ride_rows.iter().position(|r| r.name == "Primary paint").unwrap();
+    keys(&vec![DOWN; paint - 1]);
     keys(&[CONFIRM, RIGHT, CONFIRM]);
     let r = poll();
     assert_eq!(r.value, 1);
@@ -1031,7 +1074,7 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((stock.value, stock.flags, stock.reserved), (FAN, 0, 0));
     ack(stock, 1);
     assert_eq!(page(), GARAGE);
-    press(UP);
+    keys(&[UP, UP]); // Skip Rocket scooter to return to the last saved design.
     #[cfg(debug_assertions)]
     preview("collection");
     // Deleting requires explicit confirmation and must survive cancellation.

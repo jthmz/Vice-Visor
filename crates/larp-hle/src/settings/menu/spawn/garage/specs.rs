@@ -192,7 +192,7 @@ mod tests {
         s.menu.spawn.garage.data.cars.extend(old);
         s.menu.spawn.placement = [2, 1, 0];
         act(&mut s, UP);
-        assert_eq!(s.menu.cursor[GARAGE], SAVED + old.len());
+        assert_eq!(s.menu.cursor[GARAGE], SAVED + old.len() + 1);
         assert_eq!(selected(&s, "72V"), [1, 2, 5]);
         act(&mut s, CONFIRM);
         assert_eq!(s.menu.spawn.parking, Some([2, 1, 1]));
@@ -208,11 +208,48 @@ mod tests {
         assert_eq!(s.menu.spawn.parking, None);
         assert_eq!(s.menu.spawn.placement, [2, 1, 0]);
         act(&mut s, UP);
+        assert_eq!(s.menu.cursor[GARAGE], SAVED + old.len());
+        assert_eq!(selected(&s, "Burst"), [1, 1, 4]);
+        act(&mut s, UP);
         assert_eq!(s.menu.cursor[GARAGE], SAVED + 1);
         assert_eq!(selected(&s, "1x"), [1, 2, 5]);
         act(&mut s, UP);
         assert_eq!(selected(&s, "1x"), [1, 1, 4]);
         assert_eq!(s.menu.spawn.garage.data.cars, old);
+    }
+
+    #[test]
+    fn rocket_shortcut_reuses_aisle_5_without_changing_saved_builds_or_seat_preferences() {
+        let preset = CUSTOMS.iter().find(|p| p.1 == "mobilityscooter").unwrap().build().unwrap();
+        for count in [0, MAX] {
+            let mut s = menu(GARAGE);
+            let old = vec![stock("mobilityscooter"); count];
+            s.menu.spawn.garage.data.cars.clone_from(&old);
+            s.menu.spawn.placement = [1, 2, 0];
+            act(&mut s, UP);
+            act(&mut s, UP);
+            let at = s.menu.cursor[GARAGE];
+            assert_eq!(at, SAVED + count);
+            assert_eq!(s.menu.spawn.garage.preview(at), Some(preset));
+            assert_eq!(selected(&s, "Burst"), [1, 1, 4]);
+            act(&mut s, CONFIRM);
+            assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::RocketRide)));
+            assert!(pad_keys(&s.menu.spawn).contains("LB/RB Ride/Park"));
+            assert!(keys(&s.menu.spawn).contains("PgUp/PgDn Ride/Park"));
+            assert_eq!(s.menu.spawn.parking, Some([1, 2, 1]));
+            act(&mut s, NEXT_PAGE);
+            act(&mut s, RIGHT);
+            act(&mut s, DOWN);
+            assert_eq!(s.menu.spawn.parking, Some([0, 1, 0]));
+            assert_eq!(s.menu.spawn.flags(preset.model), 4);
+            act(&mut s, PREV_PAGE);
+            assert_eq!(s.menu.spawn.flags(preset.model), 4 | 16);
+            act(&mut s, BACK);
+            assert_eq!(s.menu.spawn.parking, None);
+            assert_eq!(s.menu.spawn.placement, [1, 2, 0]);
+            assert!(!s.menu.spawn.busy());
+            assert_eq!(s.menu.spawn.garage.data.cars, old);
+        }
     }
 
     #[test]

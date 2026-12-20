@@ -1724,6 +1724,7 @@ struct Slot {
 struct State {
     slots: [Slot; DEVICES],
     taps: taps::Taps,
+    menu_throttle: mnk::MenuThrottle,
     /// Short physical Menu presses wait for a game read, separately from keyboard taps.
     system_taps: taps::Taps,
     callbacks: Vec<Registration>,
@@ -1781,6 +1782,7 @@ impl Hub {
             state: Mutex::new(State {
                 slots: Default::default(),
                 taps: Default::default(),
+                menu_throttle: Default::default(),
                 system_taps: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
@@ -1975,14 +1977,15 @@ impl State {
         // Menu and View taps last one poll, often between game frames.
         const TAP_MASK: u32 = MENU | VIEW;
         let taps = PadState { buttons: pad.buttons & TAP_MASK, ..Default::default() };
-        let retained = self.system_taps.poll(taps, connected && !holding && !f10_open(), now);
+        let captured = f10_open();
+        let retained = self.system_taps.poll(taps, connected && !holding && !captured, now);
         pad.buttons = (pad.buttons & !TAP_MASK) | retained.buttons;
-        let (pad, keys) = if holding { (PadState::default(), Vec::new()) } else { (pad, keys) };
+        let (mut pad, keys) = if holding { (PadState::default(), Vec::new()) } else { (pad, keys) };
         // The keyboard's and mouse's presses on the pad: from bindings.ini
         // when it is on (`mnk`), with a host pad or without; else the fixed
         // table's keys until a host pad has pressed something (with a pad
         // in the user's hands the keyboard is a keyboard).
-        let (typed, retain_taps) = match mnk::sample(&keys, &mut self.taps) {
+        let (mut typed, retain_taps) = match mnk::sample(&keys, &mut self.taps) {
             _ if holding => (PadState::default(), false),
             Some(sample) => (sample.pad, sample.retain_taps),
             None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
@@ -1991,6 +1994,9 @@ impl State {
         if !pad.pressed() && (!keys.is_empty() || typed.pressed()) {
             note_input(LastInput::KeyboardMouse);
         }
+        // Suppress a held accelerator before a keyboard press can become
+        // a retained tap. The physical pad and keyboard share one throttle.
+        self.menu_throttle.filter(captured, holding, &mut pad, &mut typed, mnk::boost_layout);
         let typed = self.taps.poll(typed, retain_taps, now);
         self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);

@@ -98,6 +98,33 @@ fn cvt_stack(sample: u64, now: u64) -> Option<(u32, bool)> {
         .then_some(((sample & 255) as u32, sample & EXTENDED != 0))
 }
 
+/// F10 must not restart a running burst or displace a scooter controller.
+/// Read the base tune even when F9 also reports a virtual drive ratio.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BurstState {
+    NoDriver,
+    Jets,
+    FanE,
+    Available,
+    Equipped(String),
+}
+
+fn burst_state(sample: u64, now: u64) -> BurstState {
+    match fresh_power(sample, now) {
+        None => BurstState::NoDriver,
+        Some(214 | 215) => BurstState::FanE,
+        Some(216..=218) => BurstState::Jets,
+        Some(_) => match sample & 255 {
+            tune @ 201..=210 => BurstState::Equipped(tune_label(tune, false)),
+            _ => BurstState::Available,
+        },
+    }
+}
+
+pub fn nos_burst_state() -> BurstState {
+    burst_state(DRIVE.load(Ordering::Relaxed), now_ms())
+}
+
 /// The menu follows the live driver, never a saved acceleration setting.
 pub fn fan_e_enabled() -> bool {
     matches!(fresh_power(DRIVE.load(Ordering::Relaxed), now_ms()), Some(214 | 215))
@@ -324,6 +351,24 @@ mod tests {
             assert_eq!(cvt_ratio(sample, 101), None);
             assert!(render(sample, 2_100).is_none());
             assert_eq!(pack(10.0, wire | (1 << 24), 100), 0);
+        }
+    }
+
+    #[test]
+    fn quick_nos_reads_the_base_tune_and_expires_with_the_driver() {
+        use BurstState::*;
+        let at = |wire| burst_state(pack(0., wire, 100), 110);
+        assert_eq!(at(0), NoDriver);
+        assert_eq!(at(1), Available);
+        assert_eq!(at(211), Available);
+        for mode in 214..=215 { assert_eq!(at(mode), FanE); }
+        for mode in 216..=218 { assert_eq!(at(mode), Jets); }
+        for mode in 201..=210 {
+            let status = Equipped(tune_label(mode.into(), false));
+            assert_eq!(at(mode), status);
+            assert_eq!(at(211 | mode << 16), status);
+            assert_eq!(at(212 | 60 << 8 | mode << 16), status);
+            assert_eq!(burst_state(pack(1., mode, 100), 2100), NoDriver);
         }
     }
 

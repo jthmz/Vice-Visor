@@ -38,6 +38,7 @@ pub(super) fn kind(label: &str, subject: Subject) -> Icon {
         "rims" | "wheels" => Wheel,
         "movie cars" | "movie bikes" => Film,
         "e-moto" => Bolt,
+        "add nos" | "nos burst" | "nos options" | "arm jets" | "rocket flight" | "rocket scooter" => Bolt,
         "refill ammo" | "refill all ammo" => Plus,
         "weapon sets" => Box,
         "visor theme" => Paint,

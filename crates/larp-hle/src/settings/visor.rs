@@ -160,7 +160,9 @@ impl Link {
     fn expire(&mut self, now: Instant) {
         if let Some(p) = &self.work {
             let age = now.saturating_duration_since(p.since);
-            let limit = if matches!(p.request.op, 56 | STORY_CASH) {
+            // Power and jet requests refer to the current driver's seat.
+            // Never deliver one long after a frame stall or character switch.
+            let limit = if matches!(p.request.op, 13 | 56 | STORY_CASH) {
                 if p.sent { FRESH } else { Duration::from_millis(350) }
             } else if p.sent { LIMIT } else { FRESH };
             if age > limit {
@@ -298,11 +300,12 @@ impl Link {
                 let fan = p.request.op == 13 && matches!(p.request.value, FAN_ON | FAN_OFF);
                 let rocket = p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF);
                 self.message = match result {
+                    45 if p.request.op == 13 => "Land on all wheels before changing power. Jets still armed.".into(),
                     code if rocket => match code {
                         1 if p.request.value == ROCKET_ON => "Jets armed. Close F10, release gas, then push past 65% throttle.".into(),
                         1 => "Rocket flight off. Previous road tune restored.".into(),
                         2 | 5 => "Update ViceVisor.asi to use Rocket flight.".into(),
-                        3 | 41 => "Ride a Boomazoom from Garage > Midnight Customs > Aisle 5 / NOS.".into(),
+                        3 | 41 => "Ride the Boomazoom. Garage > Rocket scooter or Aisle 5 / NOS.".into(),
                         6 => "Take the Boomazoom driver's seat first.".into(),
                         42 => "Rocket flight unavailable on this game build.".into(),
                         43 => "Jets already off. Power unchanged.".into(),
@@ -919,6 +922,25 @@ fn vehicle_progress(p: &Pending, now: Instant) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn power_changes_expire_before_a_delayed_driver_poll() {
+        let now = Instant::now();
+        for value in [4, ROCKET_ON, ROCKET_OFF, EXTENDED_CVT_TUNE] {
+            let mut link = Link::default();
+            link.exchange(1, 0, 0, now);
+            let request = Request { op: 13, value, ..Request::default() };
+            link.submit(request, None, "Power", now).unwrap();
+            let later = now + Duration::from_millis(351);
+            assert_eq!(link.exchange(1, 0, 0, later).id, 0);
+            assert!(link.message.contains("expired") && link.work.is_none());
+            link.submit(request, None, "Power", later).unwrap();
+            let sent = link.exchange(1, 0, 0, later);
+            assert_ne!(sent.id, 0);
+            link.exchange(1, sent.id, 45, later);
+            assert!(link.message.contains("Jets still armed"));
+        }
+    }
 
     #[test]
     fn story_cash_requires_fresh_delivery_and_never_infers_a_deposit() {

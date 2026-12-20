@@ -17,7 +17,9 @@ The F10 drawings use vehicle silhouettes, paint samples and stylized reflections
 
 ## Aisle 5 / NOS
 
-**New in 0.4.1** · Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS**. Look for the violet and gold Boomazoom with the blue bottle in the Garage illustration. On an existing scooter, **Vehicle → Nitrous → NOS Burst 5x** selects the same tune.
+**Regular Play 0.4.4** · Choose **F10 → Garage → Midnight Customs → Aisle 5 / NOS**. Look for the violet and gold Boomazoom with the blue bottle in the Garage illustration. On an existing Boomazoom, **Vehicle → Nitrous → NOS Burst 5x** selects the same road tune.
+
+**Upcoming shortcuts** · Choose **F10 → Garage → Rocket scooter** for the same build. Press **Up** twice from the first Garage row, then review the spot and confirm **Ride now** or **Park only**. Already driving a stock Boomazoom? Choose **Vehicle → Add NOS** to replace its acceleration tune. **Vehicle → NOS options → Reset power 1x** clears the boost.
 
 | To do this | Use the accelerator (RT on Xbox, R2 on PlayStation) |
 | --- | --- |
@@ -32,7 +34,7 @@ In one live Windows test the Boomazoom held **55.0 mph** on the gas alone. With 
 
 For a factory scooter, use **Spawn → Vehicles → Bicycles & scooters → Boomazoom scooter**. Press **V** or **RT / R2** on its row to build your own version.
 
-**In development** · The optional [Boomazoom rocket flight](garage.md#boomazoom-rocket-flight) switch adds two jets behind the seat. Arm them on level ground in **F10 → Vehicle → Rocket flight**. Flying pauses the road tune. Land before you switch back to NOS.
+**Upcoming [Boomazoom rocket flight](garage.md#boomazoom-rocket-flight)** · Jets start off. Sit on level ground, release the gas and choose **F10 → Vehicle → Arm jets** to pause the road tune. Close F10, then squeeze past 65% for lift. Land before choosing **Vehicle → Rocket flight → Off / Cut jets** to resume NOS. Regular Play 0.4.4 supports road boost only.
 
 ## Build a supermoto pair
 
