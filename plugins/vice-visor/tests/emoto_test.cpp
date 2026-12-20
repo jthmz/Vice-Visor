@@ -223,6 +223,7 @@ struct Lab {
     unsigned calls[6]{};
     unsigned suppressed = 0, photo_calls = 0;
     uint32_t photo_answer = 0;
+    uint32_t pause_edge_ms = 0;
     uint32_t mask_answer = 0;
     uint32_t answers[6]{1, 1, 1, 1, 1, 1};
     uint32_t expected_bike = 1;
@@ -568,7 +569,10 @@ uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
         CHECK(generation == 7 && bike == lab.expected_bike);
         CHECK(!lab.visible || (lab.fades && (lab.alpha == 0 || lab.alpha == 1) && lab.rider_visible));
         if (command == 7) {
-            CHECK(lab.suppressed && !(world.gameplay & 0xff));
+            CHECK(lab.suppressed);
+            if (world.gameplay & 0xff) {
+                CHECK(lab.pause_edge_ms && world.ms == lab.pause_edge_ms && world.frame == 0.f);
+            }
             CHECK(s && size == sizeof(emoto::SampleV5) && s->fov_deg == world.fov);
             CHECK(s->camera[1] == world.camera.y && s->camera_forward[1] == 1.f &&
                   !s->travel_m && !s->speed_mps && !s->bike[2]);
@@ -1528,6 +1532,7 @@ void studio_orbit() {
         confirmed_ember(session);
         lab.photo_answer = 2;
         world.frame = 0.f;
+        lab.pause_edge_ms = world.ms;
         session.tick(player, world.ms + 20); // pause precedes camera switch
         CHECK(lab.photo_calls == 1 && !lab.visible && !lab.calls[4]);
         world.gameplay = 0x100;
