@@ -46,7 +46,7 @@ Inspect inspect = nullptr;
 using Drive = void (*)(float mps, uint32_t power, uint32_t god);
 Drive drive = nullptr;
 emoto::FanDeck::Send fan_deck = nullptr;
-emoto::ScooterJets::Send jets_send = nullptr;
+emoto::ScooterJets::Renderer jets_send;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
 visor::StoryWeather::Bridge weather_bridge = nullptr;
@@ -317,7 +317,9 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         inspect = reinterpret_cast<Inspect>(GetProcAddress(app, "ViceVisorInspectV1"));
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
         fan_deck = reinterpret_cast<emoto::FanDeck::Send>(GetProcAddress(app, "ViceVisorFanDeckV1"));
-        jets_send = reinterpret_cast<emoto::ScooterJets::Send>(GetProcAddress(app, "ViceVisorScooterJetsV1"));
+        jets_send.v2 = reinterpret_cast<emoto::ScooterJets::Send>(GetProcAddress(app, "ViceVisorScooterJetsV2"));
+        if (!jets_send.v2)
+            jets_send.v1 = reinterpret_cast<emoto::ScooterJets::Send>(GetProcAddress(app, "ViceVisorScooterJetsV1"));
         visor::ScooterRocket::pilot_pitch =
             reinterpret_cast<visor::ScooterRocket::PitchInput>(GetProcAddress(app, "ViceVisorJetPitchV1"));
         wchar_t jet_test[2]{};

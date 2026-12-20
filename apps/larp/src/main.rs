@@ -301,6 +301,25 @@ pub unsafe extern "C" fn ViceVisorScooterJetsV1(
     deck::publish_jets(pose, thrust) as u32
 }
 
+/// The same 112 bytes as V1, but the body is the current physics sample.
+/// The lens still describes the last completed picture.
+///
+/// # Safety
+/// Supply a readable 112-byte pose until return, or null and zero on release.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorScooterJetsV2(
+    data: *const larp_gpu::emoto::Sample, bytes: u32, thrust: f32,
+) -> u32 {
+    use larp_gpu::emoto::{Sample, deck};
+    let pose = if !data.is_null() && bytes as usize == size_of::<Sample>() {
+        // SAFETY: the plugin owns the plain f32 record through this call.
+        Some(unsafe { data.read_unaligned() })
+    } else {
+        None
+    };
+    deck::publish_current_jets(pose, thrust) as u32
+}
+
 /// Version 1 of the optional renderer refresh contract used by Modmee.
 /// The editor owns the edit. Only the renderer can refresh its cached copies.
 #[unsafe(no_mangle)]

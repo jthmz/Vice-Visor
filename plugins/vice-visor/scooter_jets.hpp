@@ -16,9 +16,8 @@ class ScooterJets {
 
     // The script reads the new rigid body, but the final-rendered camera
     // belongs to the last completed frame. At 150 m/s and 40 Hz the two
-    // chassis positions are 3.75 m apart. Submit the complete preceding
-    // transform with this lens, never an offset along a guessed heading.
-    // The hinge, heat, lights and brake state are still evaluated each tick.
+    // chassis positions are 3.75 m apart. Keep the preceding transform
+    // for the lens-distance check and for legacy V1 renderers.
     static void mount(Sample& s, const Sample& from) {
         for (int i = 0; i < 3; ++i) {
             s.bike[i] = from.bike[i];
@@ -74,7 +73,7 @@ class ScooterJets {
         return heat_;
     }
 
-    bool capture(Vehicle car, Sample& s, bool parked, uint64_t now) {
+    bool capture(Vehicle car, Sample& s, bool parked, uint64_t now, bool current_body) {
         using namespace detail;
         const float frame = MISC::GET_FRAME_TIME();
         DWORD process = 0;
@@ -104,10 +103,13 @@ class ScooterJets {
         store(s.forward, body.forward); store(s.up, body.up);
         store(s.camera, view.pos); store(s.camera_right, view.right);
         store(s.camera_forward, view.forward); store(s.camera_up, view.up);
-        // The chase lens can be closer to the next tick's position than
-        // to its own chassis during a look-back. Test the paired mount.
-        pair_chassis(s, now, parked, frame);
-        const auto d = sub({s.bike[0], s.bike[1], s.bike[2]}, view.pos);
+        // During a look-back the new body can pass through the previous
+        // lens. Check distance against the body that lens actually saw.
+        // V2 needs the current body for the upcoming dispatch viewport.
+        auto paired = s;
+        pair_chassis(paired, now, parked, frame);
+        if (!current_body) s = paired;
+        const auto d = sub({paired.bike[0], paired.bike[1], paired.bike[2]}, view.pos);
         const float d2 = dot(d, d);
         return std::isfinite(d2) && d2 > 1.6f * 1.6f && d2 <= 150.f * 150.f;
     }
@@ -129,9 +131,11 @@ class ScooterJets {
 
 public:
     using Send = uint32_t (*)(const Sample*, uint32_t, float);
+    struct Renderer { Send v1 = nullptr, v2 = nullptr; };
     bool visible() const { return sent_; }
-    void tick(Send send, Vehicle car, float thrust, uint64_t now, bool parked = false,
+    void tick(Renderer renderer, Vehicle car, float thrust, uint64_t now, bool parked = false,
               float wings = 0.f, float burner = 0.f) {
+        const auto send = renderer.v2 ? renderer.v2 : renderer.v1;
         if (!send) return;
         if (car != owner_) {
             if (sent_) send(nullptr, 0, 0.f);
@@ -144,14 +148,13 @@ public:
         }
         if (!supported_) return;
         Sample pose{};
-        if (thrust >= 0.f && thrust <= 1.f && capture(car, pose, parked, now)) {
+        if (thrust >= 0.f && thrust <= 1.f && capture(car, pose, parked, now, renderer.v2 != nullptr)) {
             // Never leave even a residual exhaust or light on a riderless
             // scooter. Still submit the rigid attachment during an ejection.
             if (parked) { heat_ = 0.f; sampled_ = now; }
             const float power = parked ? 0.f : spool(thrust, now);
-            // ScooterJetsV1 alone has no steering mesh. Its unused steering
-            // cell carries the eased hinge travel, preserving the 112-byte
-            // contract and compatibility with older, pod-only renderers.
+            // Both versions use the same 112-byte pose. The unused steering
+            // cell carries the eased hinge travel.
             pose.steer_rad = !parked && wings >= 0.f && wings <= 1.f ? wings : 0.f;
             // No rolling meshes in this accessory. Reuse its unused travel
             // cell for the afterburner plume only while applying flight thrust.

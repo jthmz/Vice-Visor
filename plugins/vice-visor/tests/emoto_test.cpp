@@ -503,9 +503,10 @@ void DRAW_LIGHT_WITH_RANGE(Vector3 v, int r, int g, int b, float radius, float b
         }
         return;
     }
-    const float x = lab.calls[2] % 2 == 0 ? 9.653f : 10.347f;
-    CHECK(std::abs(v.x - x) < .001f && std::abs(v.y - 19.175f) < .001f);
-    CHECK(std::abs(v.z - 5.145f) < .001f && r == 87 && g == 192 && b == 255);
+    const float side = lab.calls[2] % 2 == 0 ? -.347f : .347f;
+    const auto nozzle = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ride, {side, -.825f, .145f});
+    CHECK(std::abs(v.x - nozzle.x) < .001f && std::abs(v.y - nozzle.y) < .001f);
+    CHECK(std::abs(v.z - nozzle.z) < .001f && r == 87 && g == 192 && b == 255);
     CHECK(radius > 0.f && brightness > 0.f && brightness <= 1.f);
     ++lab.calls[2];
 }
@@ -528,7 +529,7 @@ void rocket_pods() {
     lab.driver = player;
     emoto::ScooterJets jets;
     static float delivered, wings, burner, mount_y, eye_y;
-    const auto receive = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
+    const auto v1 = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
         if (!pose) {
             CHECK(!bytes && power == 0.f);
             ++lab.calls[0];
@@ -545,11 +546,12 @@ void rocket_pods() {
         ++lab.calls[1];
         return lab.answers[1];
     };
+    const emoto::ScooterJets::Renderer receive{v1, nullptr};
     world.model = visor::Controls::mobility_scooter ^ (1ull << 32);
     jets.tick(receive, ride, 1.f, 50);
     CHECK(!lab.calls[1] && !lab.calls[2]);
     world.model = visor::Controls::mobility_scooter;
-    jets.tick(nullptr, ride, 1.f, 100);
+    jets.tick({}, ride, 1.f, 100);
     jets.tick(receive, ride, 0.f, 150);
     CHECK(lab.calls[1] == 1 && !lab.calls[2] && !wings && !burner);
     world.air = 0x101;
@@ -666,6 +668,66 @@ void rocket_pods() {
     jets.tick(receive, ride, 0.f, 1564, true);
     jets.tick(receive, {}, 0.f, 1580, true);
     CHECK(!jets.visible() && lab.calls[0] == 2 && lab.calls[1] == 4);
+}
+
+void rocket_current_chassis() {
+    world = {};
+    lab = {};
+    lab.driver = player;
+    world.model = visor::Controls::mobility_scooter;
+    world.speed = 150.f;
+    world.frame = .025f;
+    emoto::ScooterJets jets;
+    const auto legacy = [](const emoto::Sample*, uint32_t, float) -> uint32_t {
+        ++lab.calls[3];
+        return 1;
+    };
+    const auto current = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
+        if (!pose) {
+            CHECK(!bytes && !power);
+            ++lab.calls[0];
+            return 0;
+        }
+        CHECK(bytes == 112 && pose->speed_mps == world.speed);
+        CHECK(power >= 0.f && power <= 1.f);
+        lab.sample.pose = *pose;
+        ++lab.calls[1];
+        return lab.answers[1];
+    };
+    const emoto::ScooterJets::Renderer renderer{legacy, current};
+    const auto& pose = lab.sample.pose;
+    jets.tick(renderer, ride, 0.f, 100);
+    CHECK(jets.visible() && pose.bike[1] == 20.f);
+
+    // At 150 m/s a single tick brings the scooter within 1.6 m of the
+    // previous look-back lens. V2 passes the current pose and untouched
+    // final camera, including the chassis turn and the old lens rotation.
+    world.camera.y = 24.75f;
+    world.rot.z = 2.f * half_pi;
+    world.bike.y += 3.75f;
+    world.right = {0.f, -1.f, 0.f};
+    world.forward = {1.f, 0.f, 0.f};
+    jets.tick(renderer, ride, 1.f, 125, false, .8f, .75f);
+    CHECK(jets.visible() && pose.bike[1] == 23.75f && pose.camera[1] == 24.75f);
+    CHECK(pose.forward[0] == 1.f && pose.right[1] == -1.f && pose.up[2] == 1.f);
+    CHECK(pose.camera_forward[1] < -.999f && pose.fov_deg == world.fov);
+    CHECK(pose.steer_rad == .8f && pose.travel_m == .75f && lab.calls[2] == 2);
+    jets.tick(renderer, ride, 1.f, 125, false, 1.f, 1.f);
+    CHECK(pose.bike[1] == 23.75f && pose.steer_rad == 1.f && lab.calls[1] == 3);
+
+    world.camera = {5.f, 23.75f, 6.f};
+    world.rot.z = -half_pi;
+    world.bike.x += 3.75f;
+    jets.tick(renderer, ride, 1.f, 150, false, 1.f, 1.f);
+    CHECK(pose.bike[0] == 13.75f && pose.camera[0] == 5.f && pose.camera_forward[0] > .999f);
+    CHECK(lab.calls[2] == 6);
+    jets.tick(renderer, {}, 0.f, 175);
+    CHECK(!jets.visible() && lab.calls[0] == 1 && lab.calls[1] == 4 && !lab.calls[3]);
+
+    // A rejected V2 submission must never be retried as a V1 pose.
+    lab.answers[1] = 0;
+    jets.tick(renderer, ride, 1.f, 200);
+    CHECK(!jets.visible() && lab.calls[1] == 5 && !lab.calls[3] && lab.calls[2] == 6);
 }
 
 void fan_deck_calibration() {
@@ -4217,6 +4279,7 @@ float corner(uint64_t model, float angle, float travel) {
 int main() {
     fan_deck_calibration();
     rocket_pods();
+    rocket_current_chassis();
     daylight_samples();
     daylight_requires_current_exterior();
     bee_road_lights();

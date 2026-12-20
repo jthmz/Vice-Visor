@@ -1,6 +1,7 @@
 //! Scooter accessories. The stock vehicle, rider and collision
 //! stay in the world. No private pack or bike-lab flag.
 mod jets;
+mod mount;
 mod wings;
 pub(super) use wings::skid_angle;
 use super::{Asset, FRESH, Frame, Mode, Part, SampleV2, Vertex, pose};
@@ -194,6 +195,8 @@ struct Ride {
     // Only the jets need to match an already-rendered stock chassis. Keep
     // whole samples together, including throttle, plume phase and tilt.
     previous_jets: VecDeque<Frame>,
+    current_chassis: bool,
+    mount: mount::Tracker,
     generation: u32,
     visible: bool,
     kind: Accessory,
@@ -203,6 +206,7 @@ impl Ride {
     const fn new() -> Self {
         Self {
             last: None, previous_jets: VecDeque::new(),
+            current_chassis: false, mount: mount::Tracker::new(),
             generation: 0, visible: false, kind: Accessory::Deck,
         }
     }
@@ -210,6 +214,7 @@ impl Ride {
     fn clear(&mut self) {
         self.last = None;
         self.previous_jets.clear();
+        self.mount = mount::Tracker::new();
     }
 
     fn fresh(&self, now: Instant) -> Option<&Frame> {
@@ -325,7 +330,7 @@ pub(super) fn probe(stage: u32, reason: &'static str) {
 /// The plugin verifies the exact tuned model, visibility and driver on
 /// every tick. Reject malformed samples immediately, including on remount.
 pub fn publish(sample: Option<SampleV2>) -> bool {
-    submit(sample, Accessory::Deck, 0.)
+    submit(sample, Accessory::Deck, 0., false)
 }
 
 /// Coordinates are measured relative to the live chassis. The pods stay
@@ -335,15 +340,26 @@ pub fn publish(sample: Option<SampleV2>) -> bool {
 /// to 0..1. Older plugins leave both lanes zero.
 pub fn publish_jets(pose: Option<super::Sample>, thrust: f32) -> bool {
     let sample = pose.filter(|_| (0.0..=1.0).contains(&thrust)).map(SampleV2::from);
-    submit(sample, Accessory::Jets, thrust)
+    submit(sample, Accessory::Jets, thrust, false)
 }
 
-fn submit(sample: Option<SampleV2>, kind: Accessory, thrust: f32) -> bool {
+/// Keep the raw current body for the matching dispatch, including on
+/// curves where the lagging script camera travels on a different arc.
+pub fn publish_current_jets(pose: Option<super::Sample>, thrust: f32) -> bool {
+    let sample = pose.filter(|_| (0.0..=1.0).contains(&thrust)).map(SampleV2::from);
+    submit(sample, Accessory::Jets, thrust, true)
+}
+
+fn submit(sample: Option<SampleV2>, kind: Accessory, thrust: f32, current: bool) -> bool {
     let next = sample.and_then(|s| transform(&s, kind).map(|m| (s, m)));
     let mut ride = RIDE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((s, m)) = next
         && !super::bike_view() && !super::draw::unavailable()
     {
+        if ride.current_chassis != current {
+            ride.clear();
+            ride.current_chassis = current;
+        }
         ride.update(s, m, Instant::now(), kind, thrust);
         ACTIVE.store(true, Ordering::Release);
         probe(0, "pose accepted");
@@ -385,9 +401,15 @@ pub(super) fn align_jets(frame: &mut Frame, viewport: &Camera) {
     if super::bike_view() || super::story_paused() {
         return;
     }
-    let matched = if frame.matches_viewport(viewport) { None } else {
-        RIDE.try_lock().ok().and_then(|ride| ride.paired_jets(frame, viewport, Instant::now()))
-    };
+    let mut mode = "queued";
+    let matched = RIDE.try_lock().ok().and_then(|mut ride| {
+        let now = Instant::now();
+        if !ride.current_chassis { return ride.paired_jets(frame, viewport, now); }
+        if ride.accepts(frame, now) {
+            mode = ride.mount.align(frame, viewport, now);
+        }
+        None
+    });
     static TRACE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(||
         std::env::var("VICE_VISOR_JET_TEST").as_deref() == Ok("1"));
     static TRACED: AtomicU32 = AtomicU32::new(0);
@@ -397,7 +419,7 @@ pub(super) fn align_jets(frame: &mut Frame, viewport: &Camera) {
         let selected = matched.as_ref().unwrap_or(frame);
         let d = std::array::from_fn::<_, 3, _>(|i| selected.transforms[0][12+i] - viewport.matrix[3][i]);
         let lens = |row: usize| -> f32 { (0..3).map(|i| d[i] * viewport.matrix[row][i]).sum() };
-        tracing::info!(queued=frame.sequence, used=selected.sequence,
+        tracing::info!(queued=frame.sequence, used=selected.sequence, mode,
             age=selected.taken.elapsed().as_millis() as u64, speed=selected.speed_mps,
             offset=selected.camera_offset(viewport), x=lens(0), y=lens(1), z=lens(2), "Jet dispatch");
     }
@@ -593,6 +615,69 @@ mod tests {
         let m = transform(&sample, Accessory::Jets).unwrap();
         ride.update(sample, m, now, Accessory::Jets, 0.75);
         ride.last.as_ref().unwrap().clone()
+    }
+
+    #[test]
+    fn raw_jet_mount_keeps_body_at_dispatch_through_a_full_speed_turn() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut tracker = mount::Tracker::new();
+        let sample = |ms, distance, yaw| orbit_frame(&mut Ride::new(), at(ms),
+            orbit_sample(distance, 150., yaw));
+        let mut previous = sample(0, 0., 1.5);
+        let first_view = viewport(&previous);
+        tracker.align(&mut previous, &first_view, at(10));
+        let measured = sample(22, 3.3, 1.55);
+        let mut raw = previous.clone();
+        raw.transforms = measured.transforms;
+        raw.taken = at(22);
+        raw.sequence += 1;
+        let view = viewport(&measured);
+        assert!(raw.camera_offset(&view) > 3.);
+        let mut dispatch = raw.clone();
+        assert_eq!(tracker.align(&mut dispatch, &view, at(32)), "current");
+        assert_eq!(dispatch.transforms, measured.transforms);
+        // The same queued pose can appear again on the next render.
+        let next = sample(44, 6.6, 1.61);
+        let mut repeated = raw.clone();
+        assert_eq!(tracker.align(&mut repeated, &viewport(&next), at(54)), "repeat");
+        for (got, expected) in repeated.transforms.iter().zip(next.transforms) {
+            assert!(got.iter().zip(expected).all(|(a,b)| (a-b).abs() < 0.0001));
+        }
+        // No correction can leak into the next mount or a stale picture.
+        let mut fresh = raw.clone();
+        fresh.generation += 1;
+        assert_eq!(tracker.align(&mut fresh, &view, at(70)), "current");
+        assert_eq!(fresh.transforms, raw.transforms);
+        assert_eq!(tracker.align(&mut fresh, &view, at(160)), "current");
+        assert_eq!(fresh.transforms, raw.transforms);
+    }
+
+    #[test]
+    fn raw_jets_reuse_a_body_only_for_an_unchanged_view_on_the_same_ride() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for fault in 0..5 {
+            let mut ride = Ride::new();
+            let mut tracker = mount::Tracker::new();
+            let mut a = jets_at(&mut ride, at(0), 0., 150., 0.7);
+            let mut view = viewport(&a);
+            tracker.align(&mut a, &view, at(10));
+            let mut b = jets_at(&mut ride, at(20), 3., 150., 0.7);
+            b.camera = a.camera;
+            let mut now = at(30);
+            match fault {
+                1 => b.generation += 1,
+                2 => now = at(200),
+                3 => view.matrix[3][1] += 3.,
+                4 => b.transforms[0][13] += 80.,
+                _ => (),
+            }
+            let original = b.transforms;
+            let result = tracker.align(&mut b, &view, now);
+            assert_eq!(result == "held", fault == 0);
+            assert_eq!(b.transforms, if fault == 0 { a.transforms } else { original });
+        }
     }
 
     #[test]
