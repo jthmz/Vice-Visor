@@ -500,6 +500,7 @@ void DRAW_LIGHT_WITH_RANGE(Vector3 v, int r, int g, int b, float radius, float b
 }
 
 #include "../emoto_session.hpp"
+#include "../emoto_drivetrain.hpp"
 #include "../scooter_jets.hpp"
 
 void rocket_pods() {
@@ -2917,6 +2918,103 @@ void versions_and_spin() {
     CHECK(session.apply(stock, player) == 1);
 }
 
+// Synthetic 50 Hz telemetry only. These tests neither tick Session nor use
+// mock natives, and must continue to work with the detector disconnected.
+void drivetrain_landings() {
+    struct Ride {
+        emoto::DrivetrainBreak sensor{};
+        emoto::DrivetrainBreak::Input in{7, 100, 5000, 80.f, 0.f, true, false, true};
+        void tick() {
+            in.game_ms += 20;
+            in.wall_ms += 20;
+            sensor.step(in);
+        }
+        void ground(unsigned count) {
+            in.airborne = false;
+            in.all_wheels = true;
+            in.vz_mps = 0.f;
+            for (unsigned i = 0; i < count; ++i) tick();
+        }
+        void fall(unsigned steps = 75, float launch = 0.f, bool air = true) {
+            const float start = in.z_m;
+            in.airborne = air;
+            in.all_wheels = false;
+            for (unsigned i = 1; i <= steps; ++i) {
+                const float t = static_cast<float>(i) * .02f;
+                in.z_m = start + launch * t - 5.f * t * t;
+                in.vz_mps = launch - 10.f * t;
+                tick();
+            }
+        }
+    };
+    Ride ride_test;
+    ride_test.ground(10);
+    ride_test.fall();
+    ride_test.ground(10);
+    CHECK(!ride_test.sensor.broken() && !ride_test.sensor.consume_break()); // default off
+    ride_test.sensor.set_enabled(true);
+    ride_test.in.game_ms = 0xfffffc00u; // ordinary timer wrap during the fall
+    ride_test.ground(10);
+    ride_test.fall();
+    ride_test.ground(4);
+    CHECK(!ride_test.sensor.broken() && !ride_test.sensor.consume_break());
+    ride_test.ground(1);
+    CHECK(ride_test.sensor.broken() && ride_test.sensor.consume_break());
+    ride_test.ground(10);
+    CHECK(ride_test.sensor.broken() && !ride_test.sensor.consume_break());
+    ride_test.sensor.interrupt();
+    CHECK(ride_test.sensor.broken());
+    ride_test.sensor.repair();
+    CHECK(!ride_test.sensor.broken());
+    ride_test.ground(10);
+    ride_test.fall();
+    ride_test.ground(6);
+    CHECK(ride_test.sensor.broken());
+    ++ride_test.in.generation;
+    ride_test.tick();
+    CHECK(!ride_test.sensor.broken() && !ride_test.sensor.consume_break());
+    ride_test.sensor.reset();
+    ride_test.ground(10);
+    ride_test.fall();
+    ride_test.ground(6);
+    CHECK(!ride_test.sensor.broken());
+
+    enum Fault { Wheelie, SameLevel, Short, Soft, Downhill, NoLaunch, Paused, WallHitch,
+                 GameHitch, Menu, Respawn, Warp, Invalid, Bounce, Flags, Disable };
+    for (auto fault : {Wheelie, SameLevel, Short, Soft, Downhill, NoLaunch, Paused, WallHitch,
+                       GameHitch, Menu, Respawn, Warp, Invalid, Bounce, Flags, Disable}) {
+        Ride r;
+        r.sensor.set_enabled(true);
+        if (fault != NoLaunch) r.ground(10);
+        if (fault == Wheelie) r.fall(75, 0.f, false); // no all-wheels signal alone
+        else if (fault == SameLevel) r.fall(150, 15.f); // 11 m apex, returns to takeoff
+        else if (fault == Short) r.fall(16, -15.f);
+        else if (fault == Soft) r.fall(55); // drops 6 m but below impact threshold
+        else r.fall();
+        if (fault == Paused) r.in.game_ms -= 20;
+        if (fault == WallHitch) r.in.wall_ms += 200;
+        if (fault == GameHitch) r.in.game_ms += 100;
+        if (fault == Menu) r.in.live_ride = false;
+        if (fault == Respawn) ++r.in.generation;
+        if (fault == Warp) r.in.z_m -= 20.f;
+        if (fault == Invalid) r.in.z_m = nan_value;
+        if (fault == Flags) { r.in.all_wheels = true; r.tick(); }
+        if (fault == Disable) r.sensor.set_enabled(false);
+        if (fault == Downhill) { // ground rolls away, no sudden arrest
+            r.in.airborne = false;
+            r.in.all_wheels = true;
+            r.in.vz_mps = -12.f;
+            r.in.z_m -= .27f;
+            r.tick();
+        }
+        r.ground(1);
+        if (fault == Bounce) r.fall(2);
+        r.in.live_ride = true;
+        r.ground(10);
+        CHECK(!r.sensor.broken() && !r.sensor.consume_break());
+    }
+}
+
 void wheel_contact() {
     world = {};
     lab = {};
@@ -3685,6 +3783,7 @@ int main() {
     impact_and_refit();
     bounded_cleanup();
     versions_and_spin();
+    drivetrain_landings();
     wheel_contact();
     rolling_contact();
     mounted_ground_diagnostics();
