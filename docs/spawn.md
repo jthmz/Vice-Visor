@@ -100,6 +100,19 @@ Leonida has six regions, and each one looks best in its own light. **Spawn → L
 
 The six scenes are also together under **World → Leonida scene**. To go back, choose **World → Weather → Automatic**. The clock keeps running from the scene's hour. If the game refuses the clock, the weather is left alone and the status line shows the reason.
 
+## Thunderstorms
+
+**Windows development build · VODKA 0.8.1.** These choices need the matching runner and Vice Visor plugin. Start outdoors in offline free roam.
+
+1. Open **F10 → World → Weather**. On a controller, hold Menu or Options to open Vice Visor.
+2. Choose **Heavy rain** for a wet drive or **Thunderstorm** for the game's storm. **Lightning flashes** can occur in storms.
+3. For stronger weather, press Left from **Automatic** to highlight **Max thunderstorm**. Confirm with A, Cross or Enter. This adds gale wind and drives the falling rain effect to 100% when VODKA confirms a wet sky and rain correction is available. Extra lightning follows the game clock, with at least nine seconds between additional strikes. Back cancels before activation.
+4. Choose **Automatic** to stop the extra effects and return weather to the story. The clock keeps running. Switching directly to a milder sky also stops the added wind and flashes.
+
+**If the sky changes but rain is missing**, check **F10 → HDR & FX → Rain Fix override (F10)**. Default lets the wet presets request rain while active. Off explicitly disables Vice Visor’s rain correction. The plugin checks that the game accepted the sky. Individual raindrops can still depend on the renderer. Missions and cutscenes take priority.
+
+The weather flags and type names follow Kerosene’s [weather research](https://kerosene.gg/research/world/weather/) and [type catalog](https://kerosene.gg/research/database/weather/). The rain setting uses VODKA’s existing free-roam rain correction, credited in [rain.rs](../apps/larp/src/rain.rs).
+
 ## Teleport
 
 The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them independently with its own Windows plugin and landing checks.

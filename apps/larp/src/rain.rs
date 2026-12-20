@@ -429,8 +429,9 @@ struct State {
     patches: [Option<Patch>; 2],
     // Original and last written bits, so even a nonstandard override round-trips exactly.
     fx: Option<(u32, u32)>,
-    // Last logged engagement state: Some((prev, next, patched_count)) when active, None when idle.
-    logged_active: Option<(i32, i32, u8)>,
+    // Log Max on/off even while the same weather records are playing.
+    // Ordinary blend interpolation must not emit a message every tick.
+    logged_active: Option<(i32, i32, u8, bool)>,
     // Root pointers (`WEATHER_TYPES_PTR`, `atmos_preset_mgr_ptr`) for `mapped_cache` invalidation.
     last_roots: (usize, usize),
     mapped_cache: MappedCache,
@@ -443,7 +444,18 @@ impl State {
         }
     }
 
+    #[cfg(test)]
     fn update(&mut self, types: Option<Types>, blend: Option<Blend>, fx: &AtomicU32) {
+        self.update_with_lease(types, blend, fx, None);
+    }
+
+    fn update_with_lease(
+        &mut self,
+        types: Option<Types>,
+        blend: Option<Blend>,
+        fx: &AtomicU32,
+        lease: Option<RainLease>,
+    ) {
         let Some(types) = types else {
             // A transient invalid table or count drops our FX override but keeps
             // remembered preset patches so disabling later can still restore them
@@ -530,7 +542,14 @@ impl State {
             }
         }
         let original = owned.map_or(now, |(saved, _)| saved);
-        let mine = plan.intensity.to_bits();
+        // Max changes only the magnitude of a validated wet plan. A dry
+        // blend, failed patch or an external effect owner has returned above.
+        let intensity = if lease == Some(RainLease::Max) {
+            1.0
+        } else {
+            plan.intensity
+        };
+        let mine = intensity.to_bits();
         if self.fx == Some((original, mine)) && now == mine {
             return;
         }
@@ -568,12 +587,20 @@ const FREE: u64 = 1;
 const MISSION: u64 = 2;
 const RAIN_OFF: u64 = 3;
 const OWNER_MASK: u64 = 3;
+const MAX_BIT: u64 = 1 << 2;
+const DEADLINE_SHIFT: u32 = 3;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RainLease {
+    Normal,
+    Max,
+}
 
 struct StoryWeather {
     start: Instant,
-    // Low two bits are the owner code. The rest hold an exclusive deadline
-    // in monotonic milliseconds. Releasing ownership also cancels the lease
-    // atomically, even if the script is refreshing it on another thread.
+    // Low two bits hold the owner, bit 2 selects Max, remaining bits hold
+    // an exclusive monotonic deadline. A downgrade or release cancels Max
+    // atomically, even if the script refreshes on another thread.
     state: AtomicU64,
 }
 
@@ -592,18 +619,29 @@ impl StoryWeather {
     fn request(&self, choice: u32, now: u64) -> u32 {
         // The word is self-contained. No game addresses or other data are
         // published through it. Unknown choices, including 255, only query.
-        let previous = self.state.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |state| {
-            let owner = state & OWNER_MASK;
-            match choice {
-                0 => Some(owner),
-                5..=7 if owner == FREE => Some(((now + WET_MS) << 2) | FREE),
-                _ => None,
-            }
-        });
+        let previous = self
+            .state
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |state| {
+                let owner = state & OWNER_MASK;
+                match choice {
+                    0 => Some(owner),
+                    5..=7 if owner == FREE => {
+                        let mode = if choice == 7 { MAX_BIT } else { 0 };
+                        Some(((now + WET_MS) << DEADLINE_SHIFT) | mode | FREE)
+                    }
+                    _ => None,
+                }
+            });
         (previous.unwrap_or_else(|word| word) & OWNER_MASK) as u32
     }
 
-    fn publish(&self, ready: bool, mission: bool, setting: Option<bool>, now: u64) -> bool {
+    fn publish(
+        &self,
+        ready: bool,
+        mission: bool,
+        setting: Option<bool>,
+        now: u64,
+    ) -> Option<RainLease> {
         let owner = if !ready {
             0
         } else if mission {
@@ -618,9 +656,16 @@ impl StoryWeather {
             // Only this thread can change owners. Never revive a previous
             // selection when leaving a cutscene, loading, or toggling Off.
             self.state.store(owner, Ordering::Relaxed);
-            return false;
+            return None;
         }
-        owner == FREE && now < (state >> 2)
+        if owner != FREE || now >= (state >> DEADLINE_SHIFT) {
+            return None;
+        }
+        Some(if state & MAX_BIT != 0 {
+            RainLease::Max
+        } else {
+            RainLease::Normal
+        })
     }
 }
 
@@ -762,14 +807,14 @@ unsafe fn tick_at(
             &mut state.mapped_cache,
         );
         let mission = site.mission_or_cutscene_with(&mut state.mapped_cache);
-        let wet = bridge.is_some_and(|b| b.publish(types.is_some(), mission, setting, b.now_ms()));
-        let enabled = rain_enabled(setting, site.default_on, wet);
+        let lease = bridge.and_then(|b| b.publish(types.is_some(), mission, setting, b.now_ms()));
+        let enabled = rain_enabled(setting, site.default_on, lease.is_some());
         if !enabled && idle {
             return;
         }
         let blend = (enabled && !mission).then(|| site.active_blend());
         let fx = AtomicU32::from_ptr((base + RAIN_FX_OVERRIDE) as *mut u32);
-        state.update(types, blend, fx);
+        state.update_with_lease(types, blend, fx, lease);
         let active_key = state.fx.map(|(_, mine)| {
             let b = blend.unwrap_or(Blend {
                 prev: -1,
@@ -779,7 +824,8 @@ unsafe fn tick_at(
             let patched = state.patches.iter().flatten().count() as u8;
             (b.prev, b.next, patched, f32::from_bits(mine))
         });
-        let compact = active_key.map(|(p, n, c, _)| (p, n, c));
+        let max_storm = lease == Some(RainLease::Max);
+        let compact = active_key.map(|(p, n, c, _)| (p, n, c, max_storm));
         if compact != state.logged_active {
             state.logged_active = compact;
             if let Some((prev, next, patched, intensity)) = active_key {
@@ -788,6 +834,7 @@ unsafe fn tick_at(
                     next,
                     patched,
                     intensity,
+                    max_storm,
                     "rain fix: driving falling rain"
                 );
             } else {
@@ -861,22 +908,26 @@ mod tests {
         let bridge = StoryWeather::new();
         assert_eq!(bridge.request(255, 0), 0);
         assert_eq!(bridge.request(5, 1), 0);
-        assert!(!bridge.publish(true, false, None, 2));
-        for choice in [5, 6, 7] {
+        assert_eq!(bridge.publish(true, false, None, 2), None);
+        for (choice, mode) in [
+            (5, RainLease::Normal),
+            (6, RainLease::Normal),
+            (7, RainLease::Max),
+        ] {
             let now = choice as u64 * 4_000;
             assert_eq!(bridge.request(choice, now), 1);
-            assert!(bridge.publish(true, false, None, now + 299));
+            assert_eq!(bridge.publish(true, false, None, now + 299), Some(mode));
             assert_eq!(bridge.request(choice, now + 300), 1);
             let expires = now + 300 + WET_MS;
             for read in [1, 4, 8, 255, u32::MAX] {
                 assert_eq!(bridge.request(read, expires - 1), 1);
             }
-            assert!(bridge.publish(true, false, None, expires - 1));
-            assert!(!bridge.publish(true, false, None, expires));
+            assert_eq!(bridge.publish(true, false, None, expires - 1), Some(mode));
+            assert_eq!(bridge.publish(true, false, None, expires), None);
         }
         assert_eq!(bridge.request(7, 32_000), 1);
         assert_eq!(bridge.request(0, 32_001), 1);
-        assert!(!bridge.publish(true, false, None, 32_002));
+        assert_eq!(bridge.publish(true, false, None, 32_002), None);
     }
 
     #[test]
@@ -890,13 +941,16 @@ mod tests {
             }
         }
         let bridge = StoryWeather::new();
-        assert!(!bridge.publish(true, false, Some(true), 10));
+        assert_eq!(bridge.publish(true, false, Some(true), 10), None);
         assert_eq!(bridge.request(5, 11), 1);
-        assert!(bridge.publish(true, false, Some(true), 12));
-        assert!(!bridge.publish(true, false, Some(false), 13));
+        assert_eq!(
+            bridge.publish(true, false, Some(true), 12),
+            Some(RainLease::Normal)
+        );
+        assert_eq!(bridge.publish(true, false, Some(false), 13), None);
         assert_eq!(bridge.request(7, 14), 3);
-        assert!(!bridge.publish(true, false, None, 15));
-        assert!(!bridge.publish(true, false, None, 16));
+        assert_eq!(bridge.publish(true, false, None, 15), None);
+        assert_eq!(bridge.publish(true, false, None, 16), None);
     }
 
     #[test]
@@ -907,16 +961,19 @@ mod tests {
             (false, false, None, 0),
         ] {
             let bridge = StoryWeather::new();
-            assert!(!bridge.publish(true, false, None, 1));
-            assert_eq!(bridge.request(6, 2), 1);
-            assert!(bridge.publish(true, false, None, 3));
-            assert!(!bridge.publish(ready, mission, setting, 4));
+            assert_eq!(bridge.publish(true, false, None, 1), None);
+            assert_eq!(bridge.request(7, 2), 1);
+            assert_eq!(bridge.publish(true, false, None, 3), Some(RainLease::Max));
+            assert_eq!(bridge.publish(ready, mission, setting, 4), None);
             assert_eq!(bridge.request(255, 5), code);
             assert_eq!(bridge.request(7, 6), code);
-            assert!(!bridge.publish(true, false, None, 7));
-            assert!(!bridge.publish(true, false, None, 8));
+            assert_eq!(bridge.publish(true, false, None, 7), None);
+            assert_eq!(bridge.publish(true, false, None, 8), None);
             assert_eq!(bridge.request(6, 9), 1);
-            assert!(bridge.publish(true, false, None, 10));
+            assert_eq!(
+                bridge.publish(true, false, None, 10),
+                Some(RainLease::Normal)
+            );
         }
     }
 
@@ -1022,6 +1079,69 @@ mod tests {
         assert!(types.record(usize::MAX).is_none());
         assert!(types.record(19).is_none());
         assert!(preset_rain(usize::MAX - 3).is_none());
+    }
+
+    #[test]
+    fn max_storm_downgrades_on_the_same_plan_then_restores_the_original_override() {
+        let world = World::new();
+        let types = world.init();
+        let original = types.preset(17);
+        world.fx.store((-2.5f32).to_bits(), Ordering::Relaxed);
+        let bridge = StoryWeather::new();
+        let mut state = State::default();
+        assert_eq!(bridge.publish(true, false, None, 0), None);
+        for (now, choice, expected) in [
+            (1, 7, 1.0),
+            (2, 6, 0.75),
+            (3, 7, 1.0),
+            (4, 5, 0.75),
+            (5, 7, 1.0),
+            (6, 0, -2.5),
+        ] {
+            assert_eq!(bridge.request(choice, now), 1);
+            let lease = bridge.publish(true, false, None, now);
+            let blend = rain_enabled(None, false, lease.is_some()).then_some(WET);
+            state.update_with_lease(Some(types), blend, &world.fx, lease);
+            assert_eq!(world.intensity(), expected);
+        }
+        assert_eq!(types.preset(17), original);
+        assert!(state.fx.is_none());
+    }
+
+    #[test]
+    fn max_storm_needs_a_wet_plan_and_expires_even_when_rain_fix_stays_on() {
+        let world = World::new();
+        let types = world.init();
+        let bridge = StoryWeather::new();
+        let mut state = State::default();
+        assert_eq!(bridge.publish(true, false, Some(true), 0), None);
+        assert_eq!(bridge.request(7, 10), 1);
+        let mut tick = |now, blend| {
+            let lease = bridge.publish(true, false, Some(true), now);
+            state.update_with_lease(Some(types), Some(blend), &world.fx, lease);
+            world.intensity()
+        };
+        assert_eq!(tick(11, DRY), -1.0);
+        assert_eq!(tick(12, WET), 1.0);
+        assert_eq!(tick(13, DRY), -1.0);
+        assert_eq!(tick(10 + WET_MS - 1, WET), 1.0);
+        assert_eq!(tick(10 + WET_MS, WET), 0.75);
+        assert_eq!(tick(11 + WET_MS, DRY), -1.0);
+    }
+
+    #[test]
+    fn max_storm_never_overwrites_or_restores_over_a_game_owned_effect() {
+        let world = World::new();
+        let types = world.init();
+        let mut state = State::default();
+        state.update_with_lease(Some(types), Some(WET), &world.fx, Some(RainLease::Max));
+        assert_eq!(world.intensity(), 1.0);
+        world.fx.store(0.125f32.to_bits(), Ordering::Relaxed);
+        state.update_with_lease(Some(types), Some(WET), &world.fx, Some(RainLease::Max));
+        assert_eq!(world.intensity(), 0.125);
+        assert!(state.fx.is_none());
+        state.update_with_lease(Some(types), None, &world.fx, None);
+        assert_eq!(world.intensity(), 0.125);
     }
 
     #[test]
