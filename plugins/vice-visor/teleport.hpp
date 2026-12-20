@@ -2,7 +2,10 @@
 
 // Offline story thread only. The runner selects a command, never a coordinate.
 namespace travel {
-enum Command : uint64_t { Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear };
+enum Command : uint64_t {
+    Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear,
+    MarkRunUp = 10, VisitRunUp = 11
+};
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
     NoReturn = 46, NoPin = 47, NoLanding = 48, Changed = 49, Saved = 50,
@@ -37,6 +40,8 @@ inline bool supported(uint64_t command) {
         0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
     };
     for (auto key : required) if (!nativeExists(key)) return false;
+    if (command == MarkRunUp || command == VisitRunUp)
+        return nativeExists(0x91D0AAF83DCF226Aull) && nativeExists(0xBA3B9AE430D463F9ull); // get/set heading
     return (command != Waypoint && command != Once && command != Every &&
             command != Queue && command != Next) ||
         (nativeExists(0x3954A11BDFD4E440ull) && nativeExists(0x3C0878C4D64CF2F8ull) &&
@@ -166,6 +171,13 @@ struct Session {
     Vector3 pin{}, previous{};
     float pin_floor = 0, previous_floor = 0;
     bool marked = false, returned = false;
+    // An approach belongs to the same player and session as the personal
+    // pin. Never write either one to the save or capture the bike itself.
+    struct RunUp {
+        Vector3 at{};
+        float floor = 0, heading = 0;
+        bool marked = false;
+    } run_up{};
     Vector3 stops[8]{};
     uint32_t count = 0, mode = 0;
     uint64_t deadline = 0, visit = 0;
@@ -188,7 +200,7 @@ struct Session {
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > Clear || r.flags || r.reserved) return Invalid;
+        if (r.value > VisitRunUp || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
@@ -252,17 +264,24 @@ struct Session {
             owner = p;
             return mode == 1 ? OnceReady : EveryReady;
         }
-        if (r.value == Mark) {
+        if (r.value == Mark || r.value == MarkRunUp) {
             if (INTERIOR::GET_INTERIOR_AT_COORDS(start) != 0 ||
                 INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0)
                 return rejected(NotReady, "pin overlaps interior");
-            pin = start;
-            pin_floor = floor_z;
+            if (r.value == MarkRunUp) {
+                const float heading = ENTITY::GET_ENTITY_HEADING(p);
+                if (!std::isfinite(heading)) return rejected(NotReady, "invalid run-up heading");
+                run_up = {start, floor_z, heading, true};
+            } else {
+                pin = start;
+                pin_floor = floor_z;
+                marked = true;
+            }
             owner = p;
-            marked = true;
             return Saved;
         }
         Vector3 target{};
+        float saved_floor = 0;
         if (r.value == Waypoint) {
             if (!waypoint(target)) return NoWaypoint;
             if (automatic_visit && distance(target, baseline) > .1f) return Changed;
@@ -271,9 +290,15 @@ struct Session {
         } else if (r.value == Return) {
             if (!returned) return NoReturn;
             target = previous;
+            saved_floor = previous_floor;
+        } else if (r.value == VisitRunUp) {
+            if (!run_up.marked) return NoPin;
+            target = run_up.at;
+            saved_floor = run_up.floor;
         } else {
             if (!marked) return NoPin;
             target = pin;
+            saved_floor = pin_floor;
         }
         if (distance(start, target) < 2.f) return AlreadyHere;
         const auto began = GetTickCount64();
@@ -293,8 +318,7 @@ struct Session {
                 return rejected(Changed, "waypoint changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
             Surface surface{};
-            issue = landing_issue(p, target, r.value == Waypoint || r.value == Next, lift,
-                                  r.value == Return ? previous_floor : pin_floor,
+            issue = landing_issue(p, target, r.value == Waypoint || r.value == Next, lift, saved_floor,
                                   start, floor_z, i, spot, surface);
             if (!issue) {
                 if (distance(start, spot) < 2.f) return AlreadyHere;
@@ -312,6 +336,13 @@ struct Session {
                     previous_floor = floor_z;
                     owner = p;
                     returned = true;
+                    // Recheck after the yield. Never rotate a new player,
+                    // a vehicle or someone who has started moving on arrival.
+                    if (r.value == VisitRunUp) {
+                        Vector3 arrived{};
+                        if (const char* why = departure_issue(p, arrived)) return rejected(Unconfirmed, why);
+                        ENTITY::SET_ENTITY_HEADING(p, run_up.heading);
+                    }
                     if (r.value == Waypoint || r.value == Next)
                         logLine(surface == Surface::Shoulder ? "Vice Visor / Teleport / arrived via roadside"
                                                             : "Vice Visor / Teleport / arrived via path");

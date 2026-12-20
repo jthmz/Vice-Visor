@@ -858,6 +858,7 @@ fn offline_menu_to_plugin_and_back() {
         (45, "map waypoint"), (46, "Return unlocks"), (50, "Spot marked"), (48, "landing"),
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
+        (50, "Run-up saved"), (1, "Run-up reached"),
     ].into_iter().enumerate() {
         if i != 0 { press(DOWN); }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
@@ -869,9 +870,12 @@ fn offline_menu_to_plugin_and_back() {
         assert!(visor::status().contains(message));
         // Rejection must leave the cursor on this action with no retry queued.
         let refusals: &[(i32, &str)] = match i {
+            3 => &[(47, "Mark this spot")],
             4 | 5 => &[(61, "Map tracking unavailable")],
             7 => &[(58, "Queue full"), (60, "already last"), (62, "Stop auto jump")],
             8 => &[(59, "Queue a map stop"), (48, "landing")],
+            10 => &[(44, "Stand still on foot"), (5, "matching plugin")],
+            11 => &[(47, "Mark jump run-up"), (48, "landing"), (39, "Restore original")],
             _ => &[],
         };
         for &(code, reason) in refusals {

@@ -32,6 +32,8 @@ struct World {
     float road_height = 2.f;
     bool road = false, edge = false;
     float speed = 0;
+    float heading = 0;
+    unsigned turns = 0;
     unsigned logs = 0, script_checks = 0;
     uint64_t visit = 2;
     uint32_t auto_mode = 0, stops = 0;
@@ -76,6 +78,16 @@ int IS_ENTITY_VISIBLE_TO_SCRIPT(Ped p) {
     return w.script_visible ? 0x180 : 0x100;
 }
 float GET_ENTITY_SPEED(Ped) { return w.speed; }
+float GET_ENTITY_HEADING(Ped p) {
+    CHECK(!(p != w.player) && w.foot && w.missing != 0x91D0AAF83DCF226Aull);
+    return w.heading;
+}
+void SET_ENTITY_HEADING(Ped p, float heading) {
+    CHECK(!(p != w.player) && w.foot && !w.entering && w.writes && std::isfinite(heading));
+    CHECK(w.missing != 0xBA3B9AE430D463F9ull);
+    w.heading = heading;
+    ++w.turns;
+}
 Vector3 GET_ENTITY_COORDS(Ped, int) { return w.position; }
 int HAS_COLLISION_LOADED_AROUND_POSITION(Vector3) { return !w.unloaded; }
 void SET_ENTITY_COORDS_NO_OFFSET(Ped p, Vector3 at, int a, int b, int c, float d) {
@@ -127,7 +139,8 @@ int main() {
     using namespace travel;
     Session trip;
     auto run = [&](uint64_t command) { return trip.apply({1, 55, command, 0, 0}, w.player); };
-    CHECK(run(10) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
+    CHECK(run(12) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
     CHECK(run(Return) == NoReturn && run(Visit) == NoPin);
     w.missing = 0x53E25C7ADC65CCAEull;
     CHECK(run(Waypoint) == Unsupported);
@@ -314,6 +327,61 @@ int main() {
     ++w.player.id;
     tick();
     CHECK(!trip.mode && !w.auto_mode && !trip.count && !w.stops && !trip.returned);
+    w = {};
+    trip = {};
+    CHECK(run(VisitRunUp) == NoPin);
+    CHECK(trip.apply({1,55,MarkRunUp,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,VisitRunUp,0,1}, w.player) == Invalid);
+    for (auto missing : {0x91D0AAF83DCF226Aull, 0xBA3B9AE430D463F9ull}) {
+        w.missing = missing;
+        CHECK(run(MarkRunUp) == Unsupported && run(VisitRunUp) == Unsupported);
+        CHECK(run(Mark) == Saved); // Older builds can still use the personal pin.
+    }
+    w.missing = 0;
+    w.position = {105.f, 90.f, 3.45f};
+    w.road_height = 2.5f; // Deliberately different from the personal pin.
+    w.heading = -1.25f;
+    w.foot = false;
+    CHECK(run(MarkRunUp) == NotReady && !trip.run_up.marked);
+    w.foot = true;
+    CHECK(run(MarkRunUp) == Saved && !w.writes && !w.turns);
+    CHECK(run(VisitRunUp) == AlreadyHere && !w.writes && !w.turns);
+    w.position = {12.f, 30.f, 2.95f};
+    w.heading = std::numeric_limits<float>::quiet_NaN();
+    CHECK(run(MarkRunUp) == NotReady); // A failed replacement preserves the approach.
+    w.heading = .75f;
+    w.foot = false;
+    CHECK(run(VisitRunUp) == NotReady && !w.writes && !w.turns);
+    w.foot = true;
+    w.road_height = 2.f;
+    CHECK(run(VisitRunUp) == NoLanding && !w.writes && !w.turns);
+    w.road_height = 2.5f;
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.slope, &w.unloaded, &w.no_floor}) {
+        *flag = true;
+        CHECK(run(VisitRunUp) == NoLanding && !w.writes && !w.turns);
+        *flag = false;
+    }
+    w.no_path = true;
+    w.marker = false;
+    CHECK(run(VisitRunUp) == Arrived && w.position.x == 105 && w.position.y == 90);
+    CHECK(w.turns == 1 && w.heading == -1.25f && trip.pin.x == 20);
+    CHECK(run(Return) == Arrived && w.position.x == 12 && w.turns == 1);
+    CHECK(run(Visit) == Arrived && w.position.x == 20 && w.turns == 1);
+    w.heading = 1.f;
+    CHECK(run(VisitRunUp) == Arrived && w.position.x == 105 && w.turns == 2 && w.heading == -1.25f);
+    w.position = {12.f, 30.f, 2.95f};
+    w.after_wait = +[]{ if (w.position.x == 105) w.entering = true; };
+    CHECK(run(VisitRunUp) == Unconfirmed && w.turns == 2);
+    w.after_wait = nullptr;
+    w.entering = false;
+    ++w.player.id;
+    CHECK(run(VisitRunUp) == NoPin && run(Visit) == NoPin);
+    CHECK(run(MarkRunUp) == Saved);
+    w.loading = true;
+    trip.observe(w.player);
+    w.loading = false;
+    CHECK(run(VisitRunUp) == NoPin && w.turns == 2);
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
     std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");
+    std::puts("PASS jump run-up, facing, visited floor, repeat visits and independent personal pin");
 }

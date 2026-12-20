@@ -366,15 +366,18 @@ impl Link {
                         self.mount_done = Some((p.request.id, code));
                         mount_message(code).into()
                     }
+                    1 if p.request.op == 55 && p.request.value == 11 => "Run-up reached. Spawn a bike when the road is clear.".into(),
                     1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
                     2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
                     39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),
                     44 if p.request.op == 55 => "Stand still on foot, outside, on level ground in free roam.".into(),
                     45 if p.request.op == 55 => "Set a map waypoint on an open street first.".into(),
                     46 if p.request.op == 55 => "Return unlocks after your first successful jump.".into(),
+                    47 if p.request.op == 55 && p.request.value == 11 => "Choose Mark jump run-up first.".into(),
                     47 if p.request.op == 55 => "Choose Mark this spot first.".into(),
                     48 if p.request.op == 55 => "No clear landing found. Try a closer open street.".into(),
                     49 if p.request.op == 55 => "Character, position or waypoint changed. Jump cancelled.".into(),
+                    50 if p.request.op == 55 && p.request.value == 10 => "Run-up saved for this session. Choose Go to run-up to retry.".into(),
                     50 if p.request.op == 55 => "Spot marked for this session. Choose Go to my pin to revisit.".into(),
                     51 if p.request.op == 55 => "Arrival unconfirmed. Check your position before trying again.".into(),
                     52 if p.request.op == 55 => "Already here. Your return point is unchanged.".into(),
@@ -382,7 +385,7 @@ impl Link {
                     54 if p.request.op == 55 => "Every marker armed. Use Stop auto jump before marking a route.".into(),
                     55 if p.request.op == 55 => "Auto jump off. Map markers work normally.".into(),
                     56 if p.request.op == 55 => "Stop added. Set a new marker or choose Next stop.".into(),
-                    57 if p.request.op == 55 => "Stops cleared. Your pin and Return are unchanged.".into(),
+                    57 if p.request.op == 55 => "Stops cleared. Your pin, run-up and Return are unchanged.".into(),
                     58 if p.request.op == 55 => "Queue full. Visit the next stop or clear your stops.".into(),
                     59 if p.request.op == 55 => "Queue a map stop first. Set a marker on a nearby street.".into(),
                     60 if p.request.op == 55 => "That marker is already last in your queue.".into(),

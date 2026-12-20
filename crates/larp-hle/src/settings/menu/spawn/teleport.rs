@@ -17,11 +17,11 @@ pub(super) fn entry() -> Item {
     Item {
         name: "Teleport",
         value: match (auto, count) {
-            (0, 0) => "Map / pin / stops".into(),
+            (0, 0) => "Map / pin / run-up".into(),
             (0, _) => format!("Route / {count} of 8"),
             _ => format!("{} / {count} of 8", auto_label(auto)),
         },
-        help: "Jump to a waypoint, arm auto jump or plan up to 8 stops. Stand still outdoors on foot in free roam. Stay out of missions and end bike trials first.",
+        help: "Jump to a waypoint, arm auto jump, plan up to 8 stops or mark a jump run-up. Stand still outdoors on foot in free roam. End bike trials first.",
         action: Action::Teleport,
     }
 }
@@ -100,8 +100,20 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
                 1 => "1 stop".into(),
                 _ => format!("{count} stops"),
             },
-            help: "Remove every queued stop for this session. Keep your saved pin and Return point.",
+            help: "Remove every queued stop for this session. Keep your saved pin, jump run-up and Return point.",
             action: Action::Option(OP, &["Clear all stops?"]),
+        },
+        Item {
+            name: "Mark jump run-up",
+            value: "Position and facing".into(),
+            help: "Stand still on foot, facing the jump. Save this start separately from your pin. Switching characters or reloading clears it.",
+            action: Action::Option(OP, &["Set new run-up?"]),
+        },
+        Item {
+            name: "Go to run-up",
+            value: "This session".into(),
+            help: "Return to your start on foot, then spawn a bike. Try Farmers Walk from the Mala Fruit Farm sign. Ride SSE about 390 m, under the viaduct and up the next rise.",
+            action: Action::Option(OP, &["Go to saved run-up?"]),
         },
     ]
 }
@@ -111,10 +123,10 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
     let expected = [
         "Map waypoint", "Return", "Mark this spot", "Go to my pin",
         "Jump on next marker", "Every new marker", "Stop auto jump",
-        "Queue map stop", "Next stop", "Clear stops",
+        "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
-    // particular, the row that promises to save a pin must never move anyone.
+    // particular, neither row that saves a position may move the player.
     assert_eq!(OP, 55);
     for auto in 0..=2 {
         for count in 0..=8 {
