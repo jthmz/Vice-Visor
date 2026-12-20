@@ -204,7 +204,9 @@ impl Link {
         now: Instant,
     ) -> Result<(), &'static str> {
         self.expire(now);
-        if r.op == 53
+        // A quick switch (54 with an ID) must not release the previous
+        // bike if the immediately following spawn would still be blocked.
+        if (r.op == 53 || (r.op == 54 && r.value != 0))
             && self.last_bike.is_some_and(|t| now.saturating_duration_since(t) < REPEAT_GUARD)
         {
             return Err("Wait for the previous bike request.");
@@ -386,7 +388,7 @@ impl Link {
                     60 if p.request.op == 55 => "That marker is already last in your queue.".into(),
                     61 if p.request.op == 55 => "Map tracking unavailable. Use Map waypoint to jump manually.".into(),
                     62 if p.request.op == 55 => "Stop auto jump before adding your own stops.".into(),
-                    1 if p.request.op == 53 => format!("{} ready.", p.label),
+                    1 if p.request.op == 53 => format!("{} parked.", p.label),
                     64 if p.request.op == 54 => "Bike changed or occupied. Step off and try again.".into(),
                     1 if p.request.op == 54 => "Original bike restored. Session fit cleared.".into(),
                     38 if p.request.op == 53 => "Model or rendering support unavailable.".into(),
@@ -1674,6 +1676,8 @@ mod tests {
         assert!(l.message.contains("Light Bee X parked"));
         assert!(!l.bike_requested(id, Bike::Light, now));
         assert!(l.submit(spawn, None, "Light Bee X", now).is_err());
+        let switch = Request { value: u64::from(id), ..release };
+        assert!(l.submit(switch, None, "Switch", now).is_err());
         l.exchange(3, 0, 0, now);
         l.submit(release, None, "Restore", now).unwrap();
         let sent = l.exchange(3, 0, 0, now);
