@@ -550,6 +550,10 @@ fn close(s: &mut State) {
 }
 
 fn close_with(s: &mut State, sources: u32) {
+    // Hand the player straight back to the street for a walk-up or ride.
+    // GameInput masks just the confirming press until release. A neutral
+    // poll is not required before moving the stick or pressing Y.
+    let boarding = s.menu.page == GARAGE && sources == CONFIRM;
     if let Some(last) = &mut s.menu.replay_focus {
         last.get_mut().clear();
         tracing::info!("Vice Visor / F10 replay / closed");
@@ -568,7 +572,7 @@ fn close_with(s: &mut State, sources: u32) {
     s.menu.note = None;
     s.menu.swallow = Some(CloseHold {
         sources: s.menu.held & sources,
-        deadline: Instant::now() + SWALLOW_MAX,
+        deadline: Instant::now() + if boarding { Duration::ZERO } else { SWALLOW_MAX },
     });
     overlay::hide();
 }
@@ -1745,6 +1749,26 @@ mod tests {
             assert!(s.menu.swallow.is_none());
             assert!(!poll(&mut s, 0, false, &[]));
             assert!(!poll(&mut s, BACK, true, &[0x1b]));
+        }
+    }
+
+    #[test]
+    fn boarding_allows_immediate_movement_and_entry_without_a_neutral_poll() {
+        for keyboard in [false, true] {
+            let mut s = open_menu();
+            s.menu.page = GARAGE;
+            s.menu.held = CONFIRM;
+            close_with(&mut s, CONFIRM);
+            let step = |s: &mut State, held| {
+                let (key, pad) = if keyboard { (held, 0) } else { (0, held) };
+                poll_devices(s, key, pad, false, true, &[], [0; BACK_PADS])
+            };
+            assert!(!step(&mut s, CONFIRM | UP));
+            assert_eq!(s.menu.swallow.as_ref().unwrap().sources, CONFIRM);
+            assert!(!step(&mut s, UP | PIN)); // walk + enter the vehicle
+            assert!(s.menu.swallow.is_none());
+            assert!(!step(&mut s, UP | CONFIRM));
+            assert!(s.menu.swallow.is_none());
         }
     }
 

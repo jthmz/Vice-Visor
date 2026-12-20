@@ -1068,7 +1068,15 @@ fn offline_menu_to_plugin_and_back() {
     // her preset, Jason, another editor's changes or the game command queue.
     let fixed = "mod = on\nlucia = mandy\nlucia_look = 7\nwardrobe = off\nlucia_clothes = off\njason = jason\n";
     fs::write(&swap, fixed).unwrap();
-    keys(&[UP, UP, CONFIRM, LEFT, BACK]);
+    keys(&[UP, UP, CONFIRM]);
+    assert!(input(LEFT, true));
+    assert!(state().as_ref().unwrap().menu.repeat.is_none());
+    assert!(input(LEFT, true));
+    input(0, false);
+    press(CONFIRM | LEFT);
+    assert!(state().as_ref().unwrap().menu.repeat.is_none());
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    press(BACK | CONFIRM);
     assert_eq!(fs::read_to_string(&swap).unwrap(), fixed);
     assert_eq!(lead_rows()[2].value, "Fixed outfit");
     keys(&[CONFIRM, LEFT]);

@@ -756,6 +756,9 @@ fn menu_back_sources_remain_distinct() {
 // fresh press, including a script sharing slot zero with a physical pad.
 fn filter_menu_input(pad: &mut PadState, keys: &mut Vec<KeyState>, back: u32, closing: u32) {
     keys.retain(|key| key.virtual_key != 0x76 && !mnk::closing_key(key.virtual_key, closing));
+    if closing & crate::settings::CONFIRM != 0 {
+        pad.buttons &= !A;
+    }
     if back != 0 && back & !closing == 0 {
         pad.buttons &= !B;
     }
@@ -799,6 +802,22 @@ fn menu_input(
     } else {
         ((!holding).then_some(pad), keys)
     }
+}
+
+#[test]
+fn boarding_filters_held_confirmation_but_keeps_walk_and_mount_inputs() {
+    let mut keys = [0x0d, b'W', b'F'].map(|virtual_key| KeyState {
+        virtual_key, ..Default::default()
+    }).to_vec();
+    let mut pad = PadState { buttons: A | Y, left_y: 0.8, ..Default::default() };
+    filter_menu_input(&mut pad, &mut keys, 0, crate::settings::CONFIRM);
+    assert_eq!((pad.buttons, pad.left_y), (Y, 0.8));
+    assert_eq!(keys.iter().map(|k| k.virtual_key).collect::<Vec<_>>(), b"WF");
+    pad.buttons |= A;
+    keys.push(KeyState { virtual_key: 0x0d, ..Default::default() });
+    filter_menu_input(&mut pad, &mut keys, 0, 0);
+    assert_eq!(pad.buttons, A | Y);
+    assert_eq!(keys.last().unwrap().virtual_key, 0x0d);
 }
 
 #[test]

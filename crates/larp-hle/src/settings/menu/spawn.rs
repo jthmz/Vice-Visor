@@ -986,6 +986,14 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
+        if op == MANDY_WEAR {
+            // Never repeat past a preset into saved story clothing. Require
+            // an independent press to save the choice visible on screen.
+            s.menu.repeat = None;
+            if a & BACK == 0 && !matches!(a, UP | DOWN | LEFT | RIGHT | CONFIRM) {
+                return;
+            }
+        }
         if a & BACK != 0 {
             b.cancel();
         } else if a & CONFIRM != 0 {
@@ -1173,6 +1181,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
             Some(file) => {
+                if op == MANDY_WEAR {
+                    s.menu.repeat = None;
+                    if a != CONFIRM { return; }
+                }
                 let lead = lead::parse(&file.1);
                 b.choice = if op == BEACHWEAR {
                     match lead.beach() {

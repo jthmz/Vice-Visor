@@ -322,11 +322,12 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
     let yes = a & CONFIRM != 0;
     if matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(_))) { return; }
     if let Some(edit @ (Edit::MountBike(_) | Edit::MountOnFoot(_) | Edit::RideTrial(_))) = s.menu.spawn.garage.edit {
+        // A mixed direction + confirm is ignored, including any repeat
+        // scheduled for the directional part of that same press.
+        s.menu.repeat = None;
         if a & BACK != 0 {
             s.menu.spawn.garage.cancel();
         } else if matches!(a, LEFT | RIGHT) {
-            // Repeat on a held stick must not cycle back to instant mounting.
-            s.menu.repeat = None;
             s.menu.spawn.garage.edit = Some(match edit {
                 Edit::MountBike(id) => Edit::MountOnFoot(id),
                 Edit::MountOnFoot(id) => Edit::MountBike(id),
@@ -1102,7 +1103,9 @@ mod tests {
             fitting_action(&mut s, LEFT, bike, Mode::Manual, &BIKES);
             assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountBike(7))));
             fitting_action(&mut s, LEFT, bike, Mode::Manual, &BIKES);
+            s.menu.repeat = Some((RIGHT, std::time::Instant::now()));
             fitting_action(&mut s, CONFIRM | RIGHT, bike, Mode::Manual, &BIKES);
+            assert!(s.menu.repeat.is_none());
             assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountOnFoot(7))));
             assert_eq!(s.menu.cursor[GARAGE], 0);
             fitting_action(&mut s, BACK | CONFIRM, bike, Mode::Manual, &BIKES);
