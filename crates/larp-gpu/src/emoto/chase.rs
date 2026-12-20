@@ -5,6 +5,7 @@ use super::{Frame, Session, dot};
 use crate::dlssfg::Camera;
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy)]
 struct Observation {
     sequence: u64,
     taken: Instant,
