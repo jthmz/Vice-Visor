@@ -250,6 +250,7 @@ pub(crate) struct Frame {
     pub rear_in: u8,
     pub style: u8,
     burnout: bool,
+    braking: bool,
     pub generation: u32,
     mounted: bool,
     speed_mps: f32,
@@ -610,6 +611,7 @@ struct Session {
     // visible mesh away while waiting for the first adjusted pose.
     prior_fit: u64,
     last_sample: Option<Instant>,
+    pending_brake: Option<Instant>,
     acknowledged: Option<Visibility>,
     seat_view: Option<SeatView>,
     stand_since: Option<Instant>,
@@ -627,6 +629,7 @@ impl Session {
     fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
         Self {
             sprint: sprint::Sprint::default(),
+            pending_brake: None,
             preload: preload::RiderLoad::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
@@ -678,7 +681,16 @@ impl Session {
             tracing::info!(bike=?self.bike, generation=self.generation, count, hint, "E-Moto drawing interrupted");
         }
     }
+    // Consume at most once. A disconnected, parked or paused bike must
+    // never inherit the brake state from the last valid sample.
+    fn take_brake(&mut self, command: u32, now: Instant) -> bool {
+        let signal = self.pending_brake.take();
+        command == 3 && matches!(self.bike, Bike::Light | Bike::Ultra)
+            && signal.and_then(|t| now.checked_duration_since(t))
+                .is_some_and(|age| age <= Duration::from_millis(120))
+    }
     fn invalidate(&mut self) {
+        self.pending_brake = None;
         self.paused_world = None;
         self.ending_lens = None;
         self.prior_fit = 0;
@@ -990,7 +1002,7 @@ impl Session {
             studio: false, grip_mm: shift.grip_mm, reach_mm: shift.reach_mm,
             jet_power: None, sun: None, sun_strength: 0.,
             bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
-            mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
+            mounted, braking: false, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
             asset: Arc::clone(&self.asset), transforms,
             camera: s.camera, camera_forward: s.camera_forward, camera_right: s.camera_right,
@@ -1353,6 +1365,16 @@ pub(crate) fn ride_result() -> Option<(Bike, f32, Option<f32>)> {
     let (peak, elapsed) = s.sprint.result()?;
     Some((s.bike, peak, elapsed))
 }
+/// Only stages a brake input for the next mounted pose. It cannot
+/// refresh a stale pose, approve a seat or request a visibility change.
+pub fn brake_signal(bike: Bike, generation: u32) -> u32 {
+    if !bike_view() || !matches!(bike, Bike::Light | Bike::Ultra) { return 0; }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation) else { return 0 };
+    s.pending_brake = Some(Instant::now());
+    1
+}
+
 pub fn suppressed(bike: Bike, generation: u32) -> u32 {
     if !bike_view() || !draw::accepting() { return 0; }
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
@@ -1609,6 +1631,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         session.sprint = sprint::Sprint::default();
     }
     let now = Instant::now();
+    let braking = session.take_brake(command, now);
     let retain = session.owns_image(now);
     let same_motor = session.continuing_motor(now, command);
     let previous_seat = session.frame.as_ref()
@@ -1619,6 +1642,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     if matches!(command, 2 | 3)
         && let Some(mut next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
     {
+        next.braking = braking;
         if let Some((direction, strength)) = light {
             next.sun = Some(direction);
             next.sun_strength = strength;

@@ -2,6 +2,7 @@
 // the render-pixel jitter. Geometry is positioned in unjittered display space.
 cbuffer BarFit : register(b1) {
     float gripReach;
+    float beeLamps; // parked 0, rider 1, brake held 2
 };
 Texture2D<float> sceneZ : register(t0);
 Texture2D<float4> sceneColor : register(t1);
@@ -374,10 +375,30 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
         gloss = glass ? .184 : .134;
         edge = .35;
         finish = float4(125.0,.19,0.0,.78);
+    } else if (beeLamps > .5 && part == 2.0 && abs(p.x) < .085 &&
+               (all(id == uint3(141,183,213)) || all(id == uint3(240,255,255)) ||
+                (all(id == uint3(255,255,255)) && p.z > .10))) {
+        // Both new packs have a blue diffuser. The Ultra also has two
+        // separate LED cells. The older white instruments face the rider.
+        bool diffuser = id.r == 141;
+        bool upper = jitterAndReverse.w > 0.0;
+        float facing = saturate(dot(eyeAndWhite.xyz, normalize(normalZ.xyz)));
+        float fill = diffuser ? (upper ? .95 : 1.55) : 2.9;
+        color = diffuser ? float3(.78,.91,1.) : float3(.938,.984,1.);
+        gloss = .168;
+        finish = float4(128.,.04,fill * (.45 + .55*facing*facing),.76);
+    } else if (beeLamps > .5 && part == 1.0 && all(id == uint3(255,48,48)) &&
+               p.z < -.25 && p.y > .69) {
+        // Preserve the shape of the actual rear lens, including the
+        // short Light Bee tail. No screen-space glow through the rider.
+        float facing = saturate(-dot(eyeAndWhite.xyz, normalize(normalZ.xyz)));
+        float fill = beeLamps > 1.5 ? 3.15 : .38;
+        color = float3(.97,.085,.053);
+        gloss = .106;
+        finish = float4(103.,.02,fill * (.61 + .39*facing),.58);
     } else if (all(id == uint3(255,255,255)) || all(id == uint3(255,48,48)) ||
                all(id == uint3(253,128,11))) {
-        // The lens keeps a little reflected color in shade. No bloom
-        // pass or synthetic lights on the road.
+        // Parked lenses, instruments and passive amber reflectors.
         color = id.g == 255 ? float3(.849,.914,.963) :
                 (id.g == 48 ? float3(.739,.044,.076) : float3(.91,.397,.036));
         gloss = .155;

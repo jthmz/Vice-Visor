@@ -4,6 +4,25 @@ fn session(bike: Bike, mode: Mode) -> Session {
     Session::new(bike, 7, Arc::new(pack::tests::fixture(bike, mode)))
 }
 
+#[test]
+fn brake_signal_is_short_lived_and_consumed_by_one_pose() {
+    let start = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+        let mut s = session(bike, Mode::Manual);
+        s.pending_brake = Some(start);
+        assert_eq!(s.take_brake(3, start), matches!(bike, Bike::Light | Bike::Ultra));
+        assert!(!s.take_brake(3, start));
+        s.pending_brake = Some(start);
+        assert!(!s.take_brake(2, start));
+        assert!(!s.take_brake(3, start));
+        s.pending_brake = Some(start);
+        assert!(!s.take_brake(3, start + Duration::from_millis(121)));
+        s.pending_brake = Some(start);
+        s.invalidate();
+        assert!(!s.take_brake(3, start));
+    }
+}
+
 fn parked() -> Sample {
     Sample {
         bike: [5., 10., 1.],

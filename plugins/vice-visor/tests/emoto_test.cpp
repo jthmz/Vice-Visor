@@ -226,6 +226,8 @@ struct Lab {
     int alpha = 0, normal_alpha = 0, fades = 0, resets = 0, full_opacity = 0;
     unsigned calls[6]{};
     unsigned suppressed = 0, photo_calls = 0;
+    float brake = 0.f, handbrake = 0.f, pool_brightness = 0.f, rear_brightness = 0.f;
+    unsigned pad_reads = 0, pulses = 0, pulse_before = 0, pools = 0, reflections = 0;
     uint32_t photo_answer = 0;
     uint32_t pause_edge_ms = 0;
     uint32_t mask_answer = 0;
@@ -398,11 +400,40 @@ int IS_VEHICLE_SEAT_FREE(Vehicle v, int seat) {
 int GET_VEHICLE_NUMBER_OF_PASSENGERS(Vehicle v) { CHECK(v == ride); return lab.passengers; }
 }
 
-#include "../emoto_session.hpp"
+namespace PAD {
+float GET_CONTROL_NORMAL(int group, uint32_t input) {
+    CHECK(world.missing != 0xACD84A9C13C36472ull && group == 0);
+    CHECK(lab.expected_bike <= 2 && !lab.foot && lab.mounted == ride && lab.driver == player);
+    CHECK(input == 0x6E1F639Bu || input == 0x65D24C98u);
+    ++lab.pad_reads;
+    return input == 0x6E1F639Bu ? lab.brake : lab.handbrake;
+}
+}
 
 namespace GRAPHICS {
 void DRAW_LIGHT_WITH_RANGE(Vector3 v, int r, int g, int b, float radius, float brightness) {
     CHECK(world.missing != 0xF206D80B2D261FB3ull);
+    if (r == 207 || r == 255) {
+        CHECK(lab.expected_bike <= 2 && lab.driver == player && !lab.foot && lab.mounted == ride);
+        CHECK(lab.focused && lab.rider_visible && lab.answers[3] == 2 && lab.suppressed);
+        CHECK(!world.interior && !(world.water & 0xff) && !(world.air & 0xff) && (world.wheels & 0xff));
+        CHECK(brightness > 0.f && brightness <= 1.f);
+        const float forward = r == 207 ? 2.55f : -1.03f, up = r == 207 ? .10f : .14f;
+        CHECK(std::abs(v.x - world.bike.x - forward * world.forward.x - up * world.up.x) < .001f);
+        CHECK(std::abs(v.y - world.bike.y - forward * world.forward.y - up * world.up.y) < .001f);
+        CHECK(std::abs(v.z - world.bike.z - forward * world.forward.z - up * world.up.z) < .001f);
+        if (r == 207) {
+            CHECK(g == 229 && b == 255 && radius == 2.35f);
+            lab.pool_brightness = brightness;
+            ++lab.pools;
+        } else {
+            CHECK(g == 26 && b == 12 && radius == 1.08f);
+            CHECK(lab.pulses && lab.pulse_before + 1 == lab.calls[3]);
+            lab.rear_brightness = brightness;
+            ++lab.reflections;
+        }
+        return;
+    }
     const float x = lab.calls[2] % 2 == 0 ? 9.653f : 10.347f;
     CHECK(std::abs(v.x - x) < .001f && std::abs(v.y - 19.175f) < .001f);
     CHECK(std::abs(v.z - 5.145f) < .001f && r == 87 && g == 192 && b == 255);
@@ -411,6 +442,7 @@ void DRAW_LIGHT_WITH_RANGE(Vector3 v, int r, int g, int b, float radius, float b
 }
 }
 
+#include "../emoto_session.hpp"
 #include "../scooter_jets.hpp"
 
 void rocket_pods() {
@@ -583,6 +615,13 @@ uint32_t publish_v3(uint32_t command, uint32_t bike, uint32_t generation,
 
 uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
                     const emoto::Sample* s, uint32_t size) {
+    if (command == 9) {
+        CHECK(!s && !size && generation == 7 && bike == lab.expected_bike && bike <= 2);
+        CHECK(lab.driver == player && !lab.foot && lab.mounted == ride);
+        ++lab.pulses;
+        lab.pulse_before = lab.calls[3];
+        return 0; // Legacy V5 ignores the brake notification.
+    }
     if (command == 7 || command == 8) {
         CHECK(generation == 7 && bike == lab.expected_bike);
         CHECK(!lab.visible || (lab.fades && (lab.alpha == 0 || lab.alpha == 1) && lab.rider_visible));
@@ -707,6 +746,132 @@ void daylight_requires_current_exterior() {
         CHECK(lab.road.grounded && lab.lit.direct_light == .5f && world.clock_reads == 2);
         CHECK(session.apply(stock, player) == 1);
     }
+}
+
+void bee_road_lights() {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+        world = {};
+        lab = {};
+        world.paired = world.center_probe = true;
+        world.hour = 22;
+        world.model = expects_manchez(bike) ? ultra : light;
+        lab.expected_bike = bike;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        lab.driver = player;
+        lab.mounted = ride;
+        lab.foot = false;
+        const auto tick = [&](unsigned pulses, unsigned pools, unsigned red) {
+            const unsigned p = lab.pulses, f = lab.pools, r = lab.reflections;
+            step(session);
+            CHECK(lab.pulses == p + pulses && lab.pools == f + pools && lab.reflections == r + red);
+            if (pulses) CHECK(lab.pulse_before + 1 == lab.calls[3]);
+        };
+        lab.brake = .8f;
+        lab.answers[3] = 2;
+        if (bike > 2) {
+            tick(0, 0, 0);
+            CHECK(!lab.pad_reads);
+            CHECK(session.apply(stock, player) == 1);
+            continue;
+        }
+        lab.answers[3] = 1;
+        tick(1, 0, 0); // The renderer hasn't confirmed the bike yet.
+        lab.answers[3] = 2;
+        tick(1, 1, 1);
+        const float full = lab.pool_brightness;
+        lab.brake = .05f;
+        tick(0, 1, 0); // released, including trigger drift
+        lab.brake = nan_value;
+        lab.handbrake = 1.1f;
+        tick(0, 1, 0);
+        lab.brake = 0.f;
+        lab.handbrake = 1.f;
+        tick(1, 1, 1);
+        world.interior = 12;
+        tick(1, 0, 0); // brake lens only
+        world.interior = 0;
+        world.air = 0x101;
+        tick(1, 0, 0);
+        world.air = 0x100;
+        world.missing = 0xF206D80B2D261FB3ull;
+        tick(1, 0, 0);
+        world.missing = 0xACD84A9C13C36472ull;
+        tick(0, 1, 0);
+        world.missing = 0;
+        world.hour = 18;
+        world.ms += 200;
+        tick(1, 1, 1);
+        CHECK(lab.pool_brightness < full);
+        world.hour = 12;
+        world.ms += 200;
+        tick(1, 0, 1);
+        world.hour = -1;
+        world.ms += 200;
+        tick(1, 0, 1); // unknown clock is not midnight
+        world.hour = 0;
+        world.ms += 200;
+        tick(1, 1, 1);
+        const float red = lab.rear_brightness;
+        // A failed floor trace, or either side of the .85 up-vector
+        // threshold, must not flash the road lights off mid-corner.
+        const auto bank = [](float vertical, float side) {
+            const float lean = side * std::sqrt(1.f - vertical * vertical);
+            world.up = {lean, 0.f, vertical};
+            world.right = {vertical, 0.f, -lean};
+        };
+        world.hit = 0;
+        const int probes = world.ground_queries;
+        world.ms += 33;
+        bank(.86f, 1.f);
+        tick(1, 1, 1);
+        CHECK(world.ground_queries > probes && !lab.sample.floor_m && lab.road.grounded);
+        world.hit = 0x101;
+        for (float side : {1.f, -1.f}) {
+            for (float up : {.84f, .65f}) {
+                bank(up, side);
+                tick(1, 1, 1);
+                CHECK(!lab.road.grounded && lab.pool_brightness == full && lab.rear_brightness == red);
+            }
+        }
+        world.wheels = 0x100;
+        tick(1, 0, 0);
+        world.wheels = 0x101;
+        world.water = 0x101;
+        tick(1, 0, 0);
+        world.water = 0x100;
+        bank(.47f, -1.f);
+        tick(1, 1, 1);
+        CHECK(std::abs(lab.pool_brightness - .5f * full) < .001f);
+        CHECK(std::abs(lab.rear_brightness - .5f * red) < .001f);
+        bank(.25f, -1.f);
+        tick(1, 0, 0);
+        bank(1.f, 1.f);
+        world.forward = {0.f, .96f, .28f};
+        world.up = {0.f, -.28f, .96f};
+        tick(1, 1, 1);
+        CHECK(!lab.road.grounded && std::abs(lab.pool_brightness - .5f * full) < .001f);
+        world.forward = {};
+        tick(0, 0, 0); // broken pose must not leave a pool behind
+        CHECK(session.apply(stock, player) == 1);
+    }
+    // Older exports must never receive the extra control operation.
+    world = {};
+    lab = {};
+    world.paired = true;
+    world.hour = 23;
+    emoto::Session v4;
+    v4.bind(publish, publish_v2, publish_v3, publish_v3);
+    CHECK(v4.apply(spawn, player) == 1);
+    lab.driver = player;
+    lab.mounted = ride;
+    lab.foot = false;
+    lab.answers[3] = 2;
+    lab.brake = 1.f;
+    step(v4);
+    CHECK(lab.calls[3] == 1 && !lab.pad_reads && !lab.pools && !lab.reflections);
+    CHECK(v4.apply(stock, player) == 1);
 }
 
 void binding() {
@@ -2875,6 +3040,7 @@ int main() {
     rocket_pods();
     daylight_samples();
     daylight_requires_current_exterior();
+    bee_road_lights();
     identity();
     orientation();
     visibility();

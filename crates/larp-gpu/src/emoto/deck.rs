@@ -206,7 +206,7 @@ impl Ride {
             studio: false, grip_mm: 0, reach_mm: 0, jet_power: (kind == Accessory::Jets).then_some(thrust),
             asset: asset(kind), transforms,
             sun: None, sun_strength: 0., contact: false, mounted: true,
-            front_in: 0, rear_in: 0, style: 0, burnout: false,
+            front_in: 0, rear_in: 0, style: 0, burnout: false, braking: false,
             speed_mps: s.speed_mps, travel_m: 0.,
             camera: s.camera, camera_right: s.camera_right,
             camera_forward: s.camera_forward, camera_up: s.camera_up, fov_deg: s.fov_deg,

@@ -248,8 +248,8 @@ struct Session {
             return;
         }
         missed_ = 0;
-        bool exterior = false;
-        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior);
+        bool exterior = false, wheel_contact = false;
+        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior, wheel_contact);
         if (waiting_for_target && !road.grounded) {
             suspend();
             return;
@@ -273,6 +273,11 @@ struct Session {
         // Only the clock and weather are cached. A blocked or unknown
         // surface keeps this packet's defaults (-1, 0) immediately.
         if (lighting_ && exterior) daylight(lit, now_ms);
+        const bool bee_rider = lighting_ && mounted && (bike_ == 1 || bike_ == 2);
+        const bool braking = bee_rider && brake_pressed();
+        // The lens itself works indoors too. V5 runners without the optional
+        // brake pulse ignore command 9. Never treat its reply as pose proof.
+        if (braking) publish(9, bike_, generation_, nullptr, 0);
         const auto response = publish(mounted ? 3u : 2u, bike_, generation_, &sample.pose,
                                       lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
@@ -317,6 +322,7 @@ struct Session {
                 stop();
             } else {
                 confirm_suppression();
+                if (bee_rider && wheel_contact) road_lights(lit, braking);
                 if (mounted && !logged_motion_) observe_motion(sample.pose);
             }
             return;
@@ -578,6 +584,56 @@ private:
     bool lighting_ = false;
     uint64_t light_read_ms_ = 0;
     float clock_seconds_ = -1.f, direct_light_ = 0.f;
+
+    static bool brake_pressed() {
+        if (!nativeExists(0xACD84A9C13C36472ull)) return false; // GET_CONTROL_NORMAL
+        const auto pressed = [](float value) { return value > .05f && value <= 1.f; };
+        return pressed(PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu)) || // INPUT_VEH_BRAKE
+               pressed(PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u));   // INPUT_VEH_HANDBRAKE
+    }
+
+    // The faded chassis still renders. ViceHook 0.9 has no light-state
+    // getter, so leave the game's headlight settings and beam alone. Add
+    // only a near-road pool and brake reflection, each for this frame.
+    static void road_lights(const SampleV5& lit, bool braking) {
+        const auto ease = [](float x) {
+            if (!(x > 0.f)) return 0.f;
+            return x >= 1.f ? 1.f : x * x * (3.f - 2.f * x);
+        };
+        const float t = lit.clock_seconds;
+        float dark = 0.f;
+        if (t >= 0.f && t < 86400.f) {
+            // Ease into the evening over one story hour, back out by 08:00.
+            const float h = t / 3600.f;
+            dark = ease(h < 12.f ? 8.f - h : h - 18.f);
+        }
+        if ((!braking && !dark) || !nativeExists(0xF206D80B2D261FB3ull)) return;
+        const auto& pose = lit.road.v2.pose;
+        // Hold full brightness through a 50-degree bank. Fade as the bike
+        // tips onto its side or the pool would project into a steep slope.
+        const float gain = ease((pose.up[2] - .30f) / .34f) *
+                           ease((.36f - std::abs(pose.forward[2])) / .16f);
+        if (!gain) return;
+        // Use the same validated basis as the wheels. The floor and slope
+        // readings are intermittent, so never alternate between them and
+        // an offset on successive ticks. Keep the forward pool off the rider.
+        const auto at = [&](float forward, float up) {
+            const auto axis = [&](unsigned i) {
+                return pose.bike[i] + forward * pose.forward[i] + up * pose.up[i];
+            };
+            return Vector3{axis(0), axis(1), axis(2)};
+        };
+        if (dark > 0.f) {
+            const auto front = at(2.55f, .10f);
+            if (detail::world_point(front))
+                GRAPHICS::DRAW_LIGHT_WITH_RANGE(front, 207, 229, 255, 2.35f, .86f * dark * gain);
+        }
+        if (braking) {
+            const auto rear = at(-1.03f, .14f);
+            if (detail::world_point(rear))
+                GRAPHICS::DRAW_LIGHT_WITH_RANGE(rear, 255, 26, 12, 1.08f, (.32f + .24f * dark) * gain);
+        }
+    }
 
     void daylight(SampleV5& out, uint64_t now) {
         // Sample the game clock on the script fiber. Do not assume the wall
@@ -915,7 +971,8 @@ private:
     }
 
     bool was_mounted_ = false;
-    void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road, bool& exterior) {
+    void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road,
+                bool& exterior, bool& wheel_contact) {
         const Sample& s = out.pose;
         if (!mounted) ground_trace_.reason = nullptr;
         // Frame and shadow support cannot borrow the other seat's plane.
@@ -971,6 +1028,9 @@ private:
             else support_ = {};
             return;
         }
+        // Both wheels are on an exterior surface this tick. A corner can
+        // exceed the tighter axle-fit limits below without losing contact.
+        wheel_contact = true;
         support_ = {};
 
         if (road) {

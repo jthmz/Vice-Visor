@@ -18,8 +18,9 @@ const SHADER: &str = include_str!("draw.hlsl");
 const FLIGHTS: usize = 4;
 const WORDS: u32 = 40;
 // Rig-wide meter, sunlight, projection bounds and two tire footprints.
-// One vertex-only reach value and the descriptor table take us to 62 of 64 root DWORDs.
+// Reach and lamp state plus the descriptor table take us to 63 of 64 root DWORDs.
 const LIGHT_WORDS: u32 = 20;
+const CONTROL_WORDS: u32 = 2;
 const CAST_SIZE: u32 = 256;
 // draw.hlsl uses a fixed 256-texel grid for road coverage, bilinear
 // blockage and the half-texel border around its four integer taps.
@@ -28,7 +29,19 @@ const CAST_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8_UNORM;
 type Constants = [[f32; 4]; 10];
 type Lighting = [[f32; 4]; 5];
 const _: () = assert!(size_of::<Vertex>() == 28 && size_of::<Constants>() == WORDS as usize * 4);
-const _: () = assert!(size_of::<Lighting>() == LIGHT_WORDS as usize * 4 && WORDS + LIGHT_WORDS + 2 <= 64);
+const _: () = assert!(size_of::<Lighting>() == LIGHT_WORDS as usize * 4
+    && WORDS + LIGHT_WORDS + CONTROL_WORDS + 1 <= 64);
+
+fn lamp_mode(frame: &super::Frame) -> f32 {
+    if !frame.mounted || !matches!(frame.bike, Some(super::Bike::Light | super::Bike::Ultra))
+        || frame.front_in == 0 || frame.rear_in == 0
+    {
+        return 0.;
+    }
+    // Photo Studio changes only the camera. Preserve the brake brightness
+    // of the captured pose without polling the camera controls for input.
+    if frame.braking { 2. } else { 1. }
+}
 
 struct Pass {
     root: ID3D12RootSignature,
@@ -79,7 +92,7 @@ impl Pass {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
                 Anonymous: D3D12_ROOT_PARAMETER_0 {
                     Constants: D3D12_ROOT_CONSTANTS {
-                        ShaderRegister: 1, RegisterSpace: 0, Num32BitValues: 1,
+                        ShaderRegister: 1, RegisterSpace: 0, Num32BitValues: CONTROL_WORDS,
                     },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
@@ -1036,7 +1049,8 @@ impl Flight {
             list.SetDescriptorHeaps(&[Some(self.srv.clone())]);
             list.SetGraphicsRootSignature(&surface.pass.root);
             // The sun and camera passes must see the very same controls.
-            list.SetGraphicsRoot32BitConstant(2, reach.to_bits(), 0);
+            let controls = [reach, lamp_mode(pose)];
+            list.SetGraphicsRoot32BitConstants(2, CONTROL_WORDS, controls.as_ptr().cast(), 0);
             list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
             let lights = cast.as_ref().map_or(&lighting, |c| &c.lighting);
             list.SetGraphicsRoot32BitConstants(1, LIGHT_WORDS, lights.as_ptr().cast(), WORDS);
@@ -1895,7 +1909,24 @@ mod tests {
         frame.bike = Some(Bike::Light);
         {
             let mut ride = frame.clone();
+            assert_eq!(lamp_mode(&ride), 0.);
             ride.mounted = true;
+            for bike in [Bike::Light, Bike::Ultra] {
+                ride.bike = Some(bike);
+                assert_eq!(lamp_mode(&ride), 1.);
+                ride.braking = true;
+                assert_eq!(lamp_mode(&ride), 2.);
+                ride.studio = true;
+                assert_eq!(lamp_mode(&ride), 2.);
+                ride.braking = false;
+                assert_eq!(lamp_mode(&ride), 1.);
+                ride.studio = false;
+            }
+            for other in [None, Some(Bike::Volta), Some(Bike::Ember)] {
+                ride.bike = other;
+                assert_eq!(lamp_mode(&ride), 0.);
+            }
+            ride.bike = Some(Bike::Light);
             ride.speed_mps = 0.;
             assert_eq!(shadow::mode(&ride), shadow::Mode::Off);
             ride.speed_mps = 15.7;
