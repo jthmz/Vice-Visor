@@ -2352,15 +2352,26 @@ mod tests {
             assert!(input(action, true));
             input(0, false);
         };
+        // Vice Visor selects Perf with P. Enter opens the picker, arrows
+        // preview the adjacent choice, and a second Enter applies it.
         press(TOGGLE);
+        press(PERFORMANCE_KEY);
         press(CONFIRM);
-        press(NEXT_PAGE); // Leaving the tab commits the pending step.
+        press(RIGHT);
+        assert!(!larp_gpu::rr::asked());
+        press(CONFIRM);
+        assert!(larp_gpu::rr::asked());
+        press(NEXT_PAGE);
         assert!(larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
 
         press(PREV_PAGE);
         press(CONFIRM);
+        press(LEFT);
+        assert!(larp_gpu::rr::asked());
+        press(CONFIRM);
+        assert!(!larp_gpu::rr::asked());
         press(NEXT_PAGE);
         assert!(!larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
