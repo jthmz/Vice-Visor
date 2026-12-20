@@ -2436,6 +2436,119 @@ void live_exterior_cinema() {
     }
 }
 
+void airborne_camera_handoff() {
+    // Ember replay: the exterior cinema flag drops for about 530 ms while
+    // the bike pitches through vertical. The simulation advances ~12 ms per
+    // 29 ms of wall time. A static studio pose would leave the rider behind.
+    enum Case {
+        Complete, Expired, NoCinema, GroundedCinema, Landed, Idle, Aiming,
+        Cockpit, OffScreen, Loading, Stale, Teleport, LostOwner, NewPlayer, LostSeat,
+        LostPose, LostMask, FailedSeed, ReturnedToGameplay
+    };
+    for (Case test : {Complete, Expired, NoCinema, GroundedCinema, Landed, Idle, Aiming,
+                      Cockpit, OffScreen, Loading, Stale, Teleport, LostOwner, NewPlayer, LostSeat,
+                      LostPose, LostMask, FailedSeed, ReturnedToGameplay}) {
+        emoto::Session session;
+        bind_bike(session, 4);
+        lab.foot = false;
+        lab.mounted = ride;
+        lab.driver = player;
+        lab.photo_answer = 2; // A frozen hold would succeed if requested.
+        world.speed = 36.f;
+        world.air = 0x101;
+        world.wheels = 0x100;
+        step(session);
+        CHECK(lab.calls[3] == 1 && lab.suppressed == 1 && lab.alpha == 1);
+        uint64_t wall = world.ms;
+        world.frame = .011687f;
+        world.system_step = .028929f;
+        world.gameplay = 0x100;
+        // Keep the attitude continuous in rejection cases so a torn pose
+        // cannot stand in for the individual guard each one exercises.
+        const bool flip = test == Complete || test == ReturnedToGameplay;
+        const float initial = flip ? 4.05f : 0.f;
+        const auto advance = [&](unsigned ms, float angle) {
+            wall += ms;
+            world.ms += 12;
+            world.bike.y += world.speed * .012f;
+            world.camera.y = world.bike.y - 5.f;
+            world.forward = {0.f, std::cos(angle), std::sin(angle)};
+            world.up = {0.f, -std::sin(angle), std::cos(angle)};
+            session.tick(lab.actor, wall);
+        };
+        const auto accepted = [&](unsigned ms, float angle) {
+            const unsigned poses = lab.calls[3], receipts = lab.suppressed;
+            advance(ms, angle);
+            CHECK(lab.calls[3] == poses + 1 && lab.suppressed == receipts + 1);
+            CHECK(!lab.calls[2] && !lab.calls[4] && !lab.calls[5] && !lab.photo_calls);
+            CHECK(lab.masked_at_pose && lab.alpha == 1 && lab.fades == 1 && !lab.resets);
+            CHECK(lab.visible && lab.rider_visible && !lab.hides && !lab.restores);
+            const auto& pose = lab.lit.road.v2.pose;
+            CHECK(pose.bike[1] == world.bike.y && pose.camera[1] == world.camera.y);
+            CHECK(std::abs(pose.up[2] - world.up.z) < .00001f && pose.speed_mps == world.speed);
+            CHECK(!(world.air & 0xff) || lab.lit.road.grounded == 0.f);
+        };
+        if (test != NoCinema) {
+            world.cinematic = 0x101;
+            if (test == GroundedCinema) {
+                world.air = 0x100;
+                world.wheels = 0x101;
+            }
+            if (test == FailedSeed) {
+                lab.mask_answer = 0;
+                advance(29, initial);
+                CHECK(lab.calls[3] == 2 && lab.suppressed == 2 && lab.calls[4] == 1);
+                CHECK(lab.alpha == lab.normal_alpha && !lab.photo_calls);
+                lab.mask_answer = 1;
+            } else accepted(29, initial);
+            world.cinematic = 0x100;
+            world.air = 0x101;
+            world.wheels = 0x100;
+        }
+        if (flip) {
+            const auto started = wall;
+            for (unsigned i = 1; i <= 18; ++i)
+                accepted(i == 18 ? 37 : 29, initial + .055f * static_cast<float>(i));
+            CHECK(wall - started == 530);
+            world.gameplay = 0x101;
+            accepted(29, 5.10f);
+            if (test == Complete) {
+                CHECK(session.ultra_trial(player) == ride);
+                CHECK(session.apply(stock, player) == 1 && lab.alpha == lab.normal_alpha);
+                continue;
+            }
+            // A fresh gameplay sample closes the window even before expiry.
+            world.gameplay = 0x100;
+        }
+        if (test == Expired) {
+            // Each pose is recent. Only the explicit cinema seed is old.
+            for (unsigned i = 0; i < 25; ++i) accepted(30, initial);
+        }
+        switch (test) {
+        case Landed: world.air = 0x100; world.wheels = 0x101; break;
+        case Idle: world.idle = 0x101; break;
+        case Aiming: world.aiming = 0x101; break;
+        case Cockpit: world.cockpit = 0x101; break;
+        case OffScreen: world.camera.x += 40.f; break;
+        case Loading: world.loading = 0x101; break;
+        case Teleport: world.bike.y += 20.f; break; // lens still frames the bike
+        case LostOwner: lab.owned = false; break;
+        case NewPlayer: lab.actor = stranger; break;
+        case LostSeat: lab.driver = stranger; break;
+        case LostPose: lab.answers[3] = 1; break;
+        case LostMask: lab.mask_answer = 0; break;
+        default: break;
+        }
+        const unsigned poses = lab.calls[3], receipts = lab.suppressed;
+        advance(test == Stale ? 121 : 29, flip ? 5.15f : initial);
+        CHECK(lab.calls[3] == poses + unsigned(test == LostPose || test == LostMask));
+        CHECK(lab.suppressed == receipts + unsigned(test == LostMask));
+        CHECK(lab.visible && lab.alpha == lab.normal_alpha && lab.resets == 1);
+        CHECK(lab.calls[4] && !lab.photo_calls && !session.ultra_trial(player).valid());
+        CHECK(session.apply(stock, player) == 1 && !session.active());
+    }
+}
+
 void parked_inspection() {
     for (unsigned bike : {1u, 2u}) for (int fault = 0; fault <= 12; ++fault) {
         emoto::Session session;
@@ -3981,6 +4094,7 @@ int main() {
     negotiated_parked_fade();
     idle_orbit();
     live_exterior_cinema();
+    airborne_camera_handoff();
     parked_inspection();
     frozen_studio();
     studio_orbit();

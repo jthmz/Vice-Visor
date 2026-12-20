@@ -266,17 +266,19 @@ public:
 
     struct CameraCheck {
         enum State { Gameplay, Frozen, Stationary, Protected, Moving, Invalid, Released, Declined, Idle, Cinema,
-                     Inspection };
+                     Inspection, AirTransition };
         State state = Gameplay;
         uint32_t elapsed = 0;
         float frame = 0, real_step = 0;
         bool allow_inspection = false;
+        unsigned idle_flag = 0, cinema_flag = 0;
     };
     // The SDK does not expose a Photo Studio flag. A detached camera
     // cannot start a replacement, but it can keep the exact last bike in
     // place. Compare against the original pose, not the previous camera
     // tick, so even slow drift releases it. No synthetic wheel motion.
-    CameraCheck studio_view(Sample& out, bool allow_idle = false, bool allow_cinema = false) {
+    CameraCheck studio_view(Sample& out, bool allow_idle = false, bool allow_cinema = false,
+                            bool airborne_exit = false) {
         using namespace detail;
         using Check = CameraCheck;
         if (!linked_ || !timed_) return {};
@@ -305,10 +307,14 @@ public:
         // A live cinema tick goes through the full moving pose pipeline.
         // Keep the steering history and reject paused or stale clocks.
         // A 0.1x cinematic time scale still advances the simulation.
-        if (allow_cinema && !gameplay && !idle_flag && cinematic == 1 &&
+        // On a jump the cinematic flag can fall before the chase camera
+        // takes over. Only a previously verified airborne exterior shot
+        // can cross this gap. Every frame still needs a new moving pose.
+        if (allow_cinema && !gameplay && !idle_flag &&
+            (cinematic == 1 || (cinematic == 0 && airborne_exit)) &&
             dt && dt <= 120 && frame > .0005f && frame <= .25f &&
             real_step >= .0005f && real_step <= .25f && live_exterior_world())
-            return {Check::Cinema, dt, frame, real_step};
+            return {cinematic ? Check::Cinema : Check::AirTransition, dt, frame, real_step};
         if (!idle && (idle_flag || cinematic))
             return {Check::Protected, dt, frame, real_step};
         // Studio can retain the rendered bike without calling sample().
@@ -329,7 +335,8 @@ public:
         const float limit = idle ? .008f : frozen ? .020f : .002f;
         if (!(speed >= 0.f && speed <= (frozen && !idle ? 220.f : .10f) &&
               dot(delta, delta) <= limit * limit && dot(body.forward, last_.forward) > .99999f &&
-              dot(body.up, last_.up) > .99999f)) return {Check::Moving, dt, frame, real_step};
+              dot(body.up, last_.up) > .99999f))
+            return {Check::Moving, dt, frame, real_step, false, unsigned(idle_flag), unsigned(cinematic)};
         store_camera(out, view, fov);
         return {idle ? Check::Idle : frozen ? Check::Frozen : Check::Stationary, dt, frame, real_step};
     }
@@ -378,11 +385,13 @@ public:
         reason_ = "game clock";
         if (paused || !std::isfinite(frame) || frame <= 0.f) return false;
         reason_ = "gameplay camera";
-        const bool cinema = check && check->state == CameraCheck::Cinema;
+        const bool handoff = check && check->state == CameraCheck::AirTransition;
+        const bool cinema = handoff || (check && check->state == CameraCheck::Cinema);
         const auto gameplay = CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff;
         if (cinema) {
             if (!owned || check_occlusion || !continuous || gameplay ||
-                (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff) != 1) return false;
+                (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff) != (handoff ? 0 : 1) ||
+                (handoff && (CAM::IS_CINEMATIC_IDLE_CAM_RENDERING() & 0xff))) return false;
         } else if (gameplay != 1) return false;
         reason_ = "fade or aiming";
         if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
@@ -422,6 +431,10 @@ public:
         store_camera(out, view, fov);
         out.speed_mps = speed;
         if (continuous) motion(p, static_cast<float>(elapsed) * .001f, out);
+        if (handoff && !motion_dt_) {
+            reason_ = "discontinuous airborne camera handoff";
+            return false;
+        }
         if (!motion_dt_) turn_ = {}; // fresh baseline, interrupted sample or failed motion checks
         last_ = p;
         speed_ = speed;

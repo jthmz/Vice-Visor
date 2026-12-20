@@ -185,6 +185,7 @@ struct Session {
     }
 
     bool suspend() {
+        airborne_cinema_ms_ = 0;
         interrupt_chain();
         support_ = {};
         rolling_ = {};
@@ -197,6 +198,11 @@ struct Session {
 
     void tick(Ped p, uint64_t now_ms) {
         in_studio_ = false;
+        // Consume once. Only an acknowledged airborne cinema frame can
+        // seed this timestamp. Any other path (including an early exit)
+        // breaks the handoff, and transition ticks never extend it.
+        const auto last_cinema = airborne_cinema_ms_;
+        airborne_cinema_ms_ = 0;
         if (!active()) return;
         if (ending_ || !publish || !matches(car_, model_) || !p.valid() || p != owner_ ||
             (ENTITY::IS_ENTITY_DEAD(car_) & 0xff)) {
@@ -263,11 +269,14 @@ struct Session {
             // 7 checks the current mask and GPU deadline on each lens update.
             // Never renew seat eligibility from a camera-only receipt.
             const bool allow_idle = bee() || (receipts_ && mask_confirmed_);
-            camera = tracker_.studio_view(sample.pose, allow_idle, recent);
+            const bool airborne_exit = mounted && last_cinema && now_ms >= last_cinema &&
+                                       now_ms - last_cinema <= 750;
+            camera = tracker_.studio_view(sample.pose, allow_idle, recent, airborne_exit);
             if (camera.state == Check::Idle && !bee() && !detail::live_exterior_world())
                 camera.state = Check::Protected;
             camera.allow_inspection = recent && parking;
-            if (camera.state != Check::Gameplay && camera.state != Check::Cinema) {
+            if (camera.state != Check::Gameplay && camera.state != Check::Cinema &&
+                camera.state != Check::AirTransition) {
                 if (camera.state == Check::Frozen || camera.state == Check::Stationary ||
                     camera.state == Check::Idle) {
                     if (!::same_spawn(p, car_, model_, mounted) || !still_suppressed(mounted))
@@ -303,9 +312,11 @@ struct Session {
         missed_ = 0;
         bool exterior = false, wheel_contact = false, airborne = false;
         if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior, wheel_contact, airborne);
-        const bool retained = camera.state == Check::Cinema || camera.state == Check::Inspection;
+        const bool handoff = camera.state == Check::AirTransition;
+        const bool retained = handoff || camera.state == Check::Cinema || camera.state == Check::Inspection;
         const bool displaced = !mounted && (sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f);
-        if (retained && (!exterior || displaced || !::same_spawn(p, car_, model_, mounted) ||
+        if (retained && (!exterior || (handoff && !airborne) || displaced ||
+                         !::same_spawn(p, car_, model_, mounted) ||
                          !still_suppressed(mounted))) {
             suspend();
             return;
@@ -391,7 +402,7 @@ struct Session {
             return true;
         };
         if (retained) {
-            // Neither exception may start, repeat or repair a hide.
+            // These exceptions cannot start, repeat or repair a hide.
             // The current full V5 pose requires its own positive receipt
             // on every model, including those without command 10 support.
             if (response != 2 || !focused() || !matches(car_, model_) ||
@@ -401,6 +412,8 @@ struct Session {
             }
             if (!confirm_pose(true)) return;
             seat_.ack_ms = now_ms;
+            if (mounted && airborne && camera.state == Check::Cinema) airborne_cinema_ms_ = now_ms;
+            if (handoff) airborne_cinema_ms_ = last_cinema;
             log_camera(camera);
             if (bee_rider && wheel_contact) road_lights(lit, braking);
             return;
@@ -535,6 +548,7 @@ private:
     // Once per outcome per spawn. Includes the time readings needed to
     // distinguish a paused clock from a stationary bike in a live world.
     unsigned logged_camera_ = 0;
+    uint64_t airborne_cinema_ms_ = 0;
     bool in_studio_ = false;
     void log_camera(const Tracker::CameraCheck& camera) {
         const unsigned bit = 1u << camera.state;
@@ -543,12 +557,14 @@ private:
         static constexpr const char* labels[] = {
             "gameplay", "frozen hold", "stationary hold", "protected camera",
             "chassis moved", "invalid pose", "ownership changed", "renderer declined", "stationary idle orbit",
-            "live exterior cinema", "parked inspection"
+            "live exterior cinema", "parked inspection", "airborne cinema exit"
         };
-        char line[180]{};
-        std::snprintf(line, sizeof(line),
+        char line[224]{};
+        const auto n = std::snprintf(line, sizeof(line),
             "Vice Visor / E-Moto / spawn %u / detached camera: %s / clock delta %u ms, frame %.6f, system %.6f",
             generation_, labels[camera.state], camera.elapsed, camera.frame, camera.real_step);
+        if (camera.state == Tracker::CameraCheck::Moving && n > 0 && unsigned(n) < sizeof(line))
+            std::snprintf(line + n, sizeof(line) - n, " / idle %u cinema %u", camera.idle_flag, camera.cinema_flag);
         logLine(line);
     }
     // Confirmation is separate from submitting geometry. If the game
