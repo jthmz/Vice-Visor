@@ -490,6 +490,11 @@ fn poll_devices(
     }
     let now = Instant::now();
     let mut act = pressed;
+    // The first frame of an inspection has not been shown yet. Require
+    // another press after the player has seen which model was identified.
+    if captured && s.menu.page == RIDE {
+        act &= !PIN;
+    }
     // Resting on a trigger or clicking the stick must not discard a preview.
     // Let the player finish with A or B before accepting another pad shortcut.
     if s.menu.spawn.busy() || s.menu.life.busy() || s.menu.edit.is_some() {

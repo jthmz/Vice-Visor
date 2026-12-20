@@ -631,7 +631,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             let mut list = vec![Item {
                 name: "Inspect this ride",
                 value: "Power & fitted parts".into(),
-                help: "Scan your current vehicle from the driver's seat. See the parts the game reports without saving or changing anything.",
+                help: "Scan from the driver's seat. In the snapshot, {pin} adds or removes the stock model in Spawn favorites. The scan itself changes nothing.",
                 action: Action::Inspect,
             }];
             // Keep the shortcuts in fixed positions as the live driver changes.
@@ -944,6 +944,18 @@ fn back(s: &mut State) {
     }
 }
 
+// The saved shelf may be open behind the Vehicle tab. Removing its last
+// item from an inspection must not leave a cursor past the end of the shelf.
+fn toggle_pin(s: &mut State, model: Model) {
+    let b = &mut s.menu.spawn;
+    s.menu.note = Some(b.toggle(&s.path, model).into());
+    if b.shelf == Shelf::Saved {
+        let at = s.menu.cursor[SPAWN].min(b.saved.len().saturating_sub(1));
+        s.menu.cursor[SPAWN] = at;
+        s.menu.top[SPAWN] = s.menu.top[SPAWN].min(at);
+    }
+}
+
 pub(super) fn act(s: &mut State, a: u32) {
     let page = s.menu.page;
     if page == RIDE && s.menu.spawn.inspection.is_some() {
@@ -1109,11 +1121,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     if a & PIN != 0 {
         if let Action::Model(m) = row.action {
-            s.menu.note = Some(b.toggle(&s.path, m).into());
-            if b.shelf == Shelf::Saved {
-                s.menu.cursor[SPAWN] = at.min(b.saved.len().saturating_sub(1));
-                scroll(s);
-            }
+            toggle_pin(s, m);
         }
         return;
     }
@@ -1260,8 +1268,8 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
         return if garage::riding_from_spawn(s) { "B Cancel" }
         else { "Up/Down Move   A Select   RT Tune   B Back   LB/RB Tabs" };
     }
-    if s.menu.page == RIDE && b.inspection.is_some() {
-        return "Up/Down Inspect   A Refresh   B Back";
+    if s.menu.page == RIDE && let Some(sheet) = &b.inspection {
+        return sheet.keys(b, true);
     }
     if let Some(m) = b.confirm {
         return if m.kind == 1 { PARK_PAD } else { "A Spawn   B Cancel" };
@@ -1282,8 +1290,8 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
 }
 
 pub(super) fn keys(b: &Browser) -> &'static str {
-    if b.inspection.is_some() {
-        return "Up/Down inspect   Enter refresh   Esc back";
+    if let Some(sheet) = &b.inspection {
+        return sheet.keys(b, false);
     }
     if b.confirm.is_some_and(|m| m.kind == 1) {
         PARK_KEYS

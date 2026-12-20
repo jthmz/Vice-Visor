@@ -1,5 +1,6 @@
 //! Vehicle inspection uses a one-shot read, independent of Garage saves.
 use super::*;
+use larp_gpu::emoto::{self, Bike};
 
 pub(super) fn nitrous_choice(index: usize) -> (u32, u64) {
     match index {
@@ -29,6 +30,7 @@ struct Line {
 #[derive(Default)]
 pub(super) struct Sheet {
     pub(super) model: Option<Model>,
+    shared_chassis: bool,
     pub(super) tune: usize,
     pub(super) nitrous: bool,
     pub(super) count: usize,
@@ -36,8 +38,19 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    fn read(scan: visor::Inspection) -> Self {
+    fn read(scan: visor::Inspection, bound: Option<Bike>) -> Self {
+        // The inspection carries a model key, not the inspected entity's ID.
+        // Even a parked fit could share that key with a stock bike. Never
+        // label or favorite a donor when the two cannot be distinguished.
+        let shared_chassis = bound.is_some_and(|bike| bike.model() == scan.key);
         let model = MODELS.iter().copied().find(|m| m.kind == 1 && m.key == scan.key);
+        let scan_help = if shared_chassis {
+            "A fitted bike shares this model. Choose it in Spawn > E-Moto. Restore the original and refresh to pin a stock bike."
+        } else if model.is_some() {
+            "{pin} saves this stock model to Spawn favorites. For fitted parts use Garage > Save current vehicle. Refresh after changing vehicles."
+        } else {
+            "This model is outside the Spawn catalog. Refresh after changing vehicles."
+        };
         let tune = scan.tune as usize;
         let nitrous = scan.parts.iter().any(|&(_, id)| id == 0x587B_20F4);
         let count = scan.parts.len();
@@ -53,7 +66,7 @@ impl Sheet {
             Line {
                 label: "Refresh inspection",
                 value: format!("{} part IDs", scan.parts.len()),
-                help: "Snapshot of fitted parts, including stock equipment. Refresh after a shop visit or vehicle change.",
+                help: scan_help,
             },
             Line {
                 label: "Vice Visor power",
@@ -97,7 +110,28 @@ impl Sheet {
             value: format!("{other} unclassified"),
             help: "Some part IDs have no matching label. Unlisted slots may still have equipment.",
         });
-        Self { model, tune, nitrous, count, rows }
+        Self { model: model.filter(|_| !shared_chassis), shared_chassis, tune, nitrous, count, rows }
+    }
+
+    fn pin_target(&self, bound: Option<Bike>) -> Result<Model, &'static str> {
+        if self.rows.is_empty() {
+            return Err("Wait for a successful inspection before pinning.");
+        }
+        if self.shared_chassis || self.model.zip(bound).is_some_and(|(m, bike)| bike.model() == m.key) {
+            return Err("Shared E-Moto chassis. Choose your fitted bike in Spawn > E-Moto.");
+        }
+        self.model.ok_or("This vehicle is outside the Spawn catalog.")
+    }
+
+    pub(super) fn keys(&self, b: &Browser, pad: bool) -> &'static str {
+        match (pad, self.model.map(|m| b.saved.contains(&m))) {
+            (true, Some(false)) => "Up/Down Inspect   A Refresh   Y Pin model   B Back",
+            (true, Some(true)) => "Up/Down Inspect   A Refresh   Y Unpin model   B Back",
+            (true, None) => "Up/Down Inspect   A Refresh   B Back",
+            (false, Some(false)) => "Up/Down inspect   Enter refresh   F pin model   Esc back",
+            (false, Some(true)) => "Up/Down inspect   Enter refresh   F unpin model   Esc back",
+            (false, None) => "Up/Down inspect   Enter refresh   Esc back",
+        }
     }
 
     pub(super) fn show(&self, s: &State) {
@@ -106,11 +140,22 @@ impl Sheet {
                 [("Read current ride".into(), "Enter / A to retry".into(), "scan")].into_iter(),
                 "Use the driver's seat. A scan reads the current vehicle without saving it.", &visor::status());
         };
-        let model = self.model.map_or("Unlisted vehicle", |m| m.name);
+        let model = match self.model {
+            Some(m) => m.name,
+            None if self.shared_chassis => "Shared E-Moto chassis",
+            None => "Unlisted vehicle",
+        };
+        let pinned = self.model.is_some_and(|m| s.menu.spawn.saved.contains(&m));
+        let pin = if pinned { "* " } else { "" };
+        let help = if pinned && s.menu.cursor[RIDE] == 0 {
+            "{pin} removes this stock model from Spawn favorites. Refresh after changing vehicles."
+        } else {
+            row.help
+        };
         let lines = self.rows.iter().skip(s.menu.top[RIDE]).enumerate().map(|(i, r)| {
             (r.label.to_owned(), r.value.clone(), if s.menu.top[RIDE] + i == 0 { "scan" } else { "info" })
         });
-        extra_panel(s, &format!("{model} / Parts snapshot"), self.rows.len(), lines, row.help, &visor::status());
+        extra_panel(s, &format!("{pin}{model} / Parts snapshot"), self.rows.len(), lines, help, &visor::status());
     }
 }
 
@@ -138,7 +183,8 @@ pub(in crate::settings::menu) fn receive(s: &mut State) -> bool {
         return false;
     }
     let Some(scan) = visor::take_inspection() else { return false };
-    s.menu.spawn.inspection = Some(Sheet::read(scan));
+    s.menu.spawn.inspection = Some(Sheet::read(scan, emoto::bound_bike().map(|(bike, _)| bike)));
+    s.menu.note = None;
     s.menu.cursor[RIDE] = 0;
     s.menu.top[RIDE] = 0;
     true
@@ -148,6 +194,12 @@ pub(super) fn act(s: &mut State, a: u32) {
     if a & (BACK | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0 {
         leave(s);
         if a & BACK == 0 { navigate(s, a, 0); }
+    } else if a == PIN {
+        let Some(sheet) = &s.menu.spawn.inspection else { return };
+        match sheet.pin_target(emoto::bound_bike().map(|(bike, _)| bike)) {
+            Ok(model) => toggle_pin(s, model),
+            Err(reason) => s.menu.note = Some(reason.into()),
+        }
     } else if a & CONFIRM != 0 {
         open(s);
     } else {
@@ -161,6 +213,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn favorites_require_an_identified_vehicle_and_an_unambiguous_chassis() {
+        let scan = |key, bound| Sheet::read(visor::Inspection { key, tune: 1, parts: vec![] }, bound);
+        let browser = Browser::default();
+        let civilian = MODELS.iter().find(|m| m.kind == 2).unwrap();
+        for sheet in [Sheet::default(), scan(1, None), scan(civilian.key, None)] {
+            assert!(sheet.pin_target(None).is_err());
+            assert!(!sheet.keys(&browser, false).contains("pin"));
+            assert!(!sheet.keys(&browser, true).contains("Pin"));
+        }
+        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+            let fitted = scan(bike.model(), Some(bike));
+            assert!(fitted.model.is_none());
+            assert!(fitted.pin_target(None).is_err()); // A later restore cannot reclassify the old scan.
+            let original = scan(bike.model(), None);
+            assert_eq!(original.pin_target(None).unwrap().key, bike.model());
+            assert!(original.pin_target(Some(bike)).is_err());
+            let car = scan(0xD3A1_9CEC_E719_C563, Some(bike));
+            assert_eq!(car.pin_target(Some(bike)).unwrap().code, "elegy");
+        }
+    }
+
+    #[test]
+    fn only_unlisted_models_show_the_outside_catalog_message() {
+        let scan = |key, bound| Sheet::read(visor::Inspection { key, tune: 1, parts: vec![] }, bound);
+        for vehicle in MODELS.iter().filter(|m| m.kind == 1) {
+            let sheet = scan(vehicle.key, None);
+            assert!(sheet.rows[0].help.contains("{pin}"));
+            assert!(!sheet.rows[0].help.contains("outside the Spawn catalog"));
+        }
+        let fitted = scan(Bike::Light.model(), Some(Bike::Light));
+        assert!(fitted.rows[0].help.contains("E-Moto"));
+        assert!(!fitted.rows[0].help.contains("{pin}"));
+        let unknown = scan(1, None);
+        assert!(unknown.rows[0].help.contains("outside the Spawn catalog"));
+        assert!(!unknown.rows[0].help.contains("{pin}"));
+    }
+
+    #[test]
     fn kit_actions_and_burst_use_independent_commands() {
         assert_eq!([0, 1, 2, 3, 4].map(nitrous_choice), [(13, 4), (22, 0), (22, 1), (22, 2), (13, 0)]);
     }
@@ -172,7 +262,7 @@ mod tests {
             (0x3CBD_42C5_0F14_6E14, 1, "Normal 1x"),
             (0xD3A1_9CEC_E719_C563, 5, "NOS Burst 5x"),
         ] {
-            let sheet = Sheet::read(visor::Inspection { key, tune, parts: vec![] });
+            let sheet = Sheet::read(visor::Inspection { key, tune, parts: vec![] }, None);
             assert_eq!(sheet.rows[1].value, label);
             assert!(!sheet.nitrous);
         }
@@ -181,11 +271,11 @@ mod tests {
     #[test]
     fn bike_inspection_explains_the_difference_between_power_and_live_assist() {
         for key in [0x10D3_23D5_55AC_74DB, 0x5021_84DC_CEAD_EC47] {
-            let sheet = Sheet::read(visor::Inspection { key, tune: 1, parts: vec![] });
+            let sheet = Sheet::read(visor::Inspection { key, tune: 1, parts: vec![] }, None);
             assert_eq!(sheet.rows[1].value, "Normal 1x");
             assert!(sheet.rows[1].help.contains("F9"));
             assert!(sheet.rows[1].help.contains("Bike CVT"));
-            let sport = Sheet::read(visor::Inspection { key, tune: 2, parts: vec![] });
+            let sport = Sheet::read(visor::Inspection { key, tune: 2, parts: vec![] }, None);
             assert_eq!(sport.rows[1].value, "Sport 2x");
         }
     }
@@ -197,7 +287,7 @@ mod tests {
             tune: 7,
             parts: vec![(0xCF23_7743, 0x587B_20F4), (0x1324_C9DA, 11), (0, 12), (0x1324_C9DA, 11)],
         };
-        let sheet = Sheet::read(scan);
+        let sheet = Sheet::read(scan, None);
         assert_eq!(sheet.model.unwrap().code, "elegy");
         assert_eq!(sheet.rows[1].value, "Max 10x");
         assert!(sheet.rows.iter().any(|r| r.value == "Nitrous boost"));
@@ -205,7 +295,7 @@ mod tests {
         assert!(sheet.rows.iter().any(|r| r.value == "Fitted / 0000000B"));
         assert_eq!(sheet.rows.last().unwrap().value, "1 unclassified");
         assert!(sheet.rows.iter().all(|r| r.value.len() <= 25 && r.label.len() <= 31));
-        let stock = Sheet::read(visor::Inspection { key: 1, tune: 0, parts: vec![] });
+        let stock = Sheet::read(visor::Inspection { key: 1, tune: 0, parts: vec![] }, None);
         assert!(stock.model.is_none());
         assert_eq!(stock.rows[1].value, "Normal 1x");
     }

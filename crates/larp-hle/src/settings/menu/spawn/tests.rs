@@ -559,11 +559,17 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[RIGHT, RIGHT, CONFIRM]);
     assert_eq!(page(), RIDE);
     let scan = poll();
+    press(PIN); // A pending scan has no target, including the last spawned vehicle.
+    assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
     let elegy = 0xD3A1_9CEC_E719_C563;
     assert!(visor::inspect(scan.id, elegy, 7, 0, 0));
     assert!(visor::inspect(scan.id, elegy, 7, 0xCF23_7743, 0x587B_20F4));
     ack(scan, 23);
+    // A press arriving with a reply cannot pin a model the player hasn't seen.
+    assert!(input(PIN, true));
+    assert!(input(PIN, true));
     input(0, false);
+    assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
     {
         let lock = state();
         let sheet = lock.as_ref().unwrap().menu.spawn.inspection.as_ref().unwrap();
@@ -572,6 +578,29 @@ fn offline_menu_to_plugin_and_back() {
     }
     #[cfg(debug_assertions)]
     preview("vehicle-inspect");
+    // Save only the inspected stock model, once per press, without a spawn
+    // request or an automatic repeat while the key is held.
+    assert!(input(PIN, true));
+    assert!(input(PIN, true));
+    input(0, false);
+    assert_eq!(poll().id, 0);
+    assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\nelegy\n");
+    assert_eq!(Browser::load(&ini).saved[1].key, elegy);
+    {
+        let lock = state();
+        let s = lock.as_ref().unwrap();
+        assert!(super::keys(&s.menu.spawn).contains("F unpin model"));
+        assert!(pad_keys(s).contains("Y Unpin model"));
+    }
+    // The same action from the controller unpins the inspected model,
+    // without switching pages or entering the usual settings favorites.
+    assert!(input_devices(0, PIN, true, true, &[]));
+    assert!(input_devices(0, PIN, true, true, &[]));
+    input_devices(0, 0, true, false, &[]);
+    assert_eq!(page(), RIDE);
+    assert!(state().as_ref().unwrap().menu.spawn.inspection.is_some());
+    assert_eq!(poll().id, 0);
+    assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
     keys(&[DOWN, BACK]);
     assert_eq!(page(), RIDE);
     assert!(state().as_ref().unwrap().menu.spawn.inspection.is_none());
