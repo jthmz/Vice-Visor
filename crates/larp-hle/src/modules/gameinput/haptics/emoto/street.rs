@@ -1,5 +1,5 @@
-//! Only for a measured Light Bee X / Ultra Bee while its synth is producing
-//! buffers. On the supported game build a stereo source in a four-channel
+//! Only for a confirmed E-Moto ride while its synth is producing buffers.
+//! On the supported game build a stereo source in a four-channel
 //! group feeds two sends, including an eight-channel field. Its index varies.
 //! Never write the field, the controller or a final playback channel.
 use super::FRAME;
@@ -11,11 +11,16 @@ use std::{
 
 // At the first throttle input the field can start on channels 4+5 only.
 // In seven captures that preceded the regular 0–3 witness by up to a
-// second. Use a short partial reduction so the normal witness can still
-// arrive downstream. This path can never establish a permanent lock.
-const START_GAIN: f32 = 0.06309573; // -24 dB
+// second. A hard mute here would erase the downstream evidence this
+// provisional route must refresh every 28 ms. Five later start traces
+// showed rear-channel peaks down to -59.4 dB at the old -24 dB setting.
+// Another 30 dB leaves those peaks above the unchanged -100 dB gate.
+// Only the ordinary 0–3 witness allows sustained digital silence.
+pub(super) const START_DB: i32 = -54;
+const START_GAIN: f32 = 0.0019952623;
 const START_MS: u64 = 1100;
-const MAX_BLOCKS: u32 = (START_MS * 48 / FRAME as u64) as u32;
+const SAMPLES_PER_MS: usize = super::super::RATE as usize / 1000;
+const MAX_BLOCKS: u32 = (START_MS * SAMPLES_PER_MS as u64 / FRAME as u64) as u32;
 static START_BLOCKS: AtomicU32 = AtomicU32::new(0);
 
 // Only the opt-in lab meter thread drains these first-seen events. A
@@ -195,6 +200,7 @@ impl Route {
             return Gain::Pass;
         };
         if !recent(now, tick, 55) {
+            self.field = None;
             self.locked = false;
             self.starter = None;
             self.note(GAP);
@@ -260,10 +266,27 @@ fn stereo(levels: [f32; 4]) -> bool {
         && levels[3] <= 1e-10
 }
 
-fn ramp(samples: &mut [f32; FRAME], from: f32, to: f32) {
-    let step = (to - from) / (FRAME - 1) as f32;
-    for (i, sample) in samples.iter_mut().enumerate() {
-        *sample *= from + step * i as f32;
+// Fade just the confirmed source for one millisecond, with flat slopes at
+// both ends. The remainder of the first block already has the target gain.
+// Keep the longer fades for the separate whole-output Solo mode.
+fn attenuate(samples: &mut [f32; FRAME], gain: Gain) {
+    let (from, to) = match gain {
+        Gain::Pass => return,
+        Gain::Silent => return samples.fill(0.),
+        Gain::Down => (1., 0.),
+        Gain::Ramp(from, to) => (from, to),
+    };
+    let edge = if from == to { 0 } else { SAMPLES_PER_MS };
+    let (start, steady) = samples.split_at_mut(edge);
+    for (i, sample) in start.iter_mut().enumerate() {
+        let t = i as f32 / (SAMPLES_PER_MS - 1) as f32;
+        let blend = t * t * (3. - 2. * t);
+        *sample *= (1. - blend) * from + blend * to;
+    }
+    if to == 0. {
+        steady.fill(0.);
+    } else {
+        for sample in steady { *sample *= to; }
     }
 }
 
@@ -330,16 +353,14 @@ pub(super) unsafe fn visit(
         return;
     }
     for ptr in &pcm[..2] {
-        let samples = unsafe { &mut **ptr };
-        match gain {
-            Gain::Ramp(from, to) => ramp(samples, from, to),
-            _ => super::fade(samples, gain == Gain::Silent, true),
-        }
+        // SAFETY: the four source buffers passed the overlap check above.
+        attenuate(unsafe { &mut **ptr }, gain);
     }
-    if matches!(gain, Gain::Ramp(_, to) if to == START_GAIN) && super::meters::enabled() {
+    let starter = matches!(gain, Gain::Ramp(_, to) if to == START_GAIN);
+    if starter && super::meters::enabled() {
         START_BLOCKS.fetch_add(1, Ordering::Relaxed);
     }
-    larp_gpu::emoto::record_street_block();
+    larp_gpu::emoto::record_street_block(ride, starter);
 }
 
 #[cfg(test)]
@@ -509,13 +530,70 @@ mod tests {
             other[0] = bad;
             assert!(!separate_halves(&a, &other));
         }
-        ramp(&mut data[0], 1., START_GAIN);
+        attenuate(&mut data[0], Gain::Ramp(1., START_GAIN));
         assert_eq!(data[0][0], 1.);
-        assert!((data[0][FRAME - 1] - START_GAIN).abs() < 1e-6);
+        assert!(data[0][SAMPLES_PER_MS - 1..].iter().all(|&x| x == START_GAIN));
         assert!(data[0].iter().all(|x| *x > 0.) && data[1..].iter().all(|x| x == &[1.; FRAME]));
     }
+
     #[test]
-    fn a_fresh_pair_can_follow_either_bike_and_expires_on_change() {
+    fn quiet_starter_keeps_its_own_witness_until_the_normal_source_goes_silent() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        let mut r = Route::default();
+        r.begin(4);
+        // Simulate the weak rear send measured with the former -24 dB trim.
+        // Feed back the actual block power so muting or over-attenuating
+        // the initial signal would lose the pair and let the gas motor back.
+        let send = 10_f32.powf((-59.4 + 24.) / 10.);
+        assert_eq!(START_DB, -54);
+        assert!((20. * START_GAIN.log10() - START_DB as f32).abs() < 0.001);
+        for ms in (0..1000).step_by(5) {
+            let gain = r.source(65, t(ms), ms == 0);
+            let mut block = [1.; FRAME];
+            attenuate(&mut block, gain);
+            match ms {
+                0 | 5 => assert_eq!(block, [1.; FRAME]),
+                10 => assert_eq!(gain, Gain::Ramp(1., START_GAIN)),
+                _ => assert_eq!(block, [START_GAIN; FRAME]),
+            }
+            let rear = power(&block) * send;
+            r.witness(t(ms + 1), [0.; 4], [rear, rear, 0., 0.]);
+        }
+        r.ordinary_field(t(999));
+        let mut handoff = [1.; FRAME];
+        attenuate(&mut handoff, r.source(65, t(1000), false));
+        assert_eq!(handoff[0], START_GAIN);
+        assert!(handoff[SAMPLES_PER_MS - 1..].iter().all(|&x| x == 0.));
+        for ms in (1005..1500).step_by(5) {
+            let mut block = [0.7; FRAME];
+            attenuate(&mut block, r.source(65, t(ms), false));
+            assert_eq!(block, [0.; FRAME]);
+        }
+    }
+
+    #[test]
+    fn normal_lock_reaches_zero_within_one_ms_and_conflicts_pass_unmodified() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        let mut r = Route::default();
+        r.begin(3);
+        assert_eq!(r.source(74, zero, false), Gain::Pass);
+        r.ordinary_field(t(2));
+        let mut edge = [1.; FRAME];
+        attenuate(&mut edge, r.source(74, t(5), false));
+        assert_eq!(edge[0], 1.);
+        assert!(edge.windows(2).all(|s| s[0] >= s[1]));
+        assert!(edge[47..].iter().all(|&x| x == 0.));
+        for (id, ms) in [(61, 10), (61, 15), (74, 20)] {
+            let mut other = [-0.4; FRAME];
+            attenuate(&mut other, r.source(id, t(ms), true));
+            assert_eq!(other, [-0.4; FRAME]);
+        }
+    }
+
+    #[test]
+    fn a_fresh_pair_can_follow_any_bike_and_expires_on_change() {
         let zero = Instant::now();
         let t = |ms| zero + Duration::from_millis(ms);
         let mut r = Route::default();
@@ -526,6 +604,8 @@ mod tests {
         assert_eq!(r.source(74, t(10), false), Gain::Down);
         assert_eq!(r.source(74, t(15), false), Gain::Silent);
         assert_eq!(r.source(74, t(55), false), Gain::Silent);
+        // An unrelated field just before the source returns is insufficient.
+        r.ordinary_field(t(179));
         assert_eq!(r.source(74, t(180), false), Gain::Pass);
         assert_eq!(r.source(74, t(185), false), Gain::Pass);
         r.field = Some(t(186));

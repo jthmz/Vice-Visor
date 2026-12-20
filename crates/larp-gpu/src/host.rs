@@ -16551,7 +16551,7 @@ impl Host {
                 if state != D3D12_RESOURCE_STATE_COPY_DEST {
                     to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
                 }
-                crate::overlay::record(self, list, &back, format, width, height)
+                crate::overlay::record(self, list, &back, format, width, height, crate::overlay::PresentPath::Game)
             } else {
                 None
             };

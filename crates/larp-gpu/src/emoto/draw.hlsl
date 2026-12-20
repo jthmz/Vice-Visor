@@ -436,7 +436,9 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
                   || all(id == uint3(135,145,155)) || all(id == uint3(82,91,99));
         bool matte = all(id == uint3(40,40,42)) || all(id == uint3(53,52,55))
                   || all(id == uint3(28,30,34)) || all(id == uint3(52,54,57));
-        bool screen = all(id == uint3(69,223,190));
+        // The production instrument uses a brighter phosphor than the
+        // prototype. Restrict emission to the steering-mounted display.
+        bool screen = part == 2.0 && (all(id == uint3(82,255,222)) || all(id == uint3(69,223,190)));
         v.paint.zw = matte ? float2(.023,.13) : (enamel ? float2(.34,.63) : float2(.16,.36));
         v.finish = alloy ? float4(81.,.72,0.,.25) :
             (matte ? float4(14.,0.,0.,.012) :
@@ -598,6 +600,12 @@ bool roadAxis(int2 t, int2 axis, float3 p, out float3 delta) {
     return true;
 }
 
+// Tone-mapped street values, measured against the native rider shadow on
+// pale concrete. Keep the slope positive through the SDR shade transition.
+static const float sdrShadeFloor = 0.292;
+static const float sdrShadeRamp = 0.680;
+static const float sdrSunOpacity = 0.630;
+
 // Darken the actual receiver gently in shade and more in bright areas.
 // One local display read, only for an accepted patch. A copy-only target
 // retains the neutral exposure and never reads the null color descriptor.
@@ -609,9 +617,8 @@ float2 roadExposure(float2 screen) {
     // Ambient remains in shade. Use a separate, higher threshold for
     // direct sun to avoid layering a second cast over the rider's.
     // In SDR, scale by the share of the pixel above the shade floor.
-    // The .68 divisor exceeds peak opacity so darker detail stays darker.
     float direct = eyeAndWhite.w > 0.0 ? smoothstep(.17,.43,gray)
-                                      : saturate((gray-.22) / max(.68*gray,.001));
+                                      : saturate((gray-sdrShadeFloor) / max(sdrShadeRamp*gray,.001));
     return float2(lerp(.63,1.06,bright),direct);
 }
 
@@ -678,7 +685,8 @@ float directionalCoverage(float3 p) {
     return lerp(core.x,halo,.45) * smoothstep(0.0,.04,min(edge.x,edge.y));
 }
 
-float tireContact(float2 screen) {
+float tireContact(float2 screen, out float skyFill) {
+    skyFill = 0.0;
     float2 guide = screen * scaleAndMax.xy + jitterAndReverse.xy;
     int2 t = (int2)floor(guide);
     float3 p, dx, dy;
@@ -714,7 +722,7 @@ float tireContact(float2 screen) {
         // supports. Keep contact small and preserve the depth checks.
         float bank = min(.080,.058 * abs(p.x) + .025 * max(abs(p.y)-.65,0.0));
         float receiver = 1.0 - smoothstep(.040+bank, min(normalZ.z,.080+bank), abs(p.z));
-        float opacity = sun.w * exposure.y * receiver * (eyeAndWhite.w > 0.0 ? .150 : .520);
+        float opacity = sun.w * exposure.y * receiver * (eyeAndWhite.w > 0.0 ? .150 : sdrSunOpacity);
         if (opacity <= .001) return ambient;
         float solar = opacity * directionalCoverage(p);
         float shaded = max(ambient,solar);
@@ -722,8 +730,14 @@ float tireContact(float2 screen) {
         // In full sun the cast alone can exceed peak tire occlusion,
         // erasing the darker contact core. Restore part of their overlap
         // on the remaining SDR light without thickening the silhouette.
+        // Stop the contact core just below 68% even in bright sunlight.
+        // The peak tire density is under .50. This leaves a smooth ramp
+        // at the tread and a small cool sky return on the open pavement.
         const float tireOverlap = 0.65;
-        return shaded + (1.0 - shaded) * tireOverlap * min(tireAO,solar);
+        const float maxContact = 0.68;
+        float gain = min((1.0 - shaded) * tireOverlap, 2.0 * (maxContact - shaded));
+        skyFill = solar * (1.0 - tireAO);
+        return shaded + gain * min(tireAO,solar);
     }
     if (normalZ.w < -1.5) {
         return density * underbodyContact(p.xy, feather);
@@ -819,8 +833,13 @@ float visibleNeighbor(int2 t, float depth) {
 
 float4 shadeBike(Varyings v) : SV_Target {
     float footprint = fwidth(v.paint.x);
-    [branch] if (normalZ.w < 0.0)
-        return float4(0.0, 0.0, 0.0, tireContact(v.clipPos.xy));
+    [branch] if (normalZ.w < 0.0) {
+        float skyFill;
+        float opacity = tireContact(v.clipPos.xy, skyFill);
+        // Premultiplied in the same SDR display space as the road pass.
+        // Ambient-only, tire-only and HDR passes always return zero fill.
+        return float4(float3(0.0,.002,.034) * skyFill, opacity);
+    }
     // Compute derivatives before the scene-depth discard. A thin curved
     // part needs a wider, dimmer highlight as it shrinks to a few pixels.
     float3 normalWidth = fwidth(v.n);
@@ -878,16 +897,22 @@ float4 shadeBike(Varyings v) : SV_Target {
         float variance = dot(normalWidth, normalWidth) / max(dot(v.n, v.n), .0001);
         float sharpness = rcp(1.0 + .12 * v.finish.x * min(variance, 1.0));
         // Stretch the reflection across brushed housings and fork tubes.
-        // The steering shaft leans 0.445 m back per metre of rise in both
-        // source rigs. Recover the axis from the inverse transpose, then
+        // Recover the shaft axis from the inverse transpose, then
         // project onto this face. Axially viewed caps lose directionality.
         // Leave rotating parts isotropic so each revolution stays steady.
         float spread = 1.0, energy = 1.0;
-        bool frame = normalZ.w == 1.0 || normalZ.w == 5.0;
-        bool steer = normalZ.w == 2.0 || normalZ.w == 6.0;
+        // Both palettes of every calibrated bike use four consecutive
+        // part IDs. 9..12 are the separate scooter deck and lamps.
+        bool bike = normalZ.w < 8.5 || normalZ.w > 12.5;
+        uint slot = ((uint)normalZ.w - 1u) & 3u;
+        bool frame = bike && slot == 0u;
+        bool steer = bike && slot == 1u;
         if (frame || steer) {
             float3 axis = cross(normalZ.xyz, normalX.xyz);
-            if (steer) axis -= .445 * cross(normalX.xyz, normalY.xyz);
+            // -Z/Y of the measured steering axis. Light is the only Bee
+            // with a negative grip adjustment. Ember and Volta share 27 degrees.
+            float rake = normalZ.w > 12.5 ? .509525 : (jitterAndReverse.w < 0.0 ? .49858 : .44523);
+            if (steer) axis -= rake * cross(normalX.xyz, normalY.xyz);
             axis *= rsqrt(max(dot(axis,axis),1e-8));
             float3 along = axis - n * dot(n, axis);
             float len2 = dot(along,along);
@@ -927,7 +952,7 @@ float4 shadeBike(Varyings v) : SV_Target {
         radiance += clear * (coat * ao);
         float3 edge = lerp(float3(.023,.019,.017),float3(.063,.083,.105),skyMix);
         radiance += edge * (rim * v.paint.w * ao);
-        if (normalZ.w < 8.5) {
+        if (bike) {
             // Wide reflections survive where the narrow horizon disappears
             // on a dark fairing or sidewall seen from above. Roll from warm
             // road into cool sky as the view moves. The broad lobe follows

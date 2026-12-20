@@ -27,6 +27,7 @@ pub(super) struct Canvas {
     width: u32,
     height: u32,
     smooth: bool,
+    condensed: bool,
     fonts: Vec<(i32, i32, HFONT)>,
     look: Look,
 }
@@ -98,10 +99,19 @@ impl Canvas {
                 width,
                 height,
                 smooth,
+                condensed: false,
                 look,
                 fonts: Vec::new(),
             })
         }
+    }
+
+    // Choose the family before the first draw so the font cache stays
+    // local to one typeface for the lifetime of this bitmap.
+    pub(super) fn condensed(look: Look, w: u32, h: u32) -> Option<Self> {
+        let mut canvas = Self::new(look, w, h)?;
+        canvas.condensed = true;
+        Some(canvas)
     }
 
     fn px(&self, x: i32) -> i32 {
@@ -223,6 +233,7 @@ impl Canvas {
                 Some(&(_, _, f)) => f,
                 None => {
                     let name = match weight {
+                        _ if self.condensed => windows_sys::w!("Bahnschrift Condensed"),
                         900 => windows_sys::w!("Segoe UI Black"),
                         600 => windows_sys::w!("Segoe UI Semibold"),
                         _ => windows_sys::w!("Segoe UI"),

@@ -196,16 +196,37 @@ pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
 mod tests {
     use super::*;
 
+    fn shader_float(name: &str) -> f32 {
+        let prefix = format!("const float {name} = ");
+        let (_, tail) = super::super::SHADER.split_once(prefix.as_str()).unwrap();
+        tail.split_once(';').unwrap().0.trim().parse().unwrap()
+    }
+
     #[test]
     fn sdr_contact_core_survives_sun_without_clipping_the_road_response() {
         // Exercise the actual shader gain against the peak tire density,
         // roadExposure ramp and direct cast, including the shade floor.
-        let (_, tail) = super::super::SHADER.split_once("const float tireOverlap = ").unwrap();
-        let gain: f32 = tail.split_once(';').unwrap().0.trim().parse().unwrap();
+        let gain = shader_float("tireOverlap");
+        let limit = shader_float("maxContact");
+        let floor = shader_float("sdrShadeFloor");
+        let ramp = shader_float("sdrShadeRamp");
+        let opacity = shader_float("sdrSunOpacity");
+        assert!(opacity < ramp && opacity < limit && limit <= 0.68);
+        let cast = |gray: f32| opacity * ((gray - floor) / (ramp * gray).max(0.001)).clamp(0., 1.);
         let blend = |tire: f32, solar: f32| {
             let high = tire.max(solar);
-            high + (1. - high) * gain * tire.min(solar)
+            high + ((1. - high) * gain).min(2. * (limit - high)) * tire.min(solar)
         };
+        // Ember side capture. A native shadow leaves approx. [88,83,84]
+        // on the same [232,220,204] concrete. Before calibration the bike
+        // left [111,106,98]. Preserve the red/blue balance to within 6.
+        let gray = (0.23*232. + 0.67*220. + 0.10*204.) / 255.;
+        let alpha = cast(gray);
+        for (source, sky, target) in [(232., 0., 88.), (220., 0.002, 83.), (204., 0.034, 84.)] {
+            let pixel = source * (1. - alpha) + 255. * sky * alpha;
+            assert!((pixel - target).abs() <= 6.);
+        }
+        assert_eq!(cast(70./255.), 0.);
         // Mid-grey pavement right beneath the rear tread in chase view.
         assert!((0.58..0.62).contains(&blend(0.308, 0.497)));
         for density in [0., 0.30, 0.65, 1.09] {
@@ -214,7 +235,7 @@ mod tests {
                 for pixel in 0..=255 {
                     let gray = pixel as f32 / 255.;
                     let tire = density * 0.425 * (0.63 + 0.43 * fade(gray, 0.035, 0.42));
-                    let solar = coverage * 0.52 * ((gray - 0.22) / (0.68 * gray).max(0.001)).clamp(0., 1.);
+                    let solar = coverage * cast(gray);
                     let alpha = blend(tire, solar);
                     assert!((tire.max(solar)..0.68).contains(&alpha));
                     if tire == 0. || solar == 0. { assert_eq!(alpha, tire.max(solar)); }

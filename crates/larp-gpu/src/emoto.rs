@@ -118,6 +118,9 @@ pub fn load_lab() {
         Ok(_) => tracing::info!(ms = start.elapsed().as_millis() as u64, "E-Moto shaders ready"),
         Err(error) => tracing::warn!(?error, "E-Moto shader preparation deferred"),
     }
+    if let Err(error) = crate::overlay::ride_shader() {
+        tracing::warn!(?error, "E-Moto vehicle header preparation deferred");
+    }
     PACKS.get_or_init(|| [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember].map(|bike| {
         let result = if external {
             pack::load(&root, bike).or_else(|error| {
@@ -274,6 +277,11 @@ pub enum Adjustment {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MotorMix { Off, Soft, Strong, Street, Solo }
 
+/// Last recent source change for the current ride. A requested mode
+/// by itself says nothing about whether a motor was actually identified.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreetFilter { Listening, Starter, Running }
+
 // The host registers the existing game audio output path. A missing or
 // disabled mixer must never be advertised as a working solo control.
 static SOLO_AVAILABLE: AtomicBool = AtomicBool::new(false);
@@ -285,8 +293,9 @@ pub fn solo_active() -> bool { motor::solo_active() }
 
 /// Independent of Solo. A route request never authorizes fading a final output.
 pub fn street_ride() -> Option<u32> { motor::street_ride() }
-pub fn street_filtered() -> bool { motor::street_filtered() }
-pub fn record_street_block() { motor::record_street_block(); }
+pub fn street_filter() -> StreetFilter { motor::street_filter() }
+pub fn street_filtered() -> bool { street_filter() != StreetFilter::Listening }
+pub fn record_street_block(ride: u32, starter: bool) { motor::record_street_block(ride, starter); }
 
 static SOLO_BLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub fn record_solo_block() { SOLO_BLOCKS.fetch_add(1, Ordering::Relaxed); }
@@ -305,7 +314,9 @@ impl MotorMix {
     }
 
     fn initial(measured: bool, available: bool, requested: bool) -> Self {
-        if measured && available && requested { Self::Solo } else { Self::Off }
+        if !measured || !available { Self::Off }
+        else if requested { Self::Solo }
+        else { Self::Street }
     }
 }
 
@@ -387,11 +398,8 @@ impl Status {
             front_in,
             rear_in,
             ground_cm: 0,
-            motor_sound: if (tested_light || tested_ultra) && available && !solo {
-                MotorMix::Street
-            } else if (volta || ember) && !(available && solo) {
-                // Both original builds have their own winding layer. Neither
-                // shares the measured audio profile of the two Surrons.
+            motor_sound: if !available && (volta || ember) {
+                // Preserve the winding layer in runners without a source filter.
                 MotorMix::Strong
             } else {
                 MotorMix::initial(tested_ultra || tested_light || volta || ember, available, solo)
@@ -555,11 +563,13 @@ impl Session {
     // A mounted pose counts only once the renderer confirms the rider's
     // own view. The parked-to-mounted transition invalidates old queries.
     // Temporary occlusion or a lost sample must not restart the title.
+    fn mounted_replacement(&self, now: Instant) -> bool {
+        self.fit.trial && !self.fit.stock && self.asset.mode != Mode::Parked
+            && self.frame.as_ref().is_some_and(|f| f.mounted && self.accepts(f, now))
+            && self.status(now).drawing
+    }
     fn first_ride_draw(&mut self, now: Instant) -> bool {
-        if self.announced || !self.fit.trial || self.fit.stock || self.asset.mode == Mode::Parked
-            || !self.frame.as_ref().is_some_and(|f| f.mounted && self.accepts(f, now))
-            || !self.status(now).drawing
-        {
+        if self.announced || !self.mounted_replacement(now) {
             return false;
         }
         self.announced = true;
@@ -647,8 +657,7 @@ impl Session {
                 let mut next = current.motor_sound.step(step);
                 if step != 0 {
                     while (next == MotorMix::Solo && !solo_available())
-                        || (next == MotorMix::Street && (!solo_available() ||
-                            !matches!(self.bike, Bike::Light | Bike::Ultra) || current.front_in == 0)) {
+                        || (next == MotorMix::Street && (!solo_available() || current.front_in == 0)) {
                         next = next.step(step);
                     }
                 }
@@ -815,6 +824,7 @@ impl Session {
                 tracing::info!(bike=?self.bike, mounted, contact, plane=self.road.is_some(),
                     solo=solo_active(), solo_blocks=SOLO_BLOCKS.load(Ordering::Relaxed),
                     street=street_filtered(), street_blocks=motor::street_blocks(),
+                    street_phase=?street_filter(),
                     sound=self.fit.motor_sound != MotorMix::Off, speed_mps=s.speed_mps, pitch=s.forward[2],
                     mix=?self.fit.motor_sound, right_z=s.right[2],
                     up=s.up[2], steer=s.steer_rad, heading=s.forward[1].atan2(s.forward[0]).to_degrees(),
@@ -1043,6 +1053,14 @@ pub(crate) fn active() -> bool {
     SOURCE.load(Ordering::Acquire) != UNBOUND || deck::active()
 }
 
+/// Only cover a vehicle header while the original mount is still fresh.
+pub(crate) fn mounted_ride(bike: Bike, generation: u32, now: Instant) -> bool {
+    if !bike_view() { return false; }
+    let Ok(guard) = LIVE.try_lock() else { return false };
+    guard.as_ref().is_some_and(|s| s.bike == bike && s.generation == generation
+        && s.confirmed && s.announced && s.mounted_replacement(now))
+}
+
 /// F9 may skip a refresh rather than wait for the game thread or a GPU query.
 pub(crate) fn ride_result() -> Option<(Bike, f32, Option<f32>)> {
     if !bike_view() { return None; }
@@ -1151,7 +1169,12 @@ pub fn refreshing_parked_view(bike: Bike, generation: u32) -> bool {
 pub fn approve_mount(bike: Bike, generation: u32) -> bool {
     draw::poll_bike();
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    guard.as_mut().is_some_and(|s| s.approve_mount(bike, generation, Instant::now()))
+    let Some(s) = guard.as_mut() else { return false };
+    if !s.approve_mount(bike, generation, Instant::now()) { return false; }
+    let prepare = s.fit.motor_sound == MotorMix::Street;
+    drop(guard);
+    if prepare { motor::prepare_street(); }
+    true
 }
 
 pub fn edit(bike: Bike, what: Adjustment, step: i32) -> Result<(), &'static str> {
@@ -1270,9 +1293,9 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             let handoff = !session.confirmed;
             session.confirmed = true;
             if command == 3 && session.first_ride_draw(now) {
-                nameplate::announce(bike, session.fit.front_in, session.fit.rear_in, now);
+                nameplate::announce(bike, generation, now);
             } else if command == 3 && handoff && session.announced {
-                nameplate::resume(bike, now);
+                nameplate::resume(bike, generation, now);
             }
             if command == 3 && session.fit.trial && let Some(f) = &session.frame {
                 let before = session.sprint.result().and_then(|r| r.1);
@@ -1359,14 +1382,17 @@ fn ride_title_needs_a_confirmed_replacement_and_rearms_only_after_dismount() {
         assert!(!s.first_ride_draw(now));
         s.acknowledge(&mounted, now);
         s.fit.stock = true;
+        assert!(!s.mounted_replacement(now));
         assert!(!s.first_ride_draw(now));
         s.fit.stock = false;
         assert!(s.first_ride_draw(now));
+        assert!(s.mounted_replacement(now));
         assert!(!s.first_ride_draw(now));
         assert!(s.dismiss_ride(4));
         assert!(!s.first_ride_draw(now));
         assert!(s.dismiss_ride(2));
         let later = now + FRESH + Duration::from_millis(1);
+        assert!(!s.mounted_replacement(later));
         assert!(!s.first_ride_draw(later));
         s.invalidate();
         let next = s.update(pose, true, later).unwrap();

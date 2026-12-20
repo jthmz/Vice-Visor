@@ -1,6 +1,6 @@
-//! Whine only. Fade the lab's final native PCM outputs for one approved
-//! Surron ride. The independent synth and controller mix never pass here.
-//! No endpoint or session volume changes and no persistent mixer state.
+//! Street checks a single stereo source on a confirmed electric ride.
+//! The separate "Whine only" mode fades the game's final PCM outputs.
+//! The independent synth and controller mix are excluded from both modes.
 
 use super::{FRAME, GROUP_BUFFERS, GROUP_CHANNELS, GROUP_OUTPUT};
 use std::sync::atomic::{AtomicBool, Ordering};

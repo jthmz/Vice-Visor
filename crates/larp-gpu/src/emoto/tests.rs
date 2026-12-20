@@ -720,6 +720,8 @@ fn solo_starts_only_on_a_measured_rig_with_an_enabled_output_and_explicit_opt_in
             for requested in [false, true] {
                 assert_eq!(MotorMix::initial(measured, available, requested) == MotorMix::Solo,
                     measured && available && requested);
+                assert_eq!(MotorMix::initial(measured, available, requested) == MotorMix::Street,
+                    measured && available && !requested);
             }
         }
     }
@@ -785,7 +787,8 @@ fn ember_overlay_requires_the_measured_manual_pack_and_remains_optional() {
 }
 
 #[test]
-fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_street_filter() {
+fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_filter_without_an_output() {
+    assert!(!solo_available());
     let bike = Bike::Ember;
     assert_eq!(Bike::from_id(4), Some(bike));
     assert_eq!(bike.model(), Bike::Ultra.model());

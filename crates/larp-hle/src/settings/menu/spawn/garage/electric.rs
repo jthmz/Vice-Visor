@@ -55,8 +55,8 @@ impl Garage {
         self.electric.iter().map(|&(bike, mode)| Item {
             name: title(bike),
             value: match mode {
-                Mode::Manual => format!("{} / Ride & tune", name(bike)),
-                Mode::Aligned => format!("{} / Fixed fit", name(bike)),
+                Mode::Manual => "Ride & tune".into(),
+                Mode::Aligned => "Fixed fit".into(),
                 Mode::Parked => "Preview only".into(),
             },
             help: match mode {
@@ -97,10 +97,6 @@ pub(super) fn donor(bike: Bike) -> Option<Build> {
     Build::checked(bike.model(), 0)
 }
 
-fn name(bike: Bike) -> &'static str {
-    match bike { Bike::Light | Bike::Volta => "Sanchez", Bike::Ultra | Bike::Ember => "Manchez" }
-}
-
 fn title(bike: Bike) -> &'static str {
     match bike {
         Bike::Light => "Surron / Light Bee X",
@@ -136,8 +132,8 @@ fn pack_description(bike: Bike, mode: Result<Mode, &'static str>) -> String {
     match mode {
         Err(why) => format!("{why}. {{select}} shows the files for this copy. {}", setup_help(why)),
         Ok(Mode::Parked) => parked_help(bike).into(),
-        Ok(Mode::Aligned) => format!("The {} has a fixed fit. Get on normally to ride with {} handling and sound.", bike.label(), name(bike)),
-        Ok(Mode::Manual) => format!("Fit the {} to your rider. Choose rims, paint and motor sound. The {} supplies handling and suspension.", bike.label(), name(bike)),
+        Ok(Mode::Aligned) => format!("The {} has a fixed fit. Get on normally to ride. Handling and sound stay stock.", bike.label()),
+        Ok(Mode::Manual) => format!("Fit the {} to your rider. Choose rims, paint and motor sound. Handling and suspension stay stock.", bike.label()),
     }
 }
 
@@ -187,7 +183,7 @@ fn setup_rows(bike: Bike, why: &'static str, other: Option<Bike>) -> [RowSpec; W
         if let Some(active) = other {
             ("Restore original".into(), active.label().into(), "restore")
         } else {
-            ("Stock bike".into(), name(bike).into(), "help")
+            ("Selected bike".into(), bike.label().into(), "help")
         },
     ]
 }
@@ -382,13 +378,13 @@ fn motor_help(mix: Option<MotorMix>, solo_available: bool) -> &'static str {
     match mix {
         None => "Spawn the bike first. Then choose a sound here before you ride or change it on the move.",
         Some(_) if !solo_available =>
-            "Whine only is unavailable in this runner. Soft and Strong add an electric tone over the gas engine.",
+            "Street filtering and Whine only are unavailable. Soft and Strong add electric sound over the gas engine.",
         Some(MotorMix::Off) =>
             "Stock sound. Press Left for Whine only. It mutes all other game audio while you ride.",
         Some(MotorMix::Soft) =>
             "A gentle electric tone over the gas engine. Press Right for Strong or Left for stock sound.",
         Some(MotorMix::Strong) =>
-            "Race whine over stock sound. On the Bees, try Electric + street. Whine only mutes all other game audio.",
+            "Race whine over stock sound. Right for Electric + street. Whine only mutes all other game audio.",
         Some(MotorMix::Street) =>
             "Filter the bike motor and keep street audio. If the signal is unclear, stock sound returns. Left for Strong.",
         Some(MotorMix::Solo) =>
@@ -474,6 +470,9 @@ fn rows(mode: Result<Mode,&'static str>, live: Option<Status>, confirm: bool) ->
 
 fn model_rows(bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>, confirm: bool) -> [RowSpec; ROWS] {
     let mut items = rows(mode, live, confirm);
+    if live.is_some_and(|v| !v.stock) {
+        items[4].1 = bike.label().into();
+    }
     if bike == Bike::Ember && mode == Ok(Mode::Manual) {
         items[1].0 = "Length".into();
         if let Some(v) = live {
@@ -481,6 +480,44 @@ fn model_rows(bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>
         }
     }
     items
+}
+
+fn fitting_status(
+    bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>, other: Option<Bike>, solo_available: bool,
+) -> String {
+    match live {
+        None => other.map_or_else(visor::status, |active| {
+            format!("{} active. Restore original before switching.", active.label())
+        }),
+        Some(v) if v.stock => {
+            let original = donor(bike).map_or("Stock bike", |build| build.model.name);
+            format!("{original} visible   /   Original model")
+        }
+        Some(v) if !v.observed && mode == Ok(Mode::Manual) => "Waiting for a clear view and an empty bike".into(),
+        Some(v) if !v.observed => "Waiting for the bike in your camera view".into(),
+        Some(v) if !v.trial && !v.stationary => "Park and get off to continue fitting".into(),
+        Some(v) if v.occluded => "Model out of view   /   Try a clear side angle".into(),
+        Some(v) if !v.drawing => v.waiting.into(),
+        Some(v) if v.trial && v.motor_sound == MotorMix::Street => {
+            let state = match emoto::street_filter() {
+                emoto::StreetFilter::Listening => "Stock audio until motor detected",
+                emoto::StreetFilter::Starter => "Starter reduced",
+                emoto::StreetFilter::Running => "Bike filter active",
+            };
+            format!("{}   /   {state}", bike.label())
+        }
+        Some(v) if v.trial && solo_available && v.motor_sound == MotorMix::Solo => {
+            if emoto::solo_active() {
+                format!("{}   /   Whine only   /   Other game audio muted", bike.label())
+            } else {
+                format!("{}   /   Whine only selected   /   Game audio still on", bike.label())
+            }
+        }
+        Some(v) if v.trial && v.stationary => format!("{}   /   Ready to ride", bike.label()),
+        Some(v) if v.trial => format!("{}   /   Ride active   /   Vehicle > Bike CVT", bike.label()),
+        Some(_) if mode == Ok(Mode::Manual) => "Ride this bike to mount   /   Ride trial for fit only".into(),
+        _ => "Model drawn   /   Check the fit from both sides".into(),
+    }
 }
 
 pub(super) fn show(s: &State, bike: Bike) {
@@ -505,34 +542,7 @@ pub(super) fn show(s: &State, bike: Bike) {
         items[0].1 = "Other bike active".into();
         items[RESTORE].1 = active.label().into();
     }
-    let status = match live {
-        None => other.map_or_else(visor::status, |active| {
-            format!("{} active. Restore original before switching.", active.label())
-        }),
-        Some(v) if v.stock => format!("{} visible   /   Original model", name(bike)),
-        Some(v) if !v.observed && mode == Ok(Mode::Manual) => "Waiting for a clear view and an empty bike".into(),
-        Some(v) if !v.observed => "Waiting for the bike in your camera view".into(),
-        Some(v) if !v.trial && !v.stationary => "Park and get off to continue fitting".into(),
-        Some(v) if v.occluded => "Model out of view   /   Try a clear side angle".into(),
-        Some(v) if !v.drawing => v.waiting.into(),
-        Some(v) if v.trial && v.motor_sound == MotorMix::Street => {
-            if emoto::street_filtered() {
-                "Electric + street   /   Bike filter active".into()
-            } else {
-                "Electric + street   /   Stock audio until motor detected".into()
-            }
-        }
-        Some(v) if v.trial && solo_available && v.motor_sound == MotorMix::Solo => {
-            if emoto::solo_active() {
-                "Whine only   /   Other game audio muted".into()
-            } else {
-                "Whine only selected   /   Game audio still on".into()
-            }
-        }
-        Some(v) if v.trial => format!("{} handling   /   Ride active   /   Vehicle > Bike CVT", name(bike)),
-        Some(_) if mode == Ok(Mode::Manual) => "Ride this bike to mount   /   Ride trial for fit only".into(),
-        _ => "Model drawn   /   Check the fit from both sides".into(),
-    };
+    let status = fitting_status(bike, mode, live, other, solo_available);
     let row = s.menu.cursor[GARAGE];
     let help = match (row, live) {
         (0, _) if boarding => "Checking the selected bike. Stay on foot. The menu closes after the driver seat is confirmed.",
@@ -555,8 +565,6 @@ pub(super) fn show(s: &State, bike: Bike) {
             "{select} switches between Scarlet and the deep blue Ice Flash finish. Save my fit remembers the look.",
         (7, _) if bike == Bike::Ember && mode == Ok(Mode::Manual) =>
             "Choose 16, 17 or 19 inches at the rear. Ember MX starts on a 21-inch front and 19-inch rear. Handling stays the same.",
-        (9, Some(v)) if matches!(bike, Bike::Volta | Bike::Ember) && v.motor_sound == MotorMix::Strong && solo_available =>
-            "Strong adds electric whine over stock audio. Whine only mutes all other game audio. Street filtering is unavailable on this bike.",
         _ => instructions(row, confirm, mode, live.map(|v| v.motor_sound), solo_available),
     };
     let visible = items.into_iter().skip(s.menu.top[GARAGE]).take(WINDOW);
@@ -588,7 +596,7 @@ mod tests {
         assert_eq!(title(Bike::Ultra), "Surron / Ultra Bee");
         assert_eq!(title(Bike::Volta), "E-Moto / Volta 72");
         assert_eq!(title(Bike::Ember), "E-Moto / Ember MX");
-        assert!(pack_description(Bike::Ember, ok).contains("Manchez"));
+        assert!(pack_description(Bike::Ember, ok).contains("Ember MX"));
         assert!(pack_description(Bike::Ember, Ok(Mode::Parked)).contains("Parked preview only"));
         let mut live = parked();
         live.front_in = 21;
@@ -640,7 +648,8 @@ mod tests {
             for (item, &(bike, mode)) in models.iter().zip(&browser.garage.electric) {
                 assert_eq!(item.name, title(bike));
                 assert!(matches!(item.action, Action::Electric(id, m) if id == bike && m == mode));
-                assert!(item.value.starts_with(name(bike)));
+                assert_eq!(item.value, "Ride & tune");
+                assert!(item.name.ends_with(bike.label()));
                 assert!(item.value.len() <= 25 && item.name.len() <= 31);
                 assert!(wrap(item.help, 74).len() <= 3);
             }
@@ -648,7 +657,8 @@ mod tests {
         browser.garage.electric = vec![(Bike::Ember, Mode::Parked), (Bike::Volta, Mode::Aligned)];
         let rows = items(&browser, SPAWN);
         assert_eq!(rows[0].value, "Preview only");
-        assert_eq!(rows[1].value, "Sanchez / Fixed fit");
+        assert_eq!(rows[1].name, "E-Moto / Volta 72");
+        assert_eq!(rows[1].value, "Fixed fit");
     }
 
     #[test]
@@ -678,6 +688,9 @@ mod tests {
             tap(&mut s, CONFIRM, ps);
             assert_eq!((s.menu.page, s.menu.cursor[GARAGE]), (GARAGE, 0));
             assert!(matches!(s.menu.spawn.garage.view, View::Electric(id, BikeSource::Spawn { .. }) if id == bike));
+            let mut spans = Vec::new();
+            decorate(&s, &mut spans);
+            assert_eq!(spans.iter().find(|s| s.column == 84).unwrap().text, bike.label());
             s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
             fitting_action(&mut s, BACK, bike, Mode::Manual, &BIKES);
             assert!(s.menu.spawn.garage.edit.is_none() && s.menu.page == GARAGE);
@@ -736,6 +749,7 @@ mod tests {
                 assert!(rows.iter().all(|(_, value, kind)| value.chars().count() <= 25 && *kind == "help"));
                 assert_eq!(rows[3].1, file);
                 assert_eq!(rows[4].1, format!("{file}.sha256"));
+                assert_eq!(rows[WINDOW - 1].1, bike.label());
                 assert!(setup_help(why).contains(hint));
             }
         }
@@ -894,7 +908,7 @@ mod tests {
                 assert!(first.contains("parked"));
                 assert_eq!(items[TRIAL].2, "fixed");
             } else {
-                assert!(list.contains("Sanchez"));
+                assert!(list.contains("Volta 72"));
                 assert!(first.contains("get on normally"));
             }
         }
@@ -904,10 +918,38 @@ mod tests {
     }
 
     #[test]
-    fn matches_donors_and_separates_parked_and_trial_actions() {
-        for bike in BIKES {
-            assert_eq!(donor(bike).unwrap().model.name, name(bike));
+    fn fitted_names_follow_the_pack_and_only_stock_comparison_shows_the_original() {
+        for (bike, label, original) in [
+            (Bike::Light, "Light Bee X", "Sanchez"),
+            (Bike::Ultra, "Ultra Bee", "Manchez"),
+            (Bike::Volta, "Volta 72", "Sanchez"),
+            (Bike::Ember, "Ember MX", "Manchez"),
+        ] {
+            let build = donor(bike).unwrap();
+            assert_eq!(build.model.key, bike.model());
+            assert_eq!(build.model.name, original);
+            for mode in [Ok(Mode::Manual), Ok(Mode::Aligned)] {
+                let description = pack_description(bike, mode);
+                assert!(description.contains(label) && !description.contains(original));
+                let mut live = Status { trial: true, ..parked() };
+                let status = |v| fitting_status(bike, mode, Some(v), None, true);
+                assert_eq!(model_rows(bike, mode, Some(live), false)[4].1, label);
+                assert_eq!(status(live), format!("{label}   /   Ready to ride"));
+                live.stationary = false;
+                assert_eq!(status(live), format!("{label}   /   Ride active   /   Vehicle > Bike CVT"));
+                for mix in [MotorMix::Street, MotorMix::Solo] {
+                    let text = status(Status { motor_sound: mix, ..live });
+                    assert!(text.starts_with(label) && !text.contains(original));
+                }
+                live.stock = true;
+                assert_eq!(model_rows(bike, mode, Some(live), false)[4].1, "Original");
+                assert_eq!(status(live), format!("{original} visible   /   Original model"));
+            }
         }
+    }
+
+    #[test]
+    fn separates_parked_and_trial_actions() {
         assert_eq!(rows(Ok(Mode::Parked), None, false)[5].1, "Unavailable");
         assert_eq!(rows(Ok(Mode::Manual), None, true)[5].1, "Confirm fit");
         assert_eq!(rows(Ok(Mode::Aligned), None, false)[5].1, "Ride");

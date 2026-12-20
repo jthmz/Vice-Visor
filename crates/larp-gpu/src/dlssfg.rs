@@ -1424,7 +1424,7 @@ impl Presenting {
                 }
                 if crate::overlay::shown() {
                     to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                    panel = crate::overlay::record(host, list, &back, format, size[0], size[1]);
+                    panel = crate::overlay::record(host, list, &back, format, size[0], size[1], crate::overlay::PresentPath::Generated);
                 }
                 to(&mut state, D3D12_RESOURCE_STATE_PRESENT);
             }

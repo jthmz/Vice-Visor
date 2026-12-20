@@ -41,15 +41,15 @@ fn rail(menu: &Menu<'_>) -> Option<(i32, i32)> {
     Some((y as i32, thumb as i32))
 }
 
-fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row], rims: (u8, u8)) {
+fn badge(c: &Canvas, accent: Color, large: bool, rows: &[Row]) {
     let ink = [17,15,38];
     let chrome = [224,244,252];
     let hub = if large { 281 } else { 293 };
     let y = if large { 49 } else { 53 };
     c.glow(264, 12, 142, 66, 70, 26, accent, 0.30);
-    for (x, label, preset) in [(hub, "Rear rim", rims.1), (382, "Front rim", rims.0)] {
+    for (x, label) in [(hub, "Rear rim"), (382, "Front rim")] {
         let row = rows.iter().find(|row| first(row) == label);
-        let size = row.and_then(|r| field(r,34).strip_suffix(" in")?.parse::<u8>().ok()).unwrap_or(preset);
+        let size = row.and_then(|r| field(r,34).strip_suffix(" in")?.parse::<u8>().ok()).unwrap_or(0);
         let radius = match size {
             16 => 18,
             17 => 19,
@@ -98,49 +98,35 @@ pub(super) fn colors(bike: crate::emoto::Bike) -> (&'static str, Color, Color) {
     }
 }
 
-/// Show the same bike silhouette and rim proportions used by the garage.
-/// The brand and accent follow the selected pack, not the chassis.
+/// The two lines sit over the native make and model. Keep the full rectangle
+/// opaque at fractional scales, including the last supersampled row.
 pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
-    use crate::emoto::Bike;
-    let large = matches!(plate.bike, Bike::Ultra | Bike::Ember);
-    let (brand, accent, sunset) = colors(plate.bike);
-    let sky = [36, 28, 67];
-    let ink = [12, 13, 31];
-    let white = [247, 249, 255];
-    c.fill(0, 0, 428, 116, 0, sky, ink);
-    c.poly([(246,0), (428,0), (428,116), (209,116)], blend(sky, sunset, 0.10));
-    for (x, opacity) in [(238, 0.38), (232, 0.24), (226, 0.12)] {
-        c.stroke((x, 0), (x - 37, 115), 2, blend(sky, sunset, opacity));
+    let (brand, accent, _) = colors(plate.bike);
+    let model = plate.bike.label().to_ascii_uppercase();
+    let width = super::RIDE_SIZE.0 as i32;
+    {
+        let bits = c.bits();
+        let stride = bits.width as usize;
+        let (first, rest) = bits.data.split_at_mut(stride);
+        for (x, pixel) in first.iter_mut().enumerate() {
+            let t = x as f32 / (stride - 1).max(1) as f32;
+            let [r, g, b] = blend([32, 32, 44], [12, 11, 14], t);
+            *pixel = u32::from_le_bytes([b, g, r, 0]);
+        }
+        for row in rest.chunks_exact_mut(stride) {
+            row.copy_from_slice(first);
+        }
     }
-    // Striped half sun above a receding grid.
-    c.glow(303, 12, 62, 52, 25, 25, sunset, 0.25);
-    c.fill(302, 9, 64, 64, 32, blend(white, sunset, 0.30), sunset);
-    for i in 0..6 {
-        c.rect(300, 34 + 7 * i, 70, i / 2 + 1, sky);
+
+    // A cropped double V in the bike's paint, quiet behind the lettering.
+    for (x, weight, tint) in [(46, 20, 0.09), (76, 6, 0.15)] {
+        let ink = blend([23, 22, 30], accent, tint);
+        let arm = [(x, 0), (x + weight, 0), (x + weight + 48, 73), (x + 48, 73)];
+        c.poly(arm, ink);
+        c.poly(arm.map(|(x, y)| (width - x, y)), ink);
     }
-    for x in (259..417).step_by(13) {
-        c.stroke((x, 83), (x + (x - 335) / 2, 115), 1, blend(sky, accent, 0.18));
-    }
-    for y in [87, 93, 101, 112] {
-        c.rect(242, y, 186, 1, blend(sky, accent, 0.16));
-    }
-    badge(c, accent, large, &[], (plate.front, plate.rear));
-    c.rect(0, 0, 5, 116, accent);
-    c.poly([(28,11), (38,11), (31,19), (38,19), (23,33), (27,23), (21,23)], accent);
-    c.text(brand, 46, 9, 155, 24, 17, 800, accent, LEFT);
-    let title = plate.bike.label();
-    let mut size = 38;
-    while size > 24 && c.measure(title, size, 900) > 197 {
-        size -= 1;
-    }
-    c.text(title, 19, 30, 199, 47, size, 900, white, LEFT);
-    c.text(plate.chassis(), 21, 78, 180, 24, 14, 700, [192, 193, 226], LEFT);
-    if plate.front != 0 && plate.rear != 0 {
-        let wheels = format!("{}\" F    /    {}\" R", plate.front, plate.rear);
-        c.tile(272, 86, 132, 23, 5, ink);
-        c.text(&wheels, 272, 86, 132, 23, 14, 700, accent, super::CENTER);
-    }
-    art::beam(c, 0, 113, 428, accent, sunset);
+    c.text(brand, 0, 6, width, 31, 27, 700, [171; 3], super::CENTER);
+    c.text(&model, 0, 34, width, 31, 27, 700, [249; 3], super::CENTER);
 }
 
 // Keep the original 13 controls and their scroll stops. This six-key
@@ -193,7 +179,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     c.text("E-MOTO   /   FITTING BAY",22,11,176,22,14,700,accent,LEFT);
     c.text(field(menu.intro,66),199,11,49,22,14,700,p.fg,RIGHT);
     c.text(first(menu.intro),20,32,230,46,32,900,p.fg,LEFT);
-    badge(c,accent,large,menu.rows,(0,0));
+    badge(c,accent,large,menu.rows);
     art::beam(c,0,88,428,accent,s.dusk);
     if let Some((top,height)) = rail(menu) {
         c.tile(419,102,3,316,1,p.border);
@@ -257,6 +243,25 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
 mod tests {
     use super::*;
     use super::super::{Band, Look, Span, Tone, dock_size, render, tests::example};
+
+    #[test]
+    fn ride_header_centers_both_lines_in_the_native_name_area() {
+        use crate::{emoto::Bike, overlay::{nameplate::Plate, visor::ride_plate}};
+        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+            let card = ride_plate(Look::menu(1), Plate { bike }).unwrap();
+            assert_eq!((card.width, card.height), (302, 73));
+            // Check the ink bounds without depending on exact font smoothing.
+            for (start, end, threshold) in [(0_usize, 37_usize, 120), (37, 73, 210)] {
+                let line = &card.pixels[start * 302..end * 302];
+                let mut columns = (0_usize..302).filter(|&x| {
+                    line.chunks_exact(302).any(|row| row[x][1] > threshold)
+                });
+                let left = columns.next().expect("Missing nameplate text");
+                let right = columns.next_back().expect("Truncated nameplate text");
+                assert!(left > 30 && left.abs_diff(301 - right) <= 8, "{bike:?} at row {start}");
+            }
+        }
+    }
 
     #[test]
     fn last_window_keeps_restore_selected_and_size_preview_live() {

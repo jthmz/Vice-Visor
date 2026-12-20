@@ -2,7 +2,7 @@
 //! Inspired by the original E-Moto-Sounds motor.cjs voices. Only Solo
 //! requests a pause of the native game mix. Windows volume is untouched.
 
-use super::{Bike, FRESH, MotorMix};
+use super::{Bike, FRESH, MotorMix, StreetFilter};
 use std::f32::consts::TAU;
 use std::sync::{OnceLock, atomic::{AtomicU64, Ordering}};
 use std::thread::{self, Thread};
@@ -22,6 +22,11 @@ const RELEASE: u32 = RATE / 200; // 5 ms
 const QUEUE: u32 = RATE / 40; // at most 25 ms ahead
 static WORKER: OnceLock<Option<(Instant, Thread)>> = OnceLock::new();
 static LATEST: AtomicU64 = AtomicU64::new(0);
+// A confirmed mount request lets the worker open the endpoint while
+// the rider climbs on. This deadline never counts as a sound command.
+static PREPARE_UNTIL: AtomicU64 = AtomicU64::new(0);
+const MOUNT_MS: u64 = 3500;
+const ULTRA: u64 = 1 << 17;
 const SOLO: u64 = 1 << 19;
 const VOLTA: u64 = 1 << 20;
 const STREET: u64 = 1 << 21;
@@ -46,7 +51,10 @@ fn live_solo(command: u64, submitted: u64, now: u64) -> bool {
 }
 
 fn live_street(command: u64, submitted: u64, now: u64) -> bool {
-    command & (STREET | SOLO | VOLTA | EMBER) == STREET && stream_alive(command, submitted, now)
+    // Light Bee uses the zero ID. Each other bike sets exactly one identity bit.
+    command & (STREET | SOLO) == STREET
+        && (command & (ULTRA | VOLTA | EMBER)).count_ones() <= 1
+        && stream_alive(command, submitted, now)
 }
 
 pub(super) fn street_ride() -> Option<u32> {
@@ -58,20 +66,39 @@ pub(super) fn street_ride() -> Option<u32> {
         .then(|| RIDE.load(Ordering::Acquire))
 }
 
-pub(super) fn record_street_block() {
+// Keep ride, phase and time together. An old audio callback finishing
+// after a dismount must never light up the next bike's filter badge.
+const TIME_MASK: u64 = (1 << 31) - 1;
+fn filtered_mark(ride: u32, starter: bool, now: u64) -> u64 {
+    (u64::from(ride) << 32) | ((now & TIME_MASK) << 1) | u64::from(starter)
+}
+
+fn filter_phase(ride: u32, mark: u64, now: u64) -> StreetFilter {
+    let age = now.wrapping_sub((mark >> 1) & TIME_MASK) & TIME_MASK;
+    if mark == 0 || (mark >> 32) as u32 != ride || age >= 80 {
+        StreetFilter::Listening
+    } else if mark & 1 == 1 {
+        StreetFilter::Starter
+    } else {
+        StreetFilter::Running
+    }
+}
+
+pub(super) fn record_street_block(ride: u32, starter: bool) {
     if let Some(Some((epoch, _))) = WORKER.get() {
-        FILTERED.store(epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
+        let now = epoch.elapsed().as_millis() as u64 + 1;
+        FILTERED.store(filtered_mark(ride, starter, now), Ordering::Release);
         BLOCKS.fetch_add(1, Ordering::Relaxed);
     }
 }
 
 pub(super) fn street_blocks() -> u64 { BLOCKS.load(Ordering::Relaxed) }
 
-pub(super) fn street_filtered() -> bool {
+pub(super) fn street_filter() -> StreetFilter {
+    let Some(ride) = street_ride() else { return StreetFilter::Listening };
     let last = FILTERED.load(Ordering::Acquire);
-    let Some(Some((epoch, _))) = WORKER.get() else { return false };
-    last != 0 && street_ride().is_some() &&
-        (epoch.elapsed().as_millis() as u64 + 1).saturating_sub(last) < 80
+    let Some(Some((epoch, _))) = WORKER.get() else { return StreetFilter::Listening };
+    filter_phase(ride, last, epoch.elapsed().as_millis() as u64 + 1)
 }
 
 pub(super) fn solo_active() -> bool {
@@ -81,18 +108,21 @@ pub(super) fn solo_active() -> bool {
     live_solo(command, SUBMITTED.load(Ordering::Acquire), epoch.elapsed().as_millis() as u64 + 1)
 }
 
-pub(super) fn stop() {
-    if LATEST.swap(0, Ordering::AcqRel) & STREET != 0 {
+fn retire(command: u64) {
+    if command & STREET != 0 {
         RIDE.fetch_add(1, Ordering::Release);
         FILTERED.store(0, Ordering::Release);
     }
+}
+
+pub(super) fn stop() {
+    retire(LATEST.swap(0, Ordering::AcqRel));
 }
 
 // Publish the mix with the note. A new ride cannot inherit a louder
 // setting from a second, independently updated control channel.
 fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
     if mix == MotorMix::Off || !(0.0..=220.0).contains(&speed)
-        || (mix == MotorMix::Street && !matches!(bike, Bike::Light | Bike::Ultra))
         || (!matches!(mix, MotorMix::Street | MotorMix::Solo) && !spin && speed <= 0.15) {
         return None;
     }
@@ -101,14 +131,13 @@ fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
         | (u64::from(matches!(mix, MotorMix::Strong | MotorMix::Street | MotorMix::Solo)) << 18)
         | (u64::from(bike == Bike::Volta) * VOLTA)
         | (u64::from(bike == Bike::Ember) * EMBER)
-        | (u64::from(bike == Bike::Ultra) << 17) | (u64::from(spin) << 16)
+        | (u64::from(bike == Bike::Ultra) * ULTRA) | (u64::from(spin) << 16)
         | (speed * 100.).round() as u64)
 }
 
-pub(super) fn drive(input: Input, mix: MotorMix) {
-    let Some(bits) = note_bits(input, mix) else { return stop() };
-    if cfg!(test) { return; } // keep the module's unit tests off the device
-    let Some((epoch, worker)) = WORKER.get_or_init(|| {
+fn worker() -> Option<&'static (Instant, Thread)> {
+    if cfg!(test) { return None; } // keep the module's unit tests off the device
+    WORKER.get_or_init(|| {
         let epoch = Instant::now();
         match thread::Builder::new().name("E-Moto audio".into()).spawn(move || run(epoch)) {
             Ok(handle) => Some((epoch, handle.thread().clone())),
@@ -117,9 +146,26 @@ pub(super) fn drive(input: Input, mix: MotorMix) {
                 None
             }
         }
-    }) else { return };
+    }).as_ref()
+}
+
+pub(super) fn prepare_street() {
+    let Some((epoch, worker)) = worker() else { return };
+    PREPARE_UNTIL.store(epoch.elapsed().as_millis() as u64 + MOUNT_MS, Ordering::Release);
+    worker.unpark();
+}
+
+fn preparing(epoch: Instant) -> bool {
+    let deadline = PREPARE_UNTIL.load(Ordering::Acquire);
+    deadline != 0 && (epoch.elapsed().as_millis() as u64) < deadline
+}
+
+pub(super) fn drive(input: Input, mix: MotorMix) {
+    let Some(bits) = note_bits(input, mix) else { return stop() };
+    let Some((epoch, worker)) = worker() else { return };
     let value = ((epoch.elapsed().as_millis() as u64 + 1) << STAMP) | bits;
     if LATEST.swap(value, Ordering::Release) == 0 {
+        PREPARE_UNTIL.store(0, Ordering::Release);
         worker.unpark();
     }
 }
@@ -132,7 +178,7 @@ fn unpack(value: u64, ms: u64) -> Option<(Input, bool, u32)> {
     let remaining = FRESH.as_millis().saturating_sub(age as u128) as u32 * (RATE / 1000);
     let bike = if value & EMBER != 0 { Bike::Ember }
         else if value & VOLTA != 0 { Bike::Volta }
-        else if value & (1 << 17) != 0 { Bike::Ultra } else { Bike::Light };
+        else if value & ULTRA != 0 { Bike::Ultra } else { Bike::Light };
     let input = (bike, (value & 0xffff) as f32 * 0.01, value & (1 << 16) != 0);
     (remaining > 0).then_some((input, value & (1 << 18) != 0, remaining))
 }
@@ -142,15 +188,17 @@ fn current(epoch: Instant) -> Option<(Input, bool, u32)> {
     let note = unpack(value, epoch.elapsed().as_millis() as u64);
     if value != 0 && note.is_none() {
         // A concurrent fresh command must never be cleared by this timeout.
-        let _ = LATEST.compare_exchange(value, 0, Ordering::Relaxed, Ordering::Relaxed);
+        if LATEST.compare_exchange(value, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            retire(value);
+        }
     }
     note
 }
 
 fn run(epoch: Instant) {
     loop {
-        while LATEST.load(Ordering::Relaxed) == 0 { thread::park(); }
-        if current(epoch).is_none() { continue; }
+        while LATEST.load(Ordering::Acquire) == 0 && !preparing(epoch) { thread::park(); }
+        if current(epoch).is_none() && !preparing(epoch) { continue; }
         // SAFETY: all COM operations and drops stay on this private worker.
         let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().and_then(|_| {
             let result = play(epoch);
@@ -228,10 +276,16 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
         let mut meter = StreamMeter::default();
         let mut idle = StreamIdle::default();
         loop {
-            let queued = client.GetCurrentPadding()?;
             let input = current(epoch);
             let silent = input.is_none() && voice.gain == 0.;
-            if silent && !playing { return Ok(()); }
+            if silent && !playing {
+                // No buffer, Start, SUBMITTED heartbeat or filtering until
+                // the renderer has confirmed the exact mounted replacement.
+                if !preparing(epoch) { return Ok(()); }
+                thread::park_timeout(Duration::from_millis(50));
+                continue;
+            }
+            let queued = client.GetCurrentPadding()?;
             if idle.expired(Instant::now(), silent) {
                 if playing {
                     // Let the tail drain before releasing this stream.
@@ -501,7 +555,7 @@ mod tests {
             for speed in [f32::NAN, -1., 0., 0.15, 221.] {
                 assert!(note_bits((bike, speed, false), MotorMix::Strong).is_none());
             }
-            for mix in [MotorMix::Soft, MotorMix::Strong, MotorMix::Solo] {
+            for mix in [MotorMix::Soft, MotorMix::Strong, MotorMix::Street, MotorMix::Solo] {
                 for input in [(bike, 0., true), (bike, 220., false)] {
                     let value = ((ms + 1) << STAMP) | note_bits(input, mix).unwrap();
                     let (note, strong, _) = unpack(value, ms).unwrap();
@@ -514,9 +568,23 @@ mod tests {
     }
 
     #[test]
+    fn only_real_filtered_blocks_on_this_ride_light_the_badge() {
+        use StreetFilter::*;
+        assert_eq!(filter_phase(1, 0, 1), Listening);
+        for time in [42, TIME_MASK - 3, TIME_MASK + 2] {
+            let start = filtered_mark(21, true, time);
+            let run = filtered_mark(21, false, time);
+            assert_eq!(filter_phase(21, start, time), Starter);
+            assert_eq!(filter_phase(21, run, time + 79), Running);
+            assert_eq!(filter_phase(21, run, time + 80), Listening);
+            assert_eq!(filter_phase(22, run, time), Listening);
+        }
+    }
+
+    #[test]
     fn street_never_enables_output_mute_even_at_idle_or_when_lost() {
         let now = 200;
-        for bike in [Bike::Light, Bike::Ultra] {
+        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
             for speed in [0., 30., 120.] {
                 let command = (now << STAMP) | note_bits((bike,speed,false), MotorMix::Street).unwrap();
                 assert!(live_street(command, now, now));
@@ -530,24 +598,24 @@ mod tests {
                 assert!(strong);
                 assert_eq!(input, (bike,speed,false));
             }
-        }
-        for bike in [Bike::Volta, Bike::Ember] {
-            assert!(note_bits((bike, 3., true), MotorMix::Street).is_none());
+            let spin = (now << STAMP) | note_bits((bike, 3., true), MotorMix::Street).unwrap();
+            assert!(live_street(spin, now, now));
+            assert!(!live_solo(spin, now, now));
             let bits = note_bits((bike, 3., false), MotorMix::Strong).unwrap();
             let overlay = (now << STAMP) | bits;
             assert!(!live_solo(overlay, now, now));
             assert!(!live_street(overlay, now, now));
             assert_eq!(unpack(overlay, now).unwrap().0, (bike, 3., false));
-            assert!(!live_street((now << STAMP) | bits | STREET, now, now));
+            assert!(!live_street(overlay | STREET | VOLTA | EMBER, now, now));
         }
     }
 
     #[test]
     fn only_a_fresh_solo_ride_with_a_working_stream_can_quiet_the_game() {
         let now = 5000;
-        for bike in [Bike::Light, Bike::Ultra] {
+        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
             for speed in [0., 0.15, 25., 100.] {
-                for mix in [MotorMix::Off, MotorMix::Soft, MotorMix::Strong, MotorMix::Solo] {
+                for mix in [MotorMix::Off, MotorMix::Soft, MotorMix::Strong, MotorMix::Street, MotorMix::Solo] {
                     let bits = note_bits((bike, speed, false), mix).unwrap_or(0);
                     let command = (now << STAMP) | bits;
                     assert_eq!(live_solo(command, now, now), mix == MotorMix::Solo);

@@ -19,6 +19,9 @@
 pub mod advisor;
 mod font;
 pub(crate) mod nameplate;
+mod ride_slot;
+pub(crate) use ride_slot::PresentPath;
+pub(crate) use ride_slot::shader as ride_shader;
 mod visor;
 mod work;
 pub mod perf;
@@ -118,8 +121,7 @@ enum Place {
     Alert = 5,
 }
 
-// Priority panels are recorded before the optional bike badge. The badge
-// yields to them and checks the actual right edge of the F9 copy.
+// The vehicle header runs last. It yields to any overlapping panel.
 const PLACES: [Place; 6] = [Place::Middle, Place::Corner, Place::Top, Place::Alert, Place::Tour, Place::Ride];
 
 /// A place's panel: whether it shows, and the panel with its number (one
@@ -1006,7 +1008,7 @@ mod copy {
         Corner(u32),
         Top(u32),
         TopRight(u32),
-        Ride(u32),
+        Ride { x: u32, y: u32 },
     }
 
     impl Anchor {
@@ -1019,8 +1021,7 @@ mod copy {
                 Self::Corner(inset) if dx >= inset && dy >= inset => Some((inset, inset)),
                 Self::Top(inset) if dx >= inset && dy >= inset => Some((dx / 2, inset)),
                 Self::TopRight(inset) if dx >= inset && dy >= inset => Some((dx - inset, inset)),
-                // Leave the game's top right corner free for wanted stars.
-                Self::Ride(inset) if dx >= inset && dy >= height / 8 => Some((dx - inset, height / 8)),
+                Self::Ride { x, y } if x <= dx && y <= dy => Some((x, y)),
                 _ => None,
             }
         }
@@ -1209,6 +1210,7 @@ mod copy {
         format: DXGI_FORMAT,
         width: u32,
         height: u32,
+        path: super::PresentPath,
     ) -> Option<Vec<ID3D12Resource>> {
         let texel = texel(format)?;
         let shown = |place: Place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire);
@@ -1216,7 +1218,7 @@ mod copy {
         // alert or bar over the game while it shows.
         let menu = shown(Place::Middle);
         let mut room = Room { reserve_alert: !menu && shown(Place::Alert), ..Room::default() };
-        let mut occupied = 0;
+        let mut blocked = false;
         let mut buffers = Vec::new();
         // All visible panels share one snapshot, even during a live adjustment.
         let hdr_white = crate::hdr::hdr_active().then(crate::hdr::paper_white);
@@ -1232,13 +1234,20 @@ mod copy {
             }
             let output = Output::new(place, width, height, format, hdr_white);
             if place == Place::Ride {
-                if let Some((ready, pending)) = prepare_ride(host, output, texel, occupied)
-                    && let Some((resource, _)) = record_prepared(list, back, width, height, place, room, &ready)
+                if let Some((ready, notice)) = prepare_ride(host, output, texel, blocked || menu)
+                    && let Anchor::Ride { x, y } = ready.anchor
+                    && let Some(probe) = super::ride_slot::guard_copy(
+                        host, list, back, path, [x, y], ready.footprint, texel, output.pq_white.is_some(), notice,
+                    )
                 {
-                    if let Some(created) = pending {
-                        super::nameplate::recorded(created, width, height);
+                    // Only the header copy is conditional. In particular never let
+                    // its predicate escape into subsequent work on the same list.
+                    let copy = record_prepared(list, back, width, height, place, room, &ready);
+                    super::ride_slot::finish(list, &probe);
+                    buffers.push(probe);
+                    if let Some((resource, _)) = copy {
+                        buffers.push(resource);
                     }
-                    buffers.push(resource);
                 }
                 continue;
             }
@@ -1250,47 +1259,60 @@ mod copy {
                 Place::Top => room.top_bottom = y + h,
                 Place::Middle | Place::Alert | Place::Tour | Place::Ride => {}
             }
-            occupied = if place == Place::Corner { occupied.max(x + w) } else { width };
+            if shown(Place::Ride) {
+                blocked |= overlaps_ride(output, [x, y, w, h]);
+            }
             buffers.push(buffer);
         }
         (!buffers.is_empty()).then_some(buffers)
     }
 
-    // The title scales with the actual play area. Cap its width on narrow
-    // displays so it never crosses the centre line into the rider's view.
-    fn ride_layout(output: Output, occupied: u32) -> Option<(Look, Anchor)> {
+    // The vehicle header ends directly above the native engine/fuel strip.
+    // Anchor by its lower edge at 1080p to keep fractional scales off the strip.
+    // HUD layout is independent of Windows DPI and the F9 panel preference.
+    fn ride_layout(output: Output) -> Option<(Look, Anchor)> {
         let (w, h) = super::visor::RIDE_SIZE;
         let Output { width, height, .. } = output;
-        let scale = (height as f32 / 900.).min(width as f32 / 1200.).min(3.);
-        if scale < 0.5 {
+        let scale = (height as f32 / 1080.).min(width as f32 / 1920.);
+        if !(0.5..=4.).contains(&scale) {
             return None;
         }
         let look = Look::corner(scale);
-        let inset = look.px(28);
-        let anchor = Anchor::Ride(inset);
-        let (x, _) = anchor.at(width, height, look.px(w), look.px(h))?;
-        (x >= occupied.saturating_add(inset)).then_some((look, anchor))
+        let x = look.px(32);
+        let y = height.checked_sub(look.px(308) + look.px(h))?;
+        let anchor = Anchor::Ride { x, y };
+        anchor.at(width, height, look.px(w), look.px(h))?;
+        Some((look, anchor))
     }
 
-    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, occupied: u32)
-        -> Option<(Prepared, Option<std::time::Instant>)>
+    fn overlaps_ride(output: Output, [x, y, w, h]: [u32; 4]) -> bool {
+        let Some((look, Anchor::Ride { x: left, y: top })) = ride_layout(output) else {
+            return false;
+        };
+        let (rw, rh) = super::visor::RIDE_SIZE;
+        x < left + look.px(rw) && x + w > left && y < top + look.px(rh) && y + h > top
+    }
+
+    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, blocked: bool)
+        -> Option<(Prepared, super::nameplate::Notice)>
     {
-        let layout = ride_layout(output, occupied);
-        let (plate, pending) = super::nameplate::current(layout.is_none())?;
+        let layout = ride_layout(output);
+        let notice = super::nameplate::current(blocked || layout.is_none())?;
+        let plate = notice.plate;
         let (look, anchor) = layout?;
         // Ride plates are already laid out. Keep their cache separate from
         // source panels which must reflow around the performance advisor.
-        static RIDE: Mutex<Option<(Output, u64, Prepared)>> = Mutex::new(None);
+        static RIDE: Mutex<Option<(Output, super::nameplate::Plate, Prepared)>> = Mutex::new(None);
         let mut drawn = RIDE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((last, key, cached)) = &*drawn
-            && *last == output && *key == plate.key()
+            && *last == output && *key == plate
         {
-            return Some((cached.clone(), pending));
+            return Some((cached.clone(), notice));
         }
         let picture = super::visor::ride_plate(look, plate)?;
         let ready = prepare(host, &picture, output, texel, anchor)?;
-        *drawn = Some((output, plate.key(), ready.clone()));
-        Some((ready, pending))
+        *drawn = Some((output, plate, ready.clone()));
+        Some((ready, notice))
     }
 
     /// [`record`] for the panel at `place`.
@@ -1435,21 +1457,26 @@ mod copy {
             use crate::{emoto::Bike, overlay::{nameplate::Plate, visor::ride_plate}};
             for (width, height) in [(1280, 720), (1920, 1080), (3840, 2160)] {
                 let out = Output::new(Place::Ride, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, None);
-                assert!(ride_layout(out, width).is_none()); // modal or tour
-                let (look, anchor) = ride_layout(out, width / 3).unwrap();
-                let make = |bike, front, rear| {
-                    let card = ride_plate(look, Plate { bike, front, rear }).unwrap();
+                let (look, anchor) = ride_layout(out).unwrap();
+                let make = |bike| {
+                    let card = ride_plate(look, Plate { bike }).unwrap();
                     let (x, y) = anchor.at(width, height, card.width, card.height).unwrap();
-                    assert!(x > width / 2 && x + card.width < width);
-                    assert!(y >= height / 8 && y + card.height < height / 3);
-                    assert!(ride_layout(out, x).is_none()); // expanded F9
+                    assert_eq!(x, look.px(32));
+                    assert_eq!(y + card.height, height - look.px(308));
+                    assert!(!overlaps_ride(out, [0, 0, width, y]));
+                    assert!(overlaps_ride(out, [0, 0, width, y + 1]));
+                    assert!(!overlaps_ride(out, [x + card.width, y, 1, 1]));
+                    assert!(overlaps_ride(out, [x + card.width - 1, y, 1, 1]));
+                    assert!(!overlaps_ride(out, [x, y + card.height, card.width, 1]));
+                    if height == 1080 {
+                        assert_eq!((x, y, card.width, card.height), (32, 699, 302, 73));
+                    }
                     assert_eq!(card.pixels.len(), (card.width * card.height) as usize);
                     assert!(card.pixels.iter().any(|p| p.iter().all(|&v| v > 220)));
                     card.pixels
                 };
-                let light = make(Bike::Light, 19, 16);
-                assert_ne!(light, make(Bike::Ultra, 21, 17));
-                assert_ne!(light, make(Bike::Light, 21, 17));
+                assert_ne!(make(Bike::Light), make(Bike::Volta));
+                assert_ne!(make(Bike::Ultra), make(Bike::Ember));
             }
         }
 

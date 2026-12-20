@@ -24,10 +24,11 @@ use super::{Band, Look, Panel, Picture, Row, Span, Tone, blend, palette, size, t
 use canvas::{CENTER, Canvas, LEFT, RIGHT, WRAP};
 type Color = [u8; 3];
 
-pub(super) const RIDE_SIZE: (u32, u32) = (428, 116);
+// Only the native header. The game still draws the status icons beneath it.
+pub(super) const RIDE_SIZE: (u32, u32) = (302, 73);
 
 pub(super) fn ride_plate(look: Look, plate: super::nameplate::Plate) -> Option<Picture> {
-    let mut c = Canvas::new(look, RIDE_SIZE.0, RIDE_SIZE.1)?;
+    let mut c = Canvas::condensed(look, RIDE_SIZE.0, RIDE_SIZE.1)?;
     emoto::ride(&mut c, plate);
     Some(c.finish())
 }

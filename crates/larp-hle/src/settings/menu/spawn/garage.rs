@@ -609,7 +609,13 @@ pub(in crate::settings::menu) fn decorate(s: &State, spans: &mut Vec<Span>) {
         let dream = matches!(g.view, View::Dream);
         spans.push(span(83, if dream { "dream" } else { "midnight" }, Tone::Dim));
         if let Some(car) = ride {
-            spans.push(span(84, car.model.name, Tone::Dim));
+            // The selected pack owns the title. Its stock build still supplies the class guide.
+            let electric = match g.view {
+                View::Electric(bike, _) => Some(bike),
+                View::MovieBikes => electric::choice(at),
+                _ => None,
+            };
+            spans.push(span(84, electric.map_or(car.model.name, |bike| bike.label()), Tone::Dim));
             spans.push(span(85, car.spawn_style().to_string(), Tone::Dim));
         }
         if dream {
