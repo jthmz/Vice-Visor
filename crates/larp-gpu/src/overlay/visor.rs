@@ -8,6 +8,7 @@ mod fitting;
 mod glow;
 mod icons;
 mod life;
+mod lookbook;
 mod mascot;
 mod midnight;
 mod motors;
@@ -522,7 +523,9 @@ impl<'a> Menu<'a> {
                 0.13,
             );
             art::card(c, style, 620, 146, 314, 391, 12, p.bg_elevated);
-            if self.page() == "Spawn"
+            if let Some(photo) = lookbook::Portrait::player(self.page(), label, value) {
+                photo.inspector(c, style);
+            } else if self.page() == "Spawn"
                 && (first(self.intro) == "Wildlife / Animal Storm" || label == "Animal Storm")
             {
                 art::storm(c, style);

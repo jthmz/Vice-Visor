@@ -43,6 +43,8 @@ windows = { workspace = true, features = [
 # D3D12 Memory Allocator (`d3d12ma/`, `build.rs`).
 [build-dependencies]
 cc = "1"
+# Decode the bundled wardrobe references at build time only.
+jpeg-decoder = { version = "0.3.2", default-features = false }
 
 [features]
 # Debugging switches (frame capture, the host debug layer, per-draw data).

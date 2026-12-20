@@ -477,29 +477,29 @@ fn choice(
     }
 }
 
-fn beachwear(now: Option<lead::Lead>) -> Item {
-    let (value, action, help) = match now.map(lead::Lead::beach) {
+fn collection_item(now: Option<lead::Lead>, index: usize, group: &'static lead::Collection) -> Item {
+    let (value, action, help) = match now.map(|l| l.in_collection(group)) {
         None => ("Not installed", Action::Unavailable, LEAD_MISSING),
         Some(Err(reason)) => (
             reason,
             Action::Unavailable,
-            "Choose Mandy, then Fixed outfit or Own + game gear. Beachwear never changes these settings.",
+            "Choose Mandy, then Fixed outfit or Own + game gear. Browsing a collection never changes these settings.",
         ),
         Some(Ok(pick)) => (
-            pick.map_or("Outside beachwear", |i| lead::BEACHWEAR[i]),
-            Action::Option(BEACHWEAR, lead::BEACHWEAR),
-            "02 Leopard bikini, 05 Red wrap + shorts or 08 Pink bikini top + shorts. Browse with Left or Right. Confirm to save only the outfit number.",
+            pick.map_or(group.outside, |i| group.labels[i]),
+            Action::Option(BEACHWEAR + index as u32, &group.labels),
+            group.help,
         ),
     };
     Item {
-        name: "Beachwear",
+        name: group.name,
         value: value.into(),
         help,
         action,
     }
 }
 
-// Mandy's shuffle and beachwear share her outfit setting. The separate
+// Mandy's shuffle and collections share her outfit setting. The separate
 // Jason shortcut opens Life without making a single change to Mandy.
 fn lead_rows() -> Vec<Item> {
     let file = lead_file();
@@ -531,7 +531,7 @@ fn lead_rows() -> Vec<Item> {
         help: "Roll another preset and confirm to save. Use Fixed outfit or Own + game gear. Leaves your wardrobe settings alone.",
         action: Action::Option(LEAD + 3, lead::LOOKS),
     }])
-    .chain([beachwear(now)])
+    .chain(lead::COLLECTIONS.iter().enumerate().map(|(i, group)| collection_item(now, i, group)))
     .chain(active.then(|| Item {
         name: "Jason's clothes",
         value: "12 outfits / 48 items".into(),
@@ -1187,8 +1187,8 @@ pub(super) fn act(s: &mut State, a: u32) {
                     if a != CONFIRM { return; }
                 }
                 let lead = lead::parse(&file.1);
-                b.choice = if op == BEACHWEAR {
-                    match lead.beach() {
+                b.choice = if let Some(group) = lead::collection((op - LEAD) as usize) {
+                    match lead.in_collection(group) {
                         Ok(index) => Some(index.unwrap_or(0)),
                         Err(reason) => {
                             s.menu.note = Some(reason.into());

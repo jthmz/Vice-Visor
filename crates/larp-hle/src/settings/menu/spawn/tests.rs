@@ -109,7 +109,7 @@ fn all_positions_and_option_ranges_fit() {
                         }
                         3
                     }
-                    LEAD.. => [2, 9, 3, 9, 3][(op - LEAD) as usize],
+                    LEAD.. => [2, 9, 3, 9, 3, 3, 3][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),
@@ -1059,6 +1059,15 @@ fn offline_menu_to_plugin_and_back() {
     let red = own.replace("look = 2", "look = 4");
     assert_eq!(fs::read_to_string(&swap).unwrap(), red);
     assert_eq!(lead_rows()[lead::BEACH_ROW].value, "05 Red wrap + shorts");
+    keys(&[DOWN, CONFIRM, LEFT, BACK]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), red);
+    keys(&[CONFIRM, LEFT, CONFIRM]);
+    assert_eq!(lead_rows()[5].value, "09 Orange tie tee");
+    keys(&[DOWN, CONFIRM, LEFT, CONFIRM]);
+    assert_eq!(lead_rows()[6].value, "06 Blue hoodie set");
+    assert_eq!(poll().id, 0);
+    keys(&[UP, UP, CONFIRM, RIGHT, CONFIRM]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), red);
     press(CONFIRM);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
     let disabled = red.replace("mod = on", "mod = off");

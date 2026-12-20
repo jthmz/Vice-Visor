@@ -212,6 +212,75 @@ fn life_creator_docks_on_the_right_and_shows_name_edit_controls() {
 }
 
 #[test]
+fn mandy_player_uses_the_visible_outfit_number_even_in_filtered_lists() {
+    use lookbook::Portrait;
+    for n in 1..=9 {
+        let number = format!("{n:02}");
+        let value = format!("{number} outfit");
+        assert_eq!(Portrait::player("Player", "Mandy's outfit", &value).unwrap().number, number);
+    }
+    for (label, value, number) in [
+        ("Shuffle Mandy outfit", "< 09 Orange tie tee >", "09"),
+        ("Beachwear", "< 08 Pink top + shorts >", "08"),
+        ("Streetwear", "07 Grey cami + denim", "07"),
+        ("Activewear", "< 06 Blue hoodie set >", "06"),
+    ] {
+        assert_eq!(Portrait::player("Player", label, value).unwrap().number, number);
+    }
+    for value in [
+        "", "Not installed", "Random preset", "Outside beachwear", "0", "2 Bikini",
+        "00 Missing", "10 Unknown", "002 Wrong", "< 09 >", "< 03 Incomplete", "🛵 01",
+    ] {
+        assert!(Portrait::player("Player", "Beachwear", value).is_none(), "{value}");
+    }
+    assert!(Portrait::player("Garage", "Streetwear", "01 Knotted tank").is_none());
+    assert!(Portrait::player("Player", "Jason's clothes", "01 Knotted tank").is_none());
+}
+
+// Match the actual portrait, not just a changed row highlight or number.
+fn assert_mandy_photo(panel: &Panel, image: &Picture, name: &str, x: usize, y: usize, w: usize) {
+    let style = Style::new(&Menu::from_panel(panel).unwrap());
+    let photo = lookbook::Portrait::read(name).unwrap();
+    let canvas = Canvas::new(Look::menu(1), w as u32, (w * 8 / 5) as u32).unwrap();
+    photo.draw(&canvas, style, 0, 0, w as i32);
+    let expected = canvas.finish();
+    for (row, pixels) in expected.pixels.chunks_exact(w).enumerate() {
+        let at = (row + y) * image.width as usize + x;
+        assert_eq!(&image.pixels[at..at + w], pixels, "{name}, row {row}");
+    }
+}
+
+#[test]
+fn mandy_player_previews_a_filtered_candidate_in_the_existing_inspector() {
+    let mut panel = example("Player", "", "Coast");
+    panel.rows[1].spans[0].text = "Player / offline story mode".into();
+    panel.rows[1].spans[1].text = "5/8".into();
+    for (i, (name, value, action)) in [
+        ("Play Lucia as", "Mandy", "choose"),
+        ("Mandy's outfit", "07 Grey cami + denim", "choose"),
+        ("Mandy wears", "Own + game gear", "choose"),
+        ("Shuffle Mandy outfit", "Random preset", "choose"),
+        ("Beachwear", "< 05 Red wrap + shorts >", "confirm"),
+        ("Streetwear", "07 Grey cami + denim", "choose"),
+        ("Activewear", "Outside activewear", "choose"),
+        ("Jason's clothes", "12 outfits / 48 items", "open"),
+    ].into_iter().enumerate() {
+        let row = &mut panel.rows[3 + i];
+        row.band = if i == 4 { Band::Selected } else { Band::Plain };
+        row.spans[0].text = name.into();
+        row.spans[1].text = value.into();
+        row.spans[2].text = action.into();
+    }
+    panel.rows[18].spans[0].text = "Leopard bikini, red wrap or pink lace-up top. Left and Right preview the photos.".into();
+    panel.rows[19].spans[0].text = "Confirm to wear the highlighted look.".into();
+    panel.rows.last_mut().unwrap().spans[0].text = "Left/Right choose    Enter/A confirm    Esc/B cancel".into();
+    assert!(dock_size(&panel).is_none());
+    let image = render(&panel, Look::menu(1)).unwrap();
+    assert_mandy_photo(&panel, &image, "05 Red wrap + shorts", 637, 160, 100);
+    super::super::preview(&panel, true, "f10-player-mandy");
+}
+
+#[test]
 fn life_fitting_room_clears_the_center_and_handles_pad_prompts() {
     let mut panel = example("Life", "", "Coast");
     let span = |column, text: &str| Span { column, text: text.to_owned(), tone: Tone::Dim };
@@ -239,6 +308,8 @@ fn life_fitting_room_clears_the_center_and_handles_pad_prompts() {
         panel.rows.last_mut().unwrap().spans[1].text = name.into();
         let image = render(&panel, Look::menu(1)).unwrap();
         assert_eq!((image.width, image.height), fitting::SIZE);
+        // Highlight is 05, while 07 is worn and 01 is saved.
+        assert_mandy_photo(&panel, &image, "05 Red wrap + shorts", 232, 129, 130);
         if let Some(old) = previous {
             let footer = 510 * image.width as usize;
             assert_eq!(old[..footer], image.pixels[..footer]);

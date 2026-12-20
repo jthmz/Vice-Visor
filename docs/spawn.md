@@ -232,6 +232,8 @@ Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA o
 | **Mandy's outfit** | Outfit 1 to 9 | `lucia_look`, from 0 to 8 |
 | **Mandy wears** (ride test build) | Lucia's wardrobe, Own + game gear, Fixed outfit | `wardrobe` and `lucia_clothes` together |
 | **Beachwear** (0.4.0 and later) | [02 Leopard bikini, 05 Red wrap + shorts, 08 Pink bikini top + shorts](mods-manager.md#beachwear) | `lucia_look` only, set to 1, 4 or 7 |
+| **Streetwear** (ride test build) | [01 Knotted tank, 07 Grey cami + denim, 09 Orange tie tee](mods-manager.md#mandys-f10-gallery) | `lucia_look` only, set to 0, 6 or 8 |
+| **Activewear** (ride test build) | [03 Ribbed tank, 04 Clay crop tee, 06 Blue hoodie set](mods-manager.md#mandys-f10-gallery) | `lucia_look` only, set to 2, 3 or 5 |
 
 **Shuffle Mandy outfit** picks a different preset for review. Confirm to save it. The shuffle uses the same setting as **Mandy's outfit**.
 

@@ -1,8 +1,8 @@
 //! An opaque card on the right leaves the actual story character visible.
 //! Like the rest of F10, redraw only on changes to the panel snapshot.
 use super::{
-    CENTER, Canvas, Color, Dock, LEFT, Menu, Prompts, Style, WRAP, art, blend, first, mascot,
-    selected, tone,
+    CENTER, Canvas, Color, Dock, LEFT, Menu, Prompts, Style, WRAP, art, blend, first,
+    lookbook::Portrait, mascot, selected, tone,
 };
 
 pub(super) const SIZE: (u32, u32) = (380, 594);
@@ -78,6 +78,11 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     );
     art::beam(c, 0, 82, 380, accent, s.dusk);
 
+    // The cursor drives the photo. The actually worn and saved looks are
+    // separate and can both differ from the one being browsed.
+    let mut preview = None;
+    let mut worn = None;
+    let mut saved = None;
     for (i, (row, swatch)) in menu.rows.iter().zip(SWATCHES).enumerate() {
         let y = 96 + i as i32 * 38;
         let focus = selected(row);
@@ -86,30 +91,50 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
             .iter()
             .find(|v| v.column == 60)
             .map(|v| v.text.as_str());
-        let (number, title) = first(row).split_once(' ').unwrap_or(("", first(row)));
+        let value = first(row);
+        let (number, title) = value.split_once(' ').unwrap_or(("", value));
         if focus {
-            art::lit(c, s, 12, y, 356, 34, 7);
+            preview = Portrait::read(value);
+            art::lit(c, s, 12, y, 205, 34, 7);
             c.tile(13, y + 6, 4, 22, 2, s.dusk);
         } else if i % 2 == 0 {
-            c.tile(12, y, 356, 34, 7, p.surface);
+            c.tile(12, y, 205, 34, 7, p.surface);
         }
-        c.tile(24, y + 5, 31, 24, 5, ink);
-        c.tile(25, y + 6, 29, 22, 4, swatch);
-        c.text(number, 25, y + 5, 29, 23, 14, 700, ink, CENTER);
+        c.tile(21, y + 5, 28, 24, 5, ink);
+        c.tile(22, y + 6, 26, 22, 4, swatch);
+        c.text(number, 22, y + 5, 26, 23, 14, 700, ink, CENTER);
         let fg = if focus { p.bg } else { p.fg };
         let size = (14..=17)
             .rev()
-            .find(|&n| c.measure(title, n, 600) <= 219)
+            .find(|&n| c.measure(title, n, 600) <= 155)
             .unwrap_or(14);
-        c.text(title, 66, y, 219, 34, size, 600, fg, LEFT);
-        let (tag, color) = match action {
-            Some("on") => ("ON", accent),
-            Some("saved") => ("SAVED", p.warn),
-            Some("try") if focus => ("TRY ON", accent),
-            _ => continue,
-        };
-        c.tile(291, y + 6, 66, 22, 6, ink);
-        c.text(tag, 291, y + 6, 66, 22, 13, 700, color, CENTER);
+        c.text(title, 56, y, 155, 34, size, 600, fg, LEFT);
+        match action {
+            Some("on") => worn = Some(number),
+            Some("saved") => saved = Some(number),
+            _ => {}
+        }
+    }
+
+    art::card(c, s, 225, 96, 144, 338, 8, p.surface);
+    if let Some(photo) = preview {
+        let caption = format!("PREVIEW   /   {}", photo.number);
+        c.text(&caption, 227, 99, 140, 26, 14, 700, accent, CENTER);
+        photo.draw(c, s, 232, 129, 130);
+    } else {
+        c.text("No preview", 227, 129, 140, 208, 14, 600, p.fg_muted, CENTER);
+    }
+    // A saved look equal to the active one generates only an ON marker.
+    // Never infer the absence of a saved look from that single marker.
+    for (tag, id, x, color) in [
+        ("ON", worn, if saved.is_some() { 231 } else { 266 }, accent),
+        ("SAVED", saved, 301, p.warn),
+    ] {
+        if let Some(id) = id {
+            c.tile(x, 352, 62, 70, 6, ink);
+            c.text(tag, x, 357, 62, 20, 13, 700, color, CENTER);
+            c.text(id, x, 376, 62, 38, 26, 700, [250, 247, 255], CENTER);
+        }
     }
 
     let mut status = String::new();

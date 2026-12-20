@@ -26,15 +26,42 @@ pub(super) fn wears_help(pick: usize) -> &'static str {
     }
 }
 
-// Three photographed looks, in gallery order. The picker has room for 21
-// characters between its arrows. The help text gives the full name of 08.
+// Only original slots from the gallery are written, even in filtered rows.
 pub(super) const BEACH_ROW: usize = 4;
-pub(super) const BEACHWEAR: &[&str] = &[
-    "02 Leopard bikini",
-    "05 Red wrap + shorts",
-    "08 Pink top + shorts",
+pub(super) struct Collection {
+    pub(super) name: &'static str,
+    pub(super) outside: &'static str,
+    pub(super) labels: [&'static str; 3],
+    slots: [usize; 3],
+    pub(super) help: &'static str,
+}
+pub(super) static COLLECTIONS: [Collection; 3] = [
+    Collection {
+        name: "Beachwear",
+        outside: "Outside beachwear",
+        labels: ["02 Leopard bikini", "05 Red wrap + shorts", "08 Pink top + shorts"],
+        slots: [1, 4, 7],
+        help: "Leopard bikini, red wrap or pink lace-up top. Left and Right preview the photos. Confirm to wear the highlighted look.",
+    },
+    Collection {
+        name: "Streetwear",
+        outside: "Outside streetwear",
+        labels: ["01 Knotted tank", "07 Grey cami + denim", "09 Orange tie tee"],
+        slots: [0, 6, 8],
+        help: "Denim with a knotted tank or grey cami, or a tie-front tee with white shorts. Browse the photos, then confirm to wear one.",
+    },
+    Collection {
+        name: "Activewear",
+        outside: "Outside activewear",
+        labels: ["03 Ribbed tank", "04 Clay crop tee", "06 Blue hoodie set"],
+        slots: [2, 3, 5],
+        help: "Running shorts with a ribbed tank, bike shorts with a clay tee or a matching blue hoodie set. Confirm to wear the highlighted look.",
+    },
 ];
-const BEACH_LOOKS: [usize; BEACHWEAR.len()] = [1, 4, 7];
+
+pub(super) fn collection(row: usize) -> Option<&'static Collection> {
+    COLLECTIONS.get(row.checked_sub(BEACH_ROW)?)
+}
 
 /// What the file asks of the mod, as the menu's three choices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,9 +82,9 @@ impl Lead {
     }
 
     /// A regular outfit outside the shortcut is different from a disabled choice.
-    pub(super) fn beach(self) -> Result<Option<usize>, &'static str> {
+    pub(super) fn in_collection(self, group: &Collection) -> Result<Option<usize>, &'static str> {
         let selected = self.own_outfit()?;
-        Ok(BEACH_LOOKS.iter().position(|&look| look == selected))
+        Ok(group.slots.iter().position(|&look| look == selected))
     }
 }
 
@@ -166,11 +193,9 @@ pub(super) fn set(text: &str, key: &str, value: &str) -> String {
 /// The new text for one menu choice, with the line shown once it is saved.
 pub(super) fn choose(text: &str, row: usize, pick: usize) -> Option<(String, &'static str)> {
     const RELOAD: &str = "Save your game, then load that save once.";
-    let (row, pick) = if row == BEACH_ROW {
-        if parse(text).beach().is_err() {
-            return None;
-        }
-        (1, *BEACH_LOOKS.get(pick)?)
+    let (row, pick) = if let Some(group) = collection(row) {
+        checked(text).ok()?.own_outfit().ok()?;
+        (1, *group.slots.get(pick)?)
     } else {
         (row, pick)
     };
@@ -307,28 +332,31 @@ mod tests {
     }
 
     #[test]
-    fn beachwear_only_edits_the_matching_numbered_look() {
+    fn collections_cover_all_nine_looks_and_only_write_the_outfit_number() {
         let start = WRITTEN
             .replace("lucia_clothes = on", "lucia_clothes = off")
             .replace("lucia_look = 0", "lucia_look = 0 ; keep\r\nlook = 0");
-        assert_eq!(parse(&start).beach(), Ok(None));
-        for (i, raw) in [1, 4, 7].into_iter().enumerate() {
-            let (saved, _) = choose(&start, BEACH_ROW, i).unwrap();
-            assert_eq!(saved, start.replace("look = 0", &format!("look = {raw}")));
-            assert_eq!(parse(&saved).beach(), Ok(Some(i)));
-            assert_eq!(parse(&saved).picks, [1, raw, 1]);
-            assert!(BEACHWEAR[i].starts_with(&format!("{:02} ", raw + 1)));
-            assert!(BEACHWEAR[i].len() <= 21);
+        let mut seen = [false; 9];
+        for (index, slots) in [[1, 4, 7], [0, 6, 8], [2, 3, 5]].into_iter().enumerate() {
+            let row = BEACH_ROW + index;
+            let group = collection(row).unwrap();
+            for (i, raw) in slots.into_iter().enumerate() {
+                let (saved, _) = choose(&start, row, i).unwrap();
+                assert_eq!(saved, start.replace("look = 0", &format!("look = {raw}")));
+                assert_eq!(parse(&saved).in_collection(group), Ok(Some(i)));
+                assert_eq!(parse(&saved).picks, [1, raw, GEAR]);
+                assert!(group.labels[i].starts_with(&format!("{:02} ", raw + 1)));
+                assert!(group.labels[i].len() <= 21);
+                assert!(!std::mem::replace(&mut seen[raw], true));
+            }
+            assert!(choose(&start, row, group.labels.len()).is_none());
+            for raw in 0..9 {
+                let (saved, _) = choose(&start, 1, raw).unwrap();
+                assert_eq!(parse(&saved).picks[1], raw);
+                assert_eq!(parse(&saved).in_collection(group).unwrap().is_some(), slots.contains(&raw));
+            }
         }
-        assert!(choose(&start, BEACH_ROW, BEACHWEAR.len()).is_none());
-        for raw in 0..9 {
-            let (saved, _) = choose(&start, 1, raw).unwrap();
-            assert_eq!(parse(&saved).picks[1], raw);
-            assert_eq!(
-                parse(&saved).beach().unwrap().is_some(),
-                [1, 4, 7].contains(&raw)
-            );
-        }
+        assert!(seen.into_iter().all(|v| v));
     }
 
     #[test]
@@ -339,11 +367,13 @@ mod tests {
             "lucia = lucia\nlucia_clothes = off\n",
             "lucia = mandy\nwardrobe = off\nlucia_wardrobe = auto\n",
         ] {
-            assert!(parse(disabled).beach().is_err());
-            assert!(choose(disabled, BEACH_ROW, 0).is_none());
+            for (i, group) in COLLECTIONS.iter().enumerate() {
+                assert!(parse(disabled).in_collection(group).is_err());
+                assert!(choose(disabled, BEACH_ROW + i, 0).is_none());
+            }
         }
         let own = format!("{WRITTEN}lucia_wardrobe = 0\r\n");
-        assert_eq!(parse(&own).beach(), Ok(None));
+        assert_eq!(parse(&own).in_collection(&COLLECTIONS[0]), Ok(None));
         assert_eq!(
             choose(&own, BEACH_ROW, 2).unwrap().0,
             own.replace("lucia_look = 0", "lucia_look = 7")

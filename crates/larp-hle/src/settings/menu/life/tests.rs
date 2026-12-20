@@ -1027,9 +1027,9 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert_eq!(s.menu.page, PLAYER);
     assert_eq!(s.menu.cursor[PLAYER], spawn::wardrobe_index(&s.menu.spawn));
     assert_eq!(visor::poll(1, 0, 0).id, 0);
-    // From Mandy's row, move through wardrobe source, shuffle and beachwear.
+    // From Mandy's row, move through source, shuffle and all three collections.
     // The Jason shortcut must open the page without dressing either character.
-    for _ in 0..4 {
+    for _ in 0..6 {
         act_on(&mut s, DOWN);
     }
     act_on(&mut s, CONFIRM);

@@ -122,6 +122,24 @@ This needs the updated runner. A launcher update alone cannot change an older ru
 
 While VODKA is open, use the in-game menu for changes. Close the game and click **Refresh** to reload settings in the manager. A stale selection cannot overwrite changes made through F10.
 
+## Mandy's F10 gallery
+
+In the ride test build, open **F10 → Player → Mandy's outfit** and browse with Left and Right. The photo follows the highlighted number. Press **A / Cross / Enter** to wear it or **B / Circle / Esc** to cancel. The fitting room also shows a photo beside its list. **ON** is the current mod setting. **SAVED** is a different look kept for your resident.
+
+| Player filter | Included looks |
+| --- | --- |
+| **Streetwear** | 01 knotted tank and denim · 07 grey cami and cutoffs · 09 orange tie-front tee and white shorts |
+| **Activewear** | 03 ribbed tank and running shorts · 04 clay tee and bike shorts · 06 blue hoodie set |
+| **Beachwear** | 02 leopard bikini · 05 red wrap and shorts · 08 pink top and shorts |
+
+These filters share the original nine slots. If a collection is locked, select **Mandy** and choose **Fixed outfit** or **Own + game gear** under [**Mandy wears**](spawn.md#helmets-with-mandy). F10 uses the included gameplay shots. Your personal gallery imports stay in the desktop app.
+
+### More outfits
+
+For in-game clothing shops, use **Own + game gear**. For Lucia's story outfits on Mandy, choose **Lucia's wardrobe**. Check her appearance, save to a spare slot and reload it once.
+
+Alter's separate [MandyLove++ 0.1.3 wardrobe](https://github.com/ALter-114514/MandyLovePlusPlus/tree/v0.1.3#use) lists 300 outfits, including [a cocktail dress](https://github.com/ALter-114514/MandyLovePlusPlus/blob/v0.1.3/src/roster.rs) and [biker jackets with jeans](https://github.com/ALter-114514/MandyLovePlusPlus/blob/v0.1.3/src/special_roster.inc). It needs its own VISE and Luau setup. Both character mods use the same settings filename and control the same protagonist. Keep them in separate installations. Vice Visor has not verified that wardrobe on the ride build.
+
 ## Beachwear
 
 ![Beachwear with three pixel-art fabric swatches](art/vice-visor-beachwear.png)
