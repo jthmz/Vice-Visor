@@ -8,7 +8,7 @@ cbuffer Bike : register(b0) {
     row_major float4x4 toClip;
     float4 normalX; // w = wheel bead, steering grip height or rider compensation
     float4 normalY; // w = wheel taper end, crown ratio or negative frame profile
-    float4 normalZ; // road: opacity, grade, gap, -4 ambient/-3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
+    float4 normalZ; // road: opacity, grade, gap, -5 sun only/-4 ambient/-3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
     float4 scaleAndMax;
     float4 jitterAndReverse; // w = signed grip lift on steering, grounded radius on wheels
@@ -824,6 +824,18 @@ float tireContact(float2 screen, out float skyFill) {
     if ((!paired && feather <= 0.0) || abs(p.z) >= normalZ.z) return 0.0;
     float gap = 1.0 - smoothstep(.024, min(.060,normalZ.z), abs(p.z));
     float2 exposure = roadExposure(screen);
+    // During a small lift, use only the current sun and posed mesh.
+    // Fade as the road recedes. Reject raised surfaces sooner, and
+    // never invent tire or underbody contact without wheel support.
+    [branch] if (normalZ.w < -4.5) {
+        float nearby = (1.0 - smoothstep(.050, normalZ.z, abs(p.z)))
+                     * (1.0 - smoothstep(.035, .070, p.z));
+        float direct = sun.w * exposure.y * nearby * (eyeAndWhite.w > 0.0 ? .150 : sdrSunOpacity);
+        if (direct <= .001) return 0.0;
+        float shade = direct * directionalCoverage(p);
+        if (eyeAndWhite.w <= 0.0) skyFill = shade;
+        return shade;
+    }
     float density = normalZ.x * gap * exposure.x;
     [branch] if (paired) {
         float body = density * underbodyContact(p.xy,feather);

@@ -7,6 +7,21 @@ use super::{CONTACT_GAP, Constants, Lighting, Receiver, Road, View, belly_patch,
 pub(super) const CAST_GAP: f32 = 0.16;
 const MAX_REACH: f32 = 2.75;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode { Off, SunOnly, Contact }
+
+pub(super) fn mode(pose: &super::super::Frame) -> Mode {
+    if pose.front_in == 0 || pose.rear_in == 0 { return Mode::Off; }
+    if pose.contact { return Mode::Contact; }
+    // A momentary wheel lift on a moving bike does not extinguish the sun.
+    // No previous plane or contact state is carried into this frame.
+    if pose.bike.is_some() && pose.jet_power.is_none() && pose.mounted && pose.speed_mps >= 0.5 {
+        Mode::SunOnly
+    } else {
+        Mode::Off
+    }
+}
+
 pub(super) struct Cast {
     pub parts: [Constants; 4],
     pub receiver: Constants,
@@ -139,7 +154,17 @@ pub(super) fn ambient(transforms: &[[f32;16];4], radii: [f32;2], view: &View,
     Some(Ambient { receiver, feet })
 }
 
-pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: [f32;2],
+pub(super) fn for_mode(mode: Mode, parts: &[Constants; 4], transforms: &[[f32;16];4],
+    radii: [f32;2], view: &View, lighting: Lighting) -> Option<Cast> {
+    if mode == Mode::Off { return None; }
+    let mut cast = project(parts, transforms, radii, view, lighting)?;
+    if mode == Mode::SunOnly {
+        cast.receiver[6][3] = -5.;
+    }
+    Some(cast)
+}
+
+fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: [f32;2],
     view: &View, mut lighting: Lighting) -> Option<Cast> {
     let [x, y, z, power] = lighting[1];
     if power <= 0. || lighting[0][2] <= 0. { return None; }
@@ -205,7 +230,8 @@ pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
     let ground = road([&m[2],&m[3]], radii, &m[0]);
     let meter = lighting[0];
     let [x,y,z,power] = lighting[1];
-    let mode = if !grounded { "off" }
+    let mode = if !grounded && cast.is_some() { "sun only" }
+        else if !grounded { "off" }
         else if cast.is_some() { "projected" }
         else if meter[2] <= 0. { "ambient/no meter" }
         else if power <= 0. { "ambient/no sun" }
@@ -350,6 +376,21 @@ mod tests {
             }
             let cast = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
             assert_eq!(cast.receiver[6][3], -3.);
+            let render = |mode, rig: &[[f32;16];4], light| {
+                for_mode(mode,&parts,rig,[radius;2],&view,light)
+            };
+            let lifted = render(Mode::SunOnly,&transforms,lights).unwrap();
+            assert_eq!(lifted.receiver[6][3], -5.);
+            assert_eq!(lifted.parts, cast.parts);
+            assert_eq!(lifted.lighting, cast.lighting);
+            assert_eq!(render(Mode::Contact,&transforms,lights).unwrap().receiver,cast.receiver);
+            assert!(render(Mode::Off,&transforms,lights).is_none());
+            let mut dark = lights;
+            dark[1][3] = 0.;
+            assert!(render(Mode::SunOnly,&transforms,dark).is_none());
+            let mut steep = transforms;
+            steep[2][14] += 1.;
+            assert!(render(Mode::SunOnly,&steep,lights).is_none());
             assert!((cast.receiver[6][1]-0.1).abs() < 0.0001);
             // A blocker and a surface point on the same sun ray hit the
             // same texel. Only the former may darken the latter. Check the

@@ -966,13 +966,12 @@ impl Flight {
         let pose = &frame.inputs.frame;
         let rig = &pose.asset.rig.parts;
         let radii = [rig.front.radius.unwrap_or_default(), rig.rear.radius.unwrap_or_default()];
-        let grounded = pose.contact && pose.front_in != 0 && pose.rear_in != 0;
+        let mode = shadow::mode(pose);
+        let grounded = mode == shadow::Mode::Contact;
         let mut lighting: Lighting = [[0.;4];5];
         lighting[0] = meter.unwrap_or_default();
         lighting[1] = shadow::key(pose.sun, pose.sun_strength);
-        let cast = if grounded {
-            shadow::project(parts, &pose.transforms, radii, &frame.inputs.view, lighting)
-        } else { None };
+        let cast = shadow::for_mode(mode, parts, &pose.transforms, radii, &frame.inputs.view, lighting);
         let ambient = if grounded && cast.is_none() {
             shadow::ambient(&pose.transforms, radii, &frame.inputs.view, &parts[0])
         } else { None };
@@ -1825,6 +1824,23 @@ mod tests {
         assert_eq!(encode(&frame), loaded);
         frame.contact = false;
         frame.bike = Some(Bike::Light);
+        {
+            let mut ride = frame.clone();
+            ride.mounted = true;
+            ride.speed_mps = 0.;
+            assert_eq!(shadow::mode(&ride), shadow::Mode::Off);
+            ride.speed_mps = 15.7;
+            assert_eq!(shadow::mode(&ride), shadow::Mode::SunOnly);
+            assert!(!ride.contact);
+            ride.contact = true;
+            assert_eq!(shadow::mode(&ride), shadow::Mode::Contact);
+            ride.contact = false;
+            ride.mounted = false;
+            assert_eq!(shadow::mode(&ride), shadow::Mode::Off);
+            ride.mounted = true;
+            ride.front_in = 0;
+            assert_eq!(shadow::mode(&ride), shadow::Mode::Off);
+        }
         frame.style = 0;
         frame.front_in = 19;
         frame.rear_in = 17;

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <initializer_list>
 #include <limits>
 #include <type_traits>
@@ -214,6 +215,9 @@ struct Lab {
     bool entry_pending = false;
     Vector3 placed{};
     unsigned motion_logs = 0;
+    bool telemetry = false;
+    unsigned ground_logs = 0;
+    char last_ground[256]{};
     bool switch_on_create = false, visible = true, allow_restore = true, allow_hide = true;
     int creates = 0, passengers = 0, create_code = 1, hides = 0, restores = 0;
     bool script_only = false;
@@ -238,6 +242,10 @@ struct Lab {
 int wait_count = 0, visible_after = -1, driver_after = -1;
 void logLine(const char* s) {
     CHECK(s && *s);
+    if (std::strstr(s, "E-Moto / mounted ground")) {
+        ++lab.ground_logs;
+        std::snprintf(lab.last_ground, sizeof(lab.last_ground), "%s", s);
+    }
     if (std::strstr(s, "rider moving")) {
         const char* labels[] = {"", "Light Bee X", "Ultra Bee", "Volta 72", "Ember MX"};
         CHECK(lab.expected_bike >= 1 && lab.expected_bike <= 4);
@@ -262,6 +270,13 @@ void scriptWait(int ms) {
     if (wait_count == driver_after) lab.driver = stranger;
 }
 using DWORD = uint32_t;
+DWORD GetEnvironmentVariableW(const wchar_t* name, wchar_t* out, DWORD cap) {
+    if (!lab.telemetry || std::wcscmp(name, L"VODKA_RIDE_TELEMETRY") != 0) return 0;
+    CHECK(out && cap >= 2);
+    out[0] = L'1';
+    out[1] = 0;
+    return 1;
+}
 int GetForegroundWindow() { return 1; }
 DWORD GetCurrentProcessId() { return 111; }
 DWORD GetWindowThreadProcessId(int window, DWORD* result) {
@@ -2030,6 +2045,70 @@ void rolling_contact() {
     }
 }
 
+void mounted_ground_diagnostics() {
+    for (bool enabled : {false, true}) {
+        world = {};
+        lab = {};
+        lab.telemetry = enabled;
+        world.paired = true;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3);
+        CHECK(session.apply(spawn, player) == 1);
+        lab.telemetry = !enabled; // read once at spawn
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        lab.answers[3] = 2;
+        step(session);
+        CHECK(lab.road.grounded && world.ground_queries == 2 && !lab.ground_logs);
+        auto loss = [&](unsigned count, const char* reason) {
+            for (int i = 0; i < 2; ++i) {
+                step(session);
+                CHECK(!lab.road.grounded && world.ground_queries == 2);
+                CHECK(lab.ground_logs == (enabled ? count : 0u));
+                if (enabled) CHECK(std::strstr(lab.last_ground, reason));
+            }
+        };
+        world.missing = 0x9CE61954D5D63565ull;
+        loss(1, "reason=native");
+        world.missing = 0;
+        world.water = 0x101;
+        loss(2, "reason=water");
+        world.water = 0x100;
+        world.interior = 1;
+        loss(3, "reason=interior");
+        world.interior = 0;
+        world.air = 0x101;
+        loss(4, "reason=air");
+        world.air = 0x100;
+        world.wheels = 0x100;
+        loss(5, "reason=wheels");
+        world.wheels = 0x101;
+        world.forward = {0, .8f, .6f};
+        world.up = {0, -.6f, .8f};
+        loss(6, "reason=roll"); // roll threshold wins when both fail
+        world.forward = {0, .96f, .28f};
+        world.up = {0, -.28f, .96f};
+        loss(7, "reason=pitch");
+        world.forward = {0, 1, 0};
+        world.up = {0, 0, 1};
+        step(session);
+        step(session);
+        CHECK(lab.road.grounded && world.ground_queries == 4);
+        CHECK(lab.ground_logs == (enabled ? 8u : 0u));
+        if (enabled) {
+            CHECK(std::strstr(lab.last_ground, "reason=recovered previous=pitch"));
+            CHECK(std::strstr(lab.last_ground, "elapsed_ms=280 "));
+            for (int i = 0; i < 30; ++i) {
+                world.air = (i & 1) ? 0x100 : 0x101;
+                step(session);
+            }
+            CHECK(lab.ground_logs == 32 && std::strstr(lab.last_ground, "trace_limit=32"));
+        }
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
 void parked_lean_contact() {
     world = {};
     lab = {};
@@ -2502,6 +2581,76 @@ void motion() {
     CHECK(t.sample(ride, light, 1, 1940, s) && s.travel_m == 0); // renderer's hard travel limit
 }
 
+// Follow a short circular arc in the mock's XY plane. Neither simulation
+// dt nor wheel travel may be accumulated along with fork deflection.
+emoto::Sample arc(emoto::Tracker& t, uint32_t ms, float metres, float yaw) {
+    const float angle = std::atan2(world.forward.x, world.forward.y);
+    world.bike.x += metres * std::sin(angle + .5f * yaw);
+    world.bike.y += metres * std::cos(angle + .5f * yaw);
+    world.right = {std::cos(angle + yaw), -std::sin(angle + yaw), 0};
+    world.forward = {std::sin(angle + yaw), std::cos(angle + yaw), 0};
+    world.ms += ms;
+    world.frame = static_cast<float>(ms) * .001f;
+    emoto::Sample s;
+    CHECK(t.sample(ride, world.model, 1, world.ms, s));
+    CHECK(std::abs(s.steer_rad) <= .6f);
+    return s;
+}
+
+void slow_turns() {
+    // A 350 mm/s turn covers 12 mm per tick at 30 Hz, but only 3 mm
+    // at 120 Hz. Both donor rigs should trace the same bend at every rate.
+    for (auto model : {light, ultra}) for (unsigned hz : {30u, 60u, 120u}) {
+        world = {};
+        world.model = model;
+        world.speed = .35f;
+        emoto::Tracker t;
+        emoto::Sample s;
+        CHECK(t.sample(ride, model, 1, world.ms, s));
+        const float base = model == light ? 1.255f : 1.38f;
+        for (float curvature : {.32f, -.32f, 1.f, -1.f}) {
+            for (unsigned i = 1; i <= hz; ++i) {
+                const auto dt = i * 1000 / hz - (i - 1) * 1000 / hz;
+                const float seconds = static_cast<float>(dt) * .001f;
+                const float travel = world.speed * seconds;
+                s = arc(t, dt, travel, travel * curvature);
+                CHECK(close_to(s.travel_m, travel) && close_to(t.motion_dt(), seconds));
+            }
+            const float target = std::abs(curvature) < 1.f ? std::atan(base * curvature)
+                                                          : std::copysign(.6f, curvature);
+            CHECK(std::abs(s.steer_rad - target) < .002f);
+        }
+    }
+
+    world = {};
+    world.speed = .375f;
+    emoto::Tracker t;
+    emoto::Sample s;
+    CHECK(t.sample(ride, light, 1, world.ms, s));
+    auto half = [&] { return arc(t, 16, .006f, .002f).steer_rad; };
+    CHECK(half() == 0.f);
+    CHECK(arc(t, 16, .006f, -.002f).steer_rad == 0.f); // opposite arc starts fresh
+    CHECK(half() == 0.f);
+    const float locked = half();
+    CHECK(locked > 0.f);
+    CHECK(arc(t, 16, .006f, -.002f).steer_rad < locked); // unload immediately
+    CHECK(arc(t, 16, -.006f, .002f).steer_rad == 0.f); // backing up
+    CHECK(arc(t, 16, -.006f, .002f).steer_rad < 0.f);
+    CHECK(half() == 0.f);
+    CHECK(!t.sample(ride, light, 1, world.ms, s)); // paused game clock
+    CHECK(arc(t, 16, .006f, .002f).travel_m == 0.f);
+    CHECK(half() == 0.f);
+    world.frame = 0.f; // retained Studio view, bypasses sample()
+    CHECK(t.studio_view(s).state == emoto::Tracker::CameraCheck::Frozen);
+    CHECK(half() == 0.f);
+    CHECK(arc(t, 16, 2.f, 0.f).travel_m == 0.f); // teleport
+    CHECK(half() == 0.f);
+    CHECK(arc(t, 60, .006f, .002f).steer_rad == 0.f); // expired 16 + 60 ms pair
+    CHECK(arc(t, 16, 0.f, .005f).steer_rad == 0.f); // no longitudinal travel
+    CHECK(half() == 0.f);
+    CHECK(half() > 0.f);
+}
+
 float corner(uint64_t model, float angle, float travel) {
     world = {};
     world.model = model;
@@ -2527,6 +2676,7 @@ int main() {
     orientation();
     visibility();
     motion();
+    slow_turns();
     binding();
     volta_preflight();
     ember_pack_preflight();
@@ -2553,6 +2703,7 @@ int main() {
     versions_and_spin();
     wheel_contact();
     rolling_contact();
+    mounted_ground_diagnostics();
     parked_lean_contact();
     parked_spawn_support();
     floor_readings();

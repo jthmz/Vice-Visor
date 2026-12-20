@@ -933,6 +933,8 @@ impl Session {
                     mix=?self.fit.motor_sound, right_z=s.right[2],
                     up=s.up[2], steer=s.steer_rad, heading=s.forward[1].atan2(s.forward[0]).to_degrees(),
                     road_m=self.road.map(|p|p.height), slope=self.road.map(|p|p.slope),
+                    grounded, measured_floor=sample.floor_m != 0.,
+                    plane_age_ms=self.road.map(|p| now.saturating_duration_since(p.measured).as_millis() as u64),
                     "Ride test geometry");
             }
         }

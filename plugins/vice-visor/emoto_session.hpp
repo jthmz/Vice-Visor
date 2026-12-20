@@ -88,6 +88,7 @@ struct Session {
         model_ = r.value;
         generation_ = r.id;
         bike_ = r.flags;
+        ground_trace_.enabled = contact_ && ride_diagnostics();
         return 1;
     }
 
@@ -186,6 +187,7 @@ struct Session {
                     else {
                         confirm_suppression();
                         in_studio_ = true;
+                        ground_trace_.reason = nullptr;
                         log_camera(camera);
                         return;
                     }
@@ -557,6 +559,43 @@ private:
     uint64_t next_support_ms_ = 0;
     bool ridden_ = false;
 
+    // Same switches as the runner's ride telemetry. Read once per spawn,
+    // never from the per-frame road probe or the graphics packet.
+    static bool ride_diagnostics() {
+        const auto enabled = [](const wchar_t* name) {
+            wchar_t flag[2]{};
+            return GetEnvironmentVariableW(name, flag, 2) == 1 && flag[0] == L'1';
+        };
+        return enabled(L"VODKA_RIDE_TELEMETRY") ||
+               (enabled(L"VICE_VISOR_BIKE_LAB") && enabled(L"VICE_VISOR_RIDE_REPLAY"));
+    }
+    struct GroundTrace {
+        bool enabled = false;
+        const char* reason = nullptr;
+        uint64_t since = 0;
+        unsigned lines = 0;
+    } ground_trace_{};
+    // First failed check, any change in reason and the first confirmed
+    // contact. A recovery says nothing about the separate axle-plane probe.
+    // Elapsed wall time starts at the first rejection, not at takeoff.
+    void mounted_ground(const char* reason, const Sample& s, uint64_t now) {
+        auto& t = ground_trace_;
+        constexpr unsigned limit = 32;
+        if (!t.enabled || t.lines >= limit ||
+            (!reason && !t.reason) || (reason && t.reason && !std::strcmp(reason, t.reason))) return;
+        if (!t.reason || now < t.since) t.since = now;
+        ++t.lines;
+        char msg[256]{};
+        std::snprintf(msg, sizeof(msg),
+            "Vice Visor / E-Moto / mounted ground / %s / spawn %u / reason=%s previous=%s "
+            "at_ms=%llu elapsed_ms=%llu speed_mps=%.2f up=%.3f pitch=%.3f%s",
+            bike_name(), generation_, reason ? reason : "recovered", t.reason ? t.reason : "none",
+            static_cast<unsigned long long>(now), static_cast<unsigned long long>(now - t.since),
+            s.speed_mps, s.up[2], s.forward[2], t.lines == limit ? " trace_limit=32" : "");
+        logLine(msg);
+        t.reason = t.lines == limit ? nullptr : reason;
+    }
+
     // At most one line per outcome per bike. A missing upright calibration
     // by itself says nothing about the stand or the parked surface sample.
     void parked_report(unsigned bit, const char* reason, const Sample& s, const SampleV3& road) {
@@ -820,6 +859,7 @@ private:
     bool was_mounted_ = false;
     void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road) {
         const Sample& s = out.pose;
+        if (!mounted) ground_trace_.reason = nullptr;
         // Frame and shadow support cannot borrow the other seat's plane.
         // Measure immediately on either transition, not after the previous
         // parked 125 ms or riding 33 ms interval.
@@ -845,13 +885,16 @@ private:
         if (!road && (now_ms < next_floor_ms_ || s.speed_mps > .10f || s.up[2] < .98f ||
             std::abs(s.forward[2]) > .08f || std::abs(s.travel_m) > .01f)) return;
         if (!road) next_floor_ms_ = now_ms + 250;
-        if (!nativeExists(0x9CE61954D5D63565ull) || // ground Z and normal
+        const bool unavailable =
+            !nativeExists(0x9CE61954D5D63565ull) || // ground Z and normal
             !nativeExists(0x53BB98DC221A3EDAull) || // in water
             !nativeExists(0xB68DFF497791C813ull) || // airborne
             !nativeExists(0xD69AB11FF2A2EE6Aull) || // on all wheels
-            !nativeExists(0xA89B909E4BE89767ull) || // interior
-            (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff) ||
-            INTERIOR::GET_INTERIOR_FROM_ENTITY(car_) != 0) {
+            !nativeExists(0xA89B909E4BE89767ull);   // interior
+        const bool water = !unavailable && (ENTITY::IS_ENTITY_IN_WATER(car_) & 0xff);
+        if (unavailable || water || INTERIOR::GET_INTERIOR_FROM_ENTITY(car_) != 0) {
+            if (mounted && road)
+                mounted_ground(unavailable ? "native" : water ? "water" : "interior", s, now_ms);
             support_ = {};
             return;
         }
@@ -859,6 +902,7 @@ private:
                             std::abs(s.travel_m) <= .01f;
         const bool air = (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) != 0;
         if (air || !(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car_) & 0xff)) {
+            if (mounted && road) mounted_ground(air ? "air" : "wheels", s, now_ms);
             if (parked) parked_report(1, "wheel contact unavailable", s, *road);
             if (parked && !ridden_ && s.speed_mps <= .01f && std::abs(s.travel_m) <= .001f &&
                 s.up[2] >= .99f && std::abs(s.forward[2]) <= .05f)
@@ -870,11 +914,14 @@ private:
 
         if (road) {
             const bool riding = moving_contact_ && mounted && s.speed_mps > .5f;
-            if (s.up[2] < (riding || parked ? .85f : .95f) || std::abs(s.forward[2]) > .20f) {
+            const bool roll = s.up[2] < (riding || parked ? .85f : .95f);
+            if (roll || std::abs(s.forward[2]) > .20f) {
+                if (mounted) mounted_ground(roll ? "roll" : "pitch", s, now_ms);
                 if (parked) parked_report(2, "tilt rejected", s, *road);
                 return;
             }
             road->grounded = 1.f;
+            if (mounted && ground_trace_.reason) mounted_ground(nullptr, s, now_ms);
             if (moving_contact_) {
                 if (now_ms < next_floor_ms_) return;
                 next_floor_ms_ = now_ms + (mounted ? 33 : 125);
@@ -1013,6 +1060,7 @@ private:
     }
 
     bool pause_renderer() {
+        ground_trace_.reason = nullptr;
         tracker_.interrupt();
         if (suspended_) return true;
         suspended_ = true;

@@ -170,6 +170,12 @@ class Tracker {
     bool available_ = false, timed_ = false, linked_ = false;
     detail::Pose last_{};
     float speed_ = 0, steering_ = 0, motion_dt_ = 0;
+    // A walking-speed bend often advances just 3-6 mm per script tick.
+    // Accumulate heading and distance for the visual estimate only.
+    // Travel and timing still describe exactly one simulation step.
+    struct TurnWindow {
+        float step = 0, distance = 0, yaw = 0, seconds = 0, target = 0;
+    } turn_{};
 
     void motion(const detail::Pose& p, float dt, Sample& out) {
         using namespace detail;
@@ -189,16 +195,28 @@ class Tracker {
         // Project heading onto the road plane. Signed travel naturally
         // reverses the steering inference when backing up. Avoid inferring
         // a lock angle from tiny parking movements or a nearly vertical bike.
-        float target = 0.f;
-        if (std::abs(along) > .01f && faster > .2f && std::abs(a.z) < .9f && std::abs(b.z) < .9f) {
+        if (out.travel_m != 0.f && faster > .2f && std::abs(a.z) < .9f && std::abs(b.z) < .9f) {
             const float yaw = std::atan2(a.y * b.x - a.x * b.y, a.x * b.x + a.y * b.y);
-            // Axle spacing of the supplied Light Bee X and Ultra Bee rigs.
-            // This is a visual estimate, not a readout of the donor forks.
-            const float base = model_ == visor::StreetTires::sanchez ? 1.255f : 1.38f;
-            const float angle = std::atan(base * yaw / along);
-            target = angle < -.6f ? -.6f : angle > .6f ? .6f : angle;
-        }
-        out.steer_rad = steering_ + (target - steering_) * (1.f - std::exp(-dt / .065f));
+            // Two 30 Hz ticks including timer rounding. Never combine
+            // opposing arcs, or retain forward lock when backing up.
+            const bool reverse = turn_.step * along < 0.f;
+            if (reverse) steering_ = 0.f;
+            if (reverse || turn_.yaw * yaw < 0.f || turn_.target * along * yaw < 0.f ||
+                turn_.seconds + dt > .068f) turn_ = {};
+            turn_.step = along;
+            turn_.distance += along;
+            turn_.yaw += yaw;
+            turn_.seconds += dt;
+            if (std::abs(turn_.distance) >= .01f) {
+                // Axle spacing of the supplied Light Bee X and Ultra Bee rigs.
+                const float base = model_ == visor::StreetTires::sanchez ? 1.255f : 1.38f;
+                const float angle = std::atan(base * turn_.yaw / turn_.distance);
+                turn_.target = angle < -.6f ? -.6f : angle > .6f ? .6f : angle;
+                turn_.distance = turn_.yaw = turn_.seconds = 0.f;
+            }
+        } else turn_ = {};
+        // Smooth every tick, even between qualified estimates.
+        out.steer_rad = steering_ + (turn_.target - steering_) * (1.f - std::exp(-dt / .065f));
     }
 
 public:
@@ -217,7 +235,7 @@ public:
     // cannot start a replacement, but it can keep the exact last bike in
     // place. Compare against the original pose, not the previous camera
     // tick, so even slow drift releases it. No synthetic wheel motion.
-    CameraCheck studio_view(Sample& out) const {
+    CameraCheck studio_view(Sample& out) {
         using namespace detail;
         using Check = CameraCheck;
         if (!linked_ || !timed_) return {};
@@ -228,6 +246,10 @@ public:
         // Hold through that edge only on a genuine freeze, still using
         // the normal third-person camera clearance on this first view.
         if (gameplay && (dt || frame != 0.f)) return {};
+        // Studio can retain the rendered bike without calling sample().
+        // A brief freeze must not join two unrelated partial turns.
+        turn_ = {};
+        steering_ = 0.f;
         const float real_step = nativeExists(0x51C501E3C0CE8D01ull) ? MISC::GET_SYSTEM_TIME_STEP() : 0.f;
         if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
             (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff) ||
@@ -322,6 +344,7 @@ public:
         store_camera(out, view, fov);
         out.speed_mps = speed;
         if (continuous) motion(p, static_cast<float>(elapsed) * .001f, out);
+        if (!motion_dt_) turn_ = {}; // fresh baseline, interrupted sample or failed motion checks
         last_ = p;
         speed_ = speed;
         steering_ = out.steer_rad;
