@@ -799,7 +799,12 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     let recording_bike = crate::emoto::draw::accepting();
     let camera = if recording_bike { CAMERA_SOURCE.get().and_then(|read| read()) } else { None };
     let bike = if recording_bike {
-        crate::emoto::dispatch_guide(camera).map(|guide| (guide, d.upscale))
+        // A zoom can leave the previous viewport in the table for one
+        // dispatch. Do not overwrite a verified script lens with it. The
+        // compositor still validates either camera against these inputs.
+        crate::emoto::dispatch_guide(|| camera.filter(|c|
+            View::matches_studio(c, d.planes, d.fov, d.depth_inverted, d.upscale)
+        )).map(|guide| (guide, d.upscale))
     } else {
         None
     };
@@ -1243,6 +1248,15 @@ impl View {
     /// one and at right angles, and its projection the one the dispatch
     /// names.
     fn of(camera: &Camera, inputs: &Inputs) -> Option<View> {
+        Self::for_projection(camera, inputs.planes, inputs.fov, inputs.depth_inverted)
+    }
+
+    fn matches_studio(camera: &Camera, planes: [f32; 2], fov: f32, inverted: bool, output: [u32; 2]) -> bool {
+        !output.contains(&0) && Self::for_projection(camera, planes, fov, inverted)
+            .is_some_and(|v| (v.aspect - output[0] as f32 / output[1] as f32).abs() <= 0.04)
+    }
+
+    fn for_projection(camera: &Camera, planes: [f32; 2], projection_fov: f32, inverted: bool) -> Option<View> {
         let m = camera.matrix;
         let axis = |i: usize| [f64::from(m[i][0]), f64::from(m[i][1]), f64::from(m[i][2])];
         let (right, up, back, at) = (axis(0), axis(1), axis(2), axis(3));
@@ -1265,9 +1279,9 @@ impl View {
             return None;
         }
         // The dispatch's planes and field of view come from this record.
-        let (least, most) = (f64::from(inputs.planes[0].min(inputs.planes[1])), f64::from(inputs.planes[0].max(inputs.planes[1])));
+        let (least, most) = (f64::from(planes[0].min(planes[1])), f64::from(planes[0].max(planes[1])));
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-3 * a.abs().max(b.abs());
-        if !(close(near, least) && close(far, most) && close(fov, f64::from(inputs.fov))) {
+        if !(close(near, least) && close(far, most) && close(fov, f64::from(projection_fov))) {
             return None;
         }
         let to_world = [
@@ -1286,7 +1300,7 @@ impl View {
         // The camera looks down its negative third axis; depth runs from 0
         // at the near plane to 1 at the far one, or the other way round.
         let (sx, sy) = (1.0 / ((fov / 2.0).tan() * aspect), 1.0 / (fov / 2.0).tan());
-        let (a, b) = if inputs.depth_inverted {
+        let (a, b) = if inverted {
             (near / (far - near), near * far / (far - near))
         } else {
             (far / (near - far), near * far / (near - far))
@@ -3013,6 +3027,27 @@ pub(crate) fn report(frames: f64) {
 #[cfg(test)]
 mod tests {
     use super::{Arc, AtomicBool, COPY_SLOTS, CopySlot, continuous_interval, copy_slot, dlss_status, recent_presents};
+
+    #[test]
+    fn stale_viewport_cannot_replace_the_studio_lens_on_a_zoom() {
+        let mut camera = super::Camera {
+            matrix: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [42., 9., 3., 1.]],
+            near: 0.1, far: 2000., aspect: 16. / 9., fov_degrees: 60.,
+        };
+        let current = |c: &super::Camera| super::View::matches_studio(
+            c, [2000., 0.1], 38.0_f32.to_radians(), true, [2560, 1440]);
+        assert!(!current(&camera));
+        camera.fov_degrees = 38.;
+        assert!(current(&camera));
+        camera.near = 0.3;
+        assert!(!current(&camera));
+        camera.near = 0.1;
+        camera.aspect = 1.;
+        assert!(!current(&camera));
+        camera.aspect = 16. / 9.;
+        camera.matrix[0][0] = 0.;
+        assert!(!current(&camera));
+    }
 
     #[test]
     fn resize_requires_both_owners_before_any_commit() {

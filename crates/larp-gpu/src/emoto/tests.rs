@@ -64,6 +64,135 @@ fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof
 }
 
 #[test]
+fn only_the_dispatched_visible_frame_can_finish_a_lens_cut_in_either_direction() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for mounted in [false, true] {
+        let mut s = session(Bike::Ember, Mode::Manual);
+        s.fit.trial = true;
+        let pose = s.update(parked(), mounted, start).unwrap();
+        s.frame = Some(pose.clone());
+        s.acknowledge(&pose, at(3));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(4)));
+
+        // Dispatch, switch lenses, then present the pre-cut picture in
+        // the interval between camera submission and hide confirmation.
+        let old = s.guide(at(5)).unwrap();
+        let mut lens = parked();
+        lens.camera = [1.,10.,1.5];
+        lens.camera_right = [0.,-1.,0.];
+        lens.camera_forward = [1.,0.,0.];
+        lens.fov_deg = 39.;
+        assert!(s.orbit(lens, at(7)));
+        assert!(!old.probe_only);
+        assert!(!s.accepts(&old.frame, at(8)));
+        assert!(!s.take_ending_lens(&old.frame, false, at(8)));
+        assert!(s.take_ending_lens(&old.frame, true, at(8)));
+        assert!(!s.take_ending_lens(&old.frame, true, at(8)));
+        s.acknowledge(&old.frame, at(9));
+        s.missed(&old.frame, at(9), "zero visible samples");
+        assert_eq!(s.last_pass, Some(at(3)));
+        assert!(s.acknowledged.is_none() && !s.mount_candidate(at(9)));
+        assert!(s.mark_masked(at(10)));
+
+        // A second orbit retires the prior studio sequence at the next
+        // cut. Only the very last studio dispatch may finish on return.
+        let first = s.guide(at(11)).unwrap().frame;
+        assert!(s.orbit(lens, at(12)));
+        assert!(s.mark_masked(at(13)));
+        let shot = s.guide(at(14)).unwrap().frame;
+        assert_eq!(shot.camera, lens.camera);
+        assert_ne!(shot.camera, old.frame.camera);
+        s.acknowledge(&shot, at(15));
+        assert!(s.owns_image(at(16)));
+        let live = s.update(parked(), mounted, at(16)).unwrap();
+        assert_eq!(shot.transforms, live.transforms);
+        s.retire_lens(shot.sequence);
+        s.last_pass = Some(at(16));
+        s.frame = Some(live.clone());
+        assert!(s.mark_masked(at(17)));
+        assert!(!s.accepts(&shot, at(18)));
+        assert!(!s.take_ending_lens(&first, true, at(18)));
+        assert!(!s.take_ending_lens(&live, true, at(18)));
+        assert!(s.take_ending_lens(&shot, true, at(18)));
+        assert!(!s.take_ending_lens(&shot, true, at(18)));
+        s.acknowledge(&shot, at(19));
+        s.missed(&shot, at(19), "outside camera frustum");
+        assert_eq!(s.last_pass, Some(at(16)));
+        assert!(s.acknowledged.is_none() && !s.mount_candidate(at(19)));
+        assert_eq!(s.guide(at(19)).unwrap().frame.camera, parked().camera);
+        s.acknowledge(&live, at(20));
+        assert_eq!(s.acknowledged.unwrap().sequence, live.sequence);
+    }
+}
+
+#[test]
+fn lens_cut_does_not_survive_a_changed_model_chassis_seat_or_deadline() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut s = session(Bike::Light, Mode::Manual);
+    let old = s.update(parked(), false, at(100)).unwrap();
+    s.frame = Some(old.clone());
+    s.acknowledge(&old, at(100));
+    s.confirmed = true;
+    assert!(s.mark_masked(at(100)));
+    assert!(s.orbit(parked(), at(105)));
+    assert!(s.mark_masked(at(106)));
+    let mut wrong = old.clone();
+    wrong.transforms[2][12] += 0.001;
+    assert!(!s.take_ending_lens(&wrong, true, at(107)));
+    wrong = old.clone();
+    wrong.mounted = true;
+    assert!(!s.take_ending_lens(&wrong, true, at(107)));
+    wrong = old.clone();
+    wrong.generation += 1;
+    assert!(!s.take_ending_lens(&wrong, true, at(107)));
+    wrong = old.clone();
+    wrong.asset = session(Bike::Light, Mode::Manual).asset;
+    assert!(!s.take_ending_lens(&wrong, true, at(107)));
+    s.masked = None;
+    assert!(!s.take_ending_lens(&old, true, at(107)));
+    assert!(s.mark_masked(at(108)));
+    // A fresh new pass must never extend the old pose's lifetime.
+    let fresh = s.guide(at(109)).unwrap().frame;
+    s.acknowledge(&fresh, at(110));
+    assert!(!s.take_ending_lens(&old, true, at(221)));
+    s.invalidate();
+    assert!(s.ending_lens.is_none());
+}
+
+#[test]
+fn lens_cut_respects_both_the_old_pass_deadline_and_a_revoked_frame() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut s = session(Bike::Ultra, Mode::Manual);
+    let pose = s.update(parked(), false, start).unwrap();
+    s.frame = Some(pose.clone());
+    s.acknowledge(&pose, start);
+    s.confirmed = true;
+    assert!(s.mark_masked(start));
+    s.missed(&pose, start, "zero visible samples");
+    assert!(s.orbit(parked(), at(100)));
+    assert!(s.ending_lens.is_none());
+    assert!(s.mark_masked(at(101)));
+    assert!(s.orbit(parked(), at(160)));
+    assert!(s.mark_masked(at(161)));
+    let shot = s.guide(at(170)).unwrap().frame;
+    assert!(s.owns_image(at(190)));
+    let live = s.update(parked(), false, at(190)).unwrap();
+    s.retire_lens(shot.sequence);
+    assert_eq!(s.ending_lens, Some((shot.sequence, start)));
+    s.last_pass = Some(at(190));
+    s.frame = Some(live);
+    assert!(s.mark_masked(at(191)));
+    // After the original pass expires, even a new mask and a fresh
+    // pose cannot let the old camera consume the return grace period.
+    assert!(s.owns_image(at(201)));
+    assert!(!s.take_ending_lens(&shot, true, at(201)));
+}
+
+#[test]
 fn winding_continuity_is_limited_to_the_same_live_rider_and_excludes_solo() {
     let now = Instant::now();
     let mut s = session(Bike::Light, Mode::Manual);

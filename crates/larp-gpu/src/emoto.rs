@@ -557,6 +557,9 @@ struct Session {
     // Only the latter gives the current frame ownership of its appearance.
     masked: Option<u64>,
     last_pass: Option<Instant>,
+    // One already-dispatched visible image can straddle a lens cut.
+    // Keep only its sequence and the original pass time, never its camera.
+    ending_lens: Option<(u64, Instant)>,
     resume_card: bool,
     announced: bool,
     bike: Bike,
@@ -593,6 +596,7 @@ impl Session {
             roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
             interruptions: [0; 5], confirmed: false, masked: None, last_pass: None, resume_card: false, announced: false,
             frame: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
+            ending_lens: None,
         }
     }
     // A mounted pose counts only once the renderer confirms the rider's
@@ -621,6 +625,7 @@ impl Session {
     }
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
+        self.ending_lens = None;
         self.masked = None;
         self.last_pass = None;
         self.sprint.interrupt();
@@ -636,6 +641,7 @@ impl Session {
         }
     }
     fn invalidate(&mut self) {
+        self.ending_lens = None;
         self.prior_fit = 0;
         self.masked = None;
         self.last_pass = None;
@@ -651,6 +657,7 @@ impl Session {
         self.revision = self.sequence;
     }
     fn refit(&mut self, now: Instant) {
+        self.ending_lens = None;
         if self.owns_image(now) && self.fit.stationary &&
             self.frame.as_ref().is_some_and(|f| !f.mounted && !f.studio && SeatView::slow(f)) {
             self.prior_fit = self.sequence;
@@ -982,15 +989,27 @@ impl Session {
         };
         self.orbit_lens(camera, s.fov_deg, now)
     }
+    fn retire_lens(&mut self, sequence: u64) {
+        // Both callers have checked owns_image() on this exact sequence.
+        // Retire its proof immediately. Only presentation can use this tag.
+        // A zero-pixel pass may keep the hide but revoke the frame.
+        // Never make a revoked dispatch eligible again.
+        self.ending_lens = self.last_pass
+            .filter(|_| self.masked == Some(sequence) && sequence > self.revision)
+            .map(|pass| (sequence, pass));
+        self.revision = sequence;
+    }
     fn orbit_lens(&mut self, camera: pose::Placement, fov: f32, now: Instant) -> bool {
         if !self.owns_image(now) || !(5.0..=150.).contains(&fov) || !camera.valid()
             || camera.origin.into_iter().any(|v| v.abs() > 100_000.)
         { return false; }
         let Some(next) = self.sequence.checked_add(1) else { return false };
+        if self.frame.as_ref().is_some_and(|f| !f.studio) {
+            self.retire_lens(self.sequence);
+        }
         let Some(f) = self.frame.as_mut() else { return false };
         if !f.studio {
             self.resume_card = self.announced && f.mounted;
-            self.revision = self.sequence;
             self.sprint.interrupt();
             self.acknowledged = None;
             self.last_sample = None;
@@ -1064,6 +1083,27 @@ impl Session {
         // Static comparison packs never hide it, so they must draw directly.
         let probe_only = self.asset.mode != Mode::Parked && !self.confirmed;
         Some(Guide { frame: frame.clone(), probe_only })
+    }
+    // A dispatch captured the old pose, camera and depth before the switch,
+    // but the host has not presented that same image yet. Allow it once,
+    // strictly for display. A probe, movement, seat change, refit or timeout
+    // cannot use this path. The normal depth and frustum tests still run.
+    fn take_ending_lens(&mut self, f: &Frame, displaying: bool, now: Instant) -> bool {
+        let (Some((seq, pass)), Some(live)) = (self.ending_lens, &self.frame) else { return false };
+        if !displaying || !self.confirmed || self.fit.stock || self.asset.mode != Mode::Manual
+            || f.sequence != seq || seq != self.revision || seq <= self.prior_fit
+            || !self.belongs(live) || live.sequence != self.sequence
+            || f.bike != Some(self.bike) || f.generation != self.generation
+            || !Arc::ptr_eq(&f.asset, &self.asset) || f.mounted != live.mounted
+            || f.studio == live.studio || f.transforms != live.transforms
+            || f.taken > live.taken || now < live.taken || now.duration_since(f.taken) > FRESH
+            || now < pass || now.duration_since(pass) > GUIDE_WINDOW || self.last_pass.is_none()
+            // Commands 7 and 8 are separate. The previous hide is still
+            // owned while the script confirms the unchanged new view.
+            || (self.masked != Some(seq) && self.masked != Some(live.sequence))
+        { return false; }
+        self.ending_lens = None;
+        true
     }
     // The upscaler can dispatch the last seated pose just before a script
     // tick retires it. Present that guide only with its own depth/camera,
@@ -1238,9 +1278,9 @@ pub fn photo_camera(bike: Bike, generation: u32, camera: Sample) -> u32 {
 /// When the title pauses the script fiber, the only allowed source of
 /// camera-only updates is a positively paused world and its actual viewport.
 /// The same frame still has to pass View::of and the scene depth test.
-pub(crate) fn dispatch_guide(camera: Option<crate::dlssfg::Camera>) -> Option<Guide> {
+pub(crate) fn dispatch_guide(camera: impl FnOnce() -> Option<crate::dlssfg::Camera>) -> Option<Guide> {
     if !bike_view() || !MENU_PAUSED.get().is_some_and(|read| read()) { return guide(); }
-    let Some(camera) = camera else { return guide() };
+    let Some(camera) = camera() else { return guide() };
     let axis = |i: usize| [camera.matrix[i][0], camera.matrix[i][1], camera.matrix[i][2]];
     let placement = pose::Placement {
         origin: axis(3), right: axis(0), up: axis(1), forward: axis(2).map(|v| -v), scale: 1.,
@@ -1301,10 +1341,11 @@ fn skipped(f: &Frame, hint: &'static str) {
 }
 fn current(f: &Frame, displaying: bool) -> bool {
     if f.bike.is_none() { return deck::current(f); }
-    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(s) = guard.as_ref().filter(|s| s.frame.is_some()) else { return false };
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut().filter(|s| s.frame.is_some()) else { return false };
     let now = Instant::now();
     if s.accepts(f, now) { return true; }
+    if s.take_ending_lens(f, displaying, now) { return true; }
     if !displaying { return false; }
     if !s.finishing_seat_guide(f, now) {
         let keep = s.continuing_still_view(now, Some(f));
@@ -1485,7 +1526,8 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             if prev.studio {
                 // Bound the first post-camera readback, never extend it on
                 // subsequent live poses without a real pass.
-                session.revision = prev.sequence;
+                let retired = prev.sequence;
+                session.retire_lens(retired);
                 session.last_pass = Some(now);
                 tracing::info!(?bike, generation, "E-Moto camera returned to play");
             }
