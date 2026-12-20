@@ -37,39 +37,85 @@ pub(super) fn continuous(before: &Frame, after: &Frame) -> bool {
         && (before.fov_deg - after.fov_deg).abs() <= 5.
 }
 
-// A viewport can arrive between ticks or just ahead of the script.
-// Only bridge one measured step when the camera and scooter are moving
-// together. Never advance by wall time or estimate speed from the HUD.
-pub(super) fn chase_pose(before: &Frame, last: &Frame, viewport: &Camera) -> Option<Frame> {
-    let aligned_lens = |f: &Frame| {
-        let mut at_sample = *viewport;
-        at_sample.matrix[3][..3].copy_from_slice(&f.camera);
-        f.matches_viewport(&at_sample)
-    };
-    if before.speed_mps.min(last.speed_mps) < 2.
-        || (before.speed_mps - last.speed_mps).abs() > 3.
-        || !aligned_lens(before) || !aligned_lens(last)
-    { return None; }
-    // No reuse during a bank, tumble or hard turn. In those cases only
-    // a genuine, matching full pose can describe the mounts and exhaust.
-    for axis in [0, 4, 8] {
-        let delta = std::array::from_fn(|i| last.transforms[0][axis+i] - before.transforms[0][axis+i]);
-        if dot(delta, delta) > 0.02 * 0.02 { return None; }
-    }
-    let step = difference(last.camera, before.camera);
-    let drift = difference(chassis_step(before, last), step);
-    let delta = std::array::from_fn(|i| viewport.matrix[3][i] - last.camera[i]);
+pub(super) fn assembly(m: [f32; 16], extension: f32, thrust: f32, boost: f32) -> [[f32; 16]; 4] {
+    [m, super::wings::sweep(m, -1., extension), super::wings::sweep(m, 1., extension),
+        plume(m, thrust, boost)]
+}
+
+fn unit(v: Point) -> Point {
+    let length = dot(v, v).sqrt();
+    v.map(|x| x / length)
+}
+
+fn cross([x, y, z]: Point, [a, b, c]: Point) -> Point {
+    [y * c - z * b, z * a - x * c, x * b - y * a]
+}
+
+// Measure phase on the camera track, but move on the *chassis* track.
+// The chase arm changes length and pitch during boost. Applying its raw
+// displacement to the mount lets the wings slide along the scooter.
+pub(super) fn chase_pose(before: &Frame, after: &Frame, viewport: &Camera, newest: bool) -> Option<Frame> {
+    let speed = before.speed_mps.min(after.speed_mps);
+    let step = difference(after.camera, before.camera);
+    let travel = chassis_step(before, after);
     let step2 = dot(step, step);
-    if step2 < 0.08 * 0.08 || dot(drift, drift) > 0.05 * 0.05 { return None; }
+    let drift = difference(travel, step);
+    if speed < 2. || step2 < 0.08 * 0.08
+        || dot(drift, drift) > (0.04 + 0.15 * dot(travel, travel).sqrt()).min(0.65).powi(2)
+    { return None; }
+    let delta = std::array::from_fn(|i| viewport.matrix[3][i] - after.camera[i]);
+    // Zero at the newer sample. Only the latest interval can bridge a
+    // missing tick ahead, and only during steady motion. No wall clock lead.
     let ticks = dot(delta, step) / step2;
+    let leading = ticks > 0.;
+    if !(-1.0..=1.1).contains(&ticks) || (leading && (!newest || before.taken >= after.taken
+        || (before.speed_mps - after.speed_mps).abs() > 3.0_f32.max(speed * 0.05)))
+    { return None; }
     let off_path = difference(delta, step.map(|v| ticks * v));
-    if !(-1.0..=1.1).contains(&ticks) || dot(off_path, off_path) > 0.02 * 0.02 { return None; }
-    let mut paired = last.clone();
-    // Translate all four pieces equally. Leave the title's viewport,
-    // depth, generation, timestamp and throttle phase alone.
-    for m in &mut paired.transforms {
-        for i in 0..3 { m[12 + i] += delta[i]; }
+    let tolerance = (0.02 + 0.015 * step2.sqrt()).min(0.09);
+    if dot(off_path, off_path) > tolerance * tolerance { return None; }
+
+    // Compare against the lens at that phase. Requiring one viewport to
+    // equal both endpoints rejects even gentle turns or a changing FOV.
+    let blend = |a: Point, b: Point| std::array::from_fn(|i| b[i] + ticks * (b[i] - a[i]));
+    let fov = after.fov_deg + ticks * (after.fov_deg - before.fov_deg);
+    if !(0.0..=0.12).contains(&(fov - viewport.fov_degrees).abs()) { return None; }
+    for (axis, a, b) in [
+        (0, before.camera_right, after.camera_right),
+        (1, before.camera_up, after.camera_up),
+        (2, before.camera_forward, after.camera_forward),
+    ] {
+        let sign = if axis == 2 { -1. } else { 1. };
+        let actual = std::array::from_fn(|i| sign * viewport.matrix[axis][i]);
+        let error = difference(unit(blend(a, b)), actual);
+        if !(0.0..=0.006 * 0.006).contains(&dot(error, error)) { return None; }
     }
+
+    let a = before.transforms[0];
+    let b = after.transforms[0];
+    let mut paired = after.clone();
+    if a[..12] == b[..12] {
+        super::super::chase::translate(&mut paired, travel.map(|v| ticks * v));
+        return Some(paired);
+    }
+    // Reject tumbles. Rebuild a rigid basis once, then use the very same
+    // hinge and nozzle pivots as a real sample. Blending the four matrices
+    // independently would shear the panels and displace their hinge pins.
+    let axis = |offset: usize| -> Option<Point> {
+        let first = std::array::from_fn(|i| a[offset + i]);
+        let last = std::array::from_fn(|i| b[offset + i]);
+        let change = difference(first, last);
+        let limit = if leading { 0.10 } else { 0.25 };
+        (dot(change, change) <= limit * limit).then(|| blend(first, last))
+    };
+    let forward = unit(axis(8)?);
+    let right = unit(cross(forward, axis(4)?));
+    let chassis = super::pose::Placement {
+        origin: std::array::from_fn(|i| b[12 + i] + ticks * travel[i]),
+        right, forward, up: cross(right, forward), scale: 1.,
+    };
+    if !chassis.valid() { return None; }
+    paired.transforms = assembly(chassis.column_major(), after.jet_wings, after.jet_power?, after.jet_boost);
     Some(paired)
 }
 

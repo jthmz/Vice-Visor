@@ -276,6 +276,13 @@ pub unsafe extern "C" fn ViceVisorFanDeckV1(
     deck::publish(Some(unsafe { data.read_unaligned() })) as u32
 }
 
+/// Pilot demand for the Boomazoom. Pull back to climb (+1), push to dive
+/// (-1). A stale or captured input reports 2, distinct from level flight.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorJetPitchV1() -> f32 {
+    larp_hle::modules::gameinput::jet_pitch().unwrap_or(2.0)
+}
+
 /// Rider-only Boomazoom pods. Separate from the FAN-E ground calibration.
 ///
 /// # Safety

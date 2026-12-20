@@ -239,12 +239,17 @@ impl Ride {
         }) {
             return Some(exact.clone());
         }
-        // No newer script sample exists for this image. Only a measured,
-        // straight chase can carry its rigid attachment through that gap.
-        if last.sequence != queued.sequence { return None; }
-        let before = self.previous_jets.back()?;
-        if !self.accepts(before, now) { return None; }
-        jets::chase_pose(before, last, viewport)
+        // Dispatch and Present can straddle more than one script tick.
+        // Search only adjacent, fresh samples on this uninterrupted ride.
+        let mut after = last;
+        for before in self.previous_jets.iter().rev() {
+            if !self.accepts(before, now) { break; }
+            if let Some(paired) = jets::chase_pose(before, after, viewport, after.sequence == last.sequence) {
+                return Some(paired);
+            }
+            after = before;
+        }
+        None
     }
 
     fn update(&mut self, sample: SampleV2, matrix: [f32; 16], now: Instant,
@@ -272,12 +277,10 @@ impl Ride {
             }
         };
         let s = sample.pose;
-        let mut transforms = [matrix; 4];
-        if kind == Accessory::Jets {
-            transforms[1] = wings::sweep(matrix, -1., s.steer_rad);
-            transforms[2] = wings::sweep(matrix, 1., s.steer_rad);
-            transforms[3] = jets::plume(matrix, thrust, s.travel_m);
-        }
+        let transforms = match kind {
+            Accessory::Jets => jets::assembly(matrix, s.steer_rad, thrust, s.travel_m),
+            Accessory::Deck => [matrix; 4],
+        };
         let next = Frame {
             chain_broken: false, bike: None, generation: self.generation, sequence, taken: now,
             studio: false, grip_mm: 0, reach_mm: 0, jet_power: (kind == Accessory::Jets).then_some(thrust),
@@ -594,6 +597,92 @@ mod tests {
         let cut = jets_at(&mut ride, at(41), 500., 1000., 1.);
         assert!(ride.paired_jets(&cut, &viewport(&now), at(42)).is_none());
         assert!(ride.previous_jets.is_empty());
+    }
+
+    #[test]
+    fn jet_chase_follows_the_chassis_through_pitch_bank_and_changing_camera_distance() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // Four metres of camera travel for 4.25 m of chassis motion per
+        // tick. The lens tilts independently of the banked scooter.
+        let capture = |ride: &mut Ride, t: f32| {
+            let mut p = rider().pose;
+            p.speed_mps = 212.5;
+            p.bike[1] += 4.25 * t;
+            p.camera[1] += 4. * t;
+            let (s, c) = (0.04 * t).sin_cos();
+            let (roll, level) = (0.05 * t).sin_cos();
+            p.right = [level, -roll * s, roll * c];
+            p.forward = [0., c, s];
+            p.up = [-roll, -level * s, level * c];
+            let (s, c) = (0.02 * t).sin_cos();
+            p.camera_forward = [0., c, s];
+            p.camera_up = [0., -s, c];
+            p.fov_deg += 0.5 * t;
+            p.steer_rad = 0.8;
+            p.travel_m = 0.6;
+            let sample = SampleV2::from(p);
+            let m = transform(&sample, Accessory::Jets).unwrap();
+            ride.update(sample, m, at((20. * t) as u64), Accessory::Jets, 0.75);
+            ride.last.as_ref().unwrap().clone()
+        };
+        let mut ride = Ride::new();
+        let a = capture(&mut ride, 0.);
+        let b = capture(&mut ride, 1.);
+        let c = capture(&mut ride, 2.);
+        for (queued, t, source) in [(&c, 0.5, &b), (&a, 0.5, &b), (&b, 1.5, &c), (&c, 2.5, &c)] {
+            let expected = capture(&mut Ride::new(), t);
+            let lens = viewport(&expected);
+            let paired = ride.paired_jets(queued, &lens, at(45)).unwrap();
+            assert_eq!((paired.sequence, paired.taken), (source.sequence, source.taken));
+            assert_eq!(paired.camera, source.camera);
+            assert_eq!(paired.jet_power, source.jet_power);
+            assert_eq!(paired.transforms[0][13], expected.transforms[0][13]);
+            // Both wings and the root of each plume follow the same
+            // rigid basis, even for an older bracket or a half-tick lead.
+            for (actual, target) in paired.transforms.into_iter().zip(expected.transforms) {
+                for (x, y) in actual.into_iter().zip(target) {
+                    assert!((x - y).abs() < 0.003, "phase {t}: {x} vs {y}");
+                }
+            }
+            for (i, side) in [(1, -1.), (2, 1.)] {
+                let pin = |m: [f32; 16], k: usize| {
+                    m[12 + k] + side * 0.358 * m[k] + 0.32 * m[4 + k] - 0.453 * m[8 + k]
+                };
+                for k in 0..3 {
+                    assert!((pin(paired.transforms[0], k) - pin(paired.transforms[i], k)).abs() < 1e-5);
+                }
+            }
+        }
+        let half = viewport(&capture(&mut Ride::new(), 0.5));
+        // Earlier endpoint expired, later endpoint still fresh.
+        assert!(ride.paired_jets(&c, &half, at(121)).is_none());
+        assert_eq!(ride.last.as_ref().unwrap().transforms, c.transforms);
+    }
+
+    #[test]
+    fn jet_chase_rejects_a_camera_pan_or_tumble_between_samples() {
+        let start = Instant::now();
+        let now = start + Duration::from_millis(20);
+        for tumble in [false, true] {
+            let mut ride = Ride::new();
+            let a = jets_at(&mut ride, start, 0., 20., 1.);
+            let mut p = rider().pose;
+            p.speed_mps = 20.;
+            p.camera[1] += 0.4;
+            if tumble {
+                p.bike[1] += 0.4;
+                p.forward = [0., 0., 1.];
+                p.up = [0., -1., 0.];
+            }
+            let sample = SampleV2::from(p);
+            let m = transform(&sample, Accessory::Jets).unwrap();
+            ride.update(sample, m, now, Accessory::Jets, 1.);
+            assert_eq!(ride.previous_jets.len(), 1);
+            let mut lens = viewport(&a);
+            lens.matrix[3][1] += 0.2;
+            assert!(ride.paired_jets(ride.last.as_ref().unwrap(), &lens, now).is_none());
+        }
     }
 
     #[test]

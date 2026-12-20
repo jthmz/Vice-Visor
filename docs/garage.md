@@ -102,10 +102,13 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 | F9 | What to do |
 | --- | --- |
 | JET READY | Press the accelerator past 65% to take off. |
-| JET POWER | Full throttle climbs and accelerates. About one-third throttle holds height on an analog trigger. |
-| JET GLIDE | Release the gas to descend with momentum. Hold **LT / L2** or your brake to slow down and land sooner. |
+| JET POWER | Hold the gas. Pull back on the left stick or press **Ctrl** to climb. Hold all the way back to point straight up. Push forward or press **Shift** to dive. |
+| JET GLIDE | Release the gas to coast. Center the stick to level out. Hold **LT / L2** or the service brake to slow down and descend. |
+| AFTERBURN | Once clear of the road, hold gas and handbrake together. On the classic layout use **RT + A**, **R2 + Cross** or **W + Space**. Release the handbrake to cancel boost. |
 
-**Flight speed and height.** Hold full throttle to keep adding forward thrust. There’s no fixed horizontal speed target. The flight controller still eases off the climb around **18 m** above ground with neutral pitch. Allow extra room to turn and land as speed builds.
+**First flight on the development build.** A centered takeoff lifts you about four metres. The wings unfold automatically. Start with a gentle pull and take a wide turn at half stick. Once clear of traffic, full stick makes a much tighter bank. Center to roll out. Keep the throttle on during a pull-up to send thrust along the nose. The controller eases out of a climb as it approaches 550 m above the terrain or launch elevation, whichever limit comes first. It also shallows a dive near the surface. Leave room for buildings, trees and rising ground.
+
+**Landing.** Level out and hold the brake. Release the gas before touchdown to stay on the ground. Wings and auxiliary skids fold as you approach. The original wheels stay down. Try **Road rockets** for ground runs without takeoff.
 
 **After an impact.** A collision or rollover interrupts lift. The pods stay fitted. Wait for the scooter to settle upright on all wheels. If you stayed aboard, held gas can launch you again, so release it to stay down. If you were thrown, remount the same scooter, let go of the gas and press again past 65%.
 

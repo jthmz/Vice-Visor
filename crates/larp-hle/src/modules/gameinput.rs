@@ -34,6 +34,8 @@ use crate::{HleExport, HleModule};
 mod feedback;
 mod fitting;
 mod haptics;
+mod jet;
+pub use jet::jet_pitch;
 pub(crate) mod menumouse;
 pub mod mnk;
 pub mod playstation;
@@ -2033,7 +2035,7 @@ impl Hub {
             larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
             pad
         });
-        let events = self.state().poll(&self.devices, pad, pad_pressed, keys, connected);
+        let events = self.state().poll(&self.devices, pad, pad_pressed, keys, connected, focused);
         if was_open != mnk::menu_open() {
             // The look has now released or reclaimed the mouse, even if it hasn't moved.
             mnk::refresh_cursor();
@@ -2087,6 +2089,7 @@ impl State {
         pad_pressed: bool,
         keys: Vec<KeyState>,
         connected: bool,
+        focused: bool,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
@@ -2127,7 +2130,10 @@ impl State {
         };
         menumouse::on_keys(&keys, previous, crate::mouselook::ui_mode);
         let typed = self.taps.poll(typed, retain_taps, now);
-        self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+        let pad = with_keys(pad, &typed);
+        // Refresh held sticks on every poll, not just on input changes.
+        jet::publish(pad, now, focused && !holding && !captured);
+        self.update(devices, PAD, Some(Value::Pad(pad)), now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
     }

@@ -318,6 +318,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         drive = reinterpret_cast<Drive>(GetProcAddress(app, "ViceVisorDriveV1"));
         fan_deck = reinterpret_cast<emoto::FanDeck::Send>(GetProcAddress(app, "ViceVisorFanDeckV1"));
         jets_send = reinterpret_cast<emoto::ScooterJets::Send>(GetProcAddress(app, "ViceVisorScooterJetsV1"));
+        visor::ScooterRocket::pilot_pitch =
+            reinterpret_cast<visor::ScooterRocket::PitchInput>(GetProcAddress(app, "ViceVisorJetPitchV1"));
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
         weather_bridge = reinterpret_cast<visor::StoryWeather::Bridge>(GetProcAddress(app, "ViceVisorWeatherV1"));
         life_report.v1 = reinterpret_cast<life::V1>(GetProcAddress(app, "ViceVisorLifeV1"));

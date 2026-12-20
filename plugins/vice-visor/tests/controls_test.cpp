@@ -127,7 +127,12 @@ float GET_ENTITY_UPRIGHT_VALUE(Entity e) { scene.check_car(e); return scene.upri
 void SET_ENTITY_VELOCITY(Entity e, Vector3 v) {
     scene.check_car(e);
     CHECK(scene.gameplay && !scene.faded && !scene.collision && !scene.water && !scene.dead);
-    CHECK(!scene.dismount && !scene.ragdoll && !scene.dying && scene.upright >= .5f);
+    CHECK(!scene.dismount && !scene.ragdoll && !scene.dying);
+    // During a commanded vertical climb the vehicle up vector is horizontal.
+    // Keep the strict upright check for road tunes and uncommanded rolls.
+    CHECK(scene.upright >= .5f ||
+        (scene.model == 0x3CBD42C50F146E14ull && scene.air && !scene.wheels &&
+         scene.attitude_calls && scene.upright >= -.08f && scene.forward.z > .69f));
     if (scene.model == 0x10D323D555AC74DBull || scene.model == 0x502184DCCEADEC47ull) {
         CHECK(!scene.missing_native && !scene.air && scene.wheels && !scene.burnout);
         CHECK(scene.throttle >= .75f && scene.brake <= .05f && scene.handbrake <= .05f && scene.exit_control <= .05f);
@@ -1027,6 +1032,14 @@ void scooter_wings() {
         }
         frame(0.f);
         CHECK(c.rocket_wings() == 1.f && c.power_sample() == 218);
+        // Keep a fully extended wing in place across a missing clearance
+        // update. A new valid reading must not restart its deployment.
+        scene.clearance = 0.f;
+        frame(1.f);
+        CHECK(c.rocket_wings() == 1.f);
+        scene.clearance = 10.f;
+        frame(1.f);
+        CHECK(c.rocket_wings() == 1.f);
         // Descending under braking starts retraction with the tyres
         // still airborne. The skids reach full extension before contact.
         scene.brake = 1.f;
@@ -1089,7 +1102,7 @@ void scooter_pilot() {
         CHECK(c.power_sample() == 224 && c.rocket_burner() == 1.f);
         const float speed = scene.velocity.y;
         scooter_frame(c, 1.f);
-        CHECK(std::abs(scene.velocity.y - speed - 1.5f) < .001f);
+        CHECK(std::abs(scene.velocity.y - speed - 3.6f) < .001f);
         scene.brake = 1.f;
         scooter_frame(c, 1.f);
         CHECK(c.power_sample() == 218 && !c.rocket_burner());
@@ -1107,6 +1120,56 @@ void scooter_pilot() {
         CHECK(!c.rocket_wings() && !c.rocket_burner() && !c.rocket_thrust());
         CHECK(c.power_sample() == 216 && scene.parts.empty() && scene.removed.empty());
     }
+}
+
+void scooter_vertical() {
+    // Feed the commanded attitude back as measured orientation at each tick.
+    // The strongest possible *opposite* native input exercises the runner
+    // bridge rather than accidentally testing the legacy lean fallback.
+    Controls c;
+    scene = {};
+    scene.ride = coupe;
+    scene.model = Controls::mobility_scooter;
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+    scooter_frame(c, 0.f);
+    scooter_frame(c, 1.f);
+    scene.air = true;
+    scene.wheels = false;
+    scene.clearance = scene.position.z = 12.f;
+    scene.velocity = {0.f, 30.f, 0.f};
+    scene.lean = -1.f;
+    visor::ScooterRocket::pilot_pitch = [] { return 1.f; };
+    auto advance = [&] {
+        const float nose = scene.attitude.x;
+        scene.forward = {0.f, std::cos(nose), std::sin(nose)};
+        scene.upright = std::cos(nose);
+        scene.position.z += scene.velocity.z * .02f;
+        scene.clearance = scene.position.z;
+        const auto before = scene.velocity_calls;
+        scooter_frame(c, 1.f, 0.f, 20);
+        CHECK(scene.velocity_calls == before + 1);
+        CHECK(std::isfinite(scene.velocity.z) && std::isfinite(scene.attitude.z));
+    };
+    for (int i = 0; i < 100; ++i) advance();
+    CHECK(scene.forward.z > .997f && scene.velocity.z > 40.f);
+    CHECK(std::abs(scene.velocity.y) < 2.f && c.rocket_wings() == 1.f);
+    // Loss of one render/physics tick cannot tear down a deployed wing.
+    scooter_frame(c, 1.f, 0.f, 180);
+    CHECK(c.rocket_wings() == 1.f);
+    visor::ScooterRocket::pilot_pitch = [] { return 0.f; };
+    for (int i = 0; i < 100; ++i) advance();
+    CHECK(scene.upright > .99f && scene.velocity.y > 40.f && std::abs(scene.velocity.z) < 1.f);
+    visor::ScooterRocket::pilot_pitch = [] { return 2.f; };
+    for (int i = 0; i < 12; ++i) advance();
+    CHECK(std::abs(scene.velocity.z) < 1.f); // paused or stale pad does not steer
+    visor::ScooterRocket::pilot_pitch = nullptr;
+    for (int i = 0; i < 12; ++i) advance();
+    CHECK(scene.velocity.z < -1.f); // older runner falls back to native lean
+    // A real rollover is still rejected, even after a successful pull-up.
+    scene.upright = .05f;
+    const auto before = scene.velocity_calls;
+    scooter_frame(c, 1.f);
+    CHECK(scene.velocity_calls == before && !c.rocket_thrust());
 }
 
 void scooter_road() {
@@ -3115,6 +3178,7 @@ int main() {
     scooter_flight();
     scooter_wings();
     scooter_pilot();
+    scooter_vertical();
     scooter_road();
     scooter_rough_road();
     scooter_flight_tune_guard();
