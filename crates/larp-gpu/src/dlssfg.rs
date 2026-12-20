@@ -1100,7 +1100,8 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
             lens_fov=frame.fov_deg, dispatch_fov=i.fov.to_degrees(), "E-Moto photo depth handoff");
     }
     let view = view?;
-    Some(BikeInputs {
+    let viewport = i.camera.filter(|_| !probe_only && !i.reset && !frame.studio);
+    let mut inputs = BikeInputs {
         frame,
         probe_only,
         view,
@@ -1109,7 +1110,15 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
         inverted: i.depth_inverted,
         depth: i.copies.depth.clone(),
         _lease: i.copies.clone(),
-    })
+    };
+    // Do not touch the shared camera or depth, or consult the script
+    // session under SUBMITTED. Only a validated live viewport may match
+    // a moving chassis to this dispatch. A cut or probe keeps its pose.
+    drop(submitted);
+    if let Some(camera) = viewport {
+        crate::emoto::align_ride(&mut inputs.frame, &camera);
+    }
+    Some(inputs)
 }
 
 /// What XeSS frame generation ([`crate::xefg`]) takes of the frame the title presents next.

@@ -34,6 +34,79 @@ fn parked() -> Sample {
 }
 
 #[test]
+fn moving_viewport_selects_only_its_own_adjacent_masked_chassis() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let viewport = |sample: Sample| {
+        let axis = |[x,y,z]: [f32; 3], w| [x,y,z,w];
+        crate::dlssfg::Camera {
+            matrix: [
+                axis(sample.camera_right, 0.), axis(sample.camera_up, 0.),
+                axis(sample.camera_forward.map(|x| -x), 0.), axis(sample.camera, 1.),
+            ],
+            fov_degrees: sample.fov_deg, near: 0.1, far: 1000., aspect: 16. / 9.,
+        }
+    };
+    // At the boat in ultra-street the bike falls behind the rider for
+    // one rendered tick. At 13.3 m/s a 30 ms mismatch is nearly 40 cm.
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        assert!(s.require_mask_receipts(bike, 7));
+        s.fit.trial = true;
+        let a = Sample { speed_mps: 13.3, travel_m: 0.399, ..parked() };
+        let mut b = a;
+        b.camera[1] += a.travel_m;
+        b.bike[1] += a.travel_m;
+        let first = s.update(a, true, start).unwrap();
+        s.install_ride_pose(first.clone(), false);
+        s.acknowledge(&first, at(5));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(6)));
+        let retain = s.owns_image(at(30));
+        let second = s.update(b, true, at(30)).unwrap();
+        s.install_ride_pose(second.clone(), retain);
+        // Never use a pending fade as proof, in either direction.
+        assert!(s.adjacent_ride(&first, &viewport(b), at(30)).is_none());
+        assert!(s.adjacent_ride(&second, &viewport(a), at(30)).is_none());
+        assert!(s.mark_masked(at(31)));
+        let original_pass = s.last_pass;
+        for (queued, expected, lens) in [(&first,&second,viewport(b)), (&second,&first,viewport(a))] {
+            let matched = s.adjacent_ride(queued, &lens, at(33)).unwrap();
+            assert_eq!(matched.sequence, expected.sequence);
+            assert_eq!(matched.taken, expected.taken);
+            assert_eq!(matched.transforms, expected.transforms);
+            assert!((matched.transforms[0][13] - queued.transforms[0][13]).abs() > 0.39);
+            assert!(s.adjacent_ride(expected, &lens, at(33)).is_none());
+        }
+        assert_eq!(s.last_pass, original_pass);
+        assert_eq!(s.frame.as_ref().unwrap().sequence, second.sequence);
+        for fault in 0..8 {
+            let mut lens = viewport(b);
+            let mut queued = first.clone();
+            match fault {
+                0 => lens.matrix[3][0] += 0.02, // translated, no exact match
+                1 => lens.matrix[0][1] += 0.01,
+                2 => lens.fov_degrees += 0.1,
+                3 => queued.generation += 1,
+                4 => queued.studio = true,
+                5 => queued.mounted = false,
+                6 => queued.burnout = true,
+                _ => queued.taken += Duration::from_millis(1),
+            }
+            assert!(s.adjacent_ride(&queued, &lens, at(33)).is_none(), "fault {fault}");
+        }
+        assert!(s.adjacent_ride(&first, &viewport(b), at(121)).is_none());
+        // A third tick evicts the old pair even while both views are fresh.
+        let third = s.update(b, true, at(60)).unwrap();
+        s.install_ride_pose(third, true);
+        assert!(s.mark_masked(at(61)));
+        assert!(s.adjacent_ride(&first, &viewport(b), at(61)).is_none());
+        s.invalidate();
+        assert!(s.previous_ride.is_none());
+    }
+}
+
+#[test]
 fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);

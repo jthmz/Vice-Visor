@@ -274,6 +274,29 @@ pub(crate) struct Guide {
     pub probe_only: bool,
 }
 
+impl Frame {
+    fn moving_bee(&self) -> bool {
+        matches!(self.bike, Some(Bike::Light | Bike::Ultra)) && self.mounted
+            && !self.studio && !self.burnout && self.speed_mps > 1.5
+    }
+
+    fn camera_offset(&self, viewport: &crate::dlssfg::Camera) -> f32 {
+        let delta = std::array::from_fn(|i| self.camera[i] - viewport.matrix[3][i]);
+        dot(delta, delta).sqrt()
+    }
+
+    // Both records are world-space camera poses. The viewport stores
+    // back, while GET_FINAL_RENDERED_CAM_ROT supplies forward.
+    fn matches_viewport(&self, viewport: &crate::dlssfg::Camera) -> bool {
+        let axes = [self.camera_right, self.camera_up, self.camera_forward.map(|x| -x)];
+        self.camera_offset(viewport) <= 0.01 && (self.fov_deg - viewport.fov_degrees).abs() <= 0.025 &&
+            axes.into_iter().zip(viewport.matrix).all(|(a, b)| {
+                let delta = std::array::from_fn(|i| a[i] - b[i]);
+                dot(delta, delta) <= 0.002 * 0.002
+            })
+    }
+}
+
 /// Even a private visibility probe submitted real GPU work. Retire it on
 /// the normal after-present path while showing the game's intact scene.
 pub(crate) fn select_scene<T>(probe_only: bool, bike: Option<T>, scene: Option<T>) -> (Option<T>, bool) {
@@ -642,6 +665,9 @@ struct Session {
     fit: Status,
     roll: pose::Roll,
     frame: Option<Frame>,
+    // One adjacent, already masked rider pose for a viewport recorded
+    // across the story/render thread boundary. Never a second live pose.
+    previous_ride: Option<Frame>,
     sequence: u64,
     revision: u64,
     // A parked cosmetic edit retires its readbacks without taking the
@@ -672,7 +698,7 @@ impl Session {
             roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
             interruptions: [0; 5], confirmed: false, mask_receipts: false, masked: None,
             last_pass: None, resume_card: false, announced: false,
-            frame: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
+            frame: None, previous_ride: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
             ending_lens: None,
             paused_world: None,
         }
@@ -703,6 +729,7 @@ impl Session {
     }
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
+        self.previous_ride = None;
         self.paused_world = None;
         self.ending_lens = None;
         self.masked = None;
@@ -728,6 +755,7 @@ impl Session {
                 .is_some_and(|age| age <= Duration::from_millis(120))
     }
     fn invalidate(&mut self) {
+        self.previous_ride = None;
         self.pending_brake = None;
         self.paused_world = None;
         self.ending_lens = None;
@@ -1051,6 +1079,44 @@ impl Session {
         f.bike == Some(self.bike) && f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
             && f.sequence > self.revision && f.sequence <= self.sequence
     }
+    fn install_ride_pose(&mut self, next: Frame, retain: bool) {
+        let keep = retain && self.mask_receipts && self.fit.trial && next.moving_bee();
+        self.previous_ride = self.frame.replace(next)
+            .filter(|old| keep && old.moving_bee() && self.masked == Some(old.sequence));
+    }
+
+    // A moving script tick and the title's viewport can cross in either
+    // order. Select only the adjacent pose whose own final camera exactly
+    // matches the depth guide. Never estimate travel from the display lag,
+    // replace the viewport or alter a pose timestamp/sequence for readback.
+    fn adjacent_ride(&self, queued: &Frame, viewport: &crate::dlssfg::Camera, now: Instant) -> Option<&Frame> {
+        let before = self.previous_ride.as_ref()?;
+        let after = self.frame.as_ref()?;
+        let gap = after.taken.checked_duration_since(before.taken)?;
+        if !self.mask_receipts || !self.fit.trial || self.fit.occluded || !self.owns_image(now)
+            || !self.belongs(queued) || !self.belongs(before) || !self.belongs(after)
+            || !before.moving_bee() || !after.moving_bee() || !queued.moving_bee()
+            || before.sequence.checked_add(1) != Some(after.sequence) || before.sequence <= self.prior_fit
+            || gap > Duration::from_millis(67) || now.checked_duration_since(before.taken)? > FRESH
+            || after.travel_m < 0.04 || (before.speed_mps - after.speed_mps).abs() > 4.
+            || dot(before.camera_forward, after.camera_forward) < 0.98
+            || dot(before.camera_up, after.camera_up) < 0.98
+            || (before.fov_deg - after.fov_deg).abs() > 1.
+            || queued.camera_offset(viewport) < 0.08
+        { return None; }
+        let same = |f: &Frame| queued.sequence == f.sequence && queued.taken == f.taken;
+        let candidate = if same(before) { after } else if same(after) { before } else { return None };
+        if !candidate.matches_viewport(viewport) { return None; }
+        // A pan, an orbit, or a teleport is not a one-tick chase-camera
+        // translation. Compare rigid frame origins, independent of tire
+        // contact, steering and wheel travel over a curb.
+        let shift = std::array::from_fn(|i| after.transforms[0][12+i] - before.transforms[0][12+i]);
+        let lens = std::array::from_fn(|i| after.camera[i] - before.camera[i]);
+        let delta = std::array::from_fn(|i| shift[i] - lens[i]);
+        let limit = 0.20 + 1.5 * gap.as_secs_f32() * before.speed_mps.max(after.speed_mps);
+        (dot(shift, shift) <= limit.min(2.).powi(2) && dot(shift, lens) > 0.
+            && dot(delta, delta) <= 0.35 * 0.35).then_some(candidate)
+    }
     // The original V5 bridge predates suppression receipts. Only a new
     // binding may opt in. A pause or seat change clears the receipt but
     // must never silently downgrade the rest of this spawn to that bridge.
@@ -1132,6 +1198,7 @@ impl Session {
         self.orbit_lens(camera, s.fov_deg, now)
     }
     fn retire_lens(&mut self, sequence: u64) {
+        self.previous_ride = None;
         // Both callers have checked owns_image() on this exact sequence.
         // Retire its proof immediately. Only presentation can use this tag.
         // A zero-pixel pass may keep the hide but revoke the frame.
@@ -1540,6 +1607,33 @@ pub(crate) fn guide() -> Option<Guide> {
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref()?.guide(Instant::now())
 }
+
+/// The dispatch's camera and depth are fixed. A script publishing on
+/// another thread can be one sample either side of that image. Only
+/// resolve a clear mismatch, never wait for another sample to arrive.
+pub(crate) fn align_ride(frame: &mut Frame, viewport: &crate::dlssfg::Camera) {
+    if !frame.moving_bee() || frame.camera_offset(viewport) < 0.08 || !bike_view() || story_paused() {
+        return;
+    }
+    let Ok(guard) = LIVE.try_lock() else { return; };
+    let Some(s) = guard.as_ref().filter(|s| s.mask_receipts && s.paused_world.is_none()) else { return; };
+    let now = Instant::now();
+    let matched = s.adjacent_ride(frame, viewport, now).cloned();
+    drop(guard);
+    if ride_telemetry() {
+        static COUNTS: [std::sync::atomic::AtomicU32; 2] =
+            [const { std::sync::atomic::AtomicU32::new(0) }; 2];
+        let count = COUNTS[usize::from(matched.is_some())].fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        if count.is_power_of_two() {
+            tracing::info!(bike=?frame.bike, generation=frame.generation, count, queued=frame.sequence,
+                matched=?matched.as_ref().map(|m| m.sequence), lens_delta_m=frame.camera_offset(viewport),
+                age_ms=now.saturating_duration_since(frame.taken).as_millis() as u64,
+                speed_mps=frame.speed_mps, "E-Moto moving viewport mismatch");
+        }
+    }
+    if let Some(paired) = matched { *frame = paired; }
+}
+
 fn frame() -> Option<Frame> {
     guide().map(|g| g.frame)
 }
@@ -1785,7 +1879,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             }
             continue_image = true;
         }
-        session.frame = Some(next);
+        session.install_ride_pose(next, retain);
         if !bike_view() {
             // Reclaim the render slot before considering any visibility
             // result. The new bike frame still needs its own GPU readback.
