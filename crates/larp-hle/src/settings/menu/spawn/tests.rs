@@ -102,7 +102,14 @@ fn all_positions_and_option_ranges_fit() {
                     teleport::OP => 1,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
-                    LEAD.. => [2, 9, 2, 9, 3][(op - LEAD) as usize],
+                    MANDY_WEAR => {
+                        assert_eq!(values, ["Lucia's wardrobe", "Own + game gear", "Fixed outfit"]);
+                        for i in 0..3 {
+                            assert!(wrap(lead::wears_help(i), usize::from(COLUMNS - 2)).len() <= 3);
+                        }
+                        3
+                    }
+                    LEAD.. => [2, 9, 3, 9, 3][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
                     _ => panic!("Unsupported action"),
