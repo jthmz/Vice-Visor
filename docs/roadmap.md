@@ -22,6 +22,34 @@
 
 Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/latest) for regular Play. Checked items below describe work completed in the named build or test. The [street test](https://jthmz.github.io/Vice-Visor/street-test/) shows development footage.
 
+## Launcher and F10 rebuild · deferred
+
+These two walkthroughs are design targets. Test each on a fresh Windows setup and an existing profile before checking it off. See [current controls](spawn.md) for what's playable today.
+
+### First priority · Desktop to Play
+
+- [ ] **Find my game.** Start the [installer](install.md), review detected games or browse to an existing folder. Show the version and compatibility before importing settings. An unsupported copy stays untouched and gets a clear next step.
+- [ ] **Get ready.** List missing runtime files, verify downloads and offer the NVIDIA profile separately. Interrupt a download and retry. Only missing or damaged files should need work.
+- [ ] **Choose a story and Play.** Show the active character, save location and latest backup beside Play. Switch Lucia → Mandy → Lucia, save in each story and check that both outfits, progress and graphics settings survive.
+- [ ] **Understand updates.** Show Installed, Available signed update, Upstream VODKA and Local test build side by side. Check upstream, build a test copy and prove Play still opens the signed version. Explain what each button changes before it runs.
+- [ ] **Recover.** On a test copy, interrupt an update, run guided repair, then roll back. Launch the last working runner and plugin together and verify both sets of saves.
+
+### First priority · From any F10 page
+
+- [ ] **Find it again.** Search for “clothes” or “bike” from any page, open the result, pin it and return with Back. Reopen from Recents or Favorites after restarting.
+- [ ] **Play from the couch.** Complete the same steps with a keyboard, Xbox pad and DualSense. Check large text, a focus marker visible without color, matching prompts and no input leaking into play.
+- [ ] **Try on a look.** Start from the current character. Preview one piece, turn and zoom, then cancel. Confirm a full outfit and undo it. Restore only what Vice Visor changed. Mark session-only items and verify Jason's clothes in Mandy mode.
+- [ ] **Build a ride.** Choose a [base vehicle](catalog.md), preview a named configuration and compare its paint, wheels and equipment after spawning. The development catalog counts 327 bases. Leonida Menu v0.7 describes 6,377 configurations, including variants. Track each verified combination separately.
+- [ ] **Hear and feel the change.** Compare electric sound and handling presets on the same route. Check steering and wheel contact, listen for traffic and voices, then restore the original sound and handling independently.
+- [ ] **Go where I mean.** Keep waypoint, automatic marker and Return distinct. Offer a story objective only when a verified destination exists. Check for blocked landings and explain when a manual pin is needed.
+
+### Later · Direct a scene
+
+- [ ] Select nearby characters individually or as a group, preview outfits and poses, place props, save and reload the scene. Undo must leave bystanders and pre-existing objects alone.
+- [ ] Extend our original [Night cases](night-cases.md) with an optional cemetery investigation. Let players skip flashing effects and leave at any step. Restore the previous clock and weather on exit.
+
+**Design references and credits.** We reviewed the archive listings, **Leonida Menu v0.5b** release notes and menu labels, and **Leonida Menu v0.7** release notes for game version 01.002.001. Both packages target PS5. Neither contains a Windows launcher. Their search, wardrobe, garage and scene tools inspire independent Windows designs. The v0.5b notes credit OpenVI-CE GTA6-StringsDatabase, ahmed605 and ViceViewerVI for part names. We couldn't verify a dedicated cemetery menu or automatic travel to the next story objective from those materials.
+
 ## Vice Life
 
 - [x] **Vice Visor 0.4.1** introduced guided home tours and return directions to regular **F10 → Life**. [Dedicated Vice Life](vice-life.md) adds separate saves, Side gigs, live job progress and Starter address. The [3D wardrobe](vice-life-wardrobe.md) requires a separate editor.
@@ -36,6 +64,8 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## Electric garage
 
+- [x] **Local Photo Studio test** on `6d678dc` confirmed Light Bee X, Ultra Bee, Volta 72 and Ember MX each appeared in Photo Studio after opening the pause menu.
+- [ ] Repeat the Photo Studio check in the signed package. Compare each saved image with the bike seen in play, then resume riding.
 - [x] [Watch the Light Bee X and Ultra Bee](https://jthmz.github.io/Vice-Visor/street-test/#bees) in earlier Windows tests. Both [converted models](e-moto.md#model-credits) ship inside the 0.4.4 runner. The separate [Garage presets](https://github.com/jthmz/Vice-Visor-EMoto) tune stock bikes.
 - [x] [Watch the first Volta 72 fit and burnout](https://jthmz.github.io/Vice-Visor/street-test/#volta). To ride it, choose **Spawn → E-Moto → Volta 72**. Creators can [download the GLB](https://github.com/jthmz/Vice-Visor-EMoto/blob/main/tools/electric/volta-72.glb?raw=true) for Blender.
 - [x] [Separate rolling runs](https://jthmz.github.io/Vice-Visor/street-test/#bikes) showed 101.5 mph on the Ultra Bee and 88.0 mph on the Light Bee X, with rider and road contact confirmed. The builds and tunes differed. F9 timed a later Ultra Bee start at 2.02 seconds to 60 mph.
@@ -52,7 +82,6 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 
 ## After midnight
 
-- [x] We reviewed Leonida Menu’s version notes and player-facing labels. Vice Visor covers selected travel, garage and wardrobe features on Windows. Full parity and a dedicated cemetery menu in Leonida remain unverified.
 - [x] **Vice Visor 0.4.1** · [F10 → World → Night cases](night-cases.md) has four original investigations. Follow six clues in **Missing in Grayson**, mark sightings for this session, preview an hour or open travel. Each case has three personal endings. Editing an observation reopens the case. Community leads can't guarantee encounters or award collectibles.
 - [x] Opened the Grayson clues on the controller, marked one and returned from travel without jumping. All four cases accepted their clock and weather settings in a Windows test. Cleared the weather override afterwards.
 - [ ] Check all four cases at the reported places. Record any differences between the reports and a live encounter.
@@ -61,7 +90,7 @@ Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/lat
 ## Garage and wildlife
 
 - [ ] Recheck repeated spawns in crowded places, vehicle spacing, alarms, tracker behavior, movie paint and street tires. Compare [Garage](garage.md) part summaries with fitted parts and F9 readings.
-- [ ] Check every [wildlife spawn](animal-storm.md) on screen, including the polar bear and mixed groups. Verify Photo Mode captures the same custom bike seen in play.
+- [ ] Check every [wildlife spawn](animal-storm.md) on screen, including the polar bear and mixed groups.
 
 ## Delivery
 
