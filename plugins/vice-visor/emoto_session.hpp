@@ -186,6 +186,7 @@ struct Session {
 
     bool suspend() {
         airborne_cinema_ms_ = 0;
+        airborne_ride_ms_ = 0;
         interrupt_chain();
         support_ = {};
         rolling_ = {};
@@ -203,6 +204,8 @@ struct Session {
         // breaks the handoff, and transition ticks never extend it.
         const auto last_cinema = airborne_cinema_ms_;
         airborne_cinema_ms_ = 0;
+        const auto last_air = airborne_ride_ms_;
+        airborne_ride_ms_ = 0;
         if (!active()) return;
         if (ending_ || !publish || !matches(car_, model_) || !p.valid() || p != owner_ ||
             (ENTITY::IS_ENTITY_DEAD(car_) & 0xff)) {
@@ -222,10 +225,20 @@ struct Session {
         const bool parking = on_foot && !entering && !using_car.valid() && empty(car_, driver);
         const bool changing = !mounted && !parking;
         if (!mounted) interrupt_chain();
+        // An ejected rider can be off the seat but not yet on foot.
+        // Continue only the verified, now empty vehicle image. This
+        // never reserves a seat or grants drive, tuning or mount access.
+        const bool coast = changing && nativeExists(0xA8DDB87144F9D4D4ull) &&
+            !entering && !using_car.valid() &&
+            last_air && now_ms >= last_air && now_ms - last_air <= 240 &&
+            seat_.riding && !seat_.retry && seat_.ack_ms && now_ms >= seat_.ack_ms &&
+            now_ms - seat_.ack_ms <= 67 && receipts_ && mask_confirmed_ && faded_ &&
+            !suspended_ && empty(car_, driver) && ::same_spawn(p, car_, model_, true) &&
+            still_suppressed(false) && detail::live_exterior_world();
         bool waiting_for_target = false;
         if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
             ((receipts_ || bee()) && !changing && !::same_spawn(p, car_, model_, mounted)) ||
-            (changing && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
+            (changing && !coast && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
             // Outside a confirmed parking handoff, leave the donor visible
             // and drop all GPU proof. Only an exact target may restart probes.
             const auto parked = seat_;
@@ -312,6 +325,31 @@ struct Session {
         missed_ = 0;
         bool exterior = false, wheel_contact = false, airborne = false;
         if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior, wheel_contact, airborne);
+        if (coast) {
+            if (lighting_ && exterior) daylight(lit, now_ms);
+            // Renderer independently validates both hubs and retires
+            // rider proof. Never reuse a camera, refade or accept a probe.
+            if (!exterior || !airborne || sample.pose.speed_mps <= 1.5f ||
+                tracker_.motion_dt() <= 0.f || tracker_.motion_dt() > .0671f ||
+                sample.pose.travel_m <= .01f ||
+                publish(2, bike_, generation_, &sample.pose, sizeof(lit)) != 2 ||
+                !focused() || !still_suppressed(false) || !::same_spawn(p, car_, model_, true) ||
+                !empty(car_, VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1)) ||
+                PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid()) {
+                suspend();
+                return;
+            }
+            if (!confirm_suppression(true)) return;
+            if (!seat_.active) {
+                seat_.began_ms = last_air;
+                logLine("Vice Visor / E-Moto / confirmed empty airborne chassis");
+            }
+            seat_.active = true;
+            seat_.ack_ms = now_ms;
+            airborne_ride_ms_ = last_air;
+            rolling_ = {};
+            return;
+        }
         const bool handoff = camera.state == Check::AirTransition;
         const bool retained = handoff || camera.state == Check::Cinema || camera.state == Check::Inspection;
         const bool displaced = !mounted && (sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f);
@@ -394,6 +432,8 @@ struct Session {
         if (!mounted || response != 2) rolling_ = {};
         const auto confirm_pose = [&](bool required = false) {
             if (!confirm_suppression(required)) return false;
+            if (mounted && airborne && exterior && receipts_ && mask_confirmed_ &&
+                sample.pose.speed_mps > 1.5f) airborne_ride_ms_ = now_ms;
             if (lineup && bike_ == 2 && parking && mask_confirmed_ && exterior &&
                 !displaced && road.grounded == 1.f && now_ms >= next_lineup_ms_) {
                 next_lineup_ms_ = now_ms + 250;
@@ -549,6 +589,7 @@ private:
     // distinguish a paused clock from a stationary bike in a live world.
     unsigned logged_camera_ = 0;
     uint64_t airborne_cinema_ms_ = 0;
+    uint64_t airborne_ride_ms_ = 0;
     bool in_studio_ = false;
     void log_camera(const Tracker::CameraCheck& camera) {
         const unsigned bit = 1u << camera.state;
