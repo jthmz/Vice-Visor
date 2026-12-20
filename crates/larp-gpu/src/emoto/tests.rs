@@ -64,6 +64,30 @@ fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof
 }
 
 #[test]
+fn winding_continuity_is_limited_to_the_same_live_rider_and_excludes_solo() {
+    let now = Instant::now();
+    let mut s = session(Bike::Light, Mode::Manual);
+    s.fit.trial = true;
+    s.fit.motor_sound = MotorMix::Strong;
+    let f = s.update(parked(), true, now).unwrap();
+    s.frame = Some(f.clone());
+    s.acknowledge(&f, now);
+    s.confirmed = true;
+    assert!(s.mark_masked(now));
+    assert!(!s.continuing_motor(now, 3));
+    s.announced = true;
+    assert!(s.continuing_motor(now, 3));
+    assert!(!s.continuing_motor(now, 2));
+    s.fit.motor_sound = MotorMix::Solo;
+    assert!(!s.continuing_motor(now, 3));
+    s.fit.motor_sound = MotorMix::Street;
+    assert!(s.continuing_motor(now, 3));
+    assert!(s.orbit(parked(), now));
+    assert!(s.mark_masked(now));
+    assert!(!s.continuing_motor(now, 3));
+}
+
+#[test]
 fn parked_grip_edits_preserve_the_bike_but_require_new_mount_proof() {
     let now = Instant::now();
     let mut s = Session::new(Bike::Ember, 7, Arc::new(ember_rig()));

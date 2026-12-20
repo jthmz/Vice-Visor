@@ -11,6 +11,42 @@
 namespace {
 using Drive = visor::ElectricDrive;
 
+void horizontal_assist() {
+    Drive::Motion motion;
+    Drive::Vector out{};
+    CHECK(!motion.push(.1f,.02f,60.f,out));
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    for (float yaw : {0.f, .61f, 1.57f, 2.4f, 3.1f, 4.4f, 5.9f}) {
+        const float x = std::cos(yaw), y = std::sin(yaw);
+        for (float vertical : {-1.f,0.f,1.f}) {
+            const Drive::Vector v{20.f*x-.3f*y,20.f*y+.3f*x,vertical};
+            const Drive::Vector f{.99875f*x,.99875f*y,.05f*vertical};
+            CHECK(motion.sample(v,f,20.f));
+            for (float dt : {.005f,.01f,.025f,.05f}) {
+                const float sent = motion.push(10.f,dt,60.f,out);
+                CHECK(sent > motion.measured && sent <= motion.measured + 9.f*dt + .00001f);
+                CHECK(std::abs((out.x-v.x)*x + (out.y-v.y)*y - 9.f*dt) < .00001f);
+                CHECK(std::abs(y*(out.x-v.x) - x*(out.y-v.y)) < .00001f);
+                CHECK(out.z == vertical);
+            }
+            CHECK(motion.push(.4f,.05f,motion.measured+.05f,out) <= motion.measured+.05001f);
+            CHECK(!motion.push(.4f,.05f,motion.measured,out));
+            for (float invalid : {0.f,-1.f,nan,std::numeric_limits<float>::infinity()}) {
+                CHECK(!motion.push(invalid,.05f,60.f,out));
+                CHECK(!motion.push(.1f,invalid,60.f,out));
+                CHECK(!motion.sample({invalid,0.f,0.f},{1.f,0.f,0.f},20.f));
+                CHECK(!motion.push(.1f,.05f,60.f,out)); // bad read clears previous motion
+            }
+        }
+    }
+    CHECK(!motion.sample({20.f,0.f,0.f},{0.f,0.f,0.f},20.f));
+    CHECK(!motion.sample({20.f,0.f,0.f},{nan,0.f,0.f},20.f));
+    CHECK(!motion.sample({20.f,0.f,0.f},{-1.f,0.f,0.f},20.f));
+    CHECK(!motion.sample({20.f,1.f,0.f},{1.f,0.f,0.f},20.f));
+    CHECK(!motion.sample({20.f,0.f,3.f},{1.f,0.f,0.f},20.f));
+    CHECK(!motion.sample({20.f,0.f,0.f},{1.f,0.f,0.f},19.f));
+}
+
 void single_reduction() {
     for (const bool ultra : {false, true}) {
         const float base = ultra ? 29.f : 26.f;
@@ -93,6 +129,7 @@ void coast_and_invalid() {
 } // namespace
 
 int main() {
+    horizontal_assist();
     single_reduction();
     coast_and_invalid();
     for (float knee : {11.5f, 16.7f, 22.7f, 27.8f}) {

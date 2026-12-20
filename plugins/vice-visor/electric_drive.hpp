@@ -7,6 +7,45 @@ namespace visor {
 // constant power over a 4 m/s shoulder. These are game tuning values.
 class ElectricDrive {
 public:
+    struct Vector { float x{}, y{}, z{}; };
+
+    // Accept only a fresh velocity consistent with the chassis speed and
+    // its heading. A small crosswind or suspension stroke is fine. Never
+    // use this to correct a slide, reverse motion or implausible heave.
+    struct Motion {
+        Vector velocity{}, direction{};
+        float measured{};
+
+        bool sample(Vector v, Vector f, float speed) {
+            measured = 0.f;
+            const float xy = f.x*f.x + f.y*f.y;
+            if (!(speed > 2.f && speed < 85.f && std::abs(f.z) <= .16f &&
+                  std::abs(xy + f.z*f.z - 1.f) <= .02f)) return false;
+            const float length = std::sqrt(xy);
+            const float along = (v.x*f.x + v.y*f.y) / length;
+            const float slip = std::abs(v.x*f.y - v.y*f.x) / length;
+            const float magnitude = std::sqrt(v.x*v.x + v.y*v.y + v.z*v.z);
+            if (!(along > .96f * speed && slip <= std::fmin(.75f,.045f*along) &&
+                  std::abs(v.z - f.z*speed) <= .85f + .04f*speed &&
+                  std::abs(magnitude - speed) <= .12f + .01f*speed)) return false;
+            direction = {f.x/length,f.y/length,0.f};
+            velocity = v;
+            measured = magnitude;
+            return true;
+        }
+
+        // Add only longitudinal speed, preserving the entire transverse
+        // component and world Z. The cap is a ceiling on assistance alone.
+        float push(float delta, float dt, float end, Vector& out) const {
+            if (!(measured > 0.f && measured < end && end < 85.f &&
+                  delta > 0.f && std::isfinite(delta) && dt > 0.f && dt <= .05001f)) return 0.f;
+            const float gain = std::fmin(delta,std::fmin(end - measured,9.f*dt));
+            out = {velocity.x + gain*direction.x,velocity.y + gain*direction.y,velocity.z};
+            const float next = std::sqrt(out.x*out.x + out.y*out.y + out.z*out.z);
+            return next > measured ? next : 0.f;
+        }
+    };
+
     static float torque(float speed, bool ultra) {
         const float base = ultra ? 29.f : 26.f;
         const float x = speed - base;

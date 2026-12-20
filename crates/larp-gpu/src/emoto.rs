@@ -968,6 +968,13 @@ impl Session {
                 now >= f.taken && now.duration_since(f.taken) <= FRESH &&
                 self.last_pass.is_some_and(|t| now.saturating_duration_since(t) <= GUIDE_WINDOW))
     }
+    fn continuing_motor(&self, now: Instant, command: u32) -> bool {
+        // Losing sight of the bike for a frame must not restart the
+        // winding. Never prolong a whole-game mute on a missing query.
+        command == 3 && self.announced && self.fit.trial &&
+            self.fit.motor_sound != MotorMix::Solo && self.owns_image(now) &&
+            self.frame.as_ref().is_some_and(|f| f.mounted && !f.studio)
+    }
     fn orbit(&mut self, s: Sample, now: Instant) -> bool {
         let camera = pose::Placement {
             origin: s.camera, right: s.camera_right, forward: s.camera_forward,
@@ -1443,6 +1450,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     }
     let now = Instant::now();
     let retain = session.owns_image(now);
+    let same_motor = session.continuing_motor(now, command);
     let previous_seat = session.frame.as_ref()
         .filter(|f| retain && session.fit.trial && !f.studio && f.mounted != (command == 3))
         .and_then(|f| SeatView::from_frame(f, now))
@@ -1525,11 +1533,11 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             return 2;
         }
         if accepting && (continue_image || session.same_seat_view(now)) {
-            // Keep just one image of this chassis while the new phase's
-            // readback is pending. No mounted HUD, audio, timing, editable
-            // fit or new mount approval from the old seat's confirmation.
+            // No timing, fit or mount approval from the old seat's proof.
+            // A live rider panning away keeps the same winding and street
+            // filter. A seat or camera transition cannot start a motor.
             session.confirmed = true;
-            motor::stop();
+            if same_motor && continue_image { motor::drive(sound, mix); } else { motor::stop(); }
             return 2;
         }
         if !accepting {

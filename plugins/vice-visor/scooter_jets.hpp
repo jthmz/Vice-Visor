@@ -56,7 +56,8 @@ class ScooterJets {
     // luminous exhaust stay available when the light native is missing.
     static void glow(const Sample& s, float thrust, uint64_t now) {
         const float phase = float(now % 4000) * .001570796327f;
-        for (float side : {-0.347f, 0.347f}) {
+        constexpr float nozzle_offsets[] = {-0.347f, 0.347f};
+        for (float side : nozzle_offsets) {
             const auto axis = [&](unsigned i) {
                 return s.bike[i] + side * s.right[i] + .145f * s.up[i] - .825f * s.forward[i];
             };

@@ -40,6 +40,7 @@ public:
 // The Light Bee X and Ultra Bee still use Sanchez and Manchez underneath.
 class BikeCvt {
     static constexpr float mph = .44704f;
+    static constexpr uint64_t world_speed = 0x95BE623A0D24F67Eull;
     ForwardMotion motion_{};
     BikeVariator variator_{};
     ElectricDrive motor_{};
@@ -147,6 +148,15 @@ public:
     void step(Ped rider, Vehicle bike, uint64_t now, Trial trial) {
         const bool electric = trial != Trial::Stock;
         const bool ultra = trial == Trial::Ultra;
+        // Keep an unavailable electric channel from silently falling back
+        // to the stock forward-speed setter, even on a previously armed CVT.
+        if (electric && (!nativeExists(world_speed) || !nativeExists(0x91692E90E3664484ull) ||
+                         !nativeExists(0xA44F6468DBED263Full) || !nativeExists(0x5ACC207E04945AEFull) ||
+                         !nativeExists(0xACD84A9C13C36472ull))) {
+            straight_ = 0.f;
+            motion_ = {};
+            return coast("velocity unavailable");
+        }
         const float gas = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u); // INPUT_VEH_ACCELERATE
         const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
         const float hand = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u); // INPUT_VEH_HANDBRAKE
@@ -203,6 +213,17 @@ public:
             return coast("cornering");
         }
         if (speed <= 2.f) return coast("outside assist range");
+        ElectricDrive::Motion road{};
+        if (electric) {
+            // ViceHook takes a two-cell handle and FALSE for world space.
+            const auto v = vh::invoke<Vector3>(world_speed,bike,FALSE);
+            const auto f = ENTITY::GET_ENTITY_FORWARD_VECTOR(bike);
+            if (!road.sample({v.x,v.y,v.z},{f.x,f.y,f.z},speed)) {
+                straight_ = 0.f;
+                motion_ = {};
+                return coast("velocity mismatch");
+            }
+        }
 
         // Ramp over several simulation steps. Taper at high wheel speed
         // instead of resetting the pull after a gear change. Never collect
@@ -213,6 +234,15 @@ public:
         const float demand = electric ? .05f + .95f * trigger : .35f + .65f * trigger;
         const float end = assist_mph(ultra) * mph; // end of help, never a speed cap
         const float fade = smooth((end - speed) / 2.f);
+        const auto push_electric = [&](float delta) {
+            ElectricDrive::Vector out{};
+            const float sent = road.push(delta,dt,end,out);
+            if (sent > 0.f) {
+                ENTITY::SET_ENTITY_VELOCITY(bike,{out.x,out.y,out.z});
+                motor_.sent(sent);
+            }
+            return sent;
+        };
         // The gear-change detector is exclusive to confirmed electric
         // riders. Never treat a delayed physics tick as lost wheel torque.
         const float fill = electric ? motor_.shift_fill(speed, .001f * elapsed, ultra) : 0.f;
@@ -225,10 +255,7 @@ public:
             roll_bonus_ += bonus * 4.f * dt;
             if (roll_bonus_ > target) roll_bonus_ = target;
             const float delta = fill * dt * launch * demand * straight_ * fade;
-            const float next = std::fmin(end, speed + delta);
-            if (next > speed) {
-                VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, next, FALSE);
-                motor_.sent(next);
+            if (push_electric(delta) > 0.f) {
                 if (!reported_fill_) {
                     logLine("Vice Visor / E-Moto / first measured shift gap assisted");
                     reported_fill_ = true;
@@ -255,8 +282,12 @@ public:
         const float next = speed + (gain < 9.f * dt ? gain : 9.f * dt) * fade * straight_;
         requested_ = next < end ? next : end;
         if (!(requested_ > speed)) return coast("outside assist range");
-        VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, requested_, FALSE);
-        if (electric) motor_.sent(requested_);
+        if (electric) {
+            requested_ = push_electric(requested_ - speed);
+            if (!(requested_ > 0.f)) return coast("outside assist range");
+        } else {
+            VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, requested_, FALSE);
+        }
         state_ = "assisting";
         if (++pushes_ == 1) logLine("Vice Visor / Bike CVT / first forward assist");
     }
