@@ -303,6 +303,19 @@ impl Link {
                 let road = p.request.op == 13 && matches!(p.request.value, ROCKET_STREET | ROCKET_GRIP);
                 let rocket = road || (p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF));
                 self.message = match result {
+                    71 if p.request.op == 21 =>
+                        "Story weather is active. Try again in free roam.".into(),
+                    72 if p.request.op == 21 =>
+                        "Sky change unconfirmed. Try outdoors in free roam.".into(),
+                    5 if p.request.op == 21 =>
+                        "Weather unavailable. Check the runner and plugin versions.".into(),
+                    1 if p.request.op == 21 && p.request.value == 0 =>
+                        "Automatic weather. Story controls the sky.".into(),
+                    1 if p.request.op == 21 && matches!(p.request.value, 5..=7)
+                        && super::rain_fix() == Some(false) =>
+                        "Sky changed. Rain Fix is Off in HDR & FX.".into(),
+                    1 if p.request.op == 21 && p.request.value == 7 =>
+                        "Max thunderstorm. Wind and lightning on. Automatic to stop.".into(),
                     45 if p.request.op == 13 => "Land on all wheels before changing power. Jets still armed.".into(),
                     code if rocket => match code {
                         1 if p.request.value == ROCKET_ON => "Jets armed. Close F10, release gas, then push past 65% throttle.".into(),
@@ -1199,6 +1212,22 @@ mod tests {
         assert_eq!(link.exchange(1, middle.id, 29, now).id, 0);
         assert!(!link.message.contains("Showroom ready"));
     }
+    #[test]
+    fn weather_replies_distinguish_story_control_and_rejected_skies() {
+        let now = Instant::now();
+        for (value, result, text) in [
+            (7, 71, "free roam"), (6, 72, "unconfirmed"), (7, 5, "unavailable"), (0, 1, "Automatic"),
+        ] {
+            let mut link = Link::default();
+            link.exchange(1, 0, 0, now);
+            link.submit(Request { op: 21, value, ..Request::default() }, None, "Weather", now).unwrap();
+            let request = link.exchange(1, 0, 0, now);
+            assert_ne!(request.id, 0);
+            link.exchange(1, request.id, result, now);
+            assert!(link.message.contains(text), "{}", link.message);
+        }
+    }
+
     #[test]
     fn inventory_reports_only_confirmed_results() {
         let now = Instant::now();

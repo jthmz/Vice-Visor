@@ -394,6 +394,7 @@ fn set_lead(original: Option<LeadFile>, row: usize, pick: usize) -> &'static str
     change_lead(&mut file, row, pick).unwrap_or_else(|error| error)
 }
 const SCENE_HELP: &str = "Set the clock and weather together for a Leonida mood. You stay where you are. Automatic weather clears it. Story scenes may take priority.";
+const STORM_WARNING: &str = "Warning! Lightning flashes and heavy rain. Press {select} to start or {back} to cancel. This session only. Choose Automatic to reset.";
 
 fn set_scene(index: usize) -> Result<(), &'static str> {
     let trip = TRIPS.get(index).ok_or("Unknown scene.")?;
@@ -706,7 +707,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     "Weather",
                     21,
                     WEATHER,
-                    "Choose conditions for a drive. Automatic clears the weather override. Story scenes may take priority.",
+                    "From Automatic, press Left for Max thunderstorm. Thunderstorms have lightning flashes. Choose Automatic to reset. Story scenes may take priority.",
                 ),
                 choice(
                     "Time of day",
@@ -1306,6 +1307,8 @@ pub(super) fn show(s: &State) {
         Some((_, WorldView::Case(case)))) = (list.get(at), b.choice, b.world_root)
     {
         night::reflection(case, i).into()
+    } else if let (Some(Item { action: Action::Option(21, _), .. }), Some(6 | trips::MAX_THUNDERSTORM)) = (list.get(at), b.choice) {
+        STORM_WARNING.into()
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {
         live_power_help(13, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {

@@ -164,6 +164,8 @@ fn previews_resolve_only_valid_sets_and_the_first_three_pinned_props() {
     let mut b = Browser::default();
     for (i, &(hour, sky, index)) in LIGHTS.iter().enumerate() {
         assert!(hour < 24 && (1..WEATHER.len()).contains(&(sky as usize)));
+        // Never roll Max thunderstorm without the Weather page's flash warning.
+        assert_ne!(sky as usize, trips::MAX_THUNDERSTORM);
         let (model, style) = garage::custom(index).unwrap();
         assert_eq!(model.kind, 1);
         assert_ne!(style, 0);

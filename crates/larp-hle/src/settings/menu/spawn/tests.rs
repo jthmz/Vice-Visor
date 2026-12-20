@@ -89,7 +89,12 @@ fn all_positions_and_option_ranges_fit() {
                     14 | 102 => 2,
                     15 => 6,
                     20 => 24,
-                    21 => 7,
+                    21 => {
+                        assert_eq!(values, ["Automatic", "Sunny", "Clear", "Mixed", "Fog",
+                            "Heavy rain", "Thunderstorm", "Max thunderstorm"]);
+                        assert_eq!(values[trips::MAX_THUNDERSTORM], "Max thunderstorm");
+                        8
+                    }
                     31 => 4,
                     NOW => 1,
                     night::MOOD => 5,
@@ -106,6 +111,22 @@ fn all_positions_and_option_ranges_fit() {
                 assert!(values.iter().all(|v| v.len() <= 21));
             }
         }
+    }
+}
+
+#[test]
+fn storm_warning_fits_before_confirmation_on_every_input_device() {
+    use prompts::Device;
+    for (device, start, cancel) in [
+        (Device::Keyboard, "Enter", "Esc"),
+        (Device::Xbox, "A", "B"),
+        (Device::PlayStation, "Cross", "Circle"),
+    ] {
+        let help = device.help(STORM_WARNING);
+        assert!(help.contains("Lightning flashes") && help.contains("session only"));
+        assert!(help.contains("Automatic") && help.contains("reset"));
+        assert!(help.contains(&format!("Press {start} to start or {cancel} to cancel")));
+        assert!(wrap(&help, usize::from(COLUMNS - 2)).len() <= 3);
     }
 }
 
@@ -745,6 +766,21 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), WORLD);
     ack(poll(), 21);
+    // Left from Automatic previews Max. Browsing and cancel never start a storm.
+    keys(&[CONFIRM, LEFT]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(7));
+    assert_eq!(poll().id, 0);
+    press(BACK);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, LEFT, LEFT, RIGHT, CONFIRM]);
+    let storm = poll();
+    assert_eq!((storm.value, storm.flags), (7, 0));
+    ack(storm, 21);
+    // Reopening Weather defaults to Automatic so reset is one confirmation.
+    keys(&[CONFIRM, CONFIRM]);
+    let reset = poll();
+    assert_eq!((reset.value, reset.flags), (0, 0));
+    ack(reset, 21);
     keys(&[DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT]);
     #[cfg(debug_assertions)]
     preview("director");

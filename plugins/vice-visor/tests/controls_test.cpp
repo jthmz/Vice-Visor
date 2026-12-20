@@ -29,6 +29,7 @@ struct Vector3 { float x = 0, y = 0, z = 0, _w = 0; };
 namespace fake {
 constexpr Ped joe{1, 1}, other{1, 2};
 constexpr Vehicle coupe{2, 1}, van{2, 2};
+constexpr Hash initial_sky = 0x5EBC0DF0u; // am_overcast, outside the menu's presets
 struct Rate { Entity target; float multiplier; };
 struct Scene {
     Ped player = joe, driver = joe;
@@ -64,7 +65,13 @@ struct Scene {
     int part_reads = 0, rgb_reads = 0;
     std::vector<uint32_t> installed;
     std::vector<std::string> logs;
-    Hash weather = 0;
+    Hash weather = initial_sky, next_weather = initial_sky;
+    bool reject_weather = false, persist = false;
+    bool keep_previous = false, keep_next = false;
+    unsigned weather_writes = 0, weather_clears = 0, weather_reads = 0, bolts = 0;
+    uint32_t atmosphere = 1, rain_boost = 0;
+    float wind = -1.f;
+    std::vector<uint32_t> pulses;
     std::vector<Rate> rates;
     std::vector<uint32_t> parts;
 
@@ -254,6 +261,10 @@ bool nativeExists(uint64_t hash) {
     case 0xB7CB1BED799F158Eull: case 0x0430B50DC8065BD9ull: return true;
     case 0xAE9F3C41A9C67419ull: case 0x5F709C16F2C4A451ull:
     case 0x95BE623A0D24F67Eull: case 0x91692E90E3664484ull: case 0x0121BBE16337CEB2ull: return true;
+    case 0x01F6A4A5A6E8B0E5ull: case 0xECE1B51627A201A3ull: // set / release persistent weather
+    case 0x09D5557CAEFDE2C9ull: case 0x4358CD16B414BD51ull: // next / previous weather
+    case 0x3ECFDDB46CE4A0B3ull: case 0x23FB56602FF3D27Dull: // rain level / wind
+    case 0xAEF05F7FC9624A4Dull: return true; // lightning
     default: break;
     }
     if (hash == 0xAC7E989CA0303B7Aull) return scene.can_read_slots;
@@ -302,9 +313,45 @@ void SET_CLOCK_TIME(int hour, int minute, int second, bool flag) {
 }
 namespace MISC {
 int GET_GAME_TIMER() { return static_cast<int>(scene.game_ms); }
-void CLEAR_WEATHER_TYPE_PERSIST() { ++scene.calls; scene.weather = 0; }
-void SET_WEATHER_TYPE(Hash key, bool a, bool b, bool c, float duration, bool d, bool e) {
-    ++scene.calls; CHECK(a && !b && c && duration == 0 && !d && !e); scene.weather = key;
+void CLEAR_WEATHER_TYPE_PERSIST() {
+    CHECK(nativeExists(0xECE1B51627A201A3ull));
+    ++scene.calls;
+    ++scene.weather_clears;
+    scene.persist = false; // releasing the lock alone does not restore the previous sky
+}
+void SET_WEATHER_TYPE(Hash key, bool now, bool persist, bool transition, float seconds, int flags, bool clear) {
+    CHECK(nativeExists(0x01F6A4A5A6E8B0E5ull));
+    CHECK(key && now && !transition && seconds == 0.f && flags == (persist ? 2 : 0) && !clear);
+    ++scene.calls;
+    ++scene.weather_writes;
+    if (scene.reject_weather) return; // native is void, the title can ignore a request
+    if (!scene.keep_previous) scene.weather = key;
+    if (!scene.keep_next) scene.next_weather = key;
+    scene.persist = persist;
+}
+Hash GET_PREV_WEATHER_TYPE_HASH_NAME() {
+    CHECK(nativeExists(0x4358CD16B414BD51ull));
+    ++scene.weather_reads;
+    return scene.weather;
+}
+Hash GET_NEXT_WEATHER_TYPE_HASH_NAME() {
+    CHECK(nativeExists(0x09D5557CAEFDE2C9ull));
+    ++scene.weather_reads;
+    return scene.next_weather;
+}
+float GET_RAIN_LEVEL() {
+    CHECK(nativeExists(0x3ECFDDB46CE4A0B3ull));
+    return 0.f; // the sky can be accepted before any rain is visible
+}
+void SET_WIND_SPEED(float speed) {
+    CHECK(nativeExists(0x23FB56602FF3D27Dull));
+    CHECK(speed == 12.f || speed == -1.f);
+    scene.wind = speed;
+}
+void FORCE_LIGHTNING_FLASH() {
+    CHECK(nativeExists(0xAEF05F7FC9624A4Dull));
+    CHECK(scene.gameplay && !scene.faded && scene.atmosphere != 2);
+    ++scene.bolts;
 }
 }
 
@@ -322,7 +369,7 @@ void reject_bad_commands() {
     CHECK(c.apply(999, 0, joe) == 2);
     constexpr struct { uint32_t op, count; } cases[] = {
         {10, 1}, {11, 1}, {12, 9}, {13, 8}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
-        {20, 24}, {21, 7}, {22, 3}, {30, 3}, {31, 4}
+        {20, 24}, {21, 8}, {22, 3}, {30, 3}, {31, 4}
     };
     for (auto entry : cases) {
         CHECK(c.apply(entry.op, entry.count, joe) == 5);
@@ -2423,22 +2470,177 @@ void service_and_parts() {
     CHECK(!c.active());
 }
 
+uint32_t weather_bridge(uint32_t request) {
+    if (request == 255) return scene.atmosphere;
+    CHECK(request == 0 || (request >= 5 && request <= 7));
+    scene.pulses.push_back(request);
+    // Same ownership rule as rain.rs. An explicit Off setting never grants
+    // the optional rain lease, even if a wet sky is otherwise available.
+    scene.rain_boost = scene.atmosphere == 1 ? request : 0;
+    return scene.atmosphere;
+}
+
+void weather_steps(Controls& c, unsigned steps, bool advance_story = true) {
+    for (unsigned i = 0; i < steps; ++i) {
+        scene.now += 100;
+        if (advance_story) scene.game_ms += 100;
+        c.tick(joe);
+    }
+}
+
 void world_and_appearance() {
     scene = {};
     Controls c;
+    c.bind_weather(weather_bridge);
     for (int h = 0; h < 24; ++h) CHECK(c.apply(20, h, joe) == 1 && scene.hour == h);
-    // Fixed reference hashes, independent of the plugin's hash implementation.
+    // Max uses the same loaded sky as Thunderstorm. Wind and lightning
+    // are independent effects, never a different or invented type hash.
     constexpr Hash weather[] = {0x614A1F91u, 0xCF3A0F21u, 0xE606165Bu,
-                                0xD61BDE01u, 0xC989B7CAu, 0xFA4D667Fu};
+                                0xD61BDE01u, 0xC989B7CAu, 0xFA4D667Fu, 0xFA4D667Fu};
     unsigned index = 0;
-    for (Hash key : weather) CHECK(c.apply(21, ++index, joe) == 1 && scene.weather == key);
-    CHECK(c.apply(21, 0, joe) == 1 && scene.weather == 0);
+    for (Hash key : weather) {
+        const unsigned reads = scene.weather_reads;
+        CHECK(c.apply(21, ++index, joe) == 1);
+        CHECK(scene.weather == key && scene.next_weather == key && scene.persist);
+        CHECK(scene.weather_reads >= reads + 2);
+        CHECK(scene.wind == (index == 7 ? 12.f : -1.f) && !scene.bolts);
+    }
+    CHECK(c.apply(21, 0, joe) == 1);
+    CHECK(scene.weather == initial_sky && scene.next_weather == initial_sky);
+    CHECK(!scene.persist && scene.weather_clears && scene.wind == -1.f && !scene.rain_boost);
     index = 0;
     for (unsigned mask : {7u, 1u, 2u, 4u}) {
         scene.cleaned = 0;
         CHECK(c.apply(31, index++, joe) == 1 && scene.cleaned == mask);
     }
     CHECK(!c.active());
+}
+
+void weather_guardrails() {
+    scene = {};
+    Controls unbound;
+    CHECK(unbound.apply(21, 7, joe) == 5 && !scene.weather_writes);
+    for (const auto missing : {0x01F6A4A5A6E8B0E5ull, 0xECE1B51627A201A3ull,
+            0x09D5557CAEFDE2C9ull, 0x4358CD16B414BD51ull,
+            0x23FB56602FF3D27Dull, 0xAEF05F7FC9624A4Dull,
+            0x582C0998B0981713ull, 0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull}) {
+        scene = {};
+        scene.missing_native = missing;
+        Controls c;
+        c.bind_weather(weather_bridge);
+        CHECK(c.apply(21, 7, joe) == 5);
+        CHECK(!scene.weather_writes && !scene.rain_boost && scene.wind == -1.f && !scene.bolts);
+    }
+    for (int mismatch = 0; mismatch < 3; ++mismatch) {
+        scene = {};
+        scene.reject_weather = mismatch == 0;
+        scene.keep_previous = mismatch == 1;
+        scene.keep_next = mismatch == 2;
+        Controls c;
+        c.bind_weather(weather_bridge);
+        CHECK(c.apply(21, 7, joe) == 72);
+        weather_steps(c, 35);
+        CHECK(!scene.rain_boost && scene.wind == -1.f && !scene.bolts);
+        // A partial match is not ownership. No follow-up write, release
+        // or attempt to rewind the game's in-progress transition.
+        CHECK(scene.weather_writes == 1 && !scene.weather_clears);
+        CHECK(scene.weather == (scene.keep_next ? 0xFA4D667Fu : initial_sky));
+        CHECK(scene.next_weather == (scene.keep_previous ? 0xFA4D667Fu : initial_sky));
+    }
+    scene = {};
+    Controls c;
+    c.bind_weather(weather_bridge);
+    scene.atmosphere = 0;
+    CHECK(c.apply(21, 7, joe) == 5);
+    scene.atmosphere = 2;
+    for (unsigned i = 1; i <= 7; ++i) CHECK(c.apply(21, i, joe) == 71);
+    CHECK(!scene.weather_writes && !scene.bolts);
+    CHECK(c.apply(21, 0, joe) == 1);
+    scene.atmosphere = 3;
+    scene.missing_native = 0x3ECFDDB46CE4A0B3ull; // optional rain meter
+    CHECK(c.apply(21, 6, joe) == 1);
+    weather_steps(c, 25);
+    CHECK(scene.weather == 0xFA4D667Fu && !scene.bolts && !scene.rain_boost);
+    CHECK(c.apply(21, 0, joe) == 1 && scene.weather == initial_sky);
+}
+
+void max_thunderstorm() {
+    scene = {};
+    scene.now = scene.game_ms = 1000;
+    Controls c;
+    c.bind_weather(weather_bridge);
+    CHECK(c.apply(21, 5, joe) == 1);
+    weather_steps(c, 30);
+    CHECK(scene.rain_boost == 5 && scene.wind == -1.f && !scene.bolts);
+    CHECK(c.apply(21, 6, joe) == 1);
+    weather_steps(c, 30);
+    CHECK(scene.rain_boost == 6 && scene.wind == -1.f && !scene.bolts);
+    CHECK(c.apply(21, 7, joe) == 1);
+    CHECK(scene.rain_boost == 7 && scene.wind == 12.f);
+    const auto heartbeat = scene.pulses.size();
+    weather_steps(c, 30, false); // paused story clock, real time still advancing
+    CHECK(!scene.bolts);
+    weather_steps(c, 22);
+    CHECK(!scene.bolts && scene.pulses.size() > heartbeat);
+    for (unsigned i = 0; i < 5 && !scene.bolts; ++i) weather_steps(c, 1);
+    CHECK(scene.bolts == 1);
+    // Re-selecting Max must not restart the shorter first-flash timer.
+    CHECK(c.apply(21, 7, joe) == 1);
+    weather_steps(c, 89);
+    CHECK(scene.bolts == 1);
+    CHECK(c.apply(21, 1, joe) == 1); // dry sky must disarm before the next bolt
+    CHECK(scene.wind == -1.f && !scene.rain_boost);
+    weather_steps(c, 120);
+    CHECK(scene.bolts == 1 && scene.weather == 0x614A1F91u);
+    CHECK(c.apply(21, 0, joe) == 1 && scene.weather == initial_sky);
+    CHECK(!scene.persist && scene.weather_clears && !scene.rain_boost);
+
+    // A legitimate timer wrap produces one bolt. A long stall does not
+    // queue missed flashes for the next few ticks.
+    scene.game_ms = UINT32_MAX - 1000;
+    CHECK(c.apply(21, 7, joe) == 1);
+    weather_steps(c, 26);
+    CHECK(scene.bolts == 2);
+    scene.game_ms += 40000;
+    weather_steps(c, 9);
+    CHECK(scene.bolts == 3);
+    CHECK(c.apply(21, 0, joe) == 1);
+    CHECK(scene.wind == -1.f && !scene.rain_boost);
+}
+
+void storm_ownership() {
+    for (int interruption = 0; interruption < 5; ++interruption) {
+        scene = {};
+        scene.now = scene.game_ms = 1000;
+        Controls c;
+        c.bind_weather(weather_bridge);
+        CHECK(c.apply(21, 7, joe) == 1);
+        weather_steps(c, 12);
+        const unsigned writes = scene.weather_writes;
+        if (interruption == 0) {
+            scene.weather = scene.next_weather = 0xCF3A0F21u; // a different owner took the sky
+        } else if (interruption == 1) {
+            scene.atmosphere = 2;
+        } else if (interruption == 2) {
+            scene.gameplay = false;
+        } else if (interruption == 3) {
+            scene.faded = true;
+        } else {
+            scene.next_weather = 0xCF3A0F21u; // a transition has only replaced the next sky
+        }
+        weather_steps(c, 40);
+        CHECK(!scene.bolts);
+        if (interruption == 0 || interruption == 4) {
+            CHECK(scene.next_weather == 0xCF3A0F21u && scene.weather_writes == writes);
+            CHECK(!scene.weather_clears);
+            CHECK(scene.wind == -1.f && !scene.rain_boost);
+            const auto current = scene.weather;
+            CHECK(c.apply(21, 0, joe) == 1); // Automatic after ownership was lost
+            CHECK(scene.weather == current && scene.next_weather == 0xCF3A0F21u);
+            CHECK(!scene.weather_clears && scene.weather_writes == writes);
+        }
+        if (interruption == 1) CHECK(!scene.rain_boost && scene.wind == -1.f);
+    }
 }
 
 void walking_and_driving() {
@@ -2543,7 +2745,10 @@ int main() {
     bound_power_to_live_rides();
     service_and_parts();
     world_and_appearance();
+    weather_guardrails();
+    max_thunderstorm();
+    storm_ownership();
     walking_and_driving();
     reset_and_transitions();
-    std::puts("Vice Visor offline controls: 43 groups passed, including Boomazoom flight, FAN-E 72V, electric drive vectors, Light and Ultra Bee ride curves, Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
+    std::puts("Vice Visor offline controls: 46 groups passed, including weather readback and Max thunderstorm, Boomazoom flight, FAN-E 72V, electric drive vectors, Light and Ultra Bee ride curves, Bike CVT, stacked power, steering and extended assist, Boomazoom cruise and NOS, Nitrous, 7x and 10x, Burst, street tires, Smooth power, paint readback, body kits and parked power.");
 }

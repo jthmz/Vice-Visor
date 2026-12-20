@@ -5,6 +5,12 @@ on:
     branches: [main, 'ride/**']
     paths:
       - 'plugins/vice-visor/**'
+      - 'apps/larp/src/rain.rs'
+      - 'apps/larp/src/weather.rs'
+      - 'crates/larp-hle/src/settings/menu/spawn.rs'
+      - 'crates/larp-hle/src/settings/menu/spawn/trips.rs'
+      - 'crates/larp-hle/src/settings/menu/spawn/sets.rs'
+      - 'crates/larp-hle/src/settings/visor.rs'
       - 'crates/larp-gpu/src/emoto*'
       - 'crates/larp-gpu/src/emoto/**'
       - 'crates/larp-gpu/src/dlssfg.rs'
@@ -64,5 +70,5 @@ jobs:
       - name: Check the ride renderer, rider bridge and F9 and F10 panels
         shell: pwsh
         run: |
-          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'host::photo::' 'ride_slot::' 'run::'
+          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'host::photo::' 'ride_slot::' 'run::' 'rain::' 'weather::'
           if ($LASTEXITCODE) { throw "Ride renderer tests failed" }

@@ -60,6 +60,13 @@ pub extern "C" fn ViceVisorSceneV1(bays: u32, live: u32, remaining: u32) {
     larp_hle::settings::visor::publish_scene(bays, live, remaining);
 }
 
+/// Report weather ownership and optionally request a short Rain Fix lease.
+/// 0 unavailable, 1 free roam, 2 mission/cutscene, 3 free roam with Rain Fix off.
+#[unsafe(no_mangle)]
+pub extern "C" fn ViceVisorWeatherV1(choice: u32) -> u32 {
+    rain::story_weather(choice)
+}
+
 /// Read-only coordinates and travel mode for the local Vice Life menu.
 #[unsafe(no_mangle)]
 pub extern "C" fn ViceVisorLifeV1(x: f32, y: f32, z: f32, mode: u32) {

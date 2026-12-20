@@ -25,6 +25,9 @@ impl Trip {
     }
 }
 
+// The index is sent to the story plugin as action 21. Keep existing scenes
+// on their original weather and reserve the last choice for direct selection.
+pub(super) const MAX_THUNDERSTORM: usize = 7;
 pub(super) const WEATHER: &[&str] = &[
     "Automatic",
     "Sunny",
@@ -33,6 +36,7 @@ pub(super) const WEATHER: &[&str] = &[
     "Fog",
     "Heavy rain",
     "Thunderstorm",
+    "Max thunderstorm",
 ];
 
 pub(super) const TRIPS: &[Trip] = &[
@@ -155,6 +159,7 @@ mod tests {
             assert!(trip.name.len() <= 20 && trip.scene.len() <= 21);
             assert!(trip.hour < 24);
             assert!((1..WEATHER.len() as u64).contains(&trip.weather));
+            assert_eq!(trip.weather, [2, 1, 4, 6, 3, 2][i]);
             let models: Vec<_> = trip.models().collect();
             assert_eq!(models.len(), trip.picks.len(), "unknown pick: {}", trip.name);
             assert!((4..=7).contains(&models.len()));

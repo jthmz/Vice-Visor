@@ -41,6 +41,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorInspectV1");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorDriveV1");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorSceneV1");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorWeatherV1");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorLifeV1");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorLifeV2");
         println!("cargo:rustc-link-arg-bins=/EXPORT:ViceVisorRoomHintV1");

@@ -7,6 +7,7 @@
 #include "scooter_rocket.hpp"
 #include "scooter_road.hpp"
 #include "bike_cvt.hpp"
+#include "weather.hpp"
 
 // Include after ViceHook 0.9.0 main.h and natives.h. Call on the script fiber.
 // Part catalog and example parameters from 0x000NULL/vicehook v0.9.0,
@@ -176,6 +177,8 @@ struct Controls {
         return static_cast<unsigned>(owner_ == player ? power_for(car) : Tune::Normal);
     }
 
+    void bind_weather(StoryWeather::Bridge bridge) { sky_.bind(bridge); }
+
     // The menu sends a selection index. Acknowledging a void SDK operation
     // means it was issued. The game may still override it during a scene.
     int apply(uint32_t op, uint64_t value, Ped player) {
@@ -190,7 +193,7 @@ struct Controls {
             CLOCK::SET_CLOCK_TIME(static_cast<int>(value), 0, 0, FALSE);
             return 1;
         case 21:
-            return weather(value);
+            return sky_.apply(value, player);
         case 22:
             return Nitrous::apply(player, value);
         case 30: {
@@ -214,6 +217,7 @@ struct Controls {
     // Never carry a rate across a character, vehicle or session change.
     // An empty player means the caller has suspended all game operations.
     void tick(Ped player, Vehicle ultra_trial = {}, Vehicle light_trial = {}) {
+        sky_.tick(player);
         if (report_.request) report_.inspect(player);
         select_player(player);
         tires_.tick();
@@ -312,6 +316,7 @@ struct Controls {
     }
 
 private:
+    StoryWeather sky_{};
     PaintReport report_{};
     StreetTires tires_{};
     Vehicle tracked_{};
@@ -687,29 +692,6 @@ private:
         }
     }
 
-    // Jenkins one-at-a-time hash for lowercase weather names.
-    static constexpr Hash weather_key(const char* name) {
-        Hash key = 0;
-        while (*name) {
-            key += static_cast<unsigned char>(*name++);
-            key *= 1025u;
-            key ^= key >> 6;
-        }
-        key *= 9u;
-        key ^= key >> 11;
-        return key * 32769u;
-    }
-
-    static int weather(uint64_t choice) {
-        static constexpr Hash keys[] = {
-            weather_key("sunny"), weather_key("am_clear"), weather_key("am_mixed"),
-            weather_key("fog"), weather_key("am_heavyrain"), weather_key("am_thunder_storm")
-        };
-        if (choice > 6) return 5;
-        if (choice == 0) MISC::CLEAR_WEATHER_TYPE_PERSIST();
-        else MISC::SET_WEATHER_TYPE(keys[choice - 1], TRUE, FALSE, TRUE, 0.0f, FALSE, FALSE);
-        return 1;
-    }
 };
 
 } // namespace visor

@@ -48,6 +48,7 @@ emoto::FanDeck::Send fan_deck = nullptr;
 emoto::ScooterJets::Send jets_send = nullptr;
 using SceneReport = void (*)(uint32_t bays, uint32_t tracked, uint32_t pending);
 SceneReport scene_report = nullptr;
+visor::StoryWeather::Bridge weather_bridge = nullptr;
 life::Reporter life_report;
 jason::Session clothes;
 story_cash::Session cash;
@@ -210,6 +211,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
 void story() {
     const bool supported = getHookVersion() == 0x000900 && getGameVersion() == 1794606036;
     visor::Controls controls;
+    if (supported) controls.bind_weather(weather_bridge);
     emoto::FanDeck deck;
     emoto::ScooterJets jets;
     visor::Vitals vitals;
@@ -311,6 +313,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         fan_deck = reinterpret_cast<emoto::FanDeck::Send>(GetProcAddress(app, "ViceVisorFanDeckV1"));
         jets_send = reinterpret_cast<emoto::ScooterJets::Send>(GetProcAddress(app, "ViceVisorScooterJetsV1"));
         scene_report = reinterpret_cast<SceneReport>(GetProcAddress(app, "ViceVisorSceneV1"));
+        weather_bridge = reinterpret_cast<visor::StoryWeather::Bridge>(GetProcAddress(app, "ViceVisorWeatherV1"));
         life_report.v1 = reinterpret_cast<life::V1>(GetProcAddress(app, "ViceVisorLifeV1"));
         life_report.v2 = reinterpret_cast<life::V2>(GetProcAddress(app, "ViceVisorLifeV2"));
         life_report.scout.hint = reinterpret_cast<life::RoomHint>(GetProcAddress(app, "ViceVisorRoomHintV1"));

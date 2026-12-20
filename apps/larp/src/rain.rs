@@ -9,8 +9,9 @@
 //! This avoids keeping a table of stale pointers or hooking save loading.
 //! F10 publishes a choice. Only the weather thread touches title memory.
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use larp_game::hooks::{Weather, WeatherGlobals};
 
@@ -559,6 +560,79 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 static ORIG_UPDATE_DYNAMIC: AtomicUsize = AtomicUsize::new(0);
 
+// Lazy so an install without the optional story plugin retains the original
+// disabled fast path. Only the weather thread publishes a playable world.
+static STORY_WEATHER: OnceLock<StoryWeather> = OnceLock::new();
+const WET_MS: u64 = 1_500;
+const FREE: u64 = 1;
+const MISSION: u64 = 2;
+const RAIN_OFF: u64 = 3;
+const OWNER_MASK: u64 = 3;
+
+struct StoryWeather {
+    start: Instant,
+    // Low two bits are the owner code. The rest hold an exclusive deadline
+    // in monotonic milliseconds. Releasing ownership also cancels the lease
+    // atomically, even if the script is refreshing it on another thread.
+    state: AtomicU64,
+}
+
+impl StoryWeather {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            state: AtomicU64::new(0),
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    fn request(&self, choice: u32, now: u64) -> u32 {
+        // The word is self-contained. No game addresses or other data are
+        // published through it. Unknown choices, including 255, only query.
+        let previous = self.state.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |state| {
+            let owner = state & OWNER_MASK;
+            match choice {
+                0 => Some(owner),
+                5..=7 if owner == FREE => Some(((now + WET_MS) << 2) | FREE),
+                _ => None,
+            }
+        });
+        (previous.unwrap_or_else(|word| word) & OWNER_MASK) as u32
+    }
+
+    fn publish(&self, ready: bool, mission: bool, setting: Option<bool>, now: u64) -> bool {
+        let owner = if !ready {
+            0
+        } else if mission {
+            MISSION
+        } else if setting == Some(false) {
+            RAIN_OFF
+        } else {
+            FREE
+        };
+        let state = self.state.load(Ordering::Relaxed);
+        if state & OWNER_MASK != owner {
+            // Only this thread can change owners. Never revive a previous
+            // selection when leaving a cutscene, loading, or toggling Off.
+            self.state.store(owner, Ordering::Relaxed);
+            return false;
+        }
+        owner == FREE && now < (state >> 2)
+    }
+}
+
+pub(crate) fn story_weather(choice: u32) -> u32 {
+    let bridge = STORY_WEATHER.get_or_init(StoryWeather::new);
+    bridge.request(choice, bridge.now_ms())
+}
+
+fn rain_enabled(setting: Option<bool>, default_on: bool, wet: bool) -> bool {
+    setting.unwrap_or(default_on || wet)
+}
+
 fn supported(hash: &str) -> Option<Weather> {
     if hash != IMAGE {
         return None;
@@ -655,15 +729,21 @@ impl Site {
 /// `STATE` serializes only Rust-side bookkeeping, not foreign game writers.
 pub(crate) unsafe fn tick() {
     let Some(site) = SITE.get() else { return };
-    let enabled = larp_hle::settings::rain_fix().unwrap_or(site.default_on);
+    let setting = larp_hle::settings::rain_fix();
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: SITE was validated at install and the caller keeps the records live.
-    unsafe { tick_at(site, &mut state, enabled) }
+    unsafe { tick_at(site, &mut state, setting, STORY_WEATHER.get()) }
 }
 
 // Same safety requirements as tick, with a validated site and exclusive state.
-unsafe fn tick_at(site: &Site, state: &mut State, enabled: bool) {
-    if !enabled && state.fx.is_none() && state.patches == [None; 2] {
+unsafe fn tick_at(
+    site: &Site,
+    state: &mut State,
+    setting: Option<bool>,
+    bridge: Option<&StoryWeather>,
+) {
+    let idle = state.fx.is_none() && state.patches == [None; 2];
+    if bridge.is_none() && !rain_enabled(setting, site.default_on, false) && idle {
         return;
     }
     // SAFETY: on the weather thread after its update. All globals were checked
@@ -682,6 +762,11 @@ unsafe fn tick_at(site: &Site, state: &mut State, enabled: bool) {
             &mut state.mapped_cache,
         );
         let mission = site.mission_or_cutscene_with(&mut state.mapped_cache);
+        let wet = bridge.is_some_and(|b| b.publish(types.is_some(), mission, setting, b.now_ms()));
+        let enabled = rain_enabled(setting, site.default_on, wet);
+        if !enabled && idle {
+            return;
+        }
         let blend = (enabled && !mission).then(|| site.active_blend());
         let fx = AtomicU32::from_ptr((base + RAIN_FX_OVERRIDE) as *mut u32);
         state.update(types, blend, fx);
@@ -770,6 +855,70 @@ pub(crate) fn install(hash: &str, base: usize, size: usize, weather_hooked: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn story_rain_waits_for_the_weather_tick_and_only_wet_choices_refresh_it() {
+        let bridge = StoryWeather::new();
+        assert_eq!(bridge.request(255, 0), 0);
+        assert_eq!(bridge.request(5, 1), 0);
+        assert!(!bridge.publish(true, false, None, 2));
+        for choice in [5, 6, 7] {
+            let now = choice as u64 * 4_000;
+            assert_eq!(bridge.request(choice, now), 1);
+            assert!(bridge.publish(true, false, None, now + 299));
+            assert_eq!(bridge.request(choice, now + 300), 1);
+            let expires = now + 300 + WET_MS;
+            for read in [1, 4, 8, 255, u32::MAX] {
+                assert_eq!(bridge.request(read, expires - 1), 1);
+            }
+            assert!(bridge.publish(true, false, None, expires - 1));
+            assert!(!bridge.publish(true, false, None, expires));
+        }
+        assert_eq!(bridge.request(7, 32_000), 1);
+        assert_eq!(bridge.request(0, 32_001), 1);
+        assert!(!bridge.publish(true, false, None, 32_002));
+    }
+
+    #[test]
+    fn story_rain_respects_the_launcher_default_and_explicit_picture_choice() {
+        for default_on in [false, true] {
+            assert_eq!(rain_enabled(None, default_on, false), default_on);
+            assert!(rain_enabled(None, default_on, true));
+            for wet in [false, true] {
+                assert!(rain_enabled(Some(true), default_on, wet));
+                assert!(!rain_enabled(Some(false), default_on, wet));
+            }
+        }
+        let bridge = StoryWeather::new();
+        assert!(!bridge.publish(true, false, Some(true), 10));
+        assert_eq!(bridge.request(5, 11), 1);
+        assert!(bridge.publish(true, false, Some(true), 12));
+        assert!(!bridge.publish(true, false, Some(false), 13));
+        assert_eq!(bridge.request(7, 14), 3);
+        assert!(!bridge.publish(true, false, None, 15));
+        assert!(!bridge.publish(true, false, None, 16));
+    }
+
+    #[test]
+    fn mission_or_lost_table_cancels_story_rain_until_a_new_free_roam_request() {
+        for (ready, mission, setting, code) in [
+            (true, true, None, 2),
+            (true, true, Some(false), 2),
+            (false, false, None, 0),
+        ] {
+            let bridge = StoryWeather::new();
+            assert!(!bridge.publish(true, false, None, 1));
+            assert_eq!(bridge.request(6, 2), 1);
+            assert!(bridge.publish(true, false, None, 3));
+            assert!(!bridge.publish(ready, mission, setting, 4));
+            assert_eq!(bridge.request(255, 5), code);
+            assert_eq!(bridge.request(7, 6), code);
+            assert!(!bridge.publish(true, false, None, 7));
+            assert!(!bridge.publish(true, false, None, 8));
+            assert_eq!(bridge.request(6, 9), 1);
+            assert!(bridge.publish(true, false, None, 10));
+        }
+    }
 
     #[test]
     fn interp_and_missing_next_type_preserve_rain() {
@@ -1198,7 +1347,7 @@ mod tests {
             unsafe {
                 ((site.base + WEATHER_TYPES_PTR) as *mut usize).write(table);
                 ((site.base + site.globals.atmos_preset_mgr_ptr) as *mut usize).write(manager);
-                tick_at(&site, &mut state, true);
+                tick_at(&site, &mut state, Some(true), None);
             }
             assert_eq!(field(RAIN_FX_OVERRIDE).load(Ordering::Relaxed), expected.to_bits());
             REGION_PROBES.get()
@@ -1225,7 +1374,7 @@ mod tests {
         let tick = |state: &mut State, enabled| {
             REGION_PROBES.set(0);
             // SAFETY: same live image, table and manager as above.
-            unsafe { tick_at(&site, state, enabled) };
+            unsafe { tick_at(&site, state, Some(enabled), None) };
             assert_eq!(REGION_PROBES.get(), 0);
         };
         for owner in [field(site.globals.on_mission_flag), &managers[0][1]] {
