@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 pub use sampler::drive::{
     bike_cvt_assist_mph, bike_cvt_enabled, bike_cvt_ratio, bike_cvt_stack, fan_e_enabled, publish_drive,
-    BurstState, nos_burst_state, rocket_flight_status,
+    BurstState, nos_burst_state, rocket_flight_status, rocket_road_grip,
 };
 
 // Asset reads run on storage workers. Count a miss at lookup, not when

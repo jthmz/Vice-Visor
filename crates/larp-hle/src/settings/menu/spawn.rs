@@ -268,9 +268,17 @@ const NOW: u32 = 400;
 const BIKE_CVT: u32 = 700;
 const FAN_E: u32 = 701;
 const ROCKET: u32 = 704;
-const ROCKET_HELP: &str = "Garage > Rocket scooter or Aisle 5 / NOS. Sit on level ground. Press {select} once to arm the jets. Your road tune pauses.";
+const ROAD_ROCKETS: u32 = 705;
+const ROCKET_HELP: &str = "Flight only. Stop on level ground in the Boomazoom from Garage > Rocket scooter or Aisle 5 / NOS. For ground speed use Road rockets.";
 const ROCKET_ON: &str = "Close F10. Release gas, then hold RT / R2 or gas past 65%. Steer to turn. Release to glide, brake to land. Land before cutting jets.";
 const ROCKET_OFF: &str = "Land first. Cutting the jets stops lift immediately and restores your road tune. Getting off also ends flight.";
+const CUT_FLIGHT: &str = "Land first. Choose Rocket flight > Off / Cut jets before switching to road power.";
+const CUT_ROAD: &str = "Choose Road rockets > Off / resume tune first. Release the throttle before changing modes.";
+const ROAD_HELP: &str = "Ground thrust for the seated Boomazoom. Pick Street for wheelspin or Grip for traction control. NOS pauses while rockets are on.";
+const ROAD_STREET: &str = "Close F10 and release gas. Hold RT / R2 or gas past 65% for thrust. For wheelspin, hold brake and gas at a stop. Release brake to launch.";
+const ROAD_GRIP: &str = "Grip reduces sideways slip on the stock tires. Close F10 and release gas. Hold RT / R2 or gas past 65% for thrust.";
+const ROAD_OFF: &str = "Switch off road thrust and return to your previous tune. For flight, stop on level ground and choose Arm jets.";
+const ROAD_OPTIONS: &[&str] = &["Street / wheelspin", "Grip / traction", "Off / resume tune"];
 const FAN_HELP: &str = "Need a stand-up scooter? Open Garage and press Up for FAN-E / 72V. Already riding one? Switch on the 68 mph assist here. F9 shows speed.";
 const FAN_ON: &str = "Pause on flat ground for the wide deck. Roll straight at 75% throttle or more. Turning, braking or jumping pauses the pull.";
 const FAN_OFF: &str = "Turn off 72V and resume your previous power tune. Dismounting or choosing another acceleration tune also ends 72V.";
@@ -555,7 +563,7 @@ pub(super) fn wardrobe_index(b: &Browser) -> usize {
         .unwrap_or(0)
 }
 
-fn quick_nos(state: overlay::perf::BurstState) -> Item {
+fn quick_nos(state: overlay::perf::BurstState, road: bool) -> Item {
     use overlay::perf::BurstState::*;
     let (value, help) = match state {
         Available => return Item {
@@ -565,11 +573,37 @@ fn quick_nos(state: overlay::perf::BurstState) -> Item {
             action: Action::AddNos,
         },
         Equipped(label) => (label, "Tap RT / R2 or gas, release, then hold within 0.4s. Boost lasts 3s and recharges in 6s. F9 shows the timer."),
-        Jets => ("Jets active".into(), "Land and turn off Rocket flight first. Your previous road tune will return."),
+        Jets if road => ("Road rockets active".into(), CUT_ROAD),
+        Jets => ("Flight active".into(), CUT_FLIGHT),
         FanE => ("72V active".into(), "Turn off FAN-E 72V before changing power. Your previous road tune will return."),
         NoDriver => ("Driver seat only".into(), "Take the driver's seat, then choose Add NOS. No shop kit needed."),
     };
     Item { name: "NOS Burst", value, help, action: Action::Unavailable }
+}
+
+// Recheck the live seat on both open and confirmation. A rider who steps
+// off while choosing tires must never leave a power request for the next ride.
+fn road_mode() -> Result<Option<bool>, &'static str> {
+    use overlay::perf::BurstState;
+    match overlay::perf::nos_burst_state() {
+        BurstState::NoDriver => Err("Take the Boomazoom driver's seat first."),
+        BurstState::FanE => Err("Road rockets need the seated Boomazoom. Garage > Rocket scooter."),
+        BurstState::Jets => overlay::perf::rocket_road_grip().map(Some).ok_or(CUT_FLIGHT),
+        _ => Ok(None),
+    }
+}
+
+fn choose_road_mode(pick: usize) -> Result<(), &'static str> {
+    let active = road_mode()?;
+    let value = match pick {
+        0 | 1 if active == Some(pick == 1) => return Ok(()),
+        0 => visor::ROCKET_STREET,
+        1 => visor::ROCKET_GRIP,
+        2 if active.is_some() => visor::ROCKET_OFF,
+        2 => return Err("Road rockets are already off."),
+        _ => return Err("Unknown road mode."),
+    };
+    visor::submit(13, value, 0, ROAD_OPTIONS[pick])
 }
 
 fn items(b: &Browser, page: usize) -> Vec<Item> {
@@ -587,16 +621,31 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 help: "Scan your current vehicle from the driver's seat. See the parts the game reports without saving or changing anything.",
                 action: Action::Inspect,
             }];
-            // Keep both shortcuts in fixed positions as the live driver changes.
+            // Keep the shortcuts in fixed positions as the live driver changes.
             // The plugin checks the current seat and exact scooter before arming.
             let flight = overlay::perf::rocket_flight_status();
+            let road = overlay::perf::rocket_road_grip();
             list.push(Item {
                 name: if flight.is_some() { "Rocket flight" } else { "Arm jets" },
-                value: flight.unwrap_or("Boomazoom only").into(),
-                help: if flight.is_some() { ROCKET_ON } else { ROCKET_HELP },
-                action: Action::Option(ROCKET, &["On / Arm jets", "Off / Cut jets"]),
+                value: if road.is_some() { "Turn off Road rockets" } else { flight.unwrap_or("Boomazoom flight") }.into(),
+                help: if road.is_some() { CUT_ROAD } else if flight.is_some() { ROCKET_ON } else { ROCKET_HELP },
+                action: if road.is_some() { Action::Unavailable } else {
+                    Action::Option(ROCKET, &["On / Arm jets", "Off / Cut jets"])
+                },
             });
-            list.push(quick_nos(overlay::perf::nos_burst_state()));
+            list.push(quick_nos(overlay::perf::nos_burst_state(), road.is_some()));
+            let (value, help) = match road {
+                Some(false) => ("On / Street", ROAD_STREET),
+                Some(true) => ("On / Grip", ROAD_GRIP),
+                None if flight.is_some() => ("Cut flight jets first", CUT_FLIGHT),
+                None => ("Off / Choose grip", ROAD_HELP),
+            };
+            list.push(Item {
+                name: "Road rockets",
+                value: value.into(),
+                help,
+                action: if flight.is_some() { Action::Unavailable } else { Action::Option(ROAD_ROCKETS, ROAD_OPTIONS) },
+            });
             let cvt = overlay::perf::bike_cvt_stack();
             for i in garage::ORDER {
                 let (name, op, options) = garage::FIELDS[i];
@@ -837,7 +886,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
                     1 if m.code == "eboost" => "Stand-up electric scooter. Spawn stock here or open Garage and press Up for Ride + 72V. Vehicle > FAN-E scooter / 72V changes it on the road.",
-                    1 if m.code == "mobilityscooter" => "Seated Boomazoom. Get aboard and choose Vehicle > Arm jets for flight or Add NOS for a road boost. Garage > Rocket scooter includes NOS.",
+                    1 if m.code == "mobilityscooter" => "Seated Boomazoom. In Vehicle, choose Road rockets for ground thrust, Arm jets for flight or Add NOS for short boosts.",
                     1 if m.placement_only() => "Place only. You stay on foot. {select} reviews the spot and {pin} saves a favorite.",
                     1 => m.site_tip().unwrap_or("Review placement with {select}. {studio} opens this vehicle in the Garage studio. {pin} saves a favorite."),
                     4=>"Stand in open space. The game controls this animal's behavior and may decline the request.",
@@ -946,9 +995,10 @@ pub(super) fn act(s: &mut State, a: u32) {
             let changes_power = matches!(op, 13 | BIKE_CVT | FAN_E)
                 || (op == 22 && shop::nitrous_choice(i).0 == 13);
             let sent = match op {
-                _ if changes_power && overlay::perf::rocket_flight_status().is_some() =>
-                    Err("Land and turn off Rocket flight before changing power."),
+                _ if changes_power && overlay::perf::rocket_road_grip().is_some() => Err(CUT_ROAD),
+                _ if changes_power && overlay::perf::rocket_flight_status().is_some() => Err(CUT_FLIGHT),
                 FAN_E => visor::submit(13, if i == 0 { visor::FAN_ON } else { visor::FAN_OFF }, 0, values[i]),
+                ROAD_ROCKETS => choose_road_mode(i),
                 ROCKET if overlay::perf::rocket_flight_status().is_none() =>
                     Err("Jets are no longer active. Check your seat and F9."),
                 ROCKET if i == 0 => Ok(()), // Keep the current jets armed.
@@ -1091,6 +1141,11 @@ pub(super) fn act(s: &mut State, a: u32) {
             let (op, value) = shop::nitrous_choice(0);
             s.menu.note = visor::submit(op, value, 0, "NOS Burst 5x").err().map(String::from);
         }
+        Action::Option(ROAD_ROCKETS, _) => match road_mode() {
+            // Default to Off when active. Back cancels, Left and Right switch grip.
+            Ok(active) => b.choice = Some(if active.is_some() { 2 } else { 0 }),
+            Err(reason) => s.menu.note = Some(reason.into()),
+        },
         Action::Option(ROCKET, _) if overlay::perf::rocket_flight_status().is_none() => {
             s.menu.note = match overlay::perf::nos_burst_state() {
                 overlay::perf::BurstState::NoDriver => Some("Take the Boomazoom driver's seat first.".into()),
@@ -1259,6 +1314,12 @@ pub(super) fn show(s: &State) {
         if i == 0 { FAN_ON } else { FAN_OFF }.into()
     } else if let (Some(Item { action: Action::Option(ROCKET, _), .. }), Some(i)) = (list.get(at), b.choice) {
         if i == 0 { ROCKET_ON } else { ROCKET_OFF }.into()
+    } else if let (Some(Item { action: Action::Option(ROAD_ROCKETS, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        match i {
+            0 => ROAD_STREET,
+            1 => ROAD_GRIP,
+            _ => ROAD_OFF,
+        }.into()
     } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
         match i {
             0 if visor::ember_rideable() => "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph, or 135 mph on Ultra Bee and Ember MX trials.",
@@ -1305,7 +1366,7 @@ pub(super) fn show(s: &State) {
                 Action::GodMode => "toggle",
                 Action::AddNos => "equip",
                 Action::Option(ROCKET, _) if item.name == "Arm jets" => "arm",
-                Action::Unavailable if item.name == "NOS Burst" => "info",
+                Action::Unavailable if matches!(item.name, "NOS Burst" | "Arm jets" | "Road rockets") => "info",
                 Action::Electric(bike, _) if larp_gpu::emoto::status(bike).is_some() => "active",
                 Action::Electric(_, larp_gpu::emoto::Mode::Parked) => "parked",
                 Action::Electric(..) => "ready",

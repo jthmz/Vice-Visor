@@ -796,8 +796,10 @@ fn guide_transitions(
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     // A suspended lab (comparison view, lost pose) should not copy whole
     // depth and velocity surfaces if no other feature is using them.
-    let bike = if crate::emoto::draw::accepting() {
-        crate::emoto::guide().map(|guide| (guide, d.upscale))
+    let recording_bike = crate::emoto::draw::accepting();
+    let camera = if recording_bike { CAMERA_SOURCE.get().and_then(|read| read()) } else { None };
+    let bike = if recording_bike {
+        crate::emoto::dispatch_guide(camera).map(|guide| (guide, d.upscale))
     } else {
         None
     };
@@ -873,7 +875,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         depth_inverted: d.depth_inverted,
         vectors_jittered: d.vectors_jittered,
         vectors_at_output: d.vectors_at_output,
-        camera: CAMERA_SOURCE.get().and_then(|read| read()),
+        camera: if recording_bike { camera } else { CAMERA_SOURCE.get().and_then(|read| read()) },
         consumed: crate::framewarp::snapshot_consumed(),
         bike,
         serial,
@@ -1029,7 +1031,9 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
         &mut solo
     };
     let (crate::emoto::Guide { frame, probe_only }, output) = i.bike.take()?;
-    if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || i.reset || output.contains(&0)
+    // A photo lens cut resets temporal history. The bike is projected in
+    // world space using only the current viewport and this dispatch's depth.
+    if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || (i.reset && !frame.studio) || output.contains(&0)
         || i.render.contains(&0) || size.contains(&0)
         || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
     {

@@ -241,6 +241,26 @@ fn tuck_light_tail(v: &mut Vertex) {
 // new origin and full-size steering assembly to recover that height.
 pub(super) const ULTRA_GRIP_LIFT: f32 = 0.039_378;
 
+// Measured centre of each Ember rubber grip in steering space (metres).
+// With the Manchez saddle at 378 mm, the full Ultra's corresponding palm
+// centres lie 328.44 mm either side, 673.94 mm up and 275.33 mm forward.
+// Apply the correction to the entire outer control assembly, not the rider.
+const EMBER_GRIP: [f32; 3] = [0.336_334, 0.209_330, -0.104_033];
+const EMBER_RIDER: f32 = 0.86;
+const EMBER_CROWN: [f32; 2] = [0.994_809_4, 0.390_233_5];
+const EMBER_REACH: [f32; 3] = [
+    0.328_44 / EMBER_RIDER - EMBER_GRIP[0],
+    (0.673_94 + 0.47) / EMBER_RIDER - EMBER_CROWN[0] - EMBER_GRIP[1],
+    0.275_33 / EMBER_RIDER - EMBER_CROWN[1] - EMBER_GRIP[2],
+];
+
+// Length changes about the saddle. Use the post-bend reach here too,
+// otherwise each bar revision changes where the hand lands at full length.
+pub(super) fn ember_grip_shift(width: f32, length: f32) -> f32 {
+    let span = EMBER_CROWN[1] + EMBER_GRIP[2] + EMBER_REACH[2] - EMBER_SEAT_Z;
+    span * (width / length - 1.).clamp(EMBER_RIDER - 1., 0.)
+}
+
 /// Apply the fixed part of the fit once, before occlusion and GPU upload.
 /// The donor owns the rider's skeleton. Aim for the normal riding pose,
 /// never chase the moving hand or planted foot of an idle animation.
@@ -255,13 +275,11 @@ pub(super) fn rider_contacts(asset: &mut Asset, bike: Bike) {
     let (inner, outer, reach) = match bike {
         Bike::Light => (0.122, 0.255, [0.035, -0.014, 0.042]),
         Bike::Ultra => (0.146, 0.262, [0., 0.006, 0.012]),
-        // Ember's full-length fit still uses 86% rider width and height.
-        // Its grip centres landed 289 mm from the stem and only 566 mm
-        // above the donor origin. Match the Ultra's 328 mm palm span and
-        // 275 mm reach, raising the bars 71 mm into the relaxed hand.
+        // The Ember pad ends at 123 mm, its fasteners at 128 mm. Leave
+        // those fixed and complete the bend before the switch at 228 mm.
+        Bike::Ember => (0.130, 0.225, EMBER_REACH),
         // On the compact Volta lower the bars 12 mm and open the grips
         // toward the Light's 357 mm half-span.
-        Bike::Ember => (0.130, 0.225, [0.045, 0.082, 0.029]),
         Bike::Volta => (0.120, 0.195, [0.063, -0.012, 0.031]),
     };
     let full = bike == Bike::Ultra && asset.ultra_1380;
@@ -340,7 +358,7 @@ pub(super) fn saddle(bike: Bike) -> (f32, f32) {
 }
 
 fn ember_dimensions(length: f32) -> (f32, f32) {
-    let rider = length.min(0.86 * length.max(1.));
+    let rider = length.min(EMBER_RIDER * length.max(1.));
     (rider, (rider - length) * EMBER_SEAT_Z)
 }
 
@@ -382,7 +400,7 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
     let mut along = 1.;
     let mut forward = s.fit.forward_cm as f32 * 0.01;
     let mut seat_z = seat_z;
-    if s.bike == Bike::Ember && base.scale > 0.86 {
+    if s.bike == Bike::Ember && base.scale > EMBER_RIDER {
         let length = base.scale;
         let (rider, shift) = ember_dimensions(length);
         along = length / rider;
@@ -416,7 +434,16 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
         (true, Bike::Ultra | Bike::Ember) => -0.20,
         (false, _) => -0.15,
     };
-    let correction = |pivot: [f32; 3], radius: f32| {
+    // Ember has full-size wheels but a short rider basis. A 150 mm
+    // local stop leaves only 129 mm of usable fork travel. The shallow
+    // measured Manchez road (-370 mm) needs 148 mm at the front. Allow
+    // the normal 150 mm only on a fresh pair. At the rear stop before
+    // the rigid footrest correction reaches its 0.39 shader limit
+    // (637.795 * (1 - 1.047 / 1.39) = 157.38 mm in model space).
+    let bump = if measured && s.bike == Bike::Ember {
+        0.15 / base.scale.clamp(EMBER_RIDER, 1.)
+    } else { 0.15 };
+    let correction = |pivot: [f32; 3], radius: f32, stop: f32| {
         // Each axle sits over a different point on the measured plane.
         // Tread compresses slightly under load. The rider datum, handling
         // and the rolling diameter stay independent of the chosen rim.
@@ -424,10 +451,10 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
         let support = radius * (1. + slope * slope).sqrt();
         let compression = if contact { 0.008 } else { 0. };
         let axle_y = floor + slope * axle_z + support - compression;
-        ((axle_y - h) / base.scale - pivot[1]).clamp(droop, 0.15)
+        ((axle_y - h) / base.scale - pivot[1]).clamp(droop, stop)
     };
     let radius = parts.front.radius?;
-    let mut df = correction(front, radius);
+    let mut df = correction(front, radius, bump);
     let mut projection = 1.;
     if measured && steer.abs() > 1e-5 && base.up[2] > 0.8 {
         // Steering around the raked head tube moves the hub and tilts
@@ -443,10 +470,10 @@ pub(super) fn place(s: &Session, mut base: Placement, roll: Roll, steer: f32, co
             let axial = dot(normal, turn([1., 0., 0.]));
             let support = radius * (dot(normal, normal) - axial * axial).max(0.).sqrt();
             let target = floor + slope * forward - h + support - 0.008;
-            df = ((target / base.scale - dot(normal, hub)) / travel).clamp(droop, 0.15);
+            df = ((target / base.scale - dot(normal, hub)) / travel).clamp(droop, bump);
         }
     }
-    let dr = correction(rear, parts.rear.radius?);
+    let dr = correction(rear, parts.rear.radius?, bump.min(0.157));
     // The fitted saddle, fingers and pegs are the *laden* reference. Raise
     // the empty sprung mass only as far as BOTH ends have droop remaining.
     // Resolve the wheels first, before moving any sprung part. Compensating
@@ -929,6 +956,130 @@ mod tests {
             camera: [0., -5., 2.], camera_right: [1., 0., 0.],
             camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],
             fov_deg: 65., steer_rad, travel_m: 0.22, speed_mps: 7.,
+        }
+    }
+
+    #[test]
+    fn shipped_grip_centres_match_their_donor_at_every_ember_length() {
+        // Measure the shipped rubber on both sides, including the end
+        // flanges. Outboard cuts exclude the brake cables and switchgear.
+        for bike in [Bike::Light, Bike::Volta, Bike::Ultra, Bike::Ember] {
+            let asset = pack::bundled(bike).unwrap();
+            let rgb: [u8; 3] = match bike {
+                Bike::Light | Bike::Ultra => [17,17,17],
+                Bike::Volta => [37,39,44],
+                Bike::Ember => [28,30,34],
+            };
+            let inner = if bike == Bike::Ultra { 0.25 } else { 0.29 };
+            let grips = [-1.,1.].map(|side| {
+                let mut lo = [f32::INFINITY;3];
+                let mut hi = [f32::NEG_INFINITY;3];
+                for v in &asset.parts[1].vertices {
+                    let [x,y,z] = v.position;
+                    if side*x <= inner || y <= 0.13 || z >= -0.01 || v.rgba[..3] != rgb { continue; }
+                    for i in 0..3 {
+                        lo[i] = lo[i].min(v.position[i]);
+                        hi[i] = hi[i].max(v.position[i]);
+                    }
+                }
+                assert!((0.12..0.13).contains(&(hi[0]-lo[0])));
+                [0,1,2].map(|i| 0.5*(lo[i]+hi[i]))
+            });
+            let mut session = Session::new(bike, 1, asset);
+            session.fit.trial = true;
+            let pose = riding(0.,0.);
+            let sample = SampleV2 { floor_m: -0.48814, ..pose.into() };
+            let start = if bike == Bike::Ember { 86 } else { 100 };
+            for length in start..=100 {
+                session.fit.percent = length;
+                let f = session.update_road(sample, Some((1.,0.)), true, Instant::now()).unwrap();
+                let fork = f.transforms[1];
+                let width = fork[0].abs();
+                // Above the crown the vertex shader cancels fork travel.
+                // In the straight pose its effective Y scale equals X.
+                let lift = match bike {
+                    Bike::Light => -0.028,
+                    Bike::Ultra => super::ULTRA_GRIP_LIFT,
+                    _ => 0.,
+                };
+                let reach = if bike == Bike::Ember { super::ember_grip_shift(width, fork[9]) } else { 0. };
+                let (target, tolerance) = match bike {
+                    Bike::Ultra | Bike::Ember => ([0.32844,0.67394,0.27533], 0.0001),
+                    Bike::Light | Bike::Volta => ([0.357,0.6975,0.2707], 0.002),
+                };
+                for [x,y,z] in grips {
+                    let pos = [x.abs()*width, fork[14]-pose.bike[2]+width*(y+lift),
+                               fork[13]-pose.bike[1]+fork[9]*(z+reach)];
+                    assert!((0..3).all(|i| (pos[i]-target[i]).abs() < tolerance),
+                        "{bike:?} {length}% grip {pos:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shipped_tire_support_on_recorded_mandy_poses_and_shallow_manchez_road() {
+        // Replay the same measured support on both bikes using each donor.
+        // Check the actual rolling circle in the measured plane, including
+        // its changing bank and turn, not the model's neutral pivot height.
+        let now = Instant::now();
+        for bike in [Bike::Light, Bike::Volta, Bike::Ultra, Bike::Ember] {
+            let manchez = matches!(bike, Bike::Ultra | Bike::Ember);
+            let poses = if manchez {
+                [(-0.48876,0.02164,15.,0.00170),(-0.48814,0.02399,2.9,-0.00136)]
+            } else {
+                [(-0.47925,-0.02234,15.,-0.00328),(-0.48645,-0.02263,2.9,-0.00309)]
+            };
+            let asset = pack::bundled(bike).unwrap();
+            let mut cases = Vec::new();
+            for (floor,pitch,bank,grade) in poses {
+                let (s,c) = f32::to_radians(bank).sin_cos();
+                let q = f32::sqrt(1.-pitch*pitch);
+                let pose = Sample { right: [c,-s*pitch,s*q], forward: [0.,q,pitch],
+                    up: [-s,-c*pitch,c*q], speed_mps: 0., travel_m: 0., ..riding(0.,0.) };
+                cases.push((pose, floor, grade, bank < 10.));
+            }
+            if manchez {
+                for lock in [-0.6,0.,0.6] {
+                    cases.push((riding(0.009902712,lock), -0.37013322, 0.009902712, true));
+                }
+            }
+            for (pose,floor,grade,mounted) in cases {
+                let mut session = Session::new(bike, 1, Arc::clone(&asset));
+                session.fit.trial = true;
+                let sample = SampleV2 { floor_m: floor, ..pose.into() };
+                let f = session.update_road(sample, Some((1.,grade)), mounted, now).unwrap();
+                assert!(f.contact);
+                if bike == Bike::Ember && floor > -0.4 {
+                    // At maximum measured compression the raised front
+                    // guard must still clear the unscaled tire at lock.
+                    let fork = f.transforms[1];
+                    let vertical = fork[4].hypot(fork[5]).hypot(fork[6]);
+                    let parts = asset.rig.parts;
+                    let drop = parts.steering.pivot[1] - parts.front.pivot[1];
+                    let hub = parts.front.pivot[2] - parts.steering.pivot[2];
+                    let radius = parts.front.radius.unwrap();
+                    let lift = ((radius+0.013)/vertical - (drop-0.11)).max(0.);
+                    let mut gap = f32::INFINITY;
+                    for v in &asset.parts[1].vertices {
+                        if !super::front_blade(bike, v) { continue; }
+                        let [_,y,z] = v.position;
+                        let rise = lift*((z-0.095)/0.105).clamp(0.,1.);
+                        gap = gap.min(((y+rise+drop)*vertical).hypot(z-hub)-radius);
+                    }
+                    assert!(gap.is_finite() && gap > 0.013);
+                }
+                let n = [0,1,2].map(|i| pose.up[i] + pose.right[i]*pose.right[2]/pose.up[2]
+                    - grade*pose.forward[i]);
+                for (i,part) in [(2,asset.rig.parts.front),(3,asset.rig.parts.rear)] {
+                    let m = f.transforms[i];
+                    let v = [0,1,2].map(|k| m[12+k]-pose.bike[k]-floor*pose.up[k]);
+                    let axle = super::dot(n,[m[0],m[1],m[2]]);
+                    let support = part.radius.unwrap()*(super::dot(n,n)-axle*axle).sqrt();
+                    let gap = super::dot(n,v)-support;
+                    assert!((gap+0.008).abs() < 0.0001, "{bike:?} {floor} wheel {i}: {gap}");
+                }
+            }
         }
     }
 

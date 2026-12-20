@@ -46,7 +46,7 @@ The first number to check is **Vice Visor power**. It shows the selected acceler
 | 0.4.4 | **F10 → Vehicle → Nitrous → NOS Burst 5x** | **Vehicle → Nitrous** |
 | Upcoming shortcuts | **F10 → Vehicle → Add NOS** | **Vehicle → NOS options** |
 
-If the shortcut already says **NOS Burst**, it shows the current status. Turn off **FAN-E 72V** or land and cut the jets before changing power. To remove the burst, choose **Reset power 1x** under **Nitrous** or **NOS options**.
+If the shortcut already says **NOS Burst**, it shows the current status. Before changing power, switch off **FAN-E 72V** or [Road rockets](#boomazoom-road-rockets). If you're flying, land and cut the jets. To remove the burst, choose **Reset power 1x** under **Nitrous** or **NOS options**.
 
 **Try a burst.** Close F10 and take your foot off the gas. Tap the accelerator, release it, then squeeze again within 0.4 seconds and hold. Use **RT** on Xbox, **R2** on PlayStation or your mapped accelerator on keyboard. Releasing the gas or braking ends the burst early. F9 shows the burst countdown and six-second recharge.
 
@@ -71,9 +71,25 @@ If the shortcut already says **NOS Burst**, it shows the current status. Turn of
 
 The plugin remembers power settings for up to 12 boosted vehicles at a time. A different car of the same model has its own setting. Switching characters, losing the active player or restarting clears the list. Your saved Garage builds keep their choices for the next spawn.
 
+## Boomazoom road rockets
+
+**Upcoming experiment.** Use the matching runner and plugin. Regular Play **0.4.4** has the [Aisle 5 road boost](midnight.md#aisle-5--nos) only. Both rocket modes use the seated **Boomazoom**. The standing [FAN-E](#fan-e-scooter-72v) has its own tune.
+
+1. On foot, open **F10 → Garage → Rocket scooter** and confirm **Ride now**. Already driving a Boomazoom? Stop on level pavement. Leave **Arm jets** alone unless you want to fly.
+2. Open **F10 → Vehicle → Road rockets**. Choose with **Left / Right** and confirm with **Enter / A / Cross**.
+3. Close F10, release the gas, then squeeze **RT / R2** or your accelerator past 65%. Release and squeeze again after changing modes.
+
+| Mode | How it feels | Watch F9 |
+| --- | --- | --- |
+| **Street / wheelspin** | Harder launch. At a stop, hold brake and gas together to wind up. Release the brake to launch. | **ROAD IDLE** or **ROAD JETS**. **WHEELSPIN** appears only if the game detects a burnout. |
+| **Grip / traction** | Gentler launch and less sideways slip. Grip waits for the wheels to stop spinning. | **GRIP IDLE** or **GRIP JETS** |
+| **Off / resume tune** | Restores your previous power setting, including NOS. This is the first choice when you reopen an active mode. | Your usual power or NOS status |
+
+Road rockets push forward without adding lift. They ease off in turns and stop pushing when the wheels lose contact. The target is **125 mph** on a straight at full throttle. Check F9 for actual speed. Grip changes how thrust is applied. The tires, rims and collision stay stock, so a curb can still send you airborne.
+
 ## Boomazoom rocket flight
 
-**Upcoming, experimental.** Jets require a matching runner and plugin. Regular Play **0.4.4** has the [Aisle 5 road boost](midnight.md#aisle-5--nos) only. The jets are for the seated **Boomazoom**. The standing **FAN-E** has a separate 72V tune.
+**Upcoming experiment.** For flight, switch [Road rockets](#boomazoom-road-rockets) to **Off / resume tune** first. Switching back to road thrust also requires landing and cutting the flight jets.
 
 ![Offline geometry preview of the twin violet rocket pods at full thrust](art/boomazoom-pods.png)
 
@@ -126,14 +142,16 @@ The bike can keep accelerating past 56 mph under its own power. Smooth leaves th
 
 ## Bike CVT
 
-**0.4.1 or later · matched runner and plugin.** If the speed on **F9** stops climbing while you're still on the gas, try the virtual continuously variable transmission. It works on all 17 motorcycles in the catalog, including the Sanchez, Manchez and both [Surron lab rides](e-moto.md). A regular motorcycle needs no model pack.
+**0.4.1 or later · matched runner and plugin.** If the speed on **F9** stops climbing while you're still on the gas, try the virtual continuously variable transmission. It supports the motorcycle catalog, including the Sanchez and Manchez. The [four E-Moto rides](e-moto.md#try-a-continuous-pull) use those two motorcycles underneath.
 
 1. Get on as the driver. Open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended**. You can also choose one **Acceleration** tune before or after switching CVT on. Try **Sport 2x** with the shorter range, then compare the same road with the longer range.
 2. Close the menu. Roll away normally and hold **RT / R2** at least three-quarters down on a straight stretch. Keyboard players can hold their normal accelerator.
 3. Watch **F9**. **CVT ARMED** means the option is on and waiting. **CVT PULL** means the plugin is asking for more speed. The mph readout shows what the game actually delivered. Let off the gas or brake to stop the pull. Jumps, burnouts and hard slides interrupt it too.
-4. Turn sharply and the assist backs off so the bike can follow the bars. Straighten up and accelerate to bring it back. Choose **Off / keep tune** to keep your latest power choice or **Off / reset to 1x** to reset the acceleration setting. Confirmed Light Bee X and Ultra Bee trials still have their own rolling boost in stock gears. Getting off ends CVT. Garage saves can store the underlying tune only.
+4. Turn sharply and the assist backs off so the bike can follow the bars. Straighten up and accelerate to bring it back. Choose **Off / keep tune** to keep your latest power choice or **Off / reset to 1x** to reset the acceleration setting. Getting off ends CVT. Garage saves can store the underlying tune only.
 
-Watch **Virtual drive** on F9. At **10.0:1** the virtual motor turns ten times for each turn of the wheel, giving a strong pull. As you gain speed, the number drops gradually toward **4.5:1** without a pause for shifts. Assist fades by **120 mph** or **150 mph**. A mounted [Ultra Bee trial](e-moto.md) extends these ranges to **135 mph** or **165 mph**. Your measured speed depends on the bike and road. Choosing **5x** after **2x** replaces the 2x tune and keeps CVT active. **Smooth** and **NOS Burst** each take one tune slot.
+Watch **Virtual drive** on F9. At **10.0:1** the virtual motor turns ten times for each turn of the wheel. As you gain speed, the number drops gradually toward **4.5:1**. Assist fades by **120 mph** or **150 mph**. A confirmed Ultra Bee or Ember MX ride extends these ranges to **135 mph** or **165 mph**. Your measured speed depends on the bike and road. Choosing **5x** after **2x** replaces the 2x tune and keeps CVT active. **Smooth** and **NOS Burst** each take one tune slot.
+
+**Upcoming E-Moto change.** All four confirmed electric rides can add a brief forward push when acceleration drops during a shift, even with CVT off and **Normal 1x** selected. For a stock comparison, choose **Restore original** on the bike page and use **Normal 1x** with CVT off.
 
 The plugin models a ratio from 10:1 to 4.5:1 around a virtual 6,500 rpm band. It leaves the game's gearbox, limiter settings and engine recording intact. You may still hear the donor hit its limiter. Compare the **mph readout** on the same road at **Normal 1x** and **Bike CVT**. For a gentler launch that can be saved, try **Smooth 2-1x** above.
 

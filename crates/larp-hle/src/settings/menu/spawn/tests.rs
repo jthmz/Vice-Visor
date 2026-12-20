@@ -68,6 +68,10 @@ fn all_positions_and_option_ranges_fit() {
                         assert_eq!(values, ["On / Arm jets", "Off / Cut jets"]);
                         2
                     }
+                    ROAD_ROCKETS => {
+                        assert_eq!(values, ["Street / wheelspin", "Grip / traction", "Off / resume tune"]);
+                        3
+                    }
                     BIKE_CVT => {
                         // The two ways to leave CVT have different effects on a stacked tune.
                         assert_eq!(values, ["On / 120 or 135", "Extended / 150 or 165",
@@ -222,8 +226,12 @@ fn rocket_flight_points_to_the_seated_scooter_and_stays_out_of_saved_tunes() {
     assert!(matches!(rocket.action, Action::Option(ROCKET, _)));
     assert!(rocket.help.contains("Aisle 5 / NOS"));
     assert!(matches!(rows[2].name, "NOS Burst" | "Add NOS"));
+    assert_eq!(rows[3].name, "Road rockets");
+    assert_eq!(rows[3].value, "Off / Choose grip");
+    assert!(matches!(rows[3].action, Action::Option(ROAD_ROCKETS, _)));
+    assert!(rows[3].help.contains("Street") && rows[3].help.contains("Grip"));
     assert_eq!(garage::FIELDS[5].2.len(), 7);
-    for help in [ROCKET_HELP, ROCKET_ON, ROCKET_OFF] {
+    for help in [ROCKET_HELP, ROCKET_ON, ROCKET_OFF, ROAD_HELP, ROAD_STREET, ROAD_GRIP, ROAD_OFF, CUT_FLIGHT, CUT_ROAD] {
         assert!(wrap(help, 74).len() <= 3);
     }
 }
@@ -635,6 +643,9 @@ fn offline_menu_to_plugin_and_back() {
     }
     keys(&[DOWN, CONFIRM, UP]); // NOS must not cut jets.
     assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(11., 218);
+    keys(&[DOWN, DOWN, CONFIRM, UP, UP]); // Road thrust cannot take over in flight.
+    assert_eq!(poll().id, 0);
     for (name, selection) in [("Acceleration", 0), ("NOS options", 0), ("NOS options", LEFT), ("Bike CVT", 0)] {
         overlay::perf::publish_drive(11., 218);
         let distance = ride_rows.iter().position(|r| r.name == name).unwrap() - 1;
@@ -657,9 +668,74 @@ fn offline_menu_to_plugin_and_back() {
     let cut = poll();
     assert_eq!((cut.value, cut.flags, cut.reserved), (0x106, 0, 0));
     ack(cut, 13);
-    assert!(visor::status().contains("Rocket flight off"));
+    assert!(visor::status().contains("Jets off"));
     overlay::perf::publish_drive(0.0, 0);
     assert!(overlay::perf::rocket_flight_status().is_none());
+    keys(&[DOWN, DOWN, CONFIRM]); // Road rockets also require a live driver.
+    assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(0., 201);
+    keys(&[CONFIRM, RIGHT, BACK]); // Looking at Grip must not change the tune.
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, RIGHT]);
+    overlay::perf::publish_drive(0., 0);
+    press(CONFIRM); // Lost the driver's seat before confirming.
+    assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(0., 201);
+    press(CONFIRM);
+    #[cfg(debug_assertions)]
+    preview("vehicle-road-rockets");
+    overlay::perf::publish_drive(0., 201);
+    press(CONFIRM);
+    let street = poll();
+    assert_eq!((street.value, street.flags, street.reserved), (0x107, 0, 0));
+    ack(street, 13);
+    assert!(overlay::perf::rocket_road_grip().is_none()); // Only live telemetry changes the picker.
+    for power in 219..=223 {
+        overlay::perf::publish_drive(12., power);
+        let rows = items(&Browser::default(), RIDE);
+        assert!(overlay::perf::rocket_flight_status().is_none());
+        assert_eq!(overlay::perf::rocket_road_grip(), Some(power >= 222));
+        assert!(matches!(rows[1].action, Action::Unavailable));
+        assert!(matches!(rows[2].action, Action::Unavailable));
+        assert_eq!(rows[3].value, if power >= 222 { "On / Grip" } else { "On / Street" });
+    }
+    overlay::perf::publish_drive(10., 220);
+    keys(&[UP, CONFIRM, UP, CONFIRM, DOWN, DOWN]); // Block Add NOS and flight until explicitly cut.
+    assert_eq!(poll().id, 0);
+    for name in ["Acceleration", "NOS options", "Bike CVT", "FAN-E scooter / 72V"] {
+        overlay::perf::publish_drive(10., 220);
+        let distance = ride_rows.iter().position(|r| r.name == name).unwrap() - 3;
+        keys(&vec![DOWN; distance]);
+        keys(&[CONFIRM, CONFIRM]);
+        assert_eq!(poll().id, 0, "{name} must not interrupt road thrust");
+        keys(&vec![UP; distance]);
+    }
+    overlay::perf::publish_drive(10., 220);
+    keys(&[CONFIRM, LEFT, CONFIRM]); // From Off choose Grip.
+    let grip = poll();
+    assert_eq!((grip.value, grip.flags, grip.reserved), (0x108, 0, 0));
+    ack(grip, 13);
+    overlay::perf::publish_drive(10., 223);
+    keys(&[CONFIRM, LEFT, CONFIRM]); // Same tune cannot reset the throttle gate.
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    overlay::perf::publish_drive(0., 201); // An old Off choice cannot touch a different tune.
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(0., 222);
+    press(CONFIRM);
+    overlay::perf::publish_drive(0., 217); // Road's shared Off command must never cut flight.
+    press(CONFIRM);
+    assert_eq!(poll().id, 0);
+    overlay::perf::publish_drive(0., 222);
+    keys(&[CONFIRM, CONFIRM]); // Explicit cut restores the pre-rocket tune.
+    let off = poll();
+    assert_eq!((off.value, off.flags, off.reserved), (0x106, 0, 0));
+    ack(off, 13);
+    overlay::perf::publish_drive(0., 0);
+    keys(&[UP, UP]);
     let paint = ride_rows.iter().position(|r| r.name == "Primary paint").unwrap();
     keys(&vec![DOWN; paint - 1]);
     keys(&[CONFIRM, RIGHT, CONFIRM]);

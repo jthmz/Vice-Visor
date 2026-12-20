@@ -260,9 +260,13 @@ void story() {
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / FAN-E 72V %s",
                               r.id, r.value == visor::Controls::fan_on ? "armed / 68 mph assist" : "off");
             else if (r.op == 13 && result == 1 &&
+                     (r.value == visor::Controls::rocket_street || r.value == visor::Controls::rocket_grip))
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Boomazoom road rockets / %s",
+                              r.id, r.value == visor::Controls::rocket_grip ? "Grip" : "Street");
+            else if (r.op == 13 && result == 1 &&
                      (r.value == visor::Controls::rocket_on || r.value == visor::Controls::rocket_off))
-                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Boomazoom flight %s",
-                              r.id, r.value == visor::Controls::rocket_on ? "armed" : "off");
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Boomazoom %s",
+                              r.id, r.value == visor::Controls::rocket_on ? "flight armed" : "jets off");
             else if (r.op == 13 && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / acceleration %s%.2fx",
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());

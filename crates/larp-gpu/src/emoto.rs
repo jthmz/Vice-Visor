@@ -80,6 +80,8 @@ const UNBOUND: u8 = 0;
 const BIKE_VIEW: u8 = 1;
 const SUSPENDED: u8 = 2;
 static SOURCE: AtomicU8 = AtomicU8::new(UNBOUND);
+static MENU_PAUSED: OnceLock<fn() -> bool> = OnceLock::new();
+pub fn set_pause_source(read: fn() -> bool) { let _ = MENU_PAUSED.set(read); }
 fn bike_view() -> bool { SOURCE.load(Ordering::Acquire) == BIKE_VIEW }
 const FRESH: Duration = Duration::from_millis(120);
 // Bounds the automatic camera pull-in only, never the age of a proof.
@@ -229,8 +231,11 @@ impl From<Sample> for SampleV2 {
 
 #[derive(Clone)]
 pub(crate) struct Frame {
+    pub(crate) studio: bool,
     // The additive scooter deck has no donor-replacement session.
     pub bike: Option<Bike>,
+    // Only the Boomazoom has a thrust envelope. No change to the sample ABI.
+    jet_power: Option<f32>,
     pub sun: Option<[f32; 3]>,
     pub sun_strength: f32,
     pub contact: bool,
@@ -480,6 +485,16 @@ impl SeatView {
         (f.contact && !f.burnout && f.speed_mps <= 0.10
             && f.travel_m.abs() <= 0.01).then(|| Self::chassis_up(f))
     }
+    // When seating via the menu the camera can jump several metres in
+    // one frame. Compare the actual chassis, never reuse the old camera
+    // projection or its depth as a visibility proof for the new seat.
+    fn same_chassis(&self, f: &Frame) -> bool {
+        self.mounted != f.mounted && Self::slow(f) &&
+            self.hubs.into_iter().zip(Self::hubs(f)).all(|(a, b)| {
+                let d = [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+                dot(d,d) <= 0.30 * 0.30
+            })
+    }
     fn from_frame(f: &Frame, now: Instant) -> Option<Self> {
         Self::slow(f).then(|| Self {
             sampled: f.taken, observed: now,
@@ -535,6 +550,11 @@ struct Session {
     reported: u8,
     interruptions: [u32; 5],
     confirmed: bool,
+    // A positive depth query and a verified donor hide are different facts.
+    // Only the latter gives the current frame ownership of its appearance.
+    masked: Option<u64>,
+    last_pass: Option<Instant>,
+    resume_card: bool,
     announced: bool,
     bike: Bike,
     generation: u32,
@@ -565,7 +585,7 @@ impl Session {
             preload: preload::RiderLoad::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0,
-            interruptions: [0; 5], confirmed: false, announced: false,
+            interruptions: [0; 5], confirmed: false, masked: None, last_pass: None, resume_card: false, announced: false,
             frame: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
         }
     }
@@ -595,6 +615,8 @@ impl Session {
     }
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
+        self.masked = None;
+        self.last_pass = None;
         self.sprint.interrupt();
         self.seat_view = None;
         self.stand_since = None;
@@ -608,6 +630,8 @@ impl Session {
         }
     }
     fn invalidate(&mut self) {
+        self.masked = None;
+        self.last_pass = None;
         self.sprint.interrupt();
         self.confirmed = false;
         self.road = None;
@@ -701,6 +725,9 @@ impl Session {
                     // Recheck riding after a refit on the same spawn. Keep the
                     // parked acknowledgement so menu adjustments don't spam logs.
                     self.reported &= 1;
+                    if self.owns_image(now) && !current.occluded &&
+                        self.frame.as_ref().is_some_and(|f| !f.mounted && SeatView::slow(f))
+                    { return Ok(()); }
                     // Arming a ride does not move a single part. Dropping
                     // an already visible parked bike here flashed its donor
                     // before the player even started to mount. Preserve only
@@ -886,7 +913,7 @@ impl Session {
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
-            sun: None, sun_strength: 0.,
+            studio: false, jet_power: None, sun: None, sun_strength: 0.,
             bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
@@ -898,6 +925,65 @@ impl Session {
     fn belongs(&self, f: &Frame) -> bool {
         f.bike == Some(self.bike) && f.generation == self.generation && Arc::ptr_eq(&f.asset, &self.asset)
             && f.sequence > self.revision && f.sequence <= self.sequence
+    }
+    fn mark_masked(&mut self, now: Instant) -> bool {
+        let Some(f) = &self.frame else { return false };
+        if !self.confirmed || self.fit.stock || self.asset.mode != Mode::Manual
+            || f.sequence != self.sequence || now < f.taken || now.duration_since(f.taken) > FRESH
+        { return false; }
+        self.masked = Some(f.sequence);
+        true
+    }
+    // Exact script-confirmed hide + a functioning geometry pass. A camera
+    // orbit can produce zero pixels for many consecutive frames. That is
+    // normal occlusion, not permission to swap in a different motorcycle.
+    // A missing dispatch cannot extend the watchdog by submitting poses.
+    fn owns_image(&self, now: Instant) -> bool {
+        self.confirmed && !self.fit.stock && self.asset.mode == Mode::Manual &&
+            self.frame.as_ref().is_some_and(|f| self.masked == Some(f.sequence) &&
+                now >= f.taken && now.duration_since(f.taken) <= FRESH &&
+                self.last_pass.is_some_and(|t| now.saturating_duration_since(t) <= GUIDE_WINDOW))
+    }
+    fn orbit(&mut self, s: Sample, now: Instant) -> bool {
+        let camera = pose::Placement {
+            origin: s.camera, right: s.camera_right, forward: s.camera_forward,
+            up: s.camera_up, scale: 1.,
+        };
+        self.orbit_lens(camera, s.fov_deg, now)
+    }
+    fn orbit_lens(&mut self, camera: pose::Placement, fov: f32, now: Instant) -> bool {
+        if !self.owns_image(now) || !(5.0..=150.).contains(&fov) || !camera.valid()
+            || camera.origin.into_iter().any(|v| v.abs() > 100_000.)
+        { return false; }
+        let Some(next) = self.sequence.checked_add(1) else { return false };
+        let Some(f) = self.frame.as_mut() else { return false };
+        if !f.studio {
+            self.resume_card = self.announced && f.mounted;
+            self.revision = self.sequence;
+            self.sprint.interrupt();
+            self.acknowledged = None;
+            self.last_sample = None;
+            self.seat_view = None;
+            self.stand_since = None;
+        }
+        // Change the lens only. Retain all four world transforms, tire
+        // rotations, suspension, contact, lighting and the exact same mesh.
+        self.sequence = next;
+        f.sequence = next;
+        f.studio = true;
+        f.taken = now;
+        f.camera = camera.origin;
+        f.camera_right = camera.right;
+        f.camera_up = camera.up;
+        f.camera_forward = camera.forward;
+        f.fov_deg = fov;
+        true
+    }
+    fn studio_pass(&mut self, f: &Frame, now: Instant) {
+        // Re-polling a completed submission cannot keep the renderer alive.
+        if f.studio && self.accepts(f, now) && self.last_pass.is_none_or(|t| t < f.taken) {
+            self.last_pass = Some(f.taken);
+        }
     }
     fn same_seat_view(&self, now: Instant) -> bool {
         self.acknowledged.is_none() && self.seat_view.is_some_and(|view|
@@ -973,7 +1059,7 @@ impl Session {
             })
     }
     fn accepts(&self, f: &Frame, now: Instant) -> bool {
-        if !self.belongs(f) { return false; }
+        if !self.belongs(f) || self.frame.as_ref().is_some_and(|live| live.studio != f.studio) { return false; }
         let age = now.saturating_duration_since(f.taken);
         if age <= FRESH { return true; }
         // On a slow queue the next *new* parked query can complete 3-4
@@ -997,6 +1083,7 @@ impl Session {
                 && now.saturating_duration_since(live.taken) <= FRESH)
     }
     fn acknowledge(&mut self, f: &Frame, now: Instant) {
+        if f.studio { self.studio_pass(f, now); return; }
         if self.accepts(f, now)
             && self.acknowledged.is_none_or(|ack| f.sequence > ack.sequence)
         {
@@ -1004,6 +1091,7 @@ impl Session {
             // Charge queue time to the guide limit, not twice against the
             // 120 ms watchdog. Parked selection retains its strict pose age.
             self.seat_view = None;
+            self.last_pass = Some(now);
             self.acknowledged = Some(Visibility {
                 sequence: f.sequence, sampled: f.taken, proved: if f.mounted { now } else { f.taken },
                 view: SeatView::from_frame(f, now),
@@ -1026,11 +1114,21 @@ impl Session {
         }
     }
     fn missed(&mut self, f: &Frame, now: Instant, hint: &'static str) {
+        if f.studio {
+            if matches!(hint, "zero visible samples" | "outside camera frustum") { self.studio_pass(f, now); }
+            return;
+        }
         // Completion order of separate allocator slots is not necessarily
         // their submission order. A late zero must not cancel a newer draw.
         if self.accepts(f, now)
             && self.acknowledged.is_none_or(|ack| f.sequence >= ack.sequence)
         {
+            if matches!(hint, "zero visible samples" | "outside camera frustum") {
+                self.last_pass = Some(now);
+            } else {
+                self.masked = None;
+                self.last_pass = None;
+            }
             self.acknowledged = None;
             self.seat_view = None;
             self.stand_since = None;
@@ -1041,6 +1139,7 @@ impl Session {
         }
     }
     fn skipped(&mut self, f: &Frame, hint: &'static str) {
+        if f.studio { return; }
         // A missing guide or busy frame isn't evidence of occlusion. Revoke
         // the last positive result, without rejecting newer in-flight work.
         if !self.belongs(f) || self.acknowledged.is_some_and(|ack| ack.sequence > f.sequence)
@@ -1082,6 +1181,54 @@ pub(crate) fn ride_result() -> Option<(Bike, f32, Option<f32>)> {
     let (peak, elapsed) = s.sprint.result()?;
     Some((s.bike, peak, elapsed))
 }
+pub fn suppressed(bike: Bike, generation: u32) -> u32 {
+    if !bike_view() || !draw::accepting() { return 0; }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    u32::from(guard.as_mut().is_some_and(|s| s.bike == bike && s.generation == generation &&
+        s.mark_masked(Instant::now())))
+}
+
+pub fn photo_camera(bike: Bike, generation: u32, camera: Sample) -> u32 {
+    if !bike_view() || !draw::accepting() { return 0; }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation) else { return 0 };
+    let entering = s.frame.as_ref().is_some_and(|f| !f.studio);
+    if !s.orbit(camera, Instant::now()) { return 0; }
+    if entering {
+        motor::stop();
+        nameplate::suspend();
+        tracing::info!(?bike, generation, "E-Moto camera orbit started");
+    }
+    2
+}
+
+/// When the title pauses the script fiber, the only allowed source of
+/// camera-only updates is a positively paused world and its actual viewport.
+/// The same frame still has to pass View::of and the scene depth test.
+pub(crate) fn dispatch_guide(camera: Option<crate::dlssfg::Camera>) -> Option<Guide> {
+    if !bike_view() || !MENU_PAUSED.get().is_some_and(|read| read()) { return guide(); }
+    let Some(camera) = camera else { return guide() };
+    let axis = |i: usize| [camera.matrix[i][0], camera.matrix[i][1], camera.matrix[i][2]];
+    let placement = pose::Placement {
+        origin: axis(3), right: axis(0), up: axis(1), forward: axis(2).map(|v| -v), scale: 1.,
+    };
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let s = guard.as_mut()?;
+    let now = Instant::now();
+    let entering = s.frame.as_ref().is_some_and(|f| !f.studio);
+    if s.orbit_lens(placement, camera.fov_degrees, now) {
+        // The chassis did not advance. Carry only the already verified
+        // suppression into this lens revision, never create new ownership.
+        s.masked = Some(s.sequence);
+        if entering {
+            motor::stop();
+            nameplate::suspend();
+            tracing::info!(bike=?s.bike, generation=s.generation, "E-Moto paused viewport active");
+        }
+    }
+    s.guide(now)
+}
+
 pub(crate) fn guide() -> Option<Guide> {
     if !bike_view() {
         return deck::frame().map(|frame| Guide { frame, probe_only: false });
@@ -1269,6 +1416,11 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         session.sprint = sprint::Sprint::default();
     }
     let now = Instant::now();
+    let retain = session.owns_image(now);
+    let previous_seat = session.frame.as_ref()
+        .filter(|f| retain && session.fit.trial && !f.studio && f.mounted != (command == 3))
+        .and_then(|f| SeatView::from_frame(f, now))
+        .zip(session.last_pass);
     session.last_sample = None;
     if matches!(command, 2 | 3)
         && let Some(mut next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
@@ -1288,6 +1440,23 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         }
         let mix = if next.mounted { session.fit.motor_sound } else { MotorMix::Off };
         let sound = (bike, next.speed_mps, next.burnout);
+        let mut continue_image = false;
+        if let Some((seat, pass)) = previous_seat && seat.same_chassis(&next) {
+            // Preserve only the previous pass deadline. A new view still
+            // needs its own GPU result before any live controls are granted.
+            session.last_pass = Some(pass);
+            continue_image = true;
+        }
+        if retain && let Some(prev) = &session.frame && prev.mounted == next.mounted {
+            if prev.studio {
+                // Bound the first post-camera readback, never extend it on
+                // subsequent live poses without a real pass.
+                session.revision = prev.sequence;
+                session.last_pass = Some(now);
+                tracing::info!(?bike, generation, "E-Moto camera returned to play");
+            }
+            continue_image = true;
+        }
         session.frame = Some(next);
         if !bike_view() {
             // Reclaim the render slot before considering any visibility
@@ -1303,9 +1472,10 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             session.confirmed = true;
             if command == 3 && session.first_ride_draw(now) {
                 nameplate::announce(bike, generation, now);
-            } else if command == 3 && handoff && session.announced {
+            } else if command == 3 && (handoff || session.resume_card) && session.announced {
                 nameplate::resume(bike, generation, now);
             }
+            session.resume_card = false;
             if command == 3 && session.fit.trial && let Some(f) = &session.frame {
                 let before = session.sprint.result().and_then(|r| r.1);
                 session.sprint.record(now, f.speed_mps, f.travel_m, f.burnout);
@@ -1328,7 +1498,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             motor::stop();
             return 2;
         }
-        if accepting && session.same_seat_view(now) {
+        if accepting && (continue_image || session.same_seat_view(now)) {
             // Keep just one image of this chassis while the new phase's
             // readback is pending. No mounted HUD, audio, timing, editable
             // fit or new mount approval from the old seat's confirmation.

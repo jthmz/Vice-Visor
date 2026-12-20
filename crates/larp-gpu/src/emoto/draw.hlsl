@@ -8,10 +8,10 @@ cbuffer Bike : register(b0) {
     row_major float4x4 toClip;
     float4 normalX; // w = wheel bead displacement or rider compensation
     float4 normalY; // w = wheel taper end, crown ratio or negative frame profile
-    float4 normalZ; // road: opacity, grade, gap, -3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
+    float4 normalZ; // road: opacity, grade, gap, -4 ambient/-3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
     float4 scaleAndMax;
-    float4 jitterAndReverse; // w = signed grip height adjustment
+    float4 jitterAndReverse; // w = signed grip lift on steering, grounded radius on wheels
     float4 meter; // common display-space center and stride, zero for copy-only targets
     float4 sun; // toward the sun in world space, effective direct strength
     // Mesh draws alias these last three road constants as object-to-mask UV and height.
@@ -389,6 +389,27 @@ float3 surfaceEye(float3 p) {
     return eyeAndWhite.xyz - delta * (invDistance / det);
 }
 
+// The Boomazoom reuses the deck's lamp draw. Only its exhaust has a
+// nonzero normalX.w. The tapered mesh has a smooth radial normal and
+// carries distance from the nozzle in COLOR.r.
+bool turbineExhaust() {
+    return normalZ.w == 12.0 && normalX.w > 0.5;
+}
+
+float4 curlExhaust(inout float3 p, float3 n, float tail) {
+    float side = sign(p.x);
+    float clockPhase = normalY.w;
+    float flow = 17.0 * clockPhase + 1.1 * side;
+    float ripple = sin(flow - 18.0 * tail);
+    float sway = sin(11.0 * clockPhase + 2.0 * side - 5.0 * tail);
+    float roll = sin(23.0 * clockPhase - side - 8.0 * tail);
+    // Keep the throat fixed. Leave enough room within the original bounds
+    // for each plume to bend and shorten independently at the free end.
+    p.xy += tail * tail * (.010 * float2(sway,roll) + .003 * ripple * n.xy);
+    p.z *= 1.0 - tail * (.09 + .05 * sin(flow) + .030 * sin(9.0 * clockPhase - side));
+    return float4(tail,flow,ripple,sway);
+}
+
 Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint : COLOR, float joint : TRAVEL,
                      uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID) {
     Varyings v;
@@ -470,6 +491,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         v.paint.zw = pad ? float2(.045,.29) : float2(.21,.49);
         v.finish = pad ? float4(22.,0.,0.,.02) :
             (lamp ? float4(70.,0.,.74,.44) : float4(51.,.46,0.,.19));
+        if (turbineExhaust()) v.paint = curlExhaust(objectPos,n,tint.r);
     } else if (normalZ.w > 0.5)
         v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
     // The Volta and Ember wheels share a mould but have different tire
@@ -489,6 +511,19 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
             v.paint = float4((h-.13)*2.4,5.0,.015 + .035*shoulder,.115 + .10*shoulder);
             v.finish.x = 11.0 + 10.0*shoulder;
         }
+    }
+    // The road cuts off the lower tread's view of the sky. Measure
+    // height in the current wheel basis so this stays under the tire
+    // through bank, steering and spin. Leave the geometry untouched.
+    if ((integrated || normalZ.w < 8.5) && part > 2.5 &&
+        v.paint.y == 5.0 && jitterAndReverse.w > .28) {
+        float2 vertical = float2(normalY.z,normalZ.z);
+        float lift = jitterAndReverse.w * length(vertical)
+                   + dot(objectPos.yz,vertical) + objectPos.x * normalX.z;
+        float shadow = 1.0 - smoothstep(.002,.093,lift);
+        tint.rgb *= 1.0 - .20 * shadow;
+        v.paint.zw *= 1.0 - .70 * shadow;
+        v.finish.w *= 1.0 - .60 * shadow;
     }
     if (part == 1.0 && normalY.w < 0.0) {
         if (integrated) fitShell(objectPos, n, joint, ember);
@@ -692,8 +727,8 @@ float tireContact(float2 screen, out float skyFill) {
     float3 p, dx, dy;
     if (!roadPoint(t, p)) return 0.0;
     float2 ellipse = p.xy * normalY.zw;
-    bool directional = normalZ.w < -2.5;
-    if (!directional && dot(ellipse,ellipse) > 1.10) return 0.0;
+    bool paired = normalZ.w < -2.5;
+    if (!paired && dot(ellipse,ellipse) > 1.10) return 0.0;
     // Test actual guide texels, not screen derivatives. Upscaling can
     // otherwise give adjacent pixels identical depths and a zero normal.
     if (!roadAxis(t, int2(1,0), p, dx)) return 0.0;
@@ -708,15 +743,16 @@ float tireContact(float2 screen, out float skyFill) {
     p += dx * within.x + dy * within.y;
     ellipse = p.xy * normalY.zw;
     float feather = saturate(1.0 - dot(ellipse, ellipse));
-    if ((!directional && feather <= 0.0) || abs(p.z) >= normalZ.z) return 0.0;
+    if ((!paired && feather <= 0.0) || abs(p.z) >= normalZ.z) return 0.0;
     float gap = 1.0 - smoothstep(.024, min(.060,normalZ.z), abs(p.z));
     float2 exposure = roadExposure(screen);
     float density = normalZ.x * gap * exposure.x;
-    [branch] if (directional) {
+    [branch] if (paired) {
         float body = density * underbodyContact(p.xy,feather);
         float tire = max(tireAt(p.xy,frontFoot),tireAt(p.xy,rearFoot));
         float tireAO = tire * gap * exposure.x * (eyeAndWhite.w > 0.0 ? .125 : .425);
         float ambient = max(body,tireAO);
+        [branch] if (normalZ.w < -3.5) return ambient;
         // A 5% crossfall is already 10 cm off the tire plane two metres
         // out. Widen only the direct receiver away from the known
         // supports. Keep contact small and preserve the depth checks.
@@ -831,6 +867,29 @@ float visibleNeighbor(int2 t, float depth) {
     return (z >= 0.0 && z <= depth) ? 1.0 : 0.0;
 }
 
+// Treat the near wall as a single luminous volume. Thin its silhouette
+// toward the edge and the trailing end, retaining a bright throat even
+// straight down the axis in the chase camera.
+float4 shadeExhaust(float4 plume, float3 n, float3 eye) {
+    float power = saturate(normalX.w - 1.0);
+    float facing = dot(n,eye);
+    if (power <= 0.0 || facing <= 0.0) discard;
+    float axial = abs(dot(normalize(normalZ.xyz),eye));
+    float chord = saturate(facing + .68 * smoothstep(.58,.99,axial));
+    float tail = plume.x;
+    float cells = .5 + .5 * sin(21.0 * tail - plume.y + .8 * plume.w);
+    float hot = smoothstep(.27,.88,chord + .09 * plume.z)
+              * (1.0 - smoothstep(.08,.70,tail)) * (.74 + .26 * cells);
+    float fade = 1.0 - smoothstep(.36,1.0,tail + .035 * plume.z);
+    float alpha = smoothstep(.015,.59,power) * smoothstep(.0,.65,chord) * fade;
+    if (alpha < .008) discard;
+    float blue = saturate(1.10 - tail + .18 * plume.z);
+    float3 glow = lerp(float3(.36,.038,1.1),float3(.018,.56,1.32),blue);
+    float3 rgb = lerp(glow,float3(1.52,1.62,1.48),hot) * (.60 + .40 * power);
+    float3 encoded = eyeAndWhite.w > 0.0 ? pq(rgb) : pow(saturate(rgb),1.0 / 2.2);
+    return float4(encoded * alpha,alpha);
+}
+
 float4 shadeBike(Varyings v) : SV_Target {
     float footprint = fwidth(v.paint.x);
     [branch] if (normalZ.w < 0.0) {
@@ -857,6 +916,8 @@ float4 shadeBike(Varyings v) : SV_Target {
     float3 eye = eyeAndWhite.xyz;
     if (normalZ.w > .5)
         eye = v.toEye * rsqrt(max(dot(v.toEye,v.toEye),1e-8));
+    // The rider, world depth and the pods themselves still block the plume.
+    [branch] if (turbineExhaust()) return shadeExhaust(v.paint,n,eye);
     if (dot(n, eye) < 0.0)
         n = -n;
     float3 key = normalize(normalZ.w > .5 ? sun.xyz : float3(-0.5, 0.3, 0.8));

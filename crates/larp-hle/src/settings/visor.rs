@@ -31,6 +31,8 @@ pub(super) const FAN_OFF: u64 = 0x104;
 // Session-only Boomazoom jets. These values never enter a Garage tune.
 pub(super) const ROCKET_ON: u64 = 0x105;
 pub(super) const ROCKET_OFF: u64 = 0x106;
+pub(super) const ROCKET_STREET: u64 = 0x107;
+pub(super) const ROCKET_GRIP: u64 = 0x108;
 // A catalog item in the low word, or zero for Jason's starting outfit.
 pub(super) const JASON_CLOTHES: u32 = 57;
 // One explicit invocation of ViceHook's fixed story cash cheat. No amount
@@ -298,18 +300,24 @@ impl Link {
                 let bike_cvt = p.request.op == 13 && matches!(p.request.value,
                     BIKE_CVT_TUNE | RESTORE_CVT_TUNE | RESET_CVT_TUNE | EXTENDED_CVT_TUNE);
                 let fan = p.request.op == 13 && matches!(p.request.value, FAN_ON | FAN_OFF);
-                let rocket = p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF);
+                let road = p.request.op == 13 && matches!(p.request.value, ROCKET_STREET | ROCKET_GRIP);
+                let rocket = road || (p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF));
                 self.message = match result {
                     45 if p.request.op == 13 => "Land on all wheels before changing power. Jets still armed.".into(),
                     code if rocket => match code {
                         1 if p.request.value == ROCKET_ON => "Jets armed. Close F10, release gas, then push past 65% throttle.".into(),
-                        1 => "Rocket flight off. Previous road tune restored.".into(),
-                        2 | 5 => "Update ViceVisor.asi to use Rocket flight.".into(),
+                        1 if p.request.value == ROCKET_STREET => "Street jets ready. Release gas, then accelerate. Brake + gas to stage a launch.".into(),
+                        1 if p.request.value == ROCKET_GRIP => "Grip jets ready. Release gas, then accelerate with traction assist.".into(),
+                        1 => "Jets off. Previous road tune restored.".into(),
+                        2 | 5 => "Update ViceVisor.asi to use these jets.".into(),
                         3 | 41 => "Ride the Boomazoom. Garage > Rocket scooter or Aisle 5 / NOS.".into(),
                         6 => "Take the Boomazoom driver's seat first.".into(),
-                        42 => "Rocket flight unavailable on this game build.".into(),
+                        42 => "These jets are unavailable on this game build.".into(),
                         43 => "Jets already off. Power unchanged.".into(),
+                        44 if road => "Set all wheels on level ground before arming road rockets.".into(),
                         44 => "Start on level ground with room overhead.".into(),
+                        46 if road => "Cut flight jets first. Then choose Road rockets.".into(),
+                        46 => "Turn Road rockets off before arming flight.".into(),
                         _ => "Jet change unconfirmed. Check your ride and F9.".into(),
                     },
                     code if p.request.op == JASON_CLOTHES => match code {
@@ -926,7 +934,7 @@ mod tests {
     #[test]
     fn power_changes_expire_before_a_delayed_driver_poll() {
         let now = Instant::now();
-        for value in [4, ROCKET_ON, ROCKET_OFF, EXTENDED_CVT_TUNE] {
+        for value in [4, ROCKET_ON, ROCKET_OFF, ROCKET_STREET, ROCKET_GRIP, EXTENDED_CVT_TUNE] {
             let mut link = Link::default();
             link.exchange(1, 0, 0, now);
             let request = Request { op: 13, value, ..Request::default() };
@@ -1287,7 +1295,14 @@ mod tests {
             (ROCKET_ON, 42, "unavailable"),
             (ROCKET_ON, 44, "level ground"),
             (ROCKET_ON, 1, "65% throttle"),
-            (ROCKET_OFF, 1, "Rocket flight off"),
+            (ROCKET_STREET, 1, "Street jets ready"),
+            (ROCKET_GRIP, 1, "traction assist"),
+            (ROCKET_GRIP, 5, "Update ViceVisor.asi"),
+            (ROCKET_STREET, 41, "Boomazoom"),
+            (ROCKET_GRIP, 44, "all wheels"),
+            (ROCKET_STREET, 46, "Cut flight jets first"),
+            (ROCKET_ON, 46, "Road rockets off"),
+            (ROCKET_OFF, 1, "Jets off"),
             (ROCKET_OFF, 43, "already off"),
         ] {
             link.submit(Request { op: 13, value, ..Request::default() }, None, "Rocket flight", now).unwrap();

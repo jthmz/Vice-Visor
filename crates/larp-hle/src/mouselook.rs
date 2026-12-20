@@ -964,6 +964,18 @@ pub(crate) fn pad_screens_supported() -> bool {
     SCREENS.load(Ordering::Acquire) != 0
 }
 
+/// The story fiber can sleep in the pause menu while the photo viewport
+/// continues rendering. Consult only the existing mapped flags, never the
+/// mutable UI object graph from the graphics recording thread.
+pub fn story_menu_paused() -> bool {
+    let base = SCREENS.load(Ordering::Acquire);
+    if base == 0 { return false; }
+    // SAFETY: install_for publishes this base only for the supported image.
+    // These are fixed byte offsets, shared with screen_shown below.
+    let flag = |offset: usize| unsafe { ((base + offset) as *const u8).read_volatile() != 0 };
+    !flag(UI_FRONTEND_ACTIVE) && !flag(SYS_PAUSE) && (flag(USER_PAUSE) || flag(MENU_PAUSE))
+}
+
 /// Require positive evidence of gameplay. The map hook is optional, so
 /// also check the frontend, pause flags and pause HUD on controller-only runs.
 pub(crate) fn pad_gameplay() -> bool {

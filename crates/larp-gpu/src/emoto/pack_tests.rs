@@ -2,6 +2,15 @@
 use super::*;
 
 #[test]
+fn only_the_verified_older_story_ember_defers_to_the_bundled_rig() {
+    let legacy = "295b175f9b3da9de277d242ae8fa5639b1a815eefa86ee540a43448c62069a03";
+    assert!(superseded(Bike::Ember, &legacy.to_uppercase(), true));
+    assert!(!superseded(Bike::Ember, legacy, false));
+    assert!(!superseded(Bike::Light, legacy, true));
+    assert!(!superseded(Bike::Ember, &"f".repeat(64), true));
+}
+
+#[test]
 fn signed_story_has_four_rideable_rigs_without_external_files() {
     for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
         let asset = bundled(bike).unwrap();

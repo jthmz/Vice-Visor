@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 
 // Include after emoto.hpp. Only Controls' armed Boomazoom supplies a ride.
 // The renderer receives axes and scalar thrust, never an entity reference.
@@ -6,6 +7,23 @@ namespace emoto {
 class ScooterJets {
     Vehicle owner_{};
     bool supported_ = false, glow_ = false, sent_ = false;
+    uint64_t sampled_ = 0;
+    float heat_ = 0.f;
+
+    // Smooth the light and geometry together, independently of physics.
+    // Restart from cold after a missed pose rather than integrating a pause.
+    float spool(float throttle, uint64_t now) {
+        uint64_t elapsed = now - sampled_;
+        if (!sent_ || elapsed > 120) {
+            heat_ = 0.f;
+            elapsed = 16;
+        }
+        sampled_ = now;
+        const float response_ms = throttle > heat_ ? 48.f : 34.f;
+        heat_ += (throttle - heat_) * (1.f - std::exp(-float(elapsed) / response_ms));
+        if (throttle == 0.f && heat_ < .005f) heat_ = 0.f;
+        return heat_;
+    }
 
     static bool capture(Vehicle car, Sample& s) {
         using namespace detail;
@@ -36,13 +54,15 @@ class ScooterJets {
 
     // These transient lights illuminate nearby surfaces. Pod geometry and
     // luminous exhaust stay available when the light native is missing.
-    static void glow(const Sample& s, float thrust) {
+    static void glow(const Sample& s, float thrust, uint64_t now) {
+        const float phase = float(now % 4000) * .001570796327f;
         for (float side : {-0.347f, 0.347f}) {
             const auto axis = [&](unsigned i) {
                 return s.bike[i] + side * s.right[i] + .145f * s.up[i] - .825f * s.forward[i];
             };
+            const float intensity = .94f + .045f * std::sin(17.f * phase + (side < 0.f ? 1.1f : -1.1f));
             GRAPHICS::DRAW_LIGHT_WITH_RANGE({axis(0), axis(1), axis(2)},
-                87, 192, 255, 1.25f, .95f * thrust);
+                87, 192, 255, .62f + .72f * thrust, intensity * thrust);
         }
     }
 
@@ -62,10 +82,9 @@ public:
         if (!supported_) return;
         Sample pose{};
         if (thrust >= 0.f && thrust <= 1.f && capture(car, pose)) {
-            // Oscillate length only, at 5 Hz, independently of render rate.
-            const float power = thrust * (.96f + .04f * std::sin(float(now % 200) * .031415927f));
+            const float power = spool(thrust, now);
             sent_ = send(&pose, sizeof(pose), power) == 1;
-            if (sent_ && glow_ && power > .05f) glow(pose, power);
+            if (sent_ && glow_ && power > .05f) glow(pose, power, now);
         } else if (sent_) {
             send(nullptr, 0, 0.f);
             sent_ = false;

@@ -673,6 +673,13 @@ fn rocket_scooter_preview_only_fires_on_confirmed_thrust() {
     }
     panel.rows[18].spans[0].text = "Use gas for lift and steer to turn. Release to glide, brake to descend.".into();
     assert!(render(&panel, Look::menu(1)).is_some());
+    panel.rows[3].spans[0].text = "Road rockets".into();
+    for value in ["Street / wheelspin", "Grip / traction", "On / Street", "On / Grip"] {
+        panel.rows[3].spans[1].text = value.into();
+        let menu = Menu::from_panel(&panel).unwrap();
+        assert_eq!(menu.subject("Road rockets", value), Subject::Cycle);
+        assert!(Style::new(&menu).kit == motors::Kit::RoadScooter { grip: value == "On / Grip" });
+    }
     panel.rows[3].spans[0].text = "Nitrous".into();
     let menu = Menu::from_panel(&panel).unwrap();
     assert!(Style::new(&menu).kit == motors::Kit::Stock);

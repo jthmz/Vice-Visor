@@ -20,6 +20,8 @@ The footage comes from earlier test builds. Solstice, the rally body shown in Bl
 
 **Seeing a Sanchez or Manchez?** Those motorcycles provide handling, collision and rider movement. Wait for the custom model to appear in third person. The smaller stock name can remain on screen. The **E-Moto** card and **F9** identify the fitted ride. [If the original is still showing](#if-the-original-is-still-showing), check the camera and the road surface first.
 
+**Upcoming changes** · The next matching runner and plugin add [Ember MX v3](#ember-mx-and-full-length-ultra-tests), [smoother power delivery](#try-a-continuous-pull) and an experimental [Photo Studio view](#photo-studio). The clips above show earlier builds. The new camera and riding changes still need in-game checks.
+
 **Missing the menu?** Check for the [matching story plugin and ViceHook](spawn.md#install-the-story-plugin) and launch the updated **Play Vice Visor** shortcut. The separate Studio, dedicated Vice Life and developer preview each have their own setup.
 
 <a id="install-the-private-four-bike-pack"></a>
@@ -93,7 +95,9 @@ Timing uses elapsed PC time from the last near-stationary sample. The clock esti
 
 ## Ember MX and full-length Ultra tests
 
-**Ember MX** has original bodywork by Joe Martin and contributors, [tevy’s fork and wheel assemblies](https://tevy.dev/models/dirt-bike) and proportions inspired by the [Stark VARG MX](https://starkfuture.com/products/stark-varg). Its handling comes from the Manchez. This project has no affiliation with Stark Future.
+**Ember MX v3 · upcoming.** Look for the recessed battery housing, sculpted side panels, tail and spoke lacing. Joe Martin and Vice Visor contributors designed the bike with inspiration from the [Stark VARG MX 1.2](https://starkfuture.com/products/stark-varg). It uses the Manchez for handling. This independent design contains no Stark models or logos and has no affiliation with Stark Future. [Model credits](#model-credits)
+
+In regular Play, the next runner recognizes an unchanged official v2 pack by checksum and uses its built-in v3 instead. Custom models and separate lab comparisons keep their own files.
 
 **In 0.4.4**, pick **Spawn → E-Moto → Ember MX**. For the older [0.4.3 lab](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3), use a separate test installation and saves. With the game closed, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember#inspect-or-pack-it-offline) and place `ember-mx.vvbike` and `ember-mx.vvbike.sha256` in the lab’s `e-moto` folder. Start in parked mode. The manual-fit pack adds the ride test.
 
@@ -154,12 +158,14 @@ Once mounted, open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended
 
 | Ride | On | Extended | How the two profiles feel |
 | --- | ---: | ---: | --- |
-| Light Bee X | 120 mph | 150 mph | A quick pickup at low speed, then a gentler middle range |
-| Ultra Bee | 135 mph | 165 mph | Stronger pull through the middle and more help at high speed |
+| Light Bee X and Volta 72 | 120 mph | 150 mph | Quick pickup at low speed, then a gentler middle range |
+| Ultra Bee and Ember MX | 135 mph | 165 mph | Stronger pull through the middle and more help at high speed |
 
 **The mph values mark where assistance ends.** Both profiles build extra pull over roughly a quarter second at full throttle and help the bike keep accelerating as the virtual drive ratio drops. The game's gearbox and limiter stay in place. Actual speed depends on the rider, tune and road. Compare the F9 readings along the same stretch in the same direction. A faster Ultra Bee on every run is still unverified.
 
-With **CVT off**, a confirmed ride can still add up to **0.14×** to the Light Bee's power tune or **0.30×** to the Ultra Bee's, up to **10×** total. This extra power needs steady forward motion, at least 75% throttle and both wheels on the ground. It never sets your speed. An ordinary Sanchez or Manchez keeps its usual tune.
+With **CVT off**, a confirmed ride can add up to **0.14×** to the Light Bee X or Volta 72 power tune, or **0.30×** to the Ultra Bee or Ember MX tune, up to **10×** total. Hold at least 75% throttle while moving straight with both wheels on the ground.
+
+**Upcoming shift assistance on all four bikes.** When a steady pull suddenly flattens out, Vice Visor can briefly increase forward speed to smooth the shift. The push tapers out within a quarter second. Braking interrupts it. It can happen at **Normal 1x** with CVT off. For a stock comparison, choose **Restore original** and return acceleration to **Normal 1x** with CVT off.
 
 **Turning takes priority.** Both trials ease off the extra power as you steer. Below 40 mph, moving the stick about 30% to either side cuts the assist. Around 100 mph it takes only 16%. A quick left-to-right correction gets a brief pause through center before assistance returns. Your selected tune stays in place.
 
@@ -248,9 +254,15 @@ After a fall, the plugin checks whether the game has made the original bike visi
 - **Out of view** means the model failed a screen or depth check. Step back and use an unobstructed third-person side view. Pauses, focus changes, camera cuts, a different driver or a missing bike can also interrupt the replacement.
 - **Model returns during motion** can mean a manual fit is still awaiting confirmation. Park, dismount, select the custom view, check the fit and confirm.
 
-**Does the original bike flash when you get on or off?** Stop completely, keep the bike in view and let the rider finish moving before turning the camera. In 0.4.2, the fitting bay can briefly keep the last confirmed view during a seat change when the camera and both wheels stay nearly still. It checks the new view separately. A cut, an obstruction or a different rider can still bring back the stock bike. Use **Restore original** to end the replacement.
+**Does the original bike flash when you get on or off?** Stop completely, keep the bike in view and let the rider finish moving before turning the camera. The upcoming plugin tries to keep a confirmed bike visible while the game identifies which seat you're taking. It still checks the rider, bike, wheel contact and new view. A different driver, camera cut or lost connection can bring back the original.
 
-The renderer draws four separate parts onto a private copy of the scene before the HUD. A completed GPU visibility query must report surviving bike pixels before the plugin can hide the original. Tire shadows draw after that check. Transitions may briefly show both models or a gap. Steering follows changes in heading. Wheel spin uses travel and radius, so skids, jumps and suspension travel can look different from the original bike.
+Vice Visor draws the electric bike separately before the HUD. The graphics card has to confirm that the bike is visible before the plugin can hide the original. The game keeps its own motorcycle, physics and rider animations. Steering and wheel spin are estimated from movement, so skids, jumps and suspension travel can look different. A transition can still show both models or a gap.
+
+### Photo Studio
+
+**Upcoming experiment.** Stop on level ground with the fitted bike visible in third person. Open the game's Photo Studio and orbit the bike. The renderer tries to hold the same model, wheel positions and suspension while the camera moves. Turning the lens away briefly should leave the fit intact. A photo view cannot approve a mount or count toward a timed run.
+
+The game provides no direct Photo Studio indicator. A moving bike, a cinematic, lost focus or missing camera and depth data can interrupt the view. If the original returns, exit Photo Studio and frame the bike again in third person. Use **Restore original** to end the session.
 
 The V5 renderer projects the fitted mesh along an estimated sun direction onto the local road slope. One shared mask keeps the frame, fork and wheels from darkening the same spot several times. The estimate uses story time, weather and interior checks. Older plugins and unavailable readings fall back to contact shadows. Compare a clear morning with late afternoon and night on the same patch of road.
 
@@ -318,6 +330,6 @@ Motion and burnout require a mounted sample that passed the GPU visibility check
 
 **Light Bee X and Ultra Bee** · [MAXAPACITY](https://www.youtube.com/@MAXAPACITY) created the procedural Sur-Ron models for the part picker. Joe Martin and Vice Visor contributors adapted the geometry, materials, wheels and rider fit for the game.
 
-**Volta 72 and Ember MX** · Joe Martin and Vice Visor contributors created the electric conversions, bodywork, graphics and tools. The fork and wheel assemblies adapt [Dirt Bike v1 by tevy](https://tevy.dev/models/dirt-bike), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+**Volta 72 and Ember MX** · Joe Martin and Vice Visor contributors created the electric conversions, bodywork, graphics and tools. Ember MX v3 adds original frame, drive, cockpit, suspension, spoke and finish details. The fork and wheel assemblies on both bikes, plus Ember's handlebars, adapt [Dirt Bike v1 by tevy](https://tevy.dev/models/dirt-bike), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 The [source archive](https://github.com/jthmz/Vice-Visor/releases/latest) includes the four converted `.vvbike` files under `e-moto/models/`. Original design files stay separate. See the [creator tools](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) and [story plugin credits](spawn.md).

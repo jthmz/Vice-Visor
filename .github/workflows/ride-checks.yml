@@ -5,6 +5,10 @@ on:
     branches: [main, 'ride/**']
     paths:
       - 'plugins/vice-visor/**'
+      - 'crates/larp-gpu/src/emoto*'
+      - 'crates/larp-gpu/src/emoto/**'
+      - 'crates/larp-gpu/src/dlssfg.rs'
+      - 'e-moto/models/**'
       - 'scripts/Test-ViceVisorRideMocks.ps1'
       - '.github/workflows/ride-checks.yml'
   pull_request:
@@ -34,3 +38,21 @@ jobs:
           Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           .\scripts\Test-ViceVisorRideMocks.ps1
+
+  renderer:
+    # Exercise the actual Windows shader compiler, model decoder and menu
+    # before a ride branch reaches the full PR/main checks. No game files.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ride/')
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check the ride renderer, rider bridge and F9 and F10 panels
+        shell: pwsh
+        run: |
+          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'ride_slot::' 'run::'
+          if ($LASTEXITCODE) { throw "Ride renderer tests failed" }

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdio>
 #include "forward_motion.hpp"
+#include "electric_drive.hpp"
 
 namespace visor {
 
@@ -41,6 +42,8 @@ class BikeCvt {
     static constexpr float mph = .44704f;
     ForwardMotion motion_{};
     BikeVariator variator_{};
+    ElectricDrive motor_{};
+    bool reported_fill_ = false;
     uint64_t model_ = 0;
     bool extended_ = false;
     float straight_ = 1.f;
@@ -59,6 +62,7 @@ class BikeCvt {
 
     void coast(const char* why) {
         variator_.disengage();
+        motor_.reset();
         state_ = why;
         requested_ = acceleration_ = roll_bonus_ = 0.f;
     }
@@ -107,6 +111,7 @@ public:
     unsigned assist_mph(bool ultra) const { return (extended_ ? 150u : 120u) + (ultra ? 15u : 0u); }
     void change_profile() {
         motion_ = {};
+        reported_fill_ = false;
         coast("profile changed");
     }
     // Ease only the extra torque. A turn never takes away stock throttle.
@@ -206,32 +211,38 @@ public:
         const float launch = smooth((speed - 2.f) / 6.f);
         const float trigger = smooth((gas - .75f) * 4.f);
         const float demand = electric ? .05f + .95f * trigger : .35f + .65f * trigger;
-        // With CVT off, keep the donor's gears and never request forward
-        // speed. The Light's short low-end kick tails off on open roads.
+        const float end = assist_mph(ultra) * mph; // end of help, never a speed cap
+        const float fade = smooth((end - speed) / 2.f);
+        // The gear-change detector is exclusive to confirmed electric
+        // riders. Never treat a delayed physics tick as lost wheel torque.
+        const float fill = electric ? motor_.shift_fill(speed, .001f * elapsed, ultra) : 0.f;
         if (!armed()) {
-            const float bonus = ultra ? .30f : electric ? .14f - .07f * fast : 0.f;
-            const float target = bonus * launch * demand;
+            if (!electric) return;
+            // Normal riding gets a small engine gain and a brief bridge
+            // over a measured shift. No continuous speed request at cruise.
+            const float bonus = ultra ? .30f : .14f;
+            const float target = bonus * ElectricDrive::torque(speed, ultra) * launch * demand;
             roll_bonus_ += bonus * 4.f * dt;
             if (roll_bonus_ > target) roll_bonus_ = target;
+            const float delta = fill * dt * launch * demand * straight_ * fade;
+            const float next = std::fmin(end, speed + delta);
+            if (next > speed) {
+                VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, next, FALSE);
+                motor_.sent(next);
+                if (!reported_fill_) {
+                    logLine("Vice Visor / E-Moto / first measured shift gap assisted");
+                    reported_fill_ = true;
+                }
+            }
             return;
         }
-        const float end = assist_mph(ultra) * mph; // end of help, never a speed cap
         if (speed >= end) return coast("outside assist range");
-        const float torque = variator_.drive(speed, dt);
-        const float fade = smooth((end - speed) / 2.f);
-        // Light springs off slower corners. Ultra holds a wider midrange.
-        // Feed in extra pull progressively as the virtual ratio runs out,
-        // without touching the donor limiter, gearbox or speed ceilings.
-        // Slew over a quarter second even at the long end of the ratio.
-        float strength = 6.f;
-        if (electric) {
-            const float long_drive = smooth((speed - 28.f) / 20.f);
-            const float low_end = 1.f - smooth((speed - 10.f) / 14.f);
-            strength = ultra ? 7.8f + 1.85f * long_drive
-                             : 6.f + .60f * low_end + 1.60f * long_drive;
-        }
-        const float pull = launch * strength * torque * demand;
-        acceleration_ += strength * (electric ? torque : 1.f) * 4.f * dt;
+        // Keep the ratio for the CVT HUD and for ordinary combustion bikes.
+        // Electric power has one reduction, independent of simulated shifts.
+        const float ratio = variator_.drive(speed, dt);
+        const float strength = electric ? ElectricDrive::acceleration(speed, ultra) : 6.f * ratio;
+        const float pull = launch * strength * demand;
+        acceleration_ += (electric ? strength : 6.f) * 4.f * dt;
         if (acceleration_ > pull) acceleration_ = pull;
         // A small drag allowance only for loss measured since the last
         // request. A stall, skid, impact or missing sample clears it.
@@ -239,11 +250,13 @@ public:
         const float drag = loss < 3.f * dt ? loss : 3.f * dt;
         // Back off the loss allowance with the trigger as well. At full
         // demand retain the same combined 9 m/s² per-step budget.
-        const float gain = acceleration_ * dt + drag * (electric ? demand : 1.f);
+        const float correction = electric ? std::fmax(drag, fill * dt * launch) * demand : drag;
+        const float gain = acceleration_ * dt + correction;
         const float next = speed + (gain < 9.f * dt ? gain : 9.f * dt) * fade * straight_;
         requested_ = next < end ? next : end;
         if (!(requested_ > speed)) return coast("outside assist range");
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(bike, requested_, FALSE);
+        if (electric) motor_.sent(requested_);
         state_ = "assisting";
         if (++pushes_ == 1) logLine("Vice Visor / Bike CVT / first forward assist");
     }

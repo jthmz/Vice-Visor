@@ -126,6 +126,8 @@ impl Style {
             p,
             kit: if let Some(bike) = electric {
                 super::motors::Kit::Electric(bike)
+            } else if menu.page() == "Vehicle" && selected_label == Some("Road rockets") {
+                super::motors::Kit::RoadScooter { grip: part("Road rockets") == "On / Grip" }
             } else if (menu.page() == "Vehicle" && matches!(selected_label, Some("Arm jets" | "Rocket flight")))
                 || (menu.page() == "Garage" && selected_label == Some("Rocket scooter")) {
                 // Only a live thrust sample lights the exhaust. Opening the
@@ -221,7 +223,7 @@ impl Menu<'_> {
         if page == "Vehicle" && label == "Bike CVT" {
             return Moto;
         }
-        if (page == "Vehicle" && matches!(label, "Arm jets" | "Rocket flight"))
+        if (page == "Vehicle" && matches!(label, "Arm jets" | "Rocket flight" | "Road rockets"))
             || (page == "Garage" && label == "Rocket scooter") {
             return Cycle;
         }

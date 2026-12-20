@@ -1,6 +1,6 @@
 //! Compact road-space shadow map. Re-project all four fitted meshes into
 //! the same light basis so wheel roll cannot move the shadow independently.
-use super::{Constants, Lighting, Road, View, belly_patch, road};
+use super::{CONTACT_GAP, Constants, Lighting, Receiver, Road, View, belly_patch, road};
 
 // Maximum vertical road departure over the full cast. The shader allows
 // less close to the tires where the two measured supports constrain it.
@@ -57,7 +57,7 @@ fn axes(g: &Road, x: f32, y: f32) -> [f32; 2] {
 // Clip the twelve edges of a long cast to the usable depth interval. A
 // close side camera can be inside its bounds while still seeing the tires.
 // Preserve the stricter old cutoff for individual contact-only draws.
-pub(super) fn clip(corners: &[[f64;3];8], directional: bool) -> Option<[f32;4]> {
+pub(super) fn clip(corners: &[[f64;3];8], paired: bool) -> Option<[f32;4]> {
     let mut rect = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
     let mut add = |[x,y,w]: [f64;3]| {
         for (j,v) in [x/w,y/w].into_iter().enumerate() {
@@ -69,7 +69,7 @@ pub(super) fn clip(corners: &[[f64;3];8], directional: bool) -> Option<[f32;4]> 
     for &p in corners {
         if !p.into_iter().all(f64::is_finite) { return None; }
         if (0.65..=20.).contains(&p[2]) { add(p); }
-        else if directional { cropped = true; }
+        else if paired { cropped = true; }
         else { return None; }
     }
     if cropped {
@@ -88,6 +88,55 @@ pub(super) fn clip(corners: &[[f64;3];8], directional: bool) -> Option<[f32;4]> 
     }
     for v in &mut rect { *v = v.clamp(-1.,1.); }
     (rect[0] < rect[2] && rect[1] < rect[3]).then_some(rect)
+}
+
+// Find the tire tangent on the measured slope even without a solar pass.
+// Otherwise entering shade can slide a steered footprint several centimetres.
+fn footprints(g: &Road, wheels: [&[f32;16]; 2], radii: [f32;2]) -> Option<[[f32;4];2]> {
+    let mut feet = [[0.;4];2];
+    for (i, wheel) in wheels.into_iter().enumerate() {
+        let foot = g.feet[i];
+        let [x,y] = axes(g, foot[0]-g.middle[12], foot[1]-g.middle[13]);
+        let [a,b] = axes(g, wheel[0], wheel[1]);
+        let flat = a.hypot(b);
+        if !(0.99..=1.01).contains(&(flat*flat + wheel[2]*wheel[2])) { return None; }
+        // road() anchors the cast at the world-down point of each rim.
+        // For ambient contact only, project (0,grade,-1) into this wheel's
+        // plane. Resolve it along the old down vector and rolling direction
+        // (-b,a,0)/flat, scaling both by flat.
+        let roll = g.grade * a;
+        let down = flat*flat + g.grade*b*wheel[2];
+        let len = down.hypot(roll);
+        let turn = roll / len;
+        let bank = wheel[2] * (down / len - 1.);
+        let r = radii[i] / flat;
+        feet[i] = [x + r*(a*bank - b*turn), y + r*(b*bank + a*turn), a/flat, b/flat];
+    }
+    Some(feet)
+}
+
+pub(super) struct Ambient {
+    pub receiver: Constants,
+    pub feet: [[f32;4];2],
+}
+
+pub(super) fn ambient(transforms: &[[f32;16];4], radii: [f32;2], view: &View,
+    mesh: &Constants) -> Option<Ambient> {
+    let wheels = [&transforms[2], &transforms[3]];
+    let g = road(wheels, radii, &transforms[0])?;
+    let feet = footprints(&g, wheels, radii)?;
+    // Cover the undertray and the actual steered ellipses in a single quad.
+    // Preserve the 60 mm ambient depth test, even near the camera.
+    let mut half_width = 0.355_f32;
+    let mut half_length = 0.73 * g.span;
+    for [x,y,a,b] in feet {
+        half_width = half_width.max(x.abs() + (0.145*a).hypot(0.275*b));
+        half_length = half_length.max(y.abs() + (0.275*a).hypot(0.145*b));
+    }
+    let bounds = Receiver { rect: [0.,0.,half_width,half_length], gap: CONTACT_GAP };
+    let mut receiver = belly_patch(&g, view, mesh, Some(bounds))?;
+    receiver[6][3] = -4.;
+    Some(Ambient { receiver, feet })
 }
 
 pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: [f32;2],
@@ -115,27 +164,10 @@ pub(super) fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: 
     // An elevated or depressed receiver moves the sampling point along
     // this ray. Expand just the raster bounds, retaining map resolution.
     let bounds = [cx,cy,width + CAST_GAP*ray[0].abs(),length + CAST_GAP*ray[1].abs()];
-    let mut receiver = belly_patch(&g, view, &parts[0], Some(bounds))?;
+    let mut receiver = belly_patch(&g, view, &parts[0], Some(Receiver { rect: bounds, gap: CAST_GAP }))?;
     receiver[6][3] = -3.;
     lighting[2] = [cx,cy,0.5/width,0.5/length];
-    for (i, wheel) in wheels.into_iter().enumerate() {
-        let foot = g.feet[i];
-        let [x,y] = axes(&g, foot[0]-g.middle[12], foot[1]-g.middle[13]);
-        let [a,b] = axes(&g, wheel[0], wheel[1]);
-        let flat = a.hypot(b);
-        if !(0.99..=1.01).contains(&(flat*flat + wheel[2]*wheel[2])) { return None; }
-        // road() anchors the cast at the world-down point of each rim.
-        // For ambient contact only, project (0,grade,-1)
-        // into this wheel's plane. Resolve it along the old down vector
-        // and rolling direction (-b,a,0)/flat, scaling both by flat.
-        let roll = g.grade * a;
-        let down = flat*flat + g.grade*b*wheel[2];
-        let len = down.hypot(roll);
-        let turn = roll / len;
-        let bank = wheel[2] * (down / len - 1.);
-        let r = radii[i] / flat;
-        lighting[3+i] = [x + r*(a*bank - b*turn), y + r*(b*bank + a*turn), a/flat, b/flat];
-    }
+    lighting[3..].copy_from_slice(&footprints(&g, wheels, radii)?);
     let mut caster = *parts;
     for (words, m) in caster.iter_mut().zip(transforms) {
         // Keep every deformation lane (including rim, rider, fork and
@@ -302,6 +334,20 @@ mod tests {
             lights[1] = key(Some([0.6,0.,0.8]),1.);
             assert!(project(&parts,&transforms,[radius;2],&view,lights).is_none());
             lights[0] = [960.,540.,140.,70.];
+            // Volta and Ember have asymmetric tire pairs. The road
+            // angle comes from contacts, not from the axle heights.
+            for pair in [[0.297,0.291],[0.347,0.340]] {
+                let mut rig = transforms;
+                rig[2][14] = pair[0] + 0.10*half;
+                rig[3][14] = pair[1] - 0.10*half;
+                let day = project(&parts,&rig,pair,&view,lights).unwrap();
+                let shade = ambient(&rig,pair,&view,&parts[0]).unwrap();
+                assert_eq!(shade.feet[..],day.lighting[3..]);
+                assert!((shade.receiver[6][1]-0.1).abs() < 0.0001);
+                assert_eq!(shade.receiver[6][2..],[0.060,-4.]);
+                rig[3][14] += 1.;
+                assert!(ambient(&rig,pair,&view,&parts[0]).is_none());
+            }
             let cast = project(&parts,&transforms,[radius;2],&view,lights).unwrap();
             assert_eq!(cast.receiver[6][3], -3.);
             assert!((cast.receiver[6][1]-0.1).abs() < 0.0001);
@@ -348,6 +394,10 @@ mod tests {
                 angled[2][8] = -0.6;
                 angled[2][9] = 0.8;
                 let result = project(&parts,&angled,[radius;2],&view,lights).unwrap();
+                let dark = ambient(&angled,[radius;2],&view,&parts[0]).unwrap();
+                assert_eq!(dark.feet[..],result.lighting[3..]);
+                assert_eq!(dark.receiver[6][1],result.receiver[6][1]);
+                assert_eq!(dark.receiver[6][2..],[0.060,-4.]);
                 let g = result.receiver[6][1];
                 let shift = |slope: f32| radius * slope / slope.hypot(1.);
                 let [x,y,..] = result.lighting[3];

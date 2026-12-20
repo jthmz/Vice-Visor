@@ -15,6 +15,7 @@ pub(super) enum Kit {
     Stock,
     Scooter { nos: bool },
     RocketScooter { firing: bool },
+    RoadScooter { grip: bool },
     Supermoto,
     Electric(crate::emoto::Bike),
     Elegy,
@@ -102,6 +103,17 @@ pub(super) fn display(c: &Canvas, s: Style, subject: Subject, x: i32, floor: i32
         },
         Subject::Cycle => match s.kit {
             Kit::Scooter { nos } => car.scooter(nos),
+            Kit::RoadScooter { grip } => {
+                car.scooter(false);
+                car.jets(false);
+                // Two separate tire contact patches at road height. Only
+                // highlight Grip after the live session acknowledges it.
+                let color = if grip { [72, 248, 186] } else { [255, 171, 88] };
+                for x in [719, 841] {
+                    car.line(x-14, 294, x+14, 294, 3, color);
+                    if grip { car.line(x-10, 290, x+10, 290, 2, color); }
+                }
+            }
             Kit::RocketScooter { firing } => {
                 // Keep the shadow on the lift as the jets pick up the scooter.
                 let rise = if firing { car.px(9) } else { 0 };

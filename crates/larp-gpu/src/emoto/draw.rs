@@ -116,7 +116,7 @@ impl Pass {
             element(s!("TRAVEL"), DXGI_FORMAT_R32_FLOAT, 28),
         ];
         let mut blend = D3D12_BLEND_DESC::default();
-        // Only the road pass uses premultiplied transparency on the copy.
+        // Road shadows and turbine exhaust use premultiplied transparency.
         blend.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
             BlendEnable: true.into(),
             SrcBlend: D3D12_BLEND_ONE, DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
@@ -308,12 +308,13 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants) -> bool {
         bounds[0][1] -= pad;
         bounds[1][1] += pad;
     }
-    // Keep the entire grip adjustment in the conservative steering box.
-    let grip_axis = if [22., 26.].contains(&c[6][3]) { 2 } else { 1 };
-    bounds[0][grip_axis] += c[9][3].min(0.);
-    bounds[1][grip_axis] += c[9][3].max(0.);
-    // A compressed fork can raise the grips even without a static lift.
-    if c[9][3] != 0. || [14., 18., 22., 26.].contains(&c[6][3]) {
+    // Only steering uses this lane as grip lift. The wheels reuse it
+    // for contact shading, which must never affect a visibility check.
+    if [2., 6., 14., 18., 22., 26.].contains(&c[6][3]) {
+        let grip_axis = if [22., 26.].contains(&c[6][3]) { 2 } else { 1 };
+        bounds[0][grip_axis] += c[9][3].min(0.);
+        bounds[1][grip_axis] += c[9][3].max(0.);
+        // A compressed fork can raise the grips even without a static lift.
         bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
     }
     let mut inside = [false; 6];
@@ -639,6 +640,14 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         for (i, c) in parts.iter_mut().enumerate() {
             c[6][3] = 9. + i as f32;
         }
+        if let Some(power) = frame.jet_power {
+            // Use the pose timestamp so retries, captures and generated frames
+            // see the same flame. Integer harmonics meet at the four-second wrap.
+            static EPOCH: OnceLock<Instant> = OnceLock::new();
+            let age = frame.taken.saturating_duration_since(*EPOCH.get_or_init(|| frame.taken));
+            parts[3][4][3] = 1. + power; // zero reserved for FAN-E lamps
+            parts[3][5][3] = (age.as_micros() % 4_000_000) as f32 * (std::f32::consts::TAU / 4_000_000.);
+        }
         return;
     };
     // Session gates these choices on matching manual rigs. The
@@ -669,12 +678,12 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
             // about 30 mm above the 45 mm lift at the 92% rider scale.
             super::Bike::Ultra => 0.078,
             super::Bike::Volta => 0.,
-            // Bring the Ember bars back over their compact contact plane.
-            // 481 mm between the grip centre (+285) and saddle (-196).
+            // Keep the fitted Ember controls above the same palms as
+            // its wheelbase stretches about the saddle.
             super::Bike::Ember => {
                 let m = &frame.transforms[1];
                 let axis = |i: usize| m[i].hypot(m[i + 1]).hypot(m[i + 2]);
-                0.481 * (axis(0) / axis(8) - 1.).clamp(-0.14, 0.)
+                super::fitting::ember_grip_shift(axis(0), axis(8))
             }
         };
     }
@@ -683,6 +692,11 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
         let [delta, end] = rim_profile(&frame.transforms[i], inches, radius.unwrap_or_default());
         parts[i][4][3] = delta;
         parts[i][5][3] = end;
+        if frame.contact && frame.front_in != 0 && frame.rear_in != 0
+            && let Some(r) = radius.filter(|r| reviewed_radius(*r))
+        {
+            parts[i][9][3] = r;
+        }
     }
 }
 
@@ -691,6 +705,14 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
 // Returns no draw for a fallen bike, low camera or off-screen contact.
 fn contact_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants) -> Option<Constants> {
     road_patch(wheel, radius, view, mesh, None, None)
+}
+
+const CONTACT_GAP: f32 = 0.060;
+
+#[derive(Clone, Copy)]
+struct Receiver {
+    rect: [f32;4],
+    gap: f32,
 }
 
 struct Road {
@@ -763,7 +785,7 @@ fn battery_shadow(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16],
     belly_patch(&ground, view, mesh, None)
 }
 
-fn belly_patch(ground: &Road, view: &View, mesh: &Constants, bounds: Option<[f32;4]>) -> Option<Constants> {
+fn belly_patch(ground: &Road, view: &View, mesh: &Constants, bounds: Option<Receiver>) -> Option<Constants> {
     let Road { mut middle, span, grade, case, arm, lift, .. } = *ground;
     middle[14] += 0.32;
     let mut c = road_patch(&middle, 0.32, view, mesh, Some((span, grade)), bounds)?;
@@ -776,7 +798,7 @@ fn belly_patch(ground: &Road, view: &View, mesh: &Constants, bounds: Option<[f32
 }
 
 fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
-    body: Option<(f32, f32)>, bounds: Option<[f32;4]>) -> Option<Constants> {
+    body: Option<(f32, f32)>, bounds: Option<Receiver>) -> Option<Constants> {
     let [x, y, z] = [wheel[0], wheel[1], wheel[2]].map(f64::from);
     let flat = (x*x + y*y).sqrt();
     if !reviewed_radius(radius) || !(0.99..=1.01).contains(&(flat*flat + z*z))
@@ -799,7 +821,7 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
     // Camera rows are right, up, back, eye in tire contact coordinates.
     // Use the same tolerance for the projected volume and the shader fade.
     // A few centimetres of suspension travel should not erase the shadow.
-    let max_gap = if bounds.is_some() { shadow::CAST_GAP } else { 0.060 };
+    let max_gap = bounds.map_or(CONTACT_GAP, |b| b.gap);
     let gap = f64::from(max_gap);
     // Project eight corners, keeping the raster area small at low angles.
     let extent = if let Some((span, grade)) = body {
@@ -811,9 +833,9 @@ fn road_patch(wheel: &[f32; 16], radius: f32, view: &View, mesh: &Constants,
             let s = if corner & (1 << j) == 0 { -1. } else { 1. };
             extent[j] * s - camera[3][j]
         });
-        if let Some([x, y, width, length]) = bounds {
-            // Sunlight extends the raster bounds off one end of the
-            // bike. Follow the grade at each corner, even on a hill.
+        if let Some(Receiver { rect: [x, y, width, length], .. }) = bounds {
+            // Both contact and directional receivers follow the grade
+            // at each corner, even on a hill.
             let across = f64::from(x + if corner & 1 == 0 { -width } else { width });
             let along = f64::from(y + if corner & 2 == 0 { -length } else { length });
             let slope = f64::from(body?.1);
@@ -946,6 +968,9 @@ impl Flight {
         let cast = if grounded {
             shadow::project(parts, &pose.transforms, radii, &frame.inputs.view, lighting)
         } else { None };
+        let ambient = if grounded && cast.is_none() {
+            shadow::ambient(&pose.transforms, radii, &frame.inputs.view, &parts[0])
+        } else { None };
         if *super::RIDE_PROBE {
             shadow::report(frame, grounded, radii, lighting, cast.as_ref(), depth_format.0);
         }
@@ -1039,6 +1064,12 @@ impl Flight {
                 // Resolve the cast and all three contact terms in one blend.
                 // Restore the patch bounds and feet after the mesh reused them.
                 list.SetGraphicsRoot32BitConstants(1, 12, c.lighting[2..].as_ptr().cast(), WORDS + 8);
+                list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
+                list.DrawInstanced(3, 2, 0, 0);
+            } else if let Some(c) = &ambient {
+                // Same wheel tangents as the daytime cast. Keep these
+                // constants outside the mesh query and never sample the mask.
+                list.SetGraphicsRoot32BitConstants(1, 8, c.feet.as_ptr().cast(), WORDS + 12);
                 list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
                 list.DrawInstanced(3, 2, 0, 0);
             } else if grounded {
@@ -1636,6 +1667,13 @@ mod tests {
             c[6][3] = slot;
             assert!(!in_frustum(bounds, &c));
         }
+        // A grounded wheel carries a radius in the steering-lift lane.
+        // It must not make an off-screen wheel pass the visibility gate.
+        c[9][3] = 0.3273;
+        for slot in [3., 4., 7., 8., 15., 16., 19., 20., 23., 24., 27., 28.] {
+            c[6][3] = slot;
+            assert!(!in_frustum(bounds, &c));
+        }
     }
 
     #[test]
@@ -1730,6 +1768,7 @@ mod tests {
         frame.front_in = 21;
         frame.rear_in = 16;
         frame.style = 1;
+        frame.contact = false;
         let parts = encode(&frame);
         for (i, c) in parts.iter().enumerate() {
             assert_eq!(c[6][3], (i + 1) as f32);
@@ -1741,6 +1780,12 @@ mod tests {
                 if !matches!(row, 4 | 5 | 6 | 9) { assert_eq!(values[3], 0.); }
             }
         }
+        frame.contact = true;
+        let mut loaded = parts;
+        loaded[2][9][3] = 0.3;
+        loaded[3][9][3] = 0.3;
+        assert_eq!(encode(&frame), loaded);
+        frame.contact = false;
         frame.bike = Some(Bike::Light);
         frame.style = 0;
         frame.front_in = 19;
@@ -1761,6 +1806,16 @@ mod tests {
         let mut deck = [[[0.; 4]; 10]; 4];
         for (i, c) in deck.iter_mut().enumerate() { c[6][3] = 9. + i as f32; }
         assert_eq!(encode(&frame), deck);
+        frame.jet_power = Some(0.75);
+        frame.taken = Instant::now();
+        let jets = encode(&frame);
+        assert_eq!(jets, encode(&frame));
+        assert_eq!(jets[..3], deck[..3]);
+        assert_eq!(jets[3][4][3], 1.75);
+        frame.taken += Duration::from_millis(115);
+        assert_ne!(jets[3][5][3], encode(&frame)[3][5][3]);
+        frame.taken += Duration::from_millis(3885);
+        assert_eq!(jets, encode(&frame));
     }
 
     #[test]

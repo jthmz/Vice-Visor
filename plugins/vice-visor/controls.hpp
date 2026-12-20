@@ -5,6 +5,7 @@
 #include "burst.hpp"
 #include "scooter.hpp"
 #include "scooter_rocket.hpp"
+#include "scooter_road.hpp"
 #include "bike_cvt.hpp"
 
 // Include after ViceHook 0.9.0 main.h and natives.h. Call on the script fiber.
@@ -32,6 +33,7 @@ struct Controls {
     static constexpr uint32_t extended_cvt = 0x102;
     static constexpr uint32_t fan_on = 0x103, fan_off = 0x104;
     static constexpr uint32_t rocket_on = 0x105, rocket_off = 0x106;
+    static constexpr uint32_t rocket_street = 0x107, rocket_grip = 0x108;
     static constexpr uint32_t fan_spawn = 32; // Op 1 only. Bit 16 still selects Enter.
     static bool valid_fan_spawn(uint64_t model, uint32_t flags, uint32_t style) {
         return model == FanEDrive::model && !style && (flags & ~31u) == fan_spawn &&
@@ -101,7 +103,7 @@ struct Controls {
         if (!p.valid() || car == p || !valid_style(style, expected) || !live_vehicle(car)) return Fit::Partial;
         // Garage and showroom restores bypass vehicle_action. Never let a
         // packed acceleration field replace the suspended tune mid-flight.
-        if ((style & (7u << 20)) && rocket_.armed() && ride_ == car &&
+        if ((style & (7u << 20)) && jets_armed() && ride_ == car &&
             (PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car ||
              VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p || needs_landing(car)))
             return Fit::Partial;
@@ -138,7 +140,7 @@ struct Controls {
 
     // Only a running override needs the script's per-frame wakeup.
     bool active() const { return rate_ > 1.f || smooth_ || burst_mode_ || cvt_.armed() ||
-                                in_trial() || fan_.armed() || rocket_.armed(); }
+                                in_trial() || fan_.armed() || jets_armed(); }
     unsigned assist_mph() const { return cvt_.assist_mph(trial_ == Trial::Ultra); }
     float power_multiplier() const { return ride_.valid() ? rate_ : 1.f; }
     // CVT uses the first two bytes for mode and ratio, the third for an
@@ -146,6 +148,7 @@ struct Controls {
     // extended range and bit 25 for a confirmed Ultra Bee trial.
     uint32_t power_sample() const {
         if (rocket_.armed()) return rocket_.sample();
+        if (road_.armed()) return road_.sample();
         if (fan_.armed()) return fan_.sample();
         const uint32_t tune = burst_mode_ ? burst_.sample()
             : smooth_ ? static_cast<uint32_t>(rate_ * 100.f + .5f)
@@ -157,8 +160,8 @@ struct Controls {
     // Read only after tick, without yielding. The seated rider, model key
     // and generation have been checked on that same story frame.
     Vehicle fan_ride() const { return fan_.armed() ? ride_ : Vehicle{}; }
-    Vehicle rocket_ride() const { return rocket_.armed() ? ride_ : Vehicle{}; }
-    float rocket_thrust() const { return rocket_.thrust(); }
+    Vehicle rocket_ride() const { return jets_armed() ? ride_ : Vehicle{}; }
+    float rocket_thrust() const { return road_.armed() ? road_.thrust() : rocket_.thrust(); }
     // Called once, straight after spawn/entry. Never remember a request
     // for the next seat, even on a different FAN-E with the same model key.
     int arm_spawned_fan(Ped player, Vehicle spawned) {
@@ -233,12 +236,12 @@ struct Controls {
         if (!count_ && !ride_.valid() && !has_trial) return;
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         if (ride_.valid() && ride_ != car) reset();
-        if (rocket_.armed()) {
+        if (jets_armed()) {
             if (car == player || !live_vehicle(car) || PaintReport::model_key(car) != mobility_scooter)
                 return discard_vehicle(car);
             if ((PED::IS_PED_ON_FOOT(player) & 0xff) ||
-                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player ||
-                !rocket_.step(player, car)) forget();
+                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) return forget();
+            if (!(road_.armed() ? road_.step(player, car) : rocket_.step(player, car))) forget();
             return;
         }
         if (fan_.armed()) {
@@ -394,6 +397,8 @@ private:
     bool scooter_mode_ = false;
     ScooterBoost scooter_{};
     ScooterRocket rocket_{};
+    ScooterRoad road_{};
+    bool jets_armed() const { return rocket_.armed() || road_.armed(); }
     FanEDrive fan_{};
     BikeCvt cvt_{};
     using Trial = BikeCvt::Trial;
@@ -466,6 +471,7 @@ private:
     }
     void forget() {
         rocket_.finish();
+        road_.finish();
         fan_.finish();
         cvt_.finish();
         trial_ = Trial::Stock;
@@ -483,7 +489,7 @@ private:
     }
 
     void reset() {
-        if (fan_.armed() || rocket_.armed()) return forget(); // no persistent engine override
+        if (fan_.armed() || jets_armed()) return forget(); // no persistent engine override
         if (cvt_.armed() && rate_ == 1.f && !roll_applied_) return forget();
         if (!ride_.valid() || live_vehicle(ride_)) write_rate(owner_, ride_, 1.0f);
         else discard_vehicle(ride_);
@@ -538,6 +544,7 @@ private:
         // A command may arrive before the next per-frame validation.
         if (active() && ride_ != ride) reset();
         rocket_.finish();
+        road_.finish();
         fan_.finish(); // a new throttle tune replaces the temporary 72V ride
         if (burst_mode_ && !burst) finish_burst("tune changed");
         // Keep the requested setting for F9 and the Garage. Only the live
@@ -560,7 +567,8 @@ private:
         const bool cvt = op == 13 && (value == live_cvt || value == extended_cvt ||
                                      value == restore_cvt_tune || value == reset_all_power);
         const bool fan = op == 13 && (value == fan_on || value == fan_off);
-        const bool rocket = op == 13 && (value == rocket_on || value == rocket_off);
+        const bool road = op == 13 && (value == rocket_street || value == rocket_grip);
+        const bool rocket = road || (op == 13 && (value == rocket_on || value == rocket_off));
         if (op == 10 || op == 11) {
             if (value != 0) return 5;
         } else if (!cvt && !fan && !rocket) {
@@ -577,13 +585,13 @@ private:
             if (PED::IS_PED_ON_FOOT(player) & 0xff) return 6;
             // Reject before changing the saved road tune or resetting CVT.
             // Explicit disarm and repeat arm remain available while flying.
-            if (!rocket && needs_landing(car)) return 45;
+            if ((!rocket || road) && needs_landing(car)) return 45;
         }
         if (rocket) {
             const auto model = PaintReport::model_key(car);
             if (!model || model == UINT64_MAX) return 42;
             if (model != mobility_scooter) return 41;
-            const bool current = rocket_.armed() && ride_ == car;
+            const bool current = jets_armed() && ride_ == car;
             if (value == rocket_off) {
                 if (!current) return 43;
                 forget();
@@ -591,13 +599,23 @@ private:
                 if (tune != Tune::Normal) apply_tune(player, car, tune);
                 return 1;
             }
-            if (current) return 1;
-            if (!ScooterRocket::supported()) return 42;
-            if (!ScooterRocket::launchable(player, car)) return 44;
-            // Pause the road tune without changing the garage snapshot.
+            // A stale F10 action must never turn a held road throttle into
+            // a takeoff. Only a deliberate cut can change motion axes.
+            if (current && road != road_.armed()) return 46;
+            const bool grip = value == rocket_grip;
+            if (current && (!road || road_.grip() == grip)) return 1;
+            if (road) {
+                if (!ScooterRoad::supported()) return 42;
+                if (!ScooterRoad::launchable(player, car)) return 44;
+            } else {
+                if (!ScooterRocket::supported()) return 42;
+                if (!ScooterRocket::launchable(player, car)) return 44;
+            }
+            // Pause NOS or the driver's tune without changing the Garage snapshot.
             if (active()) reset();
             ride_ = car;
-            rocket_.arm();
+            if (road) road_.arm(grip);
+            else rocket_.arm();
             return 1;
         }
         if (fan) {

@@ -1011,7 +1011,7 @@ pub(super) fn show(s: &State) {
                 if review { "SPAWN?" } else { "review" },
             ));
             help = if rocket {
-                format!("{rocket_action}   /   {}   /   {}\nJets start off. Once seated on level ground, choose Vehicle > Arm jets.", SIDE[side], DISTANCE[dist])
+                format!("{rocket_action}   /   {}   /   {}\nVehicle > Road rockets for speed or Arm jets for flight. Jets start off.", SIDE[side], DISTANCE[dist])
             } else if review {
                 let tip = if seat == 1 {
                     "Arms only in this driver's seat at low speed. Roll straight, then hold gas."
@@ -1027,7 +1027,7 @@ pub(super) fn show(s: &State) {
                 4=>"Preview seven palettes with Left or Right. Try Contrast for brighter text. Confirm to save.",
                 5=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
                 6=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
-                n if n == g.rocket_row() => "Aisle 5 with NOS. Choose Ride or Park. Once seated, choose Vehicle > Arm jets. Release gas, then squeeze to fly.",
+                n if n == g.rocket_row() => "Aisle 5 with NOS. Choose Ride now, then open Vehicle. Pick Road rockets for ground speed or Arm jets for flight.",
                 n if n == g.fan_row() => "Stand on foot in the open. Choose Ride + 72V or Park stock. Assist targets 68 mph. F9 shows actual speed.",
                 _=>"Open this build to spawn, customize or remove it. Your garage stays on this PC.",
             }.into() };

@@ -127,7 +127,7 @@ inline bool chassis(Vehicle car, Pose& p) {
 // Final camera conventions from Modmee 0.31.21 creator.inc and thumbs.inc:
 // order 2, radians, vertical FOV in degrees. Roll rotates the screen basis
 // about the sight line. Keep the player's real camera entirely untouched.
-inline bool camera(Vector3 target, Pose& p, float& fov) {
+inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool owned = false) {
     p.pos = CAM::GET_FINAL_RENDERED_CAM_COORD();
     const auto rot = CAM::GET_FINAL_RENDERED_CAM_ROT(2);
     fov = CAM::GET_FINAL_RENDERED_CAM_FOV();
@@ -144,7 +144,21 @@ inline bool camera(Vector3 target, Pose& p, float& fov) {
     // Use the verified pose to exclude cockpit-distance and rearward views.
     const auto d = sub(target, p.pos);
     const float d2 = dot(d, d);
+    // A detached camera can frame individual parts or pan off the bike
+    // during an orbit. The viewport still performs the frustum test.
+    if (photo) return std::isfinite(d2) && d2 > .15f * .15f && d2 <= 150.f * 150.f;
+    // Looking back or panning past the bike is not a visibility reset.
+    // Only a verified replacement can leave the view. Keep the cockpit
+    // exclusion and let the renderer perform the real frustum test.
+    if (owned) return std::isfinite(d2) && d2 > 1.6f * 1.6f && d2 <= 150.f * 150.f;
     return std::isfinite(d2) && d2 > 1.6f * 1.6f && dot(d, p.forward) > 1.f;
+}
+inline void store_camera(Sample& out, const Pose& p, float fov) {
+    store(out.camera, p.pos);
+    store(out.camera_right, p.right);
+    store(out.camera_forward, p.forward);
+    store(out.camera_up, p.up);
+    out.fov_deg = fov;
 }
 } // namespace detail
 
@@ -193,11 +207,57 @@ public:
     void reset() { *this = Tracker{}; }
     void interrupt() { linked_ = false; } // keep the clock to detect pauses
 
+    struct CameraCheck {
+        enum State { Gameplay, Frozen, Stationary, Protected, Moving, Invalid, Released, Declined };
+        State state = Gameplay;
+        uint32_t elapsed = 0;
+        float frame = 0, real_step = 0;
+    };
+    // The SDK does not expose a Photo Studio flag. A detached camera
+    // cannot start a replacement, but it can keep the exact last bike in
+    // place. Compare against the original pose, not the previous camera
+    // tick, so even slow drift releases it. No synthetic wheel motion.
+    CameraCheck studio_view(Sample& out) const {
+        using namespace detail;
+        using Check = CameraCheck;
+        if (!linked_ || !timed_) return {};
+        const bool gameplay = (CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) != 0;
+        const auto dt = static_cast<uint32_t>(MISC::GET_GAME_TIMER()) - clock_;
+        const float frame = MISC::GET_FRAME_TIME();
+        // The pause overlay can stop time before it switches cameras.
+        // Hold through that edge only on a genuine freeze, still using
+        // the normal third-person camera clearance on this first view.
+        if (gameplay && (dt || frame != 0.f)) return {};
+        const float real_step = nativeExists(0x51C501E3C0CE8D01ull) ? MISC::GET_SYSTEM_TIME_STEP() : 0.f;
+        if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
+            (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff) ||
+            !nativeExists(0x46F61F889670BA90ull) || (CAM::IS_AIM_CAM_ACTIVE() & 0xff) ||
+            !nativeExists(0xCE552407408387F8ull) || (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff) ||
+            !nativeExists(0xE140157F368C1995ull) || (CAM::IS_CINEMATIC_IDLE_CAM_RENDERING() & 0xff) ||
+            !nativeExists(0x7A1B32DF74B52D9Aull) ||
+            (CAM::IS_CINEMATIC_FIRST_PERSON_VEHICLE_INTERIOR_CAM_RENDERING() & 0xff))
+            return {Check::Protected, dt, frame, real_step};
+        Pose body, view;
+        float fov = 0;
+        if (!std::isfinite(frame) || frame < 0.f || !chassis(owner_, body) ||
+            !camera(body.pos, view, fov, !gameplay)) return {Check::Invalid, dt, frame, real_step};
+        const bool frozen = !dt || frame == 0.f ||
+            (real_step >= .0005f && real_step <= .25f && frame <= real_step * .001f);
+        const float speed = ENTITY::GET_ENTITY_SPEED(owner_);
+        const auto delta = sub(body.pos, last_.pos);
+        const float limit = frozen ? .020f : .002f;
+        if (!(speed >= 0.f && speed <= (frozen ? 220.f : .10f) &&
+              dot(delta, delta) <= limit * limit && dot(body.forward, last_.forward) > .99999f &&
+              dot(body.up, last_.up) > .99999f)) return {Check::Moving, dt, frame, real_step};
+        store_camera(out, view, fov);
+        return {frozen ? Check::Frozen : Check::Stationary, dt, frame, real_step};
+    }
+
     // One tracker per live spawn. A nonzero generation belongs to one full
     // opaque handle and model. A lost or repurposed handle retires that
     // generation. Only the caller can register a new spawn or reset it.
     bool sample(Vehicle car, uint64_t expected_model, uint32_t generation, uint64_t now_ms,
-                Sample& out, bool check_occlusion = true) {
+                Sample& out, bool check_occlusion = true, bool owned = false) {
         using namespace detail;
         out = {};
         motion_dt_ = 0;
@@ -251,7 +311,7 @@ public:
         reason_ = "chassis basis";
         if (!chassis(car, p)) return false;
         reason_ = "camera transform";
-        if (!camera(p.pos, view, fov)) return false;
+        if (!camera(p.pos, view, fov, false, owned)) return false;
         reason_ = "speed";
         const float speed = ENTITY::GET_ENTITY_SPEED(car);
         if (!std::isfinite(speed) || speed < 0.f || speed > 220.f) return false;
@@ -259,11 +319,7 @@ public:
         store(out.right, p.right);
         store(out.forward, p.forward);
         store(out.up, p.up);
-        store(out.camera, view.pos);
-        store(out.camera_right, view.right);
-        store(out.camera_forward, view.forward);
-        store(out.camera_up, view.up);
-        out.fov_deg = fov;
+        store_camera(out, view, fov);
         out.speed_mps = speed;
         if (continuous) motion(p, static_cast<float>(elapsed) * .001f, out);
         last_ = p;

@@ -931,6 +931,62 @@ void scooter_flight() {
     CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
 }
 
+void scooter_road() {
+    constexpr auto street = Controls::rocket_street, grip = Controls::rocket_grip;
+    static_assert(street == 0x107 && grip == 0x108);
+    Controls c;
+    scooter_setup(c, Controls::mobility_scooter, 1.f);
+    scene.velocity = {0.f, 1.f, -.25f};
+    scene.missing_native = 0x03F9F3B7C0AFD657ull;
+    CHECK(c.apply(13, street, joe) == 42 && c.power_sample() == 201);
+    scene.missing_native = 0;
+    scene.wheels = false;
+    CHECK(c.apply(13, grip, joe) == 44 && c.power_sample() == 201);
+    scene.wheels = true;
+    CHECK(c.apply(13, street, joe) == 1 && c.power_sample() == 219);
+    CHECK(c.rocket_ride() == coupe && c.selected_tune(joe, coupe) == 5);
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 46);
+    for (int i = 0; i < 3; ++i) scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 219 && !scene.velocity_calls && !c.rocket_thrust());
+    scooter_frame(c, 0.f);
+    scene.brake = 1.f;
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 220 && c.rocket_thrust() > 0.f && !scene.velocity_calls);
+    scene.burnout = true;
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 221 && !scene.velocity_calls);
+    scene.brake = 0.f;
+    scene.burnout = false;
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 220 && scene.velocity_calls == 1 && scene.velocity.y > 1.f);
+    CHECK(scene.velocity.z == -.25f && !scene.attitude_calls && scene.nudges.empty());
+    c.tick(joe); // repeated game time cannot double the push
+    CHECK(scene.velocity_calls == 1);
+    CHECK(c.apply(13, street, joe) == 1 && c.power_sample() == 220);
+    CHECK(c.apply(13, grip, joe) == 1 && c.power_sample() == 222);
+    scooter_frame(c, 1.f); // changing grip requires a fresh pull
+    CHECK(scene.velocity_calls == 1 && !c.rocket_thrust());
+    scooter_frame(c, 0.f);
+    scene.burnout = true;
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 222 && scene.velocity_calls == 1);
+    scene.burnout = false;
+    scene.velocity = {.4f, 12.f, .5f};
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 223 && scene.velocity_calls == 2 && scene.velocity.y > 12.f);
+    CHECK(scene.velocity.x >= 0.f && scene.velocity.x < .4f && scene.velocity.z == .5f);
+    scene.air = true;
+    scooter_frame(c, 1.f);
+    CHECK(c.power_sample() == 222 && scene.velocity_calls == 2 && !scene.attitude_calls);
+    scene.air = false;
+    CHECK(c.apply(13, Controls::rocket_off, joe) == 1 && c.power_sample() == 201);
+    CHECK(!c.rocket_ride().valid() && !c.rocket_thrust() && scene.nudges.empty());
+    CHECK(c.apply(13, Controls::rocket_on, joe) == 1 && c.power_sample() == 216);
+    for (auto mode : {street, grip}) CHECK(c.apply(13, mode, joe) == 46);
+    CHECK(c.power_sample() == 216 && c.apply(13, Controls::rocket_off, joe) == 1);
+    CHECK(c.power_sample() == 201);
+}
+
 void scooter_flight_tune_guard() {
     Controls c;
     scooter_setup(c);
@@ -958,7 +1014,8 @@ void scooter_flight_tune_guard() {
     const auto thrust = c.rocket_thrust();
     constexpr uint32_t commands[] = {
         0, 1, 2, 3, 4, 5, 6, Controls::live_cvt, Controls::extended_cvt,
-        Controls::restore_cvt_tune, Controls::reset_all_power, Controls::fan_on, Controls::fan_off
+        Controls::restore_cvt_tune, Controls::reset_all_power, Controls::fan_on, Controls::fan_off,
+        Controls::rocket_street, Controls::rocket_grip
     };
     for (auto command : commands) CHECK(c.apply(13, command, joe) == 45);
     CHECK(c.apply(13, 8, joe) == 5);
@@ -1683,6 +1740,31 @@ void light_trial_power() {
     CHECK(ride.apply(13, 0, joe) == 1 && !ride.active());
 }
 
+void trial_shift_fill() {
+    for (bool ultra : {false, true}) {
+        Controls ride;
+        scene = {};
+        scene.ride = coupe;
+        scene.ultra = ultra;
+        scene.model = ultra ? visor::StreetTires::manchez : visor::StreetTires::sanchez;
+        scene.throttle = 1.f;
+        for (float speed : {10.f, 10.3f, 10.6f, 10.9f, 11.2f, 11.5f}) {
+            scene.speed = speed;
+            trial_frame(ride);
+            CHECK(scene.nudges.empty());
+        }
+        trial_frame(ride); // flat spot after a measured pull, with no explicit CVT tune
+        CHECK(ride.power_sample() == 1 && !ride.armed_count() && scene.nudges.size() == 1);
+        CHECK(scene.nudges.back() > scene.speed && scene.nudges.back() <= scene.speed + .31f);
+        scene.speed = scene.nudges.back();
+        scene.brake = 1.f;
+        trial_frame(ride);
+        scene.brake = 0.f;
+        for (int i = 0; i < 5; ++i) trial_frame(ride);
+        CHECK(scene.nudges.size() == 1);
+    }
+}
+
 void trial_steering() {
     for (const bool ultra : {false, true}) {
         Controls ride;
@@ -2361,6 +2443,7 @@ int main() {
     nitrous();
     boomazoom();
     scooter_flight();
+    scooter_road();
     scooter_flight_tune_guard();
     scooter_flight_interruption();
     fan_e_activation();
@@ -2377,6 +2460,7 @@ int main() {
     cvt_cornering();
     cvt_extended();
     light_trial_power();
+    trial_shift_fill();
     trial_steering();
     trial_curves();
     ultra_trial_power();

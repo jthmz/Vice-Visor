@@ -203,6 +203,7 @@ impl Ride {
         }
         self.last = Some(Frame {
             bike: None, generation: self.generation, sequence, taken: now,
+            studio: false, jet_power: (kind == Accessory::Jets).then_some(thrust),
             asset: asset(kind), transforms,
             sun: None, sun_strength: 0., contact: false, mounted: true,
             front_in: 0, rear_in: 0, style: 0, burnout: false,
@@ -377,6 +378,7 @@ mod tests {
         ride.update(s, m, now, Accessory::Deck, 0.);
         let f = ride.fresh(now).unwrap().clone();
         assert!(f.bike.is_none() && !f.contact && f.transforms == [m; 4]);
+        assert_eq!(f.jet_power, None);
         ride.update(s, m, now, Accessory::Deck, 0.);
         assert!(ride.accepts(&f, now));
         let mut donor = f.clone();
@@ -397,15 +399,18 @@ mod tests {
         assert!(Arc::ptr_eq(&f.asset, &ride.last.as_ref().unwrap().asset));
         ride.update(s, m, warm, Accessory::Jets, 0.);
         let jets = ride.fresh(warm).unwrap().clone();
+        assert_eq!(jets.jet_power, Some(0.));
         assert!(!ride.accepts(&replacement, warm));
         assert!(!Arc::ptr_eq(&jets.asset, &f.asset));
         ride.update(s, m, warm, Accessory::Jets, 1.);
         let hot = ride.fresh(warm).unwrap();
         assert!(ride.accepts(&jets, warm));
+        assert_eq!(hot.jet_power, Some(1.));
         assert_eq!(jets.transforms[..3], hot.transforms[..3]);
         assert_ne!(jets.transforms[3], hot.transforms[3]);
         ride.update(s, m, warm, Accessory::Deck, 0.);
         assert!(!ride.accepts(&jets, warm));
+        assert_eq!(ride.last.as_ref().unwrap().jet_power, None);
         assert!(Arc::ptr_eq(&f.asset, &ride.last.unwrap().asset));
     }
 }

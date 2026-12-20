@@ -15,6 +15,122 @@ fn parked() -> Sample {
 }
 
 #[test]
+fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+        for mounted in [true, false] {
+            let mut s = session(bike, Mode::Manual);
+            s.fit.trial = true;
+            let live = s.update(parked(), mounted, start).unwrap();
+            s.frame = Some(live.clone());
+            assert!(!s.mark_masked(start));
+            s.acknowledge(&live, at(5));
+            s.confirmed = true;
+            assert!(!s.orbit(parked(), at(6)));
+            assert!(s.mark_masked(at(7)));
+            let mut lens = parked();
+            lens.fov_deg = f32::NAN;
+            assert!(!s.orbit(lens, at(10)));
+            lens.fov_deg = 39.;
+            lens.camera = [1.,10.,1.5];
+            lens.camera_right = [0.,-1.,0.];
+            lens.camera_forward = [1.,0.,0.];
+            // A camera update must never take motion or pose values from
+            // the unused fields of the camera-only wire message.
+            lens.bike = [90.; 3];
+            lens.travel_m = 2.;
+            for ms in (20..=2000).step_by(20) {
+                let now = at(ms);
+                assert!(s.orbit(lens, now));
+                assert!(s.mark_masked(now));
+                let g = s.guide(now).unwrap();
+                assert!(g.frame.studio && !g.probe_only);
+                assert_eq!(g.frame.transforms, live.transforms);
+                assert_eq!(g.frame.camera, lens.camera);
+                assert_eq!(g.frame.travel_m, 0.);
+                s.acknowledge(&g.frame, now);
+                s.acknowledge(&live, now);
+                s.missed(&g.frame, now, "outside camera frustum");
+                s.skipped(&g.frame, "lens cut");
+                assert!(!s.status(now).drawing && !s.status(now).observed && !s.mount_candidate(now));
+            }
+            assert!(!s.orbit(lens, at(2121)));
+            assert!(s.guide(at(2121)).is_none());
+            s.invalidate();
+            assert!(!s.orbit(lens, at(2122)));
+        }
+    }
+}
+
+#[test]
+fn no_dispatch_expires_the_orbit_even_when_the_script_keeps_asking() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut s = session(Bike::Ultra, Mode::Manual);
+    let f = s.update(parked(), false, start).unwrap();
+    s.frame = Some(f.clone());
+    s.acknowledge(&f, start);
+    s.confirmed = true;
+    assert!(s.mark_masked(start));
+    for ms in (10..=200).step_by(10) {
+        assert!(s.orbit(parked(), at(ms)));
+        assert!(s.mark_masked(at(ms)));
+        let shot = s.guide(at(ms)).unwrap().frame;
+        s.skipped(&shot, "missing scene depth");
+        assert!(!s.status(at(ms)).drawing);
+    }
+    assert!(!s.orbit(parked(), at(201)));
+}
+
+#[test]
+fn menu_seating_may_move_the_lens_but_must_keep_the_same_two_hubs() {
+    let now = Instant::now();
+    let mut s = session(Bike::Ultra, Mode::Manual);
+    s.fit.trial = true;
+    let f = s.update(parked(), false, now).unwrap();
+    let view = SeatView::from_frame(&f, now).unwrap();
+    let mut rider = f.clone();
+    rider.mounted = true;
+    rider.camera[1] -= 3.;
+    assert!(!view.matches(&rider, now));
+    assert!(view.same_chassis(&rider));
+    rider.transforms[2][12] += 0.4;
+    assert!(!view.same_chassis(&rider));
+}
+
+#[test]
+fn visibility_gaps_do_not_repaint_a_suppressed_bike_or_authorize_a_mount() {
+    let now = Instant::now();
+    let at = |ms| now + Duration::from_millis(ms);
+    let mut s = session(Bike::Ember, Mode::Manual);
+    let first = s.update(parked(), false, now).unwrap();
+    s.frame = Some(first.clone());
+    s.acknowledge(&first, now);
+    s.confirmed = true;
+    assert!(s.mark_masked(now));
+    for ms in (20..=500).step_by(20) {
+        assert!(s.owns_image(at(ms)));
+        let f = s.update(parked(), false, at(ms)).unwrap();
+        s.frame = Some(f.clone());
+        assert!(s.mark_masked(at(ms)));
+        s.missed(&f, at(ms), "zero visible samples");
+        assert!(!s.mount_candidate(at(ms)));
+        assert!(!s.status(at(ms)).drawing);
+        assert!(!s.guide(at(ms)).unwrap().probe_only);
+    }
+    // A steady stream of poses without a working graphics pass expires.
+    for ms in (520..=700).step_by(20) {
+        assert!(s.owns_image(at(ms)));
+        let f = s.update(parked(), false, at(ms)).unwrap();
+        s.frame = Some(f.clone());
+        assert!(s.mark_masked(at(ms)));
+        s.skipped(&f, "queue busy");
+    }
+    assert!(!s.owns_image(at(701)));
+}
+
+#[test]
 fn ride_and_parking_each_need_their_own_visible_frame() {
     let now = Instant::now();
     for bike in [Bike::Light, Bike::Ultra] {
@@ -916,7 +1032,7 @@ fn volta_rig() -> Asset {
 #[test]
 fn integrated_controls_follow_the_shared_rider_without_moving_the_crown_or_levers() {
     for (bike, mut asset, center, reach) in [
-        (Bike::Ember, ember_rig(), [0.3365, 0.2095, -0.104], [0.045, 0.082, 0.029]),
+        (Bike::Ember, ember_rig(), [0.336334, 0.209330, -0.104033], [0.045573, 0.126023, 0.033951]),
         (Bike::Volta, volta_rig(), [0.2925, 0.178, -0.090], [0.063, -0.012, 0.031]),
     ] {
         let vertex = |position| Vertex { position, normal: [0., 0.6, 0.8], rgba: [28,30,34,255] };

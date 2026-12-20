@@ -114,6 +114,7 @@ struct Session {
     }
 
     void tick(Ped p, uint64_t now_ms) {
+        in_studio_ = false;
         if (!active()) return;
         if (ending_ || !publish || !matches(car_, model_) || !p.valid() || p != owner_ ||
             (ENTITY::IS_ENTITY_DEAD(car_) & 0xff)) {
@@ -135,9 +136,8 @@ struct Session {
         bool waiting_for_target = false;
         if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
             (changing && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
-            // The entry animation may start a tick before the game supplies
-            // its target. Leave the donor visible and drop all GPU proof.
-            // Only a fresh exact target can restart probing within this gap.
+            // Outside a confirmed parking handoff, leave the donor visible
+            // and drop all GPU proof. Only an exact target may restart probes.
             const auto parked_ack = seat_.ack_ms;
             if (suspend() && active() && waiting_for_target)
                 seat_ = {parked_ack, 0, false, false, true};
@@ -146,6 +146,12 @@ struct Session {
         // A vehicle visibility switch can hide the rider with it. Return the
         // parked vehicle to normal before a mounted sample (and vice versa).
         const bool restoring = parking ? faded_ : hidden_;
+        // The native occlusion flag still describes the previous frame's
+        // hidden chassis on this handoff. Use the existing depth pass for
+        // one sample, and require a fresh GPU confirmation before fading.
+        const bool parked_handoff = hidden_ && restoring && moving_contact_ &&
+            !suspended_ && !seat_.retry && seat_.ack_ms && now_ms >= seat_.ack_ms &&
+            now_ms - seat_.ack_ms <= 120;
         if (restoring && !restore()) {
             if (!pause_renderer()) stop();
             return;
@@ -165,7 +171,33 @@ struct Session {
         SampleV5 lit{};
         auto& road = lit.road;
         auto& sample = road.v2;
-        if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, !hidden_ && !faded_)) {
+        // A studio view is read-only. It can retain the last confirmed
+        // replacement, never begin a hide or transfer it between seats.
+        if (lighting_ && !suspended_ && !changing && !seat_.active && !seat_.retry &&
+            (mounted ? faded_ : hidden_) && seat_.riding == mounted) {
+            using Check = Tracker::CameraCheck;
+            auto camera = tracker_.studio_view(sample.pose);
+            if (camera.state != Check::Gameplay) {
+                if (camera.state == Check::Frozen || camera.state == Check::Stationary) {
+                    if (!::same_spawn(p, car_, model_, mounted) || !still_suppressed(mounted))
+                        camera.state = Check::Released;
+                    else if (publish(7, bike_, generation_, &sample.pose, sizeof(lit)) != 2)
+                        camera.state = Check::Declined;
+                    else {
+                        confirm_suppression();
+                        in_studio_ = true;
+                        log_camera(camera);
+                        return;
+                    }
+                }
+                log_camera(camera);
+                suspend();
+                return;
+            }
+        }
+        const bool check_occlusion = !parked_handoff && !hidden_ && !faded_;
+        const bool owned_image = lighting_ && !suspended_ && (hidden_ || faded_);
+        if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image)) {
             if (++missed_ == 30) {
                 char msg[120]{};
                 std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / no pose: %s", tracker_.reason());
@@ -176,6 +208,10 @@ struct Session {
         }
         missed_ = 0;
         if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr);
+        if (waiting_for_target && !road.grounded) {
+            suspend();
+            return;
+        }
         // A new parked chassis can spend several ticks in the air before
         // the stand settles. Do not even submit a V5 preview during that
         // gap. Waiting to hide *after* publish returns 2 would show both
@@ -235,12 +271,18 @@ struct Session {
             if (!fade_chassis()) {
                 logLine("Vice Visor / E-Moto / rider check failed, returning original");
                 stop();
-            } else if (mounted && !logged_motion_) observe_motion(sample.pose);
+            } else {
+                confirm_suppression();
+                if (mounted && !logged_motion_) observe_motion(sample.pose);
+            }
             return;
         }
         const bool showing = visible(car_);
         if (hidden_) {
-            if (!showing) return;
+            if (!showing) {
+                confirm_suppression();
+                return;
+            }
             // The engine or another effect exposed the parked bike again.
             // Don't fight it by hiding the vehicle on every tick.
             hidden_ = false;
@@ -261,13 +303,45 @@ struct Session {
         if (visible(car_)) {
             logLine("Vice Visor / E-Moto / donor hide was not acknowledged");
             stop();
-        } else if (!logged_hide_) {
-            logged_hide_ = true;
-            logLine("Vice Visor / E-Moto / original hidden after GPU confirmation");
+        } else {
+            confirm_suppression();
+            if (!logged_hide_) {
+                logged_hide_ = true;
+                logLine("Vice Visor / E-Moto / original hidden after GPU confirmation");
+            }
         }
     }
 
 private:
+    // Once per outcome per spawn. Includes the time readings needed to
+    // distinguish a paused clock from a stationary bike in a live world.
+    unsigned logged_camera_ = 0;
+    bool in_studio_ = false;
+    void log_camera(const Tracker::CameraCheck& camera) {
+        const unsigned bit = 1u << camera.state;
+        if (logged_camera_ & bit) return;
+        logged_camera_ |= bit;
+        static constexpr const char* labels[] = {
+            "gameplay", "frozen hold", "stationary hold", "protected camera",
+            "chassis moved", "invalid pose", "ownership changed", "renderer declined"
+        };
+        char line[180]{};
+        std::snprintf(line, sizeof(line),
+            "Vice Visor / E-Moto / spawn %u / detached camera: %s / clock delta %u ms, frame %.6f, system %.6f",
+            generation_, labels[camera.state], camera.elapsed, camera.frame, camera.real_step);
+        logLine(line);
+    }
+    // Confirmation is separate from submitting geometry. If the game
+    // suspends the story fiber, only an acknowledged hide can be retained
+    // against the live viewport. Older bridges can ignore this notification.
+    void confirm_suppression() const {
+        if (lighting_) publish(8, bike_, generation_, nullptr, 0);
+    }
+    bool still_suppressed(bool mounted) const {
+        if (!mounted) return hidden_ && !visible(car_);
+        return faded_ && visible(car_) && ENTITY::GET_ENTITY_ALPHA(car_) == applied_alpha_ &&
+            (ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(owner_) & 0xff);
+    }
     // During a normal Y animation the seat, vehicle reference and on-foot
     // flag can disagree for a second. Never bridge a fresh spawn, a fast
     // ejection, a different vehicle or a paused renderer. Every intermediate
@@ -301,8 +375,10 @@ private:
             return reject("missing or expired previous view");
         if ((driver.valid() && driver != p) || (using_car.valid() && using_car != car_))
             return reject("different driver or vehicle");
-        // Entry must name this exact donor. For an exit both native handles
-        // can disappear together. Only a preceding confirmed ride qualifies.
+        // A target is required to reacquire rendering. On contact-aware
+        // runners an already confirmed bike can continue during the short
+        // gap before the game names its Y target. This grants no seat or
+        // tune: same_spawn still requires a free seat or the exact driver.
         Vehicle target{};
         if (entering) {
             if (!nativeExists(0x27C85A0306D96E51ull))
@@ -311,7 +387,8 @@ private:
             if (!target.valid() && !seat_.riding && !seat_.active && !driver.valid() &&
                 !using_car.valid() && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) == 0)
                 waiting_for_target = true;
-            if (target != car_) return reject("entry target not confirmed");
+            if (target != car_ && (target.valid() || !moving_contact_ || probing || seat_.riding || !seat_.ack_ms))
+                return reject("entry target not confirmed");
         } else if (driver != p && using_car != car_ && !seat_.riding) return false;
         if (!::same_spawn(p, car_, model_, true, target))
             return reject("ownership, passenger or seat check");
@@ -325,6 +402,7 @@ private:
             return reject("distance, speed or surface check");
         if (!seat_.active) seat_.began_ms = now;
         seat_.active = true;
+        waiting_for_target = entering && !target.valid();
         return true;
     }
 
@@ -357,7 +435,7 @@ private:
     }
     Vehicle mounted_trial(Ped player, uint32_t id) const {
         if (!active() || bike_ != id || player != owner_ || !faded_ ||
-            ending_ || suspended_ || seat_.active || restore_attempts_ || !focused()) return {};
+            ending_ || suspended_ || in_studio_ || seat_.active || restore_attempts_ || !focused()) return {};
         return car_;
     }
 
@@ -365,7 +443,7 @@ private:
     // The standard spawn is 5 m ahead. Stay within one parking space and
     // reject a bike on another level, in motion, airborne or occupied.
     int mount(const Request& r, Ped p) {
-        if (!active() || !submitted_ || ending_ || suspended_ || seat_.active || restore_attempts_ ||
+        if (!active() || !submitted_ || ending_ || suspended_ || in_studio_ || seat_.active || restore_attempts_ ||
             r.value != generation_ || r.flags != bike_ || r.id == generation_) return 64;
         if (!nativeExists(0x61E3F9C208A4F29Dull) || // SET_PED_INTO_VEHICLE
             !nativeExists(0xB68DFF497791C813ull) || // IS_ENTITY_IN_AIR
@@ -393,16 +471,46 @@ private:
             return 1;
         };
         if (const int check = ready(); check != 1) return check;
+        // The runner already checked the visible parked frame for op 56.
+        // Carry that one picture across the seat call only if V5 still
+        // recognizes this exact hide. An older V5 receiver returns zero.
+        const auto fresh_view = [&] {
+            const auto now = GetTickCount64();
+            return seat_.ack_ms && now >= seat_.ack_ms && now - seat_.ack_ms <= 120 &&
+                (CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) == 1 &&
+                (CAM::IS_SCREEN_FADED_IN() & 0xff) == 1 && !(CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff);
+        };
+        const bool transfer = lighting_ && !seat_.riding && !seat_.retry &&
+            still_suppressed(false) && fresh_view() && publish(8, bike_, generation_, nullptr, 0) == 1;
         // The parking pass may hide the whole donor. Never seat a rider
         // on a hidden entity or borrow someone else's visibility override.
         if (!restore() || !visible(car_)) return 39;
-        if (const int check = ready(); check != 1) return check;
+        if (const int check = ready(); check != 1) {
+            if (transfer) suspend();
+            return check;
+        }
+        const auto seated = [&] {
+            return valid() && !(PED::IS_PED_ON_FOOT(p) & 0xff) &&
+                PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == car_ &&
+                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) == p &&
+                VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) == 0;
+        };
         PED::SET_PED_INTO_VEHICLE(p, car_, -1);
+        // Waiting first would expose one stock frame. Never guess a delayed
+        // seat or grant power until a normal rider sample confirms the ride.
+        const bool carried = transfer && seated() && ::same_spawn(p, car_, model_, true) &&
+            fresh_view() && fade_chassis();
+        if (carried) {
+            seat_.active = true;
+            seat_.began_ms = GetTickCount64();
+            confirm_suppression();
+        } else if (transfer) suspend();
         scriptWait(0);
-        if (!valid() || (PED::IS_PED_ON_FOOT(p) & 0xff) ||
-            PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car_ ||
-            VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) != p ||
-            VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) return 8;
+        if (!seated() || (lighting_ && !::same_spawn(p, car_, model_, true))) {
+            if (carried) suspend();
+            return 8;
+        }
+        if (carried && (!fresh_view() || !still_suppressed(true))) suspend();
         return 1;
     }
 
