@@ -33,6 +33,16 @@ const COLD_GAIN: f32 = 0.06309573;
 const COLD_LIMIT: u32 = (QUARANTINE_MS * SAMPLES_PER_MS as u64 / FRAME as u64) as u32;
 static COLD_BLOCKS: AtomicU32 = AtomicU32::new(0);
 
+// The two Sanchez and two Manchez starts on 0.8.1 all had the same
+// mono lead and early source imbalance. The 0+1 send came up before
+// 2+3, which took up to 700 ms. The weakest peak in the first 0+1
+// bins was -51.6 dB. At -42 dB trim that still clears the -100 dB
+// gate. Full silence still needs the 0–3 field.
+const FRONT_DB: i32 = -42;
+const FRONT_GAIN: f32 = 0.007943282;
+const FRONT_MIN_POWER: f32 = 6.3e-6; // -52 dB before trim, 6 dB above the gate after
+static FRONT_BLOCKS: AtomicU32 = AtomicU32::new(0);
+
 // Only the opt-in lab meter thread drains these first-seen events. A
 // 100 ms bin of independent channel peaks can hide an initial mono block.
 static EVENTS: AtomicU32 = AtomicU32::new(0);
@@ -51,6 +61,11 @@ const EXPIRED: u32 = 1 << 11;
 const EARLY_PAIR: u32 = 1 << 12;
 
 pub(super) fn take_start_blocks() -> u32 {
+    let front = FRONT_BLOCKS.swap(0, Ordering::Relaxed);
+    if front > 0 {
+        tracing::info!(blocks=front, witness="12/8 channels 0+1", target_db=FRONT_DB,
+            "E-Moto Street front start attenuation");
+    }
     let cold = COLD_BLOCKS.swap(0, Ordering::Relaxed);
     if cold > 0 {
         tracing::info!(blocks=cold, witness="12/8 channels 0-5", target_db=COLD_DB,
@@ -90,6 +105,16 @@ struct ColdStart {
     blocks: u32,
 }
 
+#[derive(Clone, Copy)]
+struct FrontStart {
+    began: Instant,
+    dominant_hits: u8,
+    left_first: bool,
+    last_pair: Option<Instant>,
+    pairs: u8,
+    blocks: u32,
+}
+
 #[derive(Default, Clone, Copy)]
 struct Route {
     ride: u32,
@@ -104,6 +129,8 @@ struct Route {
     starter: Option<Starter>,
     cold: Option<ColdStart>,
     cold_blocked: bool,
+    prior_front: Option<Instant>,
+    front: Option<FrontStart>,
 }
 
 thread_local! {
@@ -151,6 +178,7 @@ impl Route {
         self.lead = None;
         self.starter = None;
         self.cold = None;
+        self.front = None;
     }
 
     fn partial(&mut self, i: usize, now: Instant, levels: [f32; 4]) {
@@ -214,6 +242,9 @@ impl Route {
 
     fn ordinary_field(&mut self, now: Instant) {
         self.field = Some(now);
+        // A full bed cannot prime an early front-pair attempt. An
+        // existing reduction can continue into the normal handoff.
+        if self.front.is_some_and(|f| f.blocks == 0) { self.front = None; }
         // An ordinary witness takes priority. A brief 0–3 response
         // during pre-roll quarantine must not be mistaken for the 4+5
         // start once it goes quiet. Normal lock rules remain unchanged.
@@ -221,6 +252,68 @@ impl Route {
             self.lead = None;
             self.starter = None;
         }
+    }
+
+    fn front_field(&mut self, now: Instant, front: [f32; 4], rear: [f32; 4]) {
+        let (Some(f), Some((_, source))) = (&mut self.front, self.last) else { return };
+        if !recent(now, source, 28) || !front.iter().chain(&rear).all(|v| v.is_finite())
+            || rear[2] > 1e-10 || rear[3] > 1e-10
+            || f.last_pair.is_some_and(|t| !recent(now, t, 28))
+        {
+            self.front = None;
+            return;
+        }
+        if front[0] <= 1e-10 || front[1] <= 1e-10 {
+            let rear_only = front.iter().all(|&v| v <= 1e-10)
+                && rear[0] > 1e-10 && rear[1] > 1e-10;
+            if f.last_pair.is_some() || rear_only {
+                // No fallback from a rear-only start or a broken pair.
+                self.front = None;
+            } else if front[0] > 1e-10 && front[3] <= 1e-10 && rear[1] <= 1e-10 {
+                // The Ultra can light 0, 2 and 4 before the right side.
+                f.left_first = true;
+            }
+            return;
+        }
+        if f.last_pair.is_some_and(|t| source <= t) { return; }
+        if f.blocks == 0 && front[0].min(front[1]) < FRONT_MIN_POWER {
+            // A pair still fading in may not survive the trim. Wait for
+            // consecutive strong sends instead of pulsing the gain.
+            f.pairs = 0;
+            f.last_pair = None;
+            return;
+        }
+        // Without a leading left send, accept only a clean 0+1 pair
+        // over three consecutive mixer cycles. Reject unrelated beds.
+        if f.blocks == 0 && !f.left_first
+            && front[2..].iter().chain(&rear).any(|&v| v > 1e-10)
+        {
+            self.front = None;
+            return;
+        }
+        f.last_pair = Some(now);
+        f.pairs = f.pairs.saturating_add(1);
+    }
+
+    fn front_gain(&mut self, tick: Instant, now: Instant, dominant: bool) -> Option<Gain> {
+        let f = self.front.as_mut()?;
+        // Both the initial imbalance and the pair must appear promptly.
+        // After engagement, renew only on a new intervening field block.
+        if !recent(now, tick, 28) || !recent(now, f.began, START_MS)
+            || (f.blocks == 0 && !recent(now, f.began, 200)) || f.blocks >= MAX_BLOCKS
+            || f.last_pair.is_some_and(|t| t <= tick || !recent(now, t, 28))
+        {
+            self.front = None;
+            return None;
+        }
+        f.dominant_hits = f.dominant_hits.saturating_add(u8::from(dominant));
+        let required = if f.left_first { 2 } else { 3 };
+        if f.dominant_hits < 2 || f.pairs < required { return None; }
+        let from = if f.blocks == 0 { 1. } else { FRONT_GAIN };
+        f.blocks += 1;
+        self.cold = None;
+        self.starter = None;
+        Some(Gain::Ramp(from, FRONT_GAIN))
     }
 
     // Independent per-channel meter peaks in a 100 ms bin cannot prove
@@ -247,6 +340,7 @@ impl Route {
     }
 
     fn field_block(&mut self, now: Instant, front: [f32; 4], rear: [f32; 4]) {
+        self.front_field(now, front, rear);
         self.cold_field(now, front, rear);
         if front.iter().all(|x| x.is_finite() && *x > 1e-10) {
             self.ordinary_field(now);
@@ -256,9 +350,10 @@ impl Route {
     }
 
     fn invalidate_cold_slot(&mut self, i: usize) -> bool {
-        if self.cold.is_none() && self.lead.is_none() { return false; }
+        if self.front.is_none() && self.cold.is_none() && self.lead.is_none() { return false; }
         if i != 12 && !self.last.or(self.lead).is_some_and(|(id, _)| id == i) { return false; }
         self.cold = None;
+        self.front = None;
         self.cold_blocked = true;
         true
     }
@@ -276,8 +371,14 @@ impl Route {
             if self.conflict.is_none() || lead.is_some() {
                 if lead.is_some() { self.note(RESUMED); }
                 if dominant { self.note(DOMINANT); }
-                if lead.is_some() && i != 12 && !self.cold_blocked {
+                if let Some((_, began)) = lead && i != 12 && !self.cold_blocked {
                     self.cold = Some(ColdStart { dominant, ..ColdStart::default() });
+                    if !self.prior_front.is_some_and(|t| recent(began, t, QUARANTINE_MS)) {
+                        self.front = Some(FrontStart {
+                            began, dominant_hits: u8::from(dominant), left_first: false,
+                            last_pair: None, pairs: 0, blocks: 0,
+                        });
+                    }
                 }
                 self.starter = Some(Starter {
                     began: lead.map_or(now, |(_, first)| first), last_pair: None,
@@ -293,6 +394,7 @@ impl Route {
             self.locked = false;
             self.starter = None;
             self.cold = None;
+            self.front = None;
             self.note(GAP);
             return Gain::Pass;
         }
@@ -337,6 +439,9 @@ impl Route {
             if self.field.is_some_and(|t| recent(now, t, 28)) {
                 self.locked = true;
                 self.note(NORMAL);
+                if self.front.take().is_some_and(|f| f.blocks > 0) {
+                    return Gain::Ramp(FRONT_GAIN, 0.);
+                }
                 if was_cold { return Gain::Ramp(COLD_GAIN, 0.); }
                 if self.starter.take().is_some_and(|s| s.active) {
                     return Gain::Ramp(START_GAIN, 0.);
@@ -344,6 +449,7 @@ impl Route {
                 return Gain::Down;
             }
         }
+        if let Some(gain) = self.front_gain(tick, now, dominant) { return gain; }
         // Two mono-led captures showed strong stereo and a 4+5 pair in
         // the first reduced 100 ms bin, with only 2 and 8 blocks reduced.
         // Allow partial gain as soon as this sequence is verified. A real
@@ -423,9 +529,13 @@ pub(super) unsafe fn visit(
     buffers: *const *const [f32; FRAME],
 ) {
     let field = i == 12 && n == 8 && sends == 0;
-    if !field && (n != 4 || sends != 2) {
+    if !field && (i == 12 || n != 4 || sends != 2) {
         let mut state = ROUTE.get();
-        if state.invalidate_cold_slot(i) {
+        // A different layout in the same slot is positive evidence of
+        // reuse. Do not carry a lock through it, even within one tick.
+        if state.ride == ride && state.last.or(state.lead).is_some_and(|(id, _)| id == i || i == 12) {
+            state.reject(Instant::now());
+            state.note(INVALID_LAYOUT);
             ROUTE.set(state);
         }
         return;
@@ -443,9 +553,16 @@ pub(super) unsafe fn visit(
     }
     let levels = pcm.map(|p| power(unsafe { &*p }));
     if field {
-        if state.cold.is_none() && levels.iter().all(|x| x.is_finite() && *x > 1e-10) {
+        if state.last.is_none() && state.lead.is_none()
+            && levels.iter().any(|v| !v.is_finite() || *v > 1e-10)
+        {
+            state.prior_front = Some(now);
+        }
+        if state.cold.is_none() && state.front.is_none()
+            && levels.iter().all(|x| x.is_finite() && *x > 1e-10)
+        {
             state.ordinary_field(now);
-        } else if state.starter.is_some() || state.cold.is_some() {
+        } else if state.starter.is_some() || state.cold.is_some() || state.front.is_some() {
             // SAFETY: only for the eight-channel field. Read the second
             // half only after checking alignment, aliasing and overlap.
             let rear = std::array::from_fn(|c| unsafe { (*buffers.add(c + 4)).cast_mut() });
@@ -455,6 +572,7 @@ pub(super) unsafe fn visit(
                 state.starter = None;
                 state.lead = None;
                 state.cold = None;
+                state.front = None;
                 state.note(INVALID_REAR);
             }
         }
@@ -480,9 +598,10 @@ pub(super) unsafe fn visit(
         attenuate(unsafe { &mut **ptr }, gain);
     }
     let cold = matches!(gain, Gain::Ramp(_, to) if to == COLD_GAIN);
-    let starter = cold || matches!(gain, Gain::Ramp(_, to) if to == START_GAIN);
+    let front = matches!(gain, Gain::Ramp(_, to) if to == FRONT_GAIN);
+    let starter = cold || front || matches!(gain, Gain::Ramp(_, to) if to == START_GAIN);
     if starter && super::meters::enabled() {
-        let counter = if cold { &COLD_BLOCKS } else { &START_BLOCKS };
+        let counter = if cold { &COLD_BLOCKS } else if front { &FRONT_BLOCKS } else { &START_BLOCKS };
         counter.fetch_add(1, Ordering::Relaxed);
     }
     larp_gpu::emoto::record_street_block(ride, starter);
@@ -506,6 +625,149 @@ mod tests {
 
     const REAR: [f32; 4] = [0.004, 0.001, 0., 0.];
     const MONO_0: [f32; 4] = [0.004, 0., 0., 0.];
+    const FRONT: [f32; 4] = [0.001, 0.001, 0., 0.];
+
+    #[test]
+    fn staggered_bee_sends_reduce_the_source_before_full_lock_without_a_gain_bump() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        assert!((20. * FRONT_GAIN.log10() - FRONT_DB as f32).abs() < 0.001);
+        // Synthetic 5 ms callbacks following the channel ordering in the
+        // four 100 ms traces, not a claim about exact per-block timing.
+        for (id, lock) in [(71, 700), (62, 600), (72, 200), (75, 400)] {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(id, t(0), MONO_0);
+            let trim = if id == 62 { 115 } else { 110 };
+            for ms in (5..=lock + 5).step_by(5) {
+                let gain = r.source(id, t(ms), ms == 5 || ms == 15);
+                let expected = if ms < trim { Gain::Pass }
+                    else if ms == trim { Gain::Ramp(1., FRONT_GAIN) }
+                    else if ms < lock { Gain::Ramp(FRONT_GAIN, FRONT_GAIN) }
+                    else if ms == lock { Gain::Ramp(FRONT_GAIN, 0.) }
+                    else { Gain::Silent };
+                assert_eq!(gain, expected, "source {id} at {ms} ms");
+                assert_eq!(r.locked, ms >= lock);
+                let mut block = [1.; FRAME];
+                attenuate(&mut block, gain);
+                if ms >= lock {
+                    assert!(block[47..].iter().all(|&v| v == 0.));
+                    assert!(block[0] <= FRONT_GAIN);
+                    continue;
+                }
+                // Feed back a quiet send. The provisional reduction must
+                // not erase the proof required on the very next block.
+                let v = power(&block) * 10_f32.powf(-5.16);
+                assert!(v > 1e-10);
+                let (front, rear) = if ms >= lock - 5 {
+                    ([v; 4], [v, v, 0., 0.])
+                } else if ms < 100 {
+                    ([if id == 62 { 0. } else { v }, 0., if id == 75 { v } else { 0. }, 0.],
+                     [if id >= 72 { v } else { 0. }, 0., 0., 0.])
+                } else if id == 72 || (id == 75 && ms < 200) {
+                    ([v, v, v, 0.], [v, v, 0., 0.])
+                } else if id == 75 || (id == 62 && ms > 400) {
+                    ([v, v, 0., v], [0., v, 0., 0.])
+                } else {
+                    ([v, v, 0., 0.], [0.; 4])
+                };
+                r.field_block(t(ms + 1), front, rear);
+                // Observing the send twice cannot replace another source.
+                if ms == 100 { r.field_block(t(ms + 2), front, rear); }
+            }
+        }
+    }
+
+    #[test]
+    fn front_pair_alone_or_a_single_imbalance_never_trims_traffic() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for case in 0..11 {
+            let mut r = Route::default();
+            r.begin(1);
+            if case == 0 { r.prior_front = Some(t(0)); }
+            if case != 1 { r.partial(if case == 2 { 65 } else { 74 }, t(1), MONO_0); }
+            for ms in (5..300).step_by(5) {
+                let mut traffic = [0.37; FRAME];
+                let dominant = case != 3 || ms == 5;
+                attenuate(&mut traffic, r.source(74, t(ms), dominant));
+                assert_eq!(traffic, [0.37; FRAME], "case {case} at {ms} ms");
+                let mut front = FRONT;
+                let mut rear = [0.; 4];
+                match case {
+                    4 => front[2] = 0.1, // three-channel bed without the lead
+                    5 => rear[3] = 0.1,
+                    6 => rear[2] = f32::NAN,
+                    7 => front[0] = f32::INFINITY,
+                    8 => front[(ms / 5 % 2) as usize] = 0., // never simultaneous
+                    9 if ms < 205 => front = [0.; 4], // late pair
+                    10 if ms % 10 == 0 => front[1] = 1e-6, // no two strong sends
+                    _ => {}
+                }
+                r.field_block(t(ms + 1), front, rear);
+            }
+            assert!(!r.locked);
+        }
+    }
+
+    #[test]
+    fn front_trim_ends_on_a_broken_send_conflict_or_expiry_without_retrying() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for case in 0..11 {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(71, t(0), MONO_0);
+            for ms in [5, 10, 15] {
+                assert_eq!(r.source(71, t(ms), true), Gain::Pass);
+                r.field_block(t(ms + 1), FRONT, [0.; 4]);
+            }
+            assert_eq!(r.source(71, t(20), true), Gain::Ramp(1., FRONT_GAIN));
+            if case != 0 { r.field_block(t(21), FRONT, [0.; 4]); }
+            let mut id = 71;
+            match case {
+                1 => r.field_block(t(22), MONO_0, [0.; 4]),
+                2 => r.field_block(t(22), FRONT, [0., 0., 0., 0.1]),
+                3 => r.field_block(t(22), FRONT, [f32::NAN; 4]),
+                4 => r.partial(id, t(22), MONO_0),
+                5 => assert!(r.invalidate_cold_slot(id)),
+                6 => id = 78,
+                7 => r.begin(2),
+                8 => r.front.as_mut().unwrap().blocks = MAX_BLOCKS,
+                9 => r.front.as_mut().unwrap().began = t(25) - Duration::from_millis(START_MS),
+                _ => {}
+            }
+            let start = if case == 10 { 48 } else { 25 };
+            for ms in (start..280).step_by(5) {
+                assert_eq!(r.source(id, t(ms), true), Gain::Pass, "case {case} at {ms} ms");
+                assert!(r.front.is_none() && !r.locked);
+                r.field_block(t(ms + 1), FRONT, [0.; 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_repurposed_mixer_slot_cannot_inherit_a_lock() {
+        let mut samples = [[1.0_f32; FRAME]; 4];
+        let buffers = samples.each_mut().map(|v| v as *const [f32; FRAME]);
+        for i in [12, 71, 78] {
+            let mut r = Route::default();
+            r.begin(4);
+            let now = Instant::now();
+            assert_eq!(r.source(71, now, false), Gain::Pass);
+            r.ordinary_field(now);
+            assert_eq!(r.source(71, now, false), Gain::Down);
+            ROUTE.set(r);
+            // SAFETY: four distinct frames remain alive for the whole
+            // callback. The new layout has no sends and owns no route.
+            unsafe { visit(4, i, 4, 0, buffers.as_ptr()); }
+            let mut r = ROUTE.take();
+            assert_eq!(samples, [[1.; FRAME]; 4]);
+            assert_eq!(r.locked, i == 78);
+            assert_eq!(r.source(71, r.conflict.unwrap_or(now), false),
+                if i == 78 { Gain::Silent } else { Gain::Pass });
+        }
+    }
 
     #[test]
     fn delayed_first_throttle_can_have_a_short_channel_zero_lead_in() {

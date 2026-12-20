@@ -201,11 +201,12 @@ pub unsafe extern "C" fn ViceVisorBikeV5(
     data: *const larp_gpu::emoto::SampleV5, bytes: u32,
 ) -> u32 {
     use larp_gpu::emoto::{self, Bike, SampleV5};
-    // 9 is a one-pose brake signal. Older V5 runners reject it through
-    // V1. No change to the pose layout or ownership acknowledgments.
-    if matches!(command, 6 | 8 | 9) {
+    // 9 is a one-pose brake signal. 10 negotiates explicit command 8
+    // receipts at bind time. Older V5 runners reject both through V1.
+    if matches!(command, 6 | 8 | 9 | 10) {
         let Some(bike) = Bike::from_id(id) else { return 0 };
         if !emoto::enabled() || generation == 0 || !data.is_null() || bytes != 0 { return 0; }
+        if command == 10 { return emoto::require_mask_receipts(bike, generation); }
         if command == 9 { return emoto::brake_signal(bike, generation); }
         if command == 8 { return emoto::suppressed(bike, generation); }
         return emoto::axle_offsets(bike, generation);

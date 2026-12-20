@@ -230,7 +230,7 @@ public:
     void interrupt() { linked_ = false; } // keep the clock to detect pauses
 
     struct CameraCheck {
-        enum State { Gameplay, Frozen, Stationary, Protected, Moving, Invalid, Released, Declined };
+        enum State { Gameplay, Frozen, Stationary, Protected, Moving, Invalid, Released, Declined, Idle };
         State state = Gameplay;
         uint32_t elapsed = 0;
         float frame = 0, real_step = 0;
@@ -239,7 +239,7 @@ public:
     // cannot start a replacement, but it can keep the exact last bike in
     // place. Compare against the original pose, not the previous camera
     // tick, so even slow drift releases it. No synthetic wheel motion.
-    CameraCheck studio_view(Sample& out) {
+    CameraCheck studio_view(Sample& out, bool allow_idle = false) {
         using namespace detail;
         using Check = CameraCheck;
         if (!linked_ || !timed_) return {};
@@ -258,25 +258,35 @@ public:
         if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
             (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff) ||
             !nativeExists(0x46F61F889670BA90ull) || (CAM::IS_AIM_CAM_ACTIVE() & 0xff) ||
-            !nativeExists(0xCE552407408387F8ull) || (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff) ||
-            !nativeExists(0xE140157F368C1995ull) || (CAM::IS_CINEMATIC_IDLE_CAM_RENDERING() & 0xff) ||
+            !nativeExists(0xCE552407408387F8ull) || !nativeExists(0xE140157F368C1995ull) ||
             !nativeExists(0x7A1B32DF74B52D9Aull) ||
             (CAM::IS_CINEMATIC_FIRST_PERSON_VEHICLE_INTERIOR_CAM_RENDERING() & 0xff))
+            return {Check::Protected, dt, frame, real_step};
+        // An automatic, external idle orbit can also set the broader
+        // cinematic bit. Only the explicit idle signal may disambiguate it.
+        // Never acquire a bike or turn an arbitrary cutscene into a hold.
+        const auto idle_flag = CAM::IS_CINEMATIC_IDLE_CAM_RENDERING() & 0xff;
+        const bool idle = allow_idle && !gameplay && idle_flag == 1 && dt &&
+                          std::isfinite(frame) && frame > .0005f && frame <= .25f;
+        if (!idle && (idle_flag || (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff)))
             return {Check::Protected, dt, frame, real_step};
         Pose body, view;
         float fov = 0;
         if (!std::isfinite(frame) || frame < 0.f || !chassis(owner_, body) ||
-            !camera(body.pos, view, fov, !gameplay)) return {Check::Invalid, dt, frame, real_step};
+            !camera(body.pos, view, fov, !gameplay && !idle, idle))
+            return {Check::Invalid, dt, frame, real_step};
         const bool frozen = !dt || frame == 0.f ||
             (real_step >= .0005f && real_step <= .25f && frame <= real_step * .001f);
         const float speed = ENTITY::GET_ENTITY_SPEED(owner_);
         const auto delta = sub(body.pos, last_.pos);
-        const float limit = frozen ? .020f : .002f;
-        if (!(speed >= 0.f && speed <= (frozen ? 220.f : .10f) &&
+        // The bike still settles on its springs when the game clock runs.
+        // Compare with the last gameplay sample to cap total drift.
+        const float limit = idle ? .008f : frozen ? .020f : .002f;
+        if (!(speed >= 0.f && speed <= (frozen && !idle ? 220.f : .10f) &&
               dot(delta, delta) <= limit * limit && dot(body.forward, last_.forward) > .99999f &&
               dot(body.up, last_.up) > .99999f)) return {Check::Moving, dt, frame, real_step};
         store_camera(out, view, fov);
-        return {frozen ? Check::Frozen : Check::Stationary, dt, frame, real_step};
+        return {idle ? Check::Idle : frozen ? Check::Frozen : Check::Stationary, dt, frame, real_step};
     }
 
     // One tracker per live spawn. A nonzero generation belongs to one full

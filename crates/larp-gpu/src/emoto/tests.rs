@@ -445,6 +445,198 @@ fn menu_seating_may_move_the_lens_but_must_keep_the_same_two_hubs() {
 }
 
 #[test]
+fn a_short_seating_impulse_needs_a_stopped_stand_and_two_grounded_hubs() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        let mut parked = s.update(parked(), false, now).unwrap();
+        parked.contact = true;
+        let view = SeatView::from_frame(&parked, now).unwrap();
+        let mut rider = parked.clone();
+        rider.mounted = true;
+        rider.camera[1] -= 3.;
+        rider.speed_mps = 1.22;
+        assert!(view.same_chassis(&rider));
+        assert!(!view.matches(&rider, now));
+        for case in 0..6 {
+            let mut bad = rider.clone();
+            match case {
+                0 => bad.speed_mps = 1.51,
+                1 => bad.travel_m = 0.13,
+                2 => bad.burnout = true,
+                3 => bad.contact = false,
+                4 => bad.transforms[2][12] += 0.31,
+                _ => bad.transforms[3][13] += 0.31,
+            }
+            assert!(!view.same_chassis(&bad), "case {case}");
+        }
+        parked.contact = false;
+        assert!(!SeatView::from_frame(&parked, now).unwrap().same_chassis(&rider));
+    }
+}
+
+#[test]
+fn negotiated_suppression_blocks_early_mount_and_preserves_queued_probe_decisions() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = session(bike, Mode::Manual);
+        let other = if bike == Bike::Light { Bike::Ultra } else { Bike::Light };
+        assert!(!s.require_mask_receipts(other, 7));
+        assert!(!s.require_mask_receipts(bike, 8));
+        assert!(!s.mask_receipts);
+        assert!(s.require_mask_receipts(bike, 7));
+        assert!(!s.mark_masked(now));
+        for _ in 0..2 {
+            let f = s.update(parked(), false, now).unwrap();
+            s.frame = Some(f.clone());
+            s.acknowledge(&f, now);
+            assert!(s.status(now).drawing);
+            assert!(!s.mark_masked(now)); // No response 2 yet.
+            assert!(!s.approve_mount(bike, 7, now));
+            s.confirmed = true;
+            let queued = s.guide(now).unwrap();
+            assert!(queued.probe_only);
+            assert!(!s.mount_candidate(now));
+            assert!(!s.approve_mount(bike, 7, now));
+            assert!(s.mark_masked(now));
+            assert!(s.mount_candidate(now));
+            assert!(!s.guide(now).unwrap().probe_only);
+            assert_eq!(select_scene(queued.probe_only, Some("bee"), Some("stock")), (Some("stock"), true));
+            assert!(s.approve_mount(bike, 7, now));
+            s.frame = s.update(parked(), true, now);
+            s.confirmed = true; // Response 2 for the new seat.
+            assert!(s.guide(now).unwrap().probe_only);
+            assert!(s.mark_masked(now));
+            assert!(!s.guide(now).unwrap().probe_only);
+            s.frame = s.update(parked(), true, now);
+            assert!(s.guide(now).unwrap().probe_only); // The prior receipt cannot mask this pose.
+            s.invalidate();
+            assert!(s.mask_receipts && !s.mask_ready());
+        }
+        let mut legacy = session(bike, Mode::Manual);
+        let f = legacy.update(parked(), false, now).unwrap();
+        legacy.frame = Some(f.clone());
+        legacy.acknowledge(&f, now);
+        assert!(!legacy.require_mask_receipts(bike, 7));
+        assert!(legacy.mount_candidate(now));
+    }
+    for bike in [Bike::Ember, Bike::Volta] {
+        assert!(!session(bike, Mode::Manual).require_mask_receipts(bike, 7));
+    }
+}
+
+#[test]
+fn confirmed_hitch_needs_a_fresh_rider_pose_and_never_projects_old_motion() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for bike in [Bike::Light, Bike::Ultra] {
+        for (speed, age, proof_age) in [(0., 127, 72), (42.49, 125, 64)] {
+            let mut s = session(bike, Mode::Manual);
+            assert!(s.require_mask_receipts(bike, 7));
+            s.fit.trial = true;
+            let pose = Sample { speed_mps: speed, ..parked() };
+            let mut old = s.update(pose, true, start).unwrap();
+            old.contact = true;
+            s.frame = Some(old.clone());
+            let proved = at(age - proof_age);
+            s.acknowledge(&old, proved);
+            s.confirmed = true;
+            assert!(s.mark_masked(proved));
+            s.announced = true;
+            s.fit.motor_sound = MotorMix::Street;
+            let queued = s.guide(proved).unwrap();
+            let now = at(age);
+            assert!(!s.owns_image(now) && s.guide(now).is_none());
+            assert!(!s.accepts(&queued.frame, now));
+            assert!(s.repeated_hitch(&queued.frame, now));
+            assert_eq!(s.finish_stopped_hitch(&queued.frame, now), speed == 0.);
+            s.acknowledge(&queued.frame, now);
+            assert_eq!(s.last_pass, Some(proved));
+            assert!(s.masked_hitch(proved + FRESH + Duration::from_millis(1)).is_none());
+            let next_time = at(age + 1);
+            let (old, pass) = s.masked_hitch(next_time).map(|(p, t)| (p.clone(), t)).unwrap();
+            let mut moved = pose;
+            let dy = speed * 0.12;
+            moved.bike[1] += dy;
+            moved.camera[1] += dy;
+            let mut next = s.update(moved, true, next_time).unwrap();
+            next.contact = true;
+            assert!(!s.confirmed && s.acknowledged.is_none());
+            for case in 0..11 {
+                let mut cut = next.clone();
+                match case {
+                    0 => cut.generation += 1,
+                    1 => cut.camera[0] += 1.,
+                    2 => cut.camera_forward = [1., 0., 0.],
+                    3 => cut.fov_deg += 4.,
+                    4 => cut.transforms[2][12] += 0.2,
+                    5 => cut.mounted = false,
+                    6 => cut.studio = true,
+                    7 => cut.contact = false,
+                    8 => cut.burnout = true,
+                    9 => cut.taken = at(356),
+                    _ => cut.asset = session(bike, Mode::Manual).asset,
+                }
+                assert!(!s.recover_hitch(&old, pass, &cut), "case {case}");
+                assert!(s.last_pass.is_none());
+            }
+            assert!(s.recover_hitch(&old, pass, &next));
+            assert!(s.can_continue_motor(3) && !s.can_continue_motor(2));
+            s.fit.motor_sound = MotorMix::Solo;
+            assert!(!s.can_continue_motor(3));
+            s.fit.motor_sound = MotorMix::Street;
+            s.announced = false;
+            assert!(!s.can_continue_motor(3));
+            s.frame = Some(next.clone());
+            s.confirmed = true;
+            assert!(s.guide(next_time).unwrap().probe_only);
+            assert!(s.mark_masked(next_time));
+            let guide = s.guide(next_time).unwrap();
+            assert!(!guide.probe_only);
+            assert_eq!(guide.frame.transforms, next.transforms);
+            assert_eq!(guide.frame.camera, moved.camera);
+            assert!(!s.status(next_time).drawing && !s.first_ride_draw(next_time));
+            s.acknowledge(&old, next_time);
+            assert_eq!(s.last_pass, Some(proved));
+            assert!(s.masked_hitch(next_time + FRESH + Duration::from_millis(1)).is_none());
+            s.acknowledge(&next, at(145));
+            assert!(s.status(at(145)).drawing);
+        }
+    }
+}
+
+#[test]
+fn expired_unmasked_or_revoked_bike_cannot_resume_after_a_hitch() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for case in 0..9 {
+        let mut s = session(Bike::Ultra, Mode::Manual);
+        s.fit.trial = true;
+        let mut f = s.update(parked(), true, start).unwrap();
+        f.contact = true;
+        s.frame = Some(f.clone());
+        s.acknowledge(&f, at(100));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(110)));
+        assert!(s.masked_hitch(at(200)).is_some());
+        assert!(s.masked_hitch(at(201)).is_none());
+        match case {
+            0 => s.masked = None,
+            1 => s.invalidate(),
+            2 => s.generation += 1,
+            3 => s.missed(&f, at(125), "zero visible samples"),
+            4 => s.fit.stock = true,
+            5 => s.fit.trial = false,
+            6 => s.report_interruption(0, "renderer stopped"),
+            7 => s.skipped(&f, "missing guide"),
+            _ => s.frame.as_mut().unwrap().studio = true,
+        }
+        assert!(s.masked_hitch(at(130)).is_none(), "case {case}");
+        assert!(!s.finish_stopped_hitch(&f, at(130)));
+    }
+}
+
+#[test]
 fn visibility_gaps_do_not_repaint_a_suppressed_bike_or_authorize_a_mount() {
     let now = Instant::now();
     let at = |ms| now + Duration::from_millis(ms);
