@@ -527,7 +527,7 @@ void rocket_pods() {
     lab = {};
     lab.driver = player;
     emoto::ScooterJets jets;
-    static float delivered, wings, burner;
+    static float delivered, wings, burner, mount_y, eye_y;
     const auto receive = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
         if (!pose) {
             CHECK(!bytes && power == 0.f);
@@ -537,6 +537,8 @@ void rocket_pods() {
         CHECK(bytes == 112 && pose->bike[2] == 5.f && pose->speed_mps == world.speed);
         CHECK(power >= 0.f && power <= 1.f);
         delivered = power;
+        mount_y = pose->bike[1];
+        eye_y = pose->camera[1];
         wings = pose->steer_rad;
         burner = pose->travel_m;
         CHECK(wings >= 0.f && wings <= 1.f && burner >= 0.f && burner <= 1.f);
@@ -581,6 +583,42 @@ void rocket_pods() {
     jets.tick(receive, {}, 0.f, 600);
     CHECK(lab.calls[0] == 2 && lab.calls[1] == 4 && lab.calls[2] == 2);
     CHECK(!lab.hides && !lab.fades);
+
+    // A 150 m/s orbit at 40 Hz. Each final lens observes the previous
+    // chassis. Losing a sample or changing rides discards that history.
+    world.speed = 150.f;
+    jets.tick(receive, ride, 0.f, 625);
+    CHECK(mount_y == 20.f);
+    world.bike.y += 3.75f;
+    jets.tick(receive, ride, .75f, 650, false, .8f);
+    CHECK(mount_y == 20.f && wings == .8f);
+    jets.tick(receive, ride, .75f, 650, false, .9f);
+    CHECK(mount_y == 20.f && wings == .9f); // same frame, fresh hinge only
+    world.camera.y += 3.75f;
+    world.bike.y += 3.75f;
+    jets.tick(receive, ride, .75f, 675, false, 1.f);
+    CHECK(mount_y == 23.75f && eye_y == 18.75f && wings == 1.f);
+    lab.focused = false;
+    jets.tick(receive, ride, 0.f, 680);
+    lab.focused = true;
+    world.bike.y += 1.f;
+    jets.tick(receive, ride, 0.f, 690);
+    CHECK(mount_y == 28.5f);
+    jets.tick(receive, {}, 0.f, 695);
+    world.frame = .04f;
+    world.camera.y = 33.5f; // coming toward the lens at 150 m/s
+    jets.tick(receive, ride, 0.f, 705);
+    world.bike.y = 34.5f; // 6 m actual travel in a 16 ms wall tick
+    jets.tick(receive, ride, .5f, 721);
+    CHECK(jets.visible() && mount_y == 28.5f && eye_y == 33.5f);
+    world.bike.y += 40.f;
+    jets.tick(receive, ride, .5f, 736);
+    CHECK(mount_y == 74.5f); // teleport breaks the pair
+    jets.tick(receive, {}, 0.f, 740);
+    world.frame = .02f;
+    world.bike.y = 20.f;
+    world.camera.y = 15.f;
+    world.speed = 10.f;
 
     // Same elapsed time at different tick rates, including duplicate ticks.
     auto ignition = [&](uint64_t start, unsigned dt) {

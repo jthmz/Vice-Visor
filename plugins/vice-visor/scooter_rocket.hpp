@@ -12,7 +12,7 @@ class ScooterRocket {
     uint32_t last_ = 0, sample_ = 216, recovery_ = 0;
     uint64_t clock_ = 0;
     float thrust_ = 0.f, burner_ = 0.f, peak_ = 0.f, launch_z_ = 0.f, climb_ = 0.f;
-    float last_pitch_ = 0.f, peak_total_ = 0.f, peak_climb_ = 0.f, peak_nose_ = 0.f;
+    float peak_total_ = 0.f, peak_climb_ = 0.f, peak_nose_ = 0.f;
     uint64_t next_sample_ = 0;
     bool burning_ = false;
     bool airborne_ = false;
@@ -68,22 +68,8 @@ class ScooterRocket {
             ENTITY::GET_ENTITY_UPRIGHT_VALUE(v) >= .5f;
     }
 
-    bool controlled_attitude(Ped p, Vehicle car, bool air, float forward_z) const {
-        if (PED::IS_PED_RAGDOLL(p) & 0xff) return false;
-        const float up = ENTITY::GET_ENTITY_UPRIGHT_VALUE(car);
-        if (up >= .5f) return true;
-        // Up.z approaches zero as the nose goes vertical. Permit this only
-        // while tracking a steep attitude commanded in this flight. A roll,
-        // an inverted chassis or an accidental wheelie must not bypass it.
-        return air && flight_.flying() && std::abs(last_pitch_) > .75f &&
-            std::abs(forward_z - std::sin(last_pitch_)) <= .18f &&
-            up >= std::fmax(-.08f, .70f * std::cos(last_pitch_) - .15f);
-    }
     void idle(bool keep_pose = false) {
-        if (!keep_pose) {
-            stow();
-            last_pitch_ = 0.f;
-        }
+        if (!keep_pose) stow();
         thrust_ = burner_ = 0.f;
         sample_ = 216;
     }
@@ -93,6 +79,7 @@ public:
     // driving layer can swallow the lean axis before a plugin gets it.
     using PitchInput = float (*)();
     inline static PitchInput pilot_pitch = nullptr;
+    inline static bool flight_test = false;
     bool armed() const { return armed_; }
     float thrust() const { return thrust_; }
     float burner() const { return burner_; }
@@ -177,7 +164,7 @@ public:
         // rider. Wait for stable ground, seed heading again, then allow
         // previously accepted throttle. Mounts still need a fresh release.
         const auto f = ENTITY::GET_ENTITY_FORWARD_VECTOR(car);
-        if (!controlled_attitude(p, car, air, f.z) ||
+        if (!upright(p, car) ||
             (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(car) & 0xff)) {
             interrupt();
             return true;
@@ -239,21 +226,35 @@ public:
             peak_nose_ = std::fmax(peak_nose_, std::asin(std::fmin(1.f, f.z)));
             // Rotation order 2, radians. Level both wheels for touchdown.
             const float bank = in.height >= 0.f && in.height < 2.f ? in.height * .5f : 1.f;
-            last_pitch_ = out.nose * bank;
-            const Vector3 angle{last_pitch_, out.bank * .017453293f * bank,
+            // The road chassis ejects its rider on a near-vertical wheelie.
+            // Vector thrust through the full 90 degrees but ease the seat
+            // to 42. Even at full bank, up.z stays above 0.61. Never force
+            // the rider into the seat or change their ragdoll settings.
+            const float seat = .733038286f * std::sin(out.nose) * bank;
+            const Vector3 angle{seat, out.bank * .017453293f * bank,
                                 std::atan2(-out.direction.x, out.direction.y)};
             if (clock_ >= next_sample_ || (burner_ > 0.f) != burning_) {
-                next_sample_ = clock_ + 1000;
+                next_sample_ = clock_ + (flight_test ? 200 : 1000);
                 burning_ = burner_ > 0.f;
                 char text[208]{};
                 std::snprintf(text, sizeof(text),
                     "Vice Visor / Boomazoom jet / %s pitch=%.2f / nose=%.1f target=%.1f / mph=%.1f vz=%.1f clearance=%.1f / wings=%.2f burner=%.2f",
                     merged ? "pad" : pilot_pitch ? "paused" : "native", in.pitch, std::asin(std::fmin(1.f, std::fmax(-1.f, f.z))) * 57.2957795f,
-                    last_pitch_ * 57.2957795f, total / .44704f, v.z, in.height, wings(), burner_);
+                    seat * 57.2957795f, total / .44704f, v.z, in.height, wings(), burner_);
                 logLine(text);
+                if (flight_test) {
+                    // Measured travel bearing and horizontal speed, before
+                    // the next velocity write. Bearing is undefined in hover.
+                    std::snprintf(text, sizeof(text),
+                        "Vice Visor / Boomazoom path / ms=%llu steer=%.3f xy=%.2f bearing=%.2f thrustPitch=%.1f bank=%.1f",
+                        static_cast<unsigned long long>(clock_), in.steer, speed,
+                        speed > .5f ? std::atan2(v.x, v.y) * 57.2957795f : -999.f,
+                        out.nose * 57.2957795f, out.bank);
+                    logLine(text);
+                }
             }
             ENTITY::SET_ENTITY_ROTATION(car, angle, 2, TRUE);
-        } else last_pitch_ = 0.f;
+        }
         ENTITY::SET_ENTITY_VELOCITY(car, {out.velocity.x, out.velocity.y, out.velocity.z});
         return true;
     }

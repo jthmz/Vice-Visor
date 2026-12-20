@@ -306,6 +306,12 @@ pub(crate) struct Guide {
 }
 
 impl Frame {
+    // Temporal history can reset while the scooter is in view. Only an
+    // exact dispatch lens can keep the accessory across that boundary.
+    pub(crate) fn jets_at(&self, camera: &crate::dlssfg::Camera) -> bool {
+        self.bike.is_none() && self.jet_power.is_some() && self.matches_viewport(camera)
+    }
+
     fn moving_ride(&self) -> bool {
         self.bike.is_some() && self.mounted
             && !self.studio && !self.burnout && self.speed_mps > 1.5

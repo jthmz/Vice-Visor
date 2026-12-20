@@ -128,11 +128,7 @@ void SET_ENTITY_VELOCITY(Entity e, Vector3 v) {
     scene.check_car(e);
     CHECK(scene.gameplay && !scene.faded && !scene.collision && !scene.water && !scene.dead);
     CHECK(!scene.dismount && !scene.ragdoll && !scene.dying);
-    // During a commanded vertical climb the vehicle up vector is horizontal.
-    // Keep the strict upright check for road tunes and uncommanded rolls.
-    CHECK(scene.upright >= .5f ||
-        (scene.model == 0x3CBD42C50F146E14ull && scene.air && !scene.wheels &&
-         scene.attitude_calls && scene.upright >= -.08f && scene.forward.z > .69f));
+    CHECK(scene.upright >= .5f);
     if (scene.model == 0x10D323D555AC74DBull || scene.model == 0x502184DCCEADEC47ull) {
         CHECK(!scene.missing_native && !scene.air && scene.wheels && !scene.burnout);
         CHECK(scene.throttle >= .75f && scene.brake <= .05f && scene.handbrake <= .05f && scene.exit_control <= .05f);
@@ -1151,11 +1147,14 @@ void scooter_vertical() {
         CHECK(std::isfinite(scene.velocity.z) && std::isfinite(scene.attitude.z));
     };
     for (int i = 0; i < 100; ++i) advance();
-    CHECK(scene.forward.z > .997f && scene.velocity.z > 40.f);
+    CHECK(scene.forward.z > .66f && scene.forward.z < .67f && scene.velocity.z > 40.f);
+    CHECK(scene.upright > .74f);
     CHECK(std::abs(scene.velocity.y) < 2.f && c.rocket_wings() == 1.f);
     // Loss of one render/physics tick cannot tear down a deployed wing.
     scooter_frame(c, 1.f, 0.f, 180);
     CHECK(c.rocket_wings() == 1.f);
+    advance();
+    CHECK(scene.velocity.z > 40.f && std::hypot(scene.velocity.x, scene.velocity.y) < 2.f);
     visor::ScooterRocket::pilot_pitch = [] { return 0.f; };
     for (int i = 0; i < 100; ++i) advance();
     CHECK(scene.upright > .99f && scene.velocity.y > 40.f && std::abs(scene.velocity.z) < 1.f);

@@ -24,17 +24,33 @@ fn chassis_step(before: &Frame, after: &Frame) -> Point {
     std::array::from_fn(|i| after.transforms[0][12 + i] - before.transforms[0][12 + i])
 }
 
+// In a hard orbit the camera can move more than a metre around the
+// scooter in a single frame. Check its actual subject in lens space
+// before discarding an otherwise exact viewport and chassis pair.
+fn subject(f: &Frame) -> Point {
+    let to_chassis = std::array::from_fn(|i| f.transforms[0][12 + i] - f.camera[i]);
+    [dot(to_chassis, f.camera_right), dot(to_chassis, f.camera_up), dot(to_chassis, f.camera_forward)]
+}
+
 // Refuse to reach across a cut, teleport or long stall, even in the
 // same ride. A bump can rotate the chassis independently of the lens.
 pub(super) fn continuous(before: &Frame, after: &Frame) -> bool {
     let dt = after.taken.saturating_duration_since(before.taken).as_secs_f32();
     let distance = 0.35 + 1.75 * before.speed_mps.max(after.speed_mps) * dt.max(0.008);
     let travel = chassis_step(before, after);
-    let drift = difference(difference(after.camera, before.camera), travel);
-    dt <= 0.080 && dot(travel, travel) <= distance * distance
-        && dot(drift, drift) <= 1.0 && dot(before.camera_forward, after.camera_forward) >= 0.94
+    if !(dt <= 0.080 && dot(travel, travel) <= distance * distance
+        && dot(before.camera_forward, after.camera_forward) >= 0.94
         && dot(before.camera_up, after.camera_up) >= 0.94
-        && (before.fov_deg - after.fov_deg).abs() <= 5.
+        && (before.fov_deg - after.fov_deg).abs() <= 5.)
+    { return false; }
+    let drift = difference(difference(after.camera, before.camera), travel);
+    if dot(drift, drift) <= 1.0 { return true; }
+
+    // Only keep measured poses here. chase_pose still rejects any pair
+    // with more than 65 cm of relative travel for interpolation or lead.
+    let (a, b) = (subject(before), subject(after));
+    let shift = difference(a, b);
+    a[2] > 1. && b[2] > 1. && dot(shift, shift) <= 1.0
 }
 
 pub(super) fn assembly(m: [f32; 16], extension: f32, thrust: f32, boost: f32) -> [[f32; 16]; 4] {
@@ -132,11 +148,24 @@ fn lathe(part: &mut Part, x: f32, profile: &[(f32, f32, Color)]) {
     let mut back = previous;
     back.reverse();
     face(part, &back, profile[0].2);
-    for &station in &profile[1..] {
+    for (pair, &station) in profile.windows(2).zip(&profile[1..]) {
         let next = ring(station);
+        // Smooth around the cylinder, never across the radial steps.
+        // This keeps a moving highlight on the cowl without rounding
+        // the machined shoulders or interpolating the paint breaks.
+        let dz = station.0 - pair[0].0;
+        let dr = station.1 - pair[0].1;
+        let length = dz.hypot(dr);
         for i in 0..SECTORS {
             let j = (i + 1) % SECTORS;
+            let start = part.vertices.len();
             face(part, &[previous[i], previous[j], next[j], next[i]], station.2);
+            for v in &mut part.vertices[start..] {
+                let dx = v.position[0] - x;
+                let dy = v.position[1] - AXIS;
+                let scale = dz / (length * dx.hypot(dy));
+                v.normal = [dx * scale, dy * scale, -dr / length];
+            }
         }
         previous = next;
     }
@@ -179,8 +208,18 @@ pub(super) fn geometry() -> [Part; 4] {
     // Recessed bridge and two outriggers hug the back of the seat. The slab
     // helper uses millimetres. Both ends of each arm enter solid material.
     slab(shell, [0., 185., -435.], [640., 70., 110.], [15., 6., 0.], GRAPHITE);
+    // Rear saddle ties the crossbar into the seat post. Keep the lip
+    // behind the cushion, above the stock wheel travel.
+    slab(shell, [0., 202., -450.], [255., 92., 110.], [25., 8., 0.], CERAMIC);
+    slab(shell, [0., 185., -506.], [194., 40., 14.], [4., 2., 0.], TITANIUM);
+    slab(shell, [0., 179., -513.], [163., 28., 10.], [3., 1., 0.], GRAPHITE);
     for side in [-1., 1.] {
         let x = SPAN * side;
+        // Diagonal bolsters close the daylight between the seat tray,
+        // outriggers and pylons. Copper retaining bands face the chase cam.
+        slab(shell, [230. * side, 203., -394.], [126., 91., 191.], [19., 9., 0.13], GRAPHITE);
+        slab(shell, [208. * side, 204., -412.], [28., 104., 166.], [8., 5., 0.13], TITANIUM);
+        slab(shell, [184. * side, 170., -491.], [48., 25., 9.], [3., 1., 0.], CORAL);
         lathe(shell, x, &[
             (-0.710, 0.051, CERAMIC), (-0.710, 0.066, TITANIUM),
             (-0.685, 0.070, GRAPHITE), (-0.632, 0.053, TITANIUM),
@@ -189,7 +228,8 @@ pub(super) fn geometry() -> [Part; 4] {
             (-0.505, 0.088, VIOLET), (-0.474, 0.088, GRAPHITE),
             (-0.229, 0.088, VIOLET), (-0.213, 0.088, CORAL),
             (-0.190, 0.088, GRAPHITE), (-0.153, 0.078, TITANIUM),
-            (-0.124, 0.055, GRAPHITE), (-0.115, 0.028, CERAMIC),
+            (-0.124, 0.055, GRAPHITE), (-0.118, 0.045, TITANIUM),
+            (-0.118, 0.037, TITANIUM), (-0.129, 0.034, CERAMIC),
         ]);
         // Machined cooling rings, side flash and top strap.
         for z in [-0.48, -0.27] {
@@ -228,7 +268,8 @@ mod tests {
     #[test]
     fn paired_pods_have_valid_faces_and_recessed_exhaust() {
         let parts = geometry();
-        assert!(parts.iter().map(|p| p.indices.len()).sum::<usize>() < 14_000);
+        let count = parts.iter().map(|p| p.indices.len()).sum::<usize>();
+        assert!(count < 14_000, "{count} accessory indices");
         for (part, p) in parts.iter().enumerate() {
             assert!(!p.indices.is_empty() && p.indices.len().is_multiple_of(3));
             let mut sides = [false; 2];

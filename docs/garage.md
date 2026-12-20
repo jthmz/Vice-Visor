@@ -102,7 +102,7 @@ The plugin remembers power settings for up to 12 boosted vehicles at a time. A d
 | F9 | What to do |
 | --- | --- |
 | JET READY | Press the accelerator past 65% to take off. |
-| JET POWER | Hold the gas. Pull back on the left stick or press **Ctrl** to climb. Hold all the way back to point straight up. Push forward or press **Shift** to dive. |
+| JET POWER | Hold the gas. Pull back on the left stick or press **Ctrl** to climb. At full pull, thrust points straight up while the seat tilts about 42° to keep you aboard. Center the stick to level off. Push forward or press **Shift** to dive. |
 | JET GLIDE | Release the gas to coast. Center the stick to level out. Hold **LT / L2** or the service brake to slow down and descend. |
 | AFTERBURN | Once clear of the road, hold gas and handbrake together. On the classic layout use **RT + A**, **R2 + Cross** or **W + Space**. Release the handbrake to cancel boost. |
 

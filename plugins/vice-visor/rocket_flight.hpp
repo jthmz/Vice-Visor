@@ -53,7 +53,10 @@ public:
                 burner_ = 0.f;
                 last_z_ = in.velocity.z;
                 bias_ = rate_ = 0.f;
-                nose_ = std::atan2(in.forward.z, planar(in.forward));
+                // The seat can be tilted less than the flight path. Recover
+                // from the measured direction of travel, not the seat angle.
+                if (std::hypot(in.velocity.z, speed) > 2.f)
+                    nose_ = std::fmax(-vertical * (2.f / 3.f), std::atan2(in.velocity.z, speed));
                 if (in.height >= 0.f) altitude_ = in.height;
             } else reset();
             primed_ = true;

@@ -382,12 +382,25 @@ pub(super) fn current(f: &Frame) -> bool {
 }
 
 pub(super) fn align_jets(frame: &mut Frame, viewport: &Camera) {
-    if frame.matches_viewport(viewport) || super::bike_view() || super::story_paused() {
+    if super::bike_view() || super::story_paused() {
         return;
     }
-    let Ok(ride) = RIDE.try_lock() else { return; };
-    let matched = ride.paired_jets(frame, viewport, Instant::now());
-    drop(ride);
+    let matched = if frame.matches_viewport(viewport) { None } else {
+        RIDE.try_lock().ok().and_then(|ride| ride.paired_jets(frame, viewport, Instant::now()))
+    };
+    static TRACE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(||
+        std::env::var("VICE_VISOR_JET_TEST").as_deref() == Ok("1"));
+    static TRACED: AtomicU32 = AtomicU32::new(0);
+    if *TRACE && frame.speed_mps > 10. && TRACED.load(Ordering::Relaxed) < 1800
+        && TRACED.fetch_add(1, Ordering::Relaxed) < 1800
+    {
+        let selected = matched.as_ref().unwrap_or(frame);
+        let d = std::array::from_fn::<_, 3, _>(|i| selected.transforms[0][12+i] - viewport.matrix[3][i]);
+        let lens = |row: usize| -> f32 { (0..3).map(|i| d[i] * viewport.matrix[row][i]).sum() };
+        tracing::info!(queued=frame.sequence, used=selected.sequence,
+            age=selected.taken.elapsed().as_millis() as u64, speed=selected.speed_mps,
+            offset=selected.camera_offset(viewport), x=lens(0), y=lens(1), z=lens(2), "Jet dispatch");
+    }
     if let Some(paired) = matched {
         if paired.sequence == frame.sequence { probe(8, "jet chase translation"); }
         else { probe(7, "jet viewport paired"); }
@@ -562,6 +575,76 @@ mod tests {
         assert!(ride.paired_jets(&a, &viewport(&next), at(104)).is_none());
         assert!(ride.paired_jets(&next, &viewport(&c), at(104))
             .is_none_or(|f| f.generation == other.generation && f.taken == next.taken));
+    }
+
+    fn orbit_sample(distance: f32, speed: f32, yaw: f32) -> SampleV2 {
+        let mut p = rider().pose;
+        p.speed_mps = speed;
+        p.bike[1] += distance;
+        let (s, c) = yaw.sin_cos();
+        p.camera = [p.bike[0] - 5.5 * s, p.bike[1] - 5.5 * c, p.bike[2] + 1.];
+        p.camera_forward = [s, c, 0.];
+        p.camera_right = [c, -s, 0.];
+        p.steer_rad = 1.;
+        SampleV2::from(p)
+    }
+
+    fn orbit_frame(ride: &mut Ride, now: Instant, sample: SampleV2) -> Frame {
+        let m = transform(&sample, Accessory::Jets).unwrap();
+        ride.update(sample, m, now, Accessory::Jets, 0.75);
+        ride.last.as_ref().unwrap().clone()
+    }
+
+    #[test]
+    fn jet_orbit_pairs_only_exact_views_at_speed_and_in_hover() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for speed in [0., 150.] {
+            let mut ride = Ride::new();
+            // A 15 degree orbit moves the lens 1.44 m relative to the
+            // chassis. A delayed dispatch can contain either endpoint.
+            let step = speed * 0.025;
+            let a = orbit_frame(&mut ride, at(0), orbit_sample(0., speed, 0.));
+            let b = orbit_frame(&mut ride, at(25), orbit_sample(step, speed, 0.262));
+            let c = orbit_frame(&mut ride, at(50), orbit_sample(2. * step, speed, 0.524));
+            for (queued, actual) in [(&a, &c), (&c, &a), (&a, &b), (&c, &b)] {
+                let paired = ride.paired_jets(queued, &viewport(actual), at(51)).unwrap();
+                assert_eq!((paired.sequence, paired.taken), (actual.sequence, actual.taken));
+                assert_eq!(paired.transforms, actual.transforms);
+                assert!(paired.matches_viewport(&viewport(actual)));
+                assert!(paired.jets_at(&viewport(actual)));
+                assert!(!paired.jets_at(&viewport(queued)));
+            }
+            let mid = orbit_frame(&mut Ride::new(), at(37), orbit_sample(1.5 * step, speed, 0.393));
+            assert!(ride.paired_jets(&a, &viewport(&mid), at(51)).is_none());
+            assert!(ride.paired_jets(&c, &viewport(&a), at(121)).is_none());
+            let mut forged = b.clone();
+            forged.taken = at(26);
+            assert!(ride.paired_jets(&forged, &viewport(&c), at(51)).is_none());
+        }
+    }
+
+    #[test]
+    fn jet_orbit_does_not_bridge_lens_cuts_teleports_or_stalls() {
+        let start = Instant::now();
+        for fault in 0..5 {
+            let mut ride = Ride::new();
+            let a = orbit_frame(&mut ride, start, orbit_sample(0., 150., 0.));
+            let mut s = orbit_sample(3.75, 150., 0.262);
+            let mut ms = 25;
+            match fault {
+                0 => s.pose.camera[0] -= 2., // camera leaves the subject
+                1 => s.pose.fov_deg += 6.,
+                2 => s = orbit_sample(3.75, 150., 1.),
+                3 => s = orbit_sample(300., 150., 0.262),
+                _ => ms = 81,
+            }
+            let now = start + Duration::from_millis(ms);
+            let b = orbit_frame(&mut ride, now, s);
+            assert!(ride.previous_jets.is_empty());
+            assert!(ride.paired_jets(&a, &viewport(&b), now).is_none());
+            assert!(ride.paired_jets(&b, &viewport(&a), now).is_none());
+        }
     }
 
     #[test]

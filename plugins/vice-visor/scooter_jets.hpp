@@ -9,6 +9,55 @@ class ScooterJets {
     bool supported_ = false, glow_ = false, sent_ = false;
     uint64_t sampled_ = 0;
     float heat_ = 0.f;
+    Sample previous_{};
+    Sample submitted_{};
+    uint64_t captured_ = 0;
+    bool moving_ = false;
+
+    // The script reads the new rigid body, but the final-rendered camera
+    // belongs to the last completed frame. At 150 m/s and 40 Hz the two
+    // chassis positions are 3.75 m apart. Submit the complete preceding
+    // transform with this lens, never an offset along a guessed heading.
+    // The hinge, heat, lights and brake state are still evaluated each tick.
+    static void mount(Sample& s, const Sample& from) {
+        for (int i = 0; i < 3; ++i) {
+            s.bike[i] = from.bike[i];
+            s.right[i] = from.right[i];
+            s.forward[i] = from.forward[i];
+            s.up[i] = from.up[i];
+        }
+    }
+
+    void pair_chassis(Sample& s, uint64_t now, bool parked, float frame) {
+        const auto raw = s;
+        const auto elapsed = now - captured_;
+        if (sent_ && moving_ && !parked && elapsed <= 90) {
+            // GetTickCount64 can tick in ~16 ms quanta. A turn can also
+            // straddle a short and a long script tick. Check travel against
+            // measured game time too, or the mount jumps by an entire tick.
+            const float dt = std::fmax(.001f * float(elapsed), std::fmin(frame, .09f));
+            const float limit = .3f + std::fmax(s.speed_mps, previous_.speed_mps) * (dt + .017f);
+            float d2 = 0.f;
+            bool same_lens = s.fov_deg == previous_.fov_deg;
+            for (int i = 0; i < 3; ++i) {
+                const float d = s.bike[i] - previous_.bike[i];
+                d2 += d * d;
+                same_lens &= s.camera[i] == previous_.camera[i] &&
+                    s.camera_forward[i] == previous_.camera_forward[i] && s.camera_up[i] == previous_.camera_up[i];
+            }
+            // Reject teleports. Never pull a parked or re-mounted scooter
+            // toward the last known location of another ride.
+            if (elapsed == 0 && d2 == 0.f && same_lens) {
+                mount(s, submitted_);
+                return;
+            }
+            if (d2 <= limit * limit) mount(s, previous_);
+        }
+        submitted_ = s;
+        previous_ = raw;
+        captured_ = now;
+        moving_ = !parked;
+    }
 
     // Smooth the light and geometry together, independently of physics.
     // Restart from cold after a missed pose rather than integrating a pause.
@@ -25,12 +74,13 @@ class ScooterJets {
         return heat_;
     }
 
-    static bool capture(Vehicle car, Sample& s, bool parked) {
+    bool capture(Vehicle car, Sample& s, bool parked, uint64_t now) {
         using namespace detail;
+        const float frame = MISC::GET_FRAME_TIME();
         DWORD process = 0;
         const auto window = GetForegroundWindow();
         if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId() ||
-            !(MISC::GET_FRAME_TIME() > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
+            !(frame > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
             !(CAM::IS_SCREEN_FADED_IN() & 0xff) || (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff))
             return false;
         // The chassis can briefly report occlusion behind the rider or a
@@ -46,7 +96,7 @@ class ScooterJets {
         if (!p.valid() || car == p || (!parked && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != p))
             return false;
         Pose body, view;
-        if (!chassis(car, body) || !camera(body.pos, view, s.fov_deg, false, parked)) return false;
+        if (!chassis(car, body) || !read_lens(view, s.fov_deg)) return false;
         s.speed_mps = ENTITY::GET_ENTITY_SPEED(car);
         // Match F9's telemetry range. This affects the jet visuals only.
         if (!(s.speed_mps >= 0.f && s.speed_mps <= 1000.f)) return false;
@@ -54,7 +104,12 @@ class ScooterJets {
         store(s.forward, body.forward); store(s.up, body.up);
         store(s.camera, view.pos); store(s.camera_right, view.right);
         store(s.camera_forward, view.forward); store(s.camera_up, view.up);
-        return true;
+        // The chase lens can be closer to the next tick's position than
+        // to its own chassis during a look-back. Test the paired mount.
+        pair_chassis(s, now, parked, frame);
+        const auto d = sub({s.bike[0], s.bike[1], s.bike[2]}, view.pos);
+        const float d2 = dot(d, d);
+        return std::isfinite(d2) && d2 > 1.6f * 1.6f && d2 <= 150.f * 150.f;
     }
 
     // These transient lights illuminate nearby surfaces. Pod geometry and
@@ -89,7 +144,7 @@ public:
         }
         if (!supported_) return;
         Sample pose{};
-        if (thrust >= 0.f && thrust <= 1.f && capture(car, pose, parked)) {
+        if (thrust >= 0.f && thrust <= 1.f && capture(car, pose, parked, now)) {
             // Never leave even a residual exhaust or light on a riderless
             // scooter. Still submit the rigid attachment during an ejection.
             if (parked) { heat_ = 0.f; sampled_ = now; }

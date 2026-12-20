@@ -1057,7 +1057,8 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
     // A mount or photo lens cut resets temporal history, not geometry.
     // Keep a live replacement on cuts with this dispatch's real viewport.
     // Never bootstrap a hide from a cut or an unverified fallback camera.
-    let cut_visible = !probe_only && frame.bike.is_some() && (frame.studio || i.camera.is_some());
+    let cut_visible = !probe_only && ((frame.bike.is_some() && (frame.studio || i.camera.is_some()))
+        || (i.reset && i.camera.as_ref().is_some_and(|camera| frame.jets_at(camera))));
     if frame.taken.elapsed() > crate::emoto::GUIDE_WINDOW || (i.reset && !cut_visible) || output.contains(&0)
         || i.render.contains(&0) || size.contains(&0)
         || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
