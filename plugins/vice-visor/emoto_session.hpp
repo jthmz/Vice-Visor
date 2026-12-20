@@ -8,6 +8,13 @@
 namespace emoto {
 using Publish = uint32_t (*)(uint32_t command, uint32_t bike_id, uint32_t generation,
                              const Sample* sample, uint32_t size);
+// Optional, synchronous value-only companion to V5. The runner supplies
+// the six actual rig tread coordinates so bay dimensions live in one place.
+using Lineup = uint32_t (*)(uint32_t op, uint32_t generation, float* xyz, uint32_t bytes);
+inline bool lineup_requested() {
+    wchar_t flag[2]{};
+    return GetEnvironmentVariableW(L"VICE_VISOR_LINEUP", flag, 2) == 1 && flag[0] == L'1';
+}
 
 namespace detail {
 // On foot the camera can orbit independently of the player. Never move
@@ -44,6 +51,7 @@ struct ParkingView {
 
 struct Session {
     Publish publish = nullptr;
+    Lineup lineup = nullptr;
     void bind(Publish v1, Publish v2, Publish v3 = nullptr, Publish v4 = nullptr, Publish v5 = nullptr) {
         publish = v5 ? v5 : (v4 ? v4 : (v3 ? v3 : (v2 ? v2 : v1)));
         lighting_ = v5 != nullptr;
@@ -127,10 +135,10 @@ struct Session {
         model_ = r.value;
         generation_ = r.id;
         bike_ = r.flags;
-        // Register before the first pose. A supporting runner waits for the
-        // real hide receipt (8) before displaying or offering a direct seat.
-        // Legacy V5 ignores this request and retains its previous behavior.
-        receipts_ = bee() && publish(10, bike_, generation_, nullptr, 0) == 1;
+        // Register every V5 rig before its first pose. Acknowledged masks
+        // also pair the moving rider with the correct rendered viewport.
+        // Older runners can decline without changing their existing path.
+        receipts_ = lighting_ && publish(10, bike_, generation_, nullptr, 0) == 1;
         ground_trace_.enabled = contact_ && ride_diagnostics();
         return 1;
     }
@@ -179,7 +187,7 @@ struct Session {
         const bool changing = !mounted && !parking;
         bool waiting_for_target = false;
         if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
-            (bee() && !changing && !::same_spawn(p, car_, model_, mounted)) ||
+            ((receipts_ || bee()) && !changing && !::same_spawn(p, car_, model_, mounted)) ||
             (changing && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
             // Outside a confirmed parking handoff, leave the donor visible
             // and drop all GPU proof. Only an exact target may restart probes.
@@ -212,13 +220,17 @@ struct Session {
         SampleV5 lit{};
         auto& road = lit.road;
         auto& sample = road.v2;
+        using Check = Tracker::CameraCheck;
+        Check camera{};
         // A studio view is read-only. It can retain the last confirmed
         // replacement, never begin a hide or transfer it between seats.
         if (lighting_ && !suspended_ && !changing && !seat_.active && !seat_.retry &&
             (mounted ? faded_ : hidden_ || parked_fade) && seat_.riding == mounted) {
-            using Check = Tracker::CameraCheck;
-            auto camera = tracker_.studio_view(sample.pose, bee());
-            if (camera.state != Check::Gameplay) {
+            const bool recent = mask_confirmed_ && seat_.ack_ms && now_ms >= seat_.ack_ms &&
+                                now_ms - seat_.ack_ms <= 120;
+            camera = tracker_.studio_view(sample.pose, bee(), recent);
+            camera.allow_inspection = recent && parking;
+            if (camera.state != Check::Gameplay && camera.state != Check::Cinema) {
                 if (camera.state == Check::Frozen || camera.state == Check::Stationary ||
                     camera.state == Check::Idle) {
                     if (!::same_spawn(p, car_, model_, mounted) || !still_suppressed(mounted))
@@ -240,7 +252,8 @@ struct Session {
         }
         const bool check_occlusion = !parked_handoff && !hidden_ && !faded_;
         const bool owned_image = lighting_ && !suspended_ && (hidden_ || faded_);
-        if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image)) {
+        if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image,
+                             &camera)) {
             if (++missed_ == 30) {
                 char msg[120]{};
                 std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / no pose: %s", tracker_.reason());
@@ -252,6 +265,13 @@ struct Session {
         missed_ = 0;
         bool exterior = false, wheel_contact = false;
         if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior, wheel_contact);
+        const bool retained = camera.state == Check::Cinema || camera.state == Check::Inspection;
+        const bool displaced = !mounted && (sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f);
+        if (retained && (!exterior || displaced || !::same_spawn(p, car_, model_, mounted) ||
+                         !still_suppressed(mounted))) {
+            suspend();
+            return;
+        }
         // A fallen Bee has no wheel plane until it is upright again. Its
         // current chassis pose remains valid. Keep submitting that pose with
         // zero contact while the local rider picks it up, even if the game
@@ -296,6 +316,30 @@ struct Session {
                                       lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
         if (!mounted || response != 2) rolling_ = {};
+        const auto confirm_pose = [&](bool required = false) {
+            if (!confirm_suppression(required)) return false;
+            if (lineup && bike_ == 2 && parking && mask_confirmed_ && exterior &&
+                !displaced && road.grounded == 1.f && now_ms >= next_lineup_ms_) {
+                next_lineup_ms_ = now_ms + 250;
+                sample_lineup(sample.pose);
+            }
+            return true;
+        };
+        if (retained) {
+            // Neither exception may start, repeat or repair a hide.
+            // The current full V5 pose requires its own positive receipt
+            // on every model, including those without command 10 support.
+            if (response != 2 || !focused() || !matches(car_, model_) ||
+                !::same_spawn(p, car_, model_, mounted) || !still_suppressed(mounted)) {
+                suspend();
+                return;
+            }
+            if (!confirm_pose(true)) return;
+            seat_.ack_ms = now_ms;
+            log_camera(camera);
+            if (bee_rider && wheel_contact) road_lights(lit, braking);
+            return;
+        }
         if (response == 1) {
             // A short hitch can expire proof during either seat animation.
             // Restore now. Preserve only permission to probe, never to hide.
@@ -342,7 +386,7 @@ struct Session {
                 logLine("Vice Visor / E-Moto / rider check failed, returning original");
                 stop();
             } else {
-                if (!confirm_suppression()) return;
+                if (!confirm_pose()) return;
                 if (bee_rider && wheel_contact) road_lights(lit, braking);
                 if (mounted && !logged_motion_) observe_motion(sample.pose);
             }
@@ -351,7 +395,7 @@ struct Session {
         const bool showing = visible(car_);
         if (hidden_) {
             if (!showing) {
-                confirm_suppression();
+                confirm_pose();
                 return;
             }
             // The engine or another effect exposed the parked bike again.
@@ -375,7 +419,7 @@ struct Session {
             logLine("Vice Visor / E-Moto / donor hide was not acknowledged");
             stop();
         } else {
-            if (!confirm_suppression()) return;
+            if (!confirm_pose()) return;
             if (!logged_hide_) {
                 logged_hide_ = true;
                 logLine("Vice Visor / E-Moto / original hidden after GPU confirmation");
@@ -410,7 +454,8 @@ private:
         logged_camera_ |= bit;
         static constexpr const char* labels[] = {
             "gameplay", "frozen hold", "stationary hold", "protected camera",
-            "chassis moved", "invalid pose", "ownership changed", "renderer declined", "stationary idle orbit"
+            "chassis moved", "invalid pose", "ownership changed", "renderer declined", "stationary idle orbit",
+            "live exterior cinema", "parked inspection"
         };
         char line[180]{};
         std::snprintf(line, sizeof(line),
@@ -422,8 +467,10 @@ private:
     // suspends the story fiber, only an acknowledged hide can be retained
     // against the live viewport. Older bridges can ignore this notification.
     bool receipts_ = false;
-    bool confirm_suppression() {
-        if (!lighting_ || publish(8, bike_, generation_, nullptr, 0) == 1 || !receipts_) return true;
+    bool mask_confirmed_ = false;
+    bool confirm_suppression(bool require_current = false) {
+        mask_confirmed_ = lighting_ && publish(8, bike_, generation_, nullptr, 0) == 1;
+        if (mask_confirmed_ || (!require_current && !receipts_)) return true;
         // A negotiated receiver cannot display this frame without a
         // receipt. Release the local mask if that contract is lost.
         suspend();
@@ -834,6 +881,50 @@ private:
         if ((WATER::GET_WATER_HEIGHT_NO_WAVES(at, reinterpret_cast<Any>(water)) & 0xff) &&
             (!std::isfinite(water[0]) || water[0] >= z - .1f)) return "water";
         return nullptr;
+    }
+
+    uint64_t next_lineup_ms_ = 0;
+    bool logged_lineup_ = false;
+    void sample_lineup(const Sample& anchor) {
+        // Op 1 writes [Light, Ember, Volta], front then rear world xyz.
+        // Op 2 receives exactly the same XYs with absolute road Z values.
+        // Never publish a partial set or let a probe affect the donor.
+        float xyz[18]{};
+        static_assert(sizeof(xyz) == 72);
+        if (lineup(1, generation_, xyz, sizeof(xyz)) != 1 ||
+            !nativeExists(0x9CE61954D5D63565ull) || !nativeExists(0xEC63BA54940423B9ull) ||
+            !nativeExists(0xA3B96F8F322C9361ull) || !nativeExists(0xDE705969AFAB2E5Aull) ||
+            !nativeExists(0x5D9D3FC0230C96F5ull)) return;
+        for (unsigned bay = 0; bay < 3; ++bay) {
+            auto* pair = xyz + 6 * bay;
+            const float dx = pair[0] - pair[3], dy = pair[1] - pair[4];
+            const float length2 = dx * dx + dy * dy;
+            if (!(length2 >= 1.f && length2 <= 1.9f * 1.9f)) return;
+            int overlap = 0;
+            for (unsigned wheel = 0; wheel < 2; ++wheel) {
+                auto* point = pair + 3 * wheel;
+                const Vector3 from{point[0], point[1], point[2] + .70f};
+                const float x = from.x - anchor.bike[0], y = from.y - anchor.bike[1];
+                if (!detail::world_point(from) || x*x + y*y > 4.f * 4.f ||
+                    std::abs(point[2] - anchor.bike[2]) > 1.5f) return;
+                alignas(16) float height[4]{}, normal[4]{};
+                const auto hit = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(
+                    from, reinterpret_cast<Any>(height), reinterpret_cast<Any>(normal));
+                const Vector3 n{normal[0], normal[1], normal[2]};
+                bool lane = false;
+                if (!(hit & 0xff) || !std::isfinite(height[0]) ||
+                    std::abs(height[0] - point[2]) > .45f || !detail::finite(n) ||
+                    std::abs(detail::dot(n, n) - 1.f) > .01f || n.z < .965f ||
+                    parked_surface(from, height[0], lane, overlap)) return;
+                point[2] = height[0];
+            }
+            const float rise = pair[2] - pair[5];
+            if (rise * rise > .25f * .25f * length2) return;
+        }
+        if (lineup(2, generation_, xyz, sizeof(xyz)) == 1 && !logged_lineup_) {
+            logged_lineup_ = true;
+            logLine("Vice Visor / E-Moto / lineup ground accepted for six tires");
+        }
     }
 
     // The spawner can hold a new donor at player elevation. Check the
@@ -1252,6 +1343,7 @@ private:
 
     bool pause_renderer() {
         ground_trace_.reason = nullptr;
+        mask_confirmed_ = false;
         tracker_.interrupt();
         if (suspended_) return true;
         suspended_ = true;
@@ -1321,12 +1413,14 @@ private:
         if (!restore() && matches(car_, model_)) return false;
         if (publish) publish(5, bike_, generation_, nullptr, 0);
         const auto callback = publish;
+        const auto lineup_callback = lineup;
         const bool extended = extended_;
         const bool contact = contact_;
         const bool moving = moving_contact_;
         const bool lighting = lighting_;
         *this = Session{};
         publish = callback;
+        lineup = lineup_callback;
         extended_ = extended;
         contact_ = contact;
         moving_contact_ = moving;

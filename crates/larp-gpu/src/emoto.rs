@@ -3,6 +3,8 @@
 pub(crate) mod draw;
 pub mod deck;
 mod fitting;
+mod lineup;
+pub mod terrain;
 mod motor;
 mod pack;
 mod pose;
@@ -275,8 +277,8 @@ pub(crate) struct Guide {
 }
 
 impl Frame {
-    fn moving_bee(&self) -> bool {
-        matches!(self.bike, Some(Bike::Light | Bike::Ultra)) && self.mounted
+    fn moving_ride(&self) -> bool {
+        self.bike.is_some() && self.mounted
             && !self.studio && !self.burnout && self.speed_mps > 1.5
     }
 
@@ -641,6 +643,7 @@ impl PausedWorld {
 }
 
 struct Session {
+    ground_samples: Option<terrain::Heights>,
     sprint: sprint::Sprint,
     preload: preload::RiderLoad,
     floor_m: Option<f32>,
@@ -692,6 +695,7 @@ impl Session {
     fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
         Self {
             sprint: sprint::Sprint::default(),
+            ground_samples: None,
             pending_brake: None,
             preload: preload::RiderLoad::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
@@ -755,6 +759,7 @@ impl Session {
                 .is_some_and(|age| age <= Duration::from_millis(120))
     }
     fn invalidate(&mut self) {
+        self.ground_samples = None;
         self.previous_ride = None;
         self.pending_brake = None;
         self.paused_world = None;
@@ -1080,9 +1085,9 @@ impl Session {
             && f.sequence > self.revision && f.sequence <= self.sequence
     }
     fn install_ride_pose(&mut self, next: Frame, retain: bool) {
-        let keep = retain && self.mask_receipts && self.fit.trial && next.moving_bee();
+        let keep = retain && self.mask_receipts && self.fit.trial && next.moving_ride();
         self.previous_ride = self.frame.replace(next)
-            .filter(|old| keep && old.moving_bee() && self.masked == Some(old.sequence));
+            .filter(|old| keep && old.moving_ride() && self.masked == Some(old.sequence));
     }
 
     // A moving script tick and the title's viewport can cross in either
@@ -1095,7 +1100,7 @@ impl Session {
         let gap = after.taken.checked_duration_since(before.taken)?;
         if !self.mask_receipts || !self.fit.trial || self.fit.occluded || !self.owns_image(now)
             || !self.belongs(queued) || !self.belongs(before) || !self.belongs(after)
-            || !before.moving_bee() || !after.moving_bee() || !queued.moving_bee()
+            || !before.moving_ride() || !after.moving_ride() || !queued.moving_ride()
             || before.sequence.checked_add(1) != Some(after.sequence) || before.sequence <= self.prior_fit
             || gap > Duration::from_millis(67) || now.checked_duration_since(before.taken)? > FRESH
             || after.travel_m < 0.04 || (before.speed_mps - after.speed_mps).abs() > 4.
@@ -1121,7 +1126,7 @@ impl Session {
     // binding may opt in. A pause or seat change clears the receipt but
     // must never silently downgrade the rest of this spawn to that bridge.
     fn require_mask_receipts(&mut self, bike: Bike, generation: u32) -> bool {
-        if !matches!(bike, Bike::Light | Bike::Ultra) || self.bike != bike
+        if self.bike != bike
             || generation == 0 || self.generation != generation || self.asset.mode != Mode::Manual
             || self.sequence != 0
         { return false; }
@@ -1616,14 +1621,44 @@ pub(crate) fn align_ride(frame: &mut Frame, viewport: &crate::dlssfg::Camera) {
         deck::align_jets(frame, viewport);
         return;
     }
-    if !frame.moving_bee() || frame.camera_offset(viewport) < 0.08 || !bike_view() || story_paused() {
+    if !frame.moving_ride() || !bike_view() || story_paused() {
         return;
     }
-    let Ok(guard) = LIVE.try_lock() else { return; };
+    // Controlled capture only. A dropped transform and a lost donor
+    // mask look similar from the chase view. Keep one short trace of
+    // signed travel, including frames with no mismatch, to tell them apart.
+    static TRACE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        *RIDE_PROBE && std::env::var("VICE_VISOR_TRACE_LENS").as_deref() == Ok("1")
+    });
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let trace = *TRACE && COUNTER.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+        |v| (v < 12000).then_some(v + 1)).is_ok();
+    if !trace && frame.camera_offset(viewport) < 0.08 { return; }
+    let Ok(guard) = LIVE.try_lock() else {
+        if trace {
+            tracing::info!(queued=frame.sequence, generation=frame.generation, "E-Moto pose busy");
+        }
+        return;
+    };
     let Some(s) = guard.as_ref().filter(|s| s.mask_receipts && s.paused_world.is_none()) else { return; };
     let now = Instant::now();
     let matched = s.adjacent_ride(frame, viewport, now).cloned();
+    let live = s.frame.as_ref().map(|f| f.sequence);
+    let prev = s.previous_ride.as_ref().map(|f| f.sequence);
+    let mask = s.masked;
     drop(guard);
+    if trace {
+        let delta = std::array::from_fn(|i| viewport.matrix[3][i] - frame.camera[i]);
+        let axis = std::array::from_fn(|i| frame.transforms[0][8+i]);
+        let center = std::array::from_fn(|i| frame.transforms[0][12+i] - viewport.matrix[3][i]);
+        tracing::info!(bike=?frame.bike, generation=frame.generation, queued=frame.sequence,
+            ?prev, ?live, ?mask, paired=?matched.as_ref().map(|m| m.sequence),
+            along=dot(delta, axis), depth=dot(center, frame.camera_forward),
+            tick_m=frame.travel_m, speed_mps=frame.speed_mps,
+            age_ms=now.saturating_duration_since(frame.taken).as_millis() as u64,
+            "E-Moto lens trace");
+    }
+    if frame.camera_offset(viewport) < 0.08 { return; }
     if ride_telemetry() {
         static COUNTS: [std::sync::atomic::AtomicU32; 2] =
             [const { std::sync::atomic::AtomicU32::new(0) }; 2];

@@ -226,6 +226,33 @@ pub unsafe extern "C" fn ViceVisorBikeV5(
     emoto::publish_daylight(command, bike, generation, sample)
 }
 
+/// The offline lineup's three pairs of world-space tread positions.
+/// No native handles cross the boundary and this never changes a vehicle.
+///
+/// # Safety
+/// For op 1, data must be writable for 72 bytes until return. For op 2
+/// it must contain six readable XYZ triples with sampled ground heights.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ViceVisorLineupV1(
+    op: u32, generation: u32, data: *mut f32, bytes: u32,
+) -> u32 {
+    use larp_gpu::emoto::{self, terrain};
+    if !emoto::enabled() || generation == 0 || data.is_null()
+        || bytes as usize != size_of::<terrain::Points>() { return 0; }
+    let buf = data.cast::<terrain::Points>();
+    match op {
+        1 => {
+            let Some(points) = terrain::request(generation) else { return 0; };
+            // SAFETY: fixed-size copy into the caller-provided output buffer.
+            unsafe { buf.write_unaligned(points); }
+            1
+        }
+        // SAFETY: fixed-size copy of the caller's returned float array.
+        2 => u32::from(terrain::accept(generation, unsafe { buf.read_unaligned() })),
+        _ => 0,
+    }
+}
+
 /// Optional additive footboard for the verified FAN-E rider. A nonzero
 /// response only acknowledges a sample. The stock scooter stays visible.
 ///

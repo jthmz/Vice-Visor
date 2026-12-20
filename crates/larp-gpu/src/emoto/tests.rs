@@ -49,7 +49,7 @@ fn moving_viewport_selects_only_its_own_adjacent_masked_chassis() {
     };
     // At the boat in ultra-street the bike falls behind the rider for
     // one rendered tick. At 13.3 m/s a 30 ms mismatch is nearly 40 cm.
-    for bike in [Bike::Light, Bike::Ultra] {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
         let mut s = session(bike, Mode::Manual);
         assert!(s.require_mask_receipts(bike, 7));
         s.fit.trial = true;
@@ -551,7 +551,7 @@ fn a_short_seating_impulse_needs_a_stopped_stand_and_two_grounded_hubs() {
 #[test]
 fn negotiated_suppression_blocks_early_mount_and_preserves_queued_probe_decisions() {
     let now = Instant::now();
-    for bike in [Bike::Light, Bike::Ultra] {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
         let mut s = session(bike, Mode::Manual);
         let other = if bike == Bike::Light { Bike::Ultra } else { Bike::Light };
         assert!(!s.require_mask_receipts(other, 7));
@@ -593,8 +593,9 @@ fn negotiated_suppression_blocks_early_mount_and_preserves_queued_probe_decision
         assert!(!legacy.require_mask_receipts(bike, 7));
         assert!(legacy.mount_candidate(now));
     }
-    for bike in [Bike::Ember, Bike::Volta] {
-        assert!(!session(bike, Mode::Manual).require_mask_receipts(bike, 7));
+    // Only a rideable rig supports this handshake, regardless of model.
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+        assert!(!session(bike, Mode::Parked).require_mask_receipts(bike, 7));
     }
 }
 

@@ -1,6 +1,7 @@
 //! Compact road-space shadow map. Re-project all four fitted meshes into
 //! the same light basis so wheel roll cannot move the shadow independently.
-use super::{CONTACT_GAP, Constants, Lighting, Receiver, Road, View, belly_patch, road};
+use super::{CONTACT_GAP, MAX_ROAD_GRADE, Constants, Lighting, Receiver, Road, View,
+    belly_patch, contact_patch, road, tread_points};
 
 // Maximum vertical road departure over the full cast. The shader allows
 // less close to the tires where the two measured supports constrain it.
@@ -20,6 +21,23 @@ pub(super) fn mode(pose: &super::super::Frame) -> Mode {
     } else {
         Mode::Off
     }
+}
+
+// A wheelie invalidates the paired plane. For a moving, mounted bike
+// (including its frozen Photo Mode pose), test the rear tire alone.
+// This requests no front or undertray shading and asserts no ground state.
+// tireContact still requires nearly horizontal scene depth within 60 mm.
+pub(super) fn rear_patch(mode: Mode, transforms: &[[f32;16];4], radii: [f32;2],
+    view: &View, mesh: &Constants) -> Option<Constants> {
+    if mode != Mode::SunOnly { return None; }
+    let [front, rear] = tread_points([&transforms[2], &transforms[3]], radii)?;
+    let [x,y,lift] = std::array::from_fn(|i| front[i] - rear[i]);
+    let span = x.hypot(y);
+    // A pitched bike retains its wheelbase in 3D, not in plan view.
+    // Require positive chassis up and reject a vertical or inverted rig.
+    if !(transforms[0][6] > 0. && span > 0. && lift > MAX_ROAD_GRADE * span
+        && (0.9..=1.65).contains(&span.hypot(lift))) { return None; }
+    contact_patch(&transforms[3], radii[1], view, mesh)
 }
 
 pub(super) struct Cast {
@@ -216,7 +234,7 @@ fn project(parts: &[Constants; 4], transforms: &[[f32;16];4], radii: [f32;2],
 // Lab replay only. Report CPU submission decisions, never pixels or
 // absolute world coordinates. Do not stall presentation for a readback.
 pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
-    lighting: Lighting, cast: Option<&Cast>, depth: i32) {
+    lighting: Lighting, cast: Option<&Cast>, rear: Option<&Constants>, depth: i32) {
     use std::time::{Duration, Instant};
     static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
     let Ok(mut last) = LAST.try_lock() else { return; };
@@ -231,6 +249,7 @@ pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
     let meter = lighting[0];
     let [x,y,z,power] = lighting[1];
     let mode = if !grounded && cast.is_some() { "sun only" }
+        else if rear.is_some() { "rear depth test" }
         else if !grounded { "off" }
         else if cast.is_some() { "projected" }
         else if meter[2] <= 0. { "ambient/no meter" }
@@ -246,7 +265,8 @@ pub(super) fn report(frame: &super::Held, grounded: bool, radii: [f32;2],
         sun=?pose.sun, direct=pose.sun_strength,
         grade=?ground.as_ref().map(|g| g.grade), ?incidence,
         effective=cast.map_or(0., |c| c.lighting[1][3]), map=?cast.map(|c| c.lighting[2]),
-        rect=?cast.map(|c| c.receiver[4]), render=?input.render, output=?frame.surface.size,
+        rect=?cast.map(|c| c.receiver[4]).or_else(|| rear.map(|c| c[4])),
+        render=?input.render, output=?frame.surface.size,
         jitter=?input.jitter, reverse=input.inverted, color=frame.surface.format.0, depth,
         "E-Moto road shadow");
 }
@@ -335,15 +355,53 @@ mod tests {
         assert!(clip(&[[f64::NAN,0.,1.];8],true).is_none());
     }
 
-    #[test]
-    fn both_rigs_cast_away_from_the_sun_and_anchor_to_both_tires_on_grade() {
-        let view = View {
+    fn overhead() -> View {
+        View {
             to_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [5000.,-6000.,3.,1.]],
             from_world: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.], [-5000.,6000.,-3.,1.]],
             to_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,-1.], [0.,0.,0.1,0.]],
             from_clip: [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.,10.], [0.,0.,-1.,0.]],
             near: 0.1, far: 10000., fov: 1., aspect: 1.,
-        };
+        }
+    }
+
+    #[test]
+    fn lifted_front_requests_only_the_current_rear_tire_depth_test() {
+        let view = overhead();
+        let mut mesh = [[0.;4];10];
+        mesh[8] = [0.5,0.5,959.,539.];
+        mesh[9] = [0.25,-0.125,1.,0.];
+        // Ember immediately before Photo Mode latched: forward.z ~.717,
+        // up.z ~.697. The shorter wheelbase also falls below 0.9 m in XY.
+        for (radii, base) in [([0.347,0.340],1.38), ([0.3113,0.3113],1.255)] {
+            let rear = [-1.,0.,0.,0., 0.,-0.717,0.697,0., 0.,0.697,0.717,0., 5000.,-6000.,radii[1],1.];
+            let mut rig = [rear;4];
+            rig[2][13] += 0.697 * base;
+            rig[2][14] = radii[0] + 0.717 * base;
+            let patch = |mode, rig: &[[f32;16];4]| rear_patch(mode, rig, radii, &view, &mesh);
+            assert!(road([&rig[2],&rig[3]], radii, &rig[0]).is_none());
+            let c = patch(Mode::SunOnly, &rig).unwrap();
+            assert_eq!(c, contact_patch(&rear, radii[1], &view, &mesh).unwrap());
+            assert_eq!(c[6][1..], [0., CONTACT_GAP, -1.]);
+            assert!(patch(Mode::Contact, &rig).is_none());
+            assert!(patch(Mode::Off, &rig).is_none());
+            for (part, lane, value) in [
+                (2,14,radii[0]), (2,14,radii[0]+0.15), (2,14,radii[0]-0.8), (2,14,f32::NAN),
+                (2,13,-5996.), (0,6,-0.697), (3,0,0.5),
+            ] {
+                let mut bad = rig;
+                bad[part][lane] = value;
+                assert!(patch(Mode::SunOnly, &bad).is_none());
+            }
+            let mut unseen = rig;
+            for m in &mut unseen { m[12] += 8.; }
+            assert!(patch(Mode::SunOnly, &unseen).is_none());
+        }
+    }
+
+    #[test]
+    fn both_rigs_cast_away_from_the_sun_and_anchor_to_both_tires_on_grade() {
+        let view = overhead();
         for (radius,half) in [(0.3113,0.6275),(0.3273,0.690)] {
             let frame = [1.,0.,0.,0., 0.,0.,1.,0., 0.,1.,0.,0., 5000.,-6000.,0.,1.];
             let mut transforms = [frame;4];

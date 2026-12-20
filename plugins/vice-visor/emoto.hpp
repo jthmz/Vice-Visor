@@ -142,7 +142,8 @@ inline bool read_lens(Pose& p, float& fov) {
     p.up = cross(p.right, p.forward);
     return true;
 }
-inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool owned = false) {
+inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool owned = false,
+                   bool* parked_inspection = nullptr) {
     if (!read_lens(p, fov)) return false;
     // The SDK labels IS_FIRST_PERSON_CAMERA_ACTIVE "guide-order-conflict".
     // Use the verified pose to exclude cockpit-distance and rearward views.
@@ -151,11 +152,45 @@ inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool
     // A detached camera can frame individual parts or pan off the bike
     // during an orbit. The viewport still performs the frustum test.
     if (photo) return std::isfinite(d2) && d2 > .15f * .15f && d2 <= 150.f * 150.f;
+    // Only the confirmed, empty, parked case supplies this output.
+    // Looking along a row of parked bikes can put the anchor behind us.
+    if (owned && parked_inspection && d2 <= 1.6f * 1.6f) {
+        *parked_inspection = true;
+        return d2 > .15f * .15f;
+    }
     // Looking back or panning past the bike is not a visibility reset.
     // Only a verified replacement can leave the view. Keep the cockpit
     // exclusion and let the renderer perform the real frustum test.
     if (owned) return std::isfinite(d2) && d2 > 1.6f * 1.6f && d2 <= 150.f * 150.f;
     return std::isfinite(d2) && d2 > 1.6f * 1.6f && dot(d, p.forward) > 1.f;
+}
+// The public SDK has no direct pause-map or cutscene query. Both camera
+// exceptions require an active player and reject transitions and unknowns.
+inline bool live_exterior_world() {
+    constexpr uint64_t required[] = {
+        0x93551A734004CA67ull, // IS_PLAYER_PLAYING
+        0x6F9A64F38E2B40A7ull, // GET_IS_LOADING_SCREEN_ACTIVE
+        0xAD6886E212DF34E0ull, // IS_PLAYER_SWITCH_IN_PROGRESS
+        0x005D10DBF313339Cull, // IS_SCREEN_FADING_IN
+        0x184772FFFD0C6410ull, // IS_SCREEN_FADING_OUT
+        0xDE705969AFAB2E5Aull, // GET_INTERIOR_FROM_COLLISION
+    };
+    for (const auto id : required)
+        if (!nativeExists(id)) return false;
+    return !(DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) &&
+           !(STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff) &&
+           !(CAM::IS_SCREEN_FADING_IN() & 0xff) && !(CAM::IS_SCREEN_FADING_OUT() & 0xff) &&
+           (PLAYER::IS_PLAYER_PLAYING(0) & 0xff) == 1;
+}
+inline bool frames_bike(Vector3 target, const Pose& view, float fov) {
+    // Preserve the owned camera's 1.6–150 m limits, including distant
+    // parked shots. Reject unrelated views that do not frame the bike.
+    const auto d = sub(target, view.pos);
+    const float depth = dot(d, view.forward);
+    const float half = depth * std::tan(fov * .00872664626f);
+    return depth > 1.f && std::abs(dot(d, view.up)) <= half + .6f &&
+           std::abs(dot(d, view.right)) <= 2.4f * half + 1.f &&
+           INTERIOR::GET_INTERIOR_FROM_COLLISION(view.pos) == 0;
 }
 inline void store_camera(Sample& out, const Pose& p, float fov) {
     store(out.camera, p.pos);
@@ -230,16 +265,18 @@ public:
     void interrupt() { linked_ = false; } // keep the clock to detect pauses
 
     struct CameraCheck {
-        enum State { Gameplay, Frozen, Stationary, Protected, Moving, Invalid, Released, Declined, Idle };
+        enum State { Gameplay, Frozen, Stationary, Protected, Moving, Invalid, Released, Declined, Idle, Cinema,
+                     Inspection };
         State state = Gameplay;
         uint32_t elapsed = 0;
         float frame = 0, real_step = 0;
+        bool allow_inspection = false;
     };
     // The SDK does not expose a Photo Studio flag. A detached camera
     // cannot start a replacement, but it can keep the exact last bike in
     // place. Compare against the original pose, not the previous camera
     // tick, so even slow drift releases it. No synthetic wheel motion.
-    CameraCheck studio_view(Sample& out, bool allow_idle = false) {
+    CameraCheck studio_view(Sample& out, bool allow_idle = false, bool allow_cinema = false) {
         using namespace detail;
         using Check = CameraCheck;
         if (!linked_ || !timed_) return {};
@@ -250,10 +287,6 @@ public:
         // Hold through that edge only on a genuine freeze, still using
         // the normal third-person camera clearance on this first view.
         if (gameplay && (dt || frame != 0.f)) return {};
-        // Studio can retain the rendered bike without calling sample().
-        // A brief freeze must not join two unrelated partial turns.
-        turn_ = {};
-        steering_ = 0.f;
         const float real_step = nativeExists(0x51C501E3C0CE8D01ull) ? MISC::GET_SYSTEM_TIME_STEP() : 0.f;
         if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
             (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff) ||
@@ -268,8 +301,20 @@ public:
         const auto idle_flag = CAM::IS_CINEMATIC_IDLE_CAM_RENDERING() & 0xff;
         const bool idle = allow_idle && !gameplay && idle_flag == 1 && dt &&
                           std::isfinite(frame) && frame > .0005f && frame <= .25f;
-        if (!idle && (idle_flag || (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff)))
+        const auto cinematic = CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff;
+        // A live cinema tick goes through the full moving pose pipeline.
+        // Keep the steering history and reject paused or stale clocks.
+        // A 0.1x cinematic time scale still advances the simulation.
+        if (allow_cinema && !gameplay && !idle_flag && cinematic == 1 &&
+            dt && dt <= 120 && frame > .0005f && frame <= .25f &&
+            real_step >= .0005f && real_step <= .25f && live_exterior_world())
+            return {Check::Cinema, dt, frame, real_step};
+        if (!idle && (idle_flag || cinematic))
             return {Check::Protected, dt, frame, real_step};
+        // Studio can retain the rendered bike without calling sample().
+        // A brief freeze must not join two unrelated partial turns.
+        turn_ = {};
+        steering_ = 0.f;
         Pose body, view;
         float fov = 0;
         if (!std::isfinite(frame) || frame < 0.f || !chassis(owner_, body) ||
@@ -293,7 +338,8 @@ public:
     // opaque handle and model. A lost or repurposed handle retires that
     // generation. Only the caller can register a new spawn or reset it.
     bool sample(Vehicle car, uint64_t expected_model, uint32_t generation, uint64_t now_ms,
-                Sample& out, bool check_occlusion = true, bool owned = false) {
+                Sample& out, bool check_occlusion = true, bool owned = false,
+                CameraCheck* check = nullptr) {
         using namespace detail;
         out = {};
         motion_dt_ = 0;
@@ -332,7 +378,12 @@ public:
         reason_ = "game clock";
         if (paused || !std::isfinite(frame) || frame <= 0.f) return false;
         reason_ = "gameplay camera";
-        if ((CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) != 1) return false;
+        const bool cinema = check && check->state == CameraCheck::Cinema;
+        const auto gameplay = CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff;
+        if (cinema) {
+            if (!owned || check_occlusion || !continuous || gameplay ||
+                (CAM::IS_CINEMATIC_CAM_RENDERING() & 0xff) != 1) return false;
+        } else if (gameplay != 1) return false;
         reason_ = "fade or aiming";
         if ((CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 ||
             (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff)) return false;
@@ -347,7 +398,20 @@ public:
         reason_ = "chassis basis";
         if (!chassis(car, p)) return false;
         reason_ = "camera transform";
-        if (!camera(p.pos, view, fov, false, owned)) return false;
+        bool inspection = false;
+        const bool allow_close = check && check->state == CameraCheck::Gameplay &&
+                                 check->allow_inspection && continuous && !check_occlusion;
+        if (!camera(p.pos, view, fov, false, owned, allow_close ? &inspection : nullptr)) return false;
+        if (cinema && !frames_bike(p.pos, view, fov)) return false;
+        if (inspection) {
+            if (!nativeExists(0x46F61F889670BA90ull) || (CAM::IS_AIM_CAM_ACTIVE() & 0xff) ||
+                !nativeExists(0x7A1B32DF74B52D9Aull) ||
+                (CAM::IS_CINEMATIC_FIRST_PERSON_VEHICLE_INTERIOR_CAM_RENDERING() & 0xff) ||
+                !live_exterior_world() || INTERIOR::GET_INTERIOR_FROM_COLLISION(view.pos) != 0)
+                return false;
+            *check = {CameraCheck::Inspection, elapsed, frame,
+                      nativeExists(0x51C501E3C0CE8D01ull) ? MISC::GET_SYSTEM_TIME_STEP() : 0.f};
+        }
         reason_ = "speed";
         const float speed = ENTITY::GET_ENTITY_SPEED(car);
         if (!std::isfinite(speed) || speed < 0.f || speed > 220.f) return false;

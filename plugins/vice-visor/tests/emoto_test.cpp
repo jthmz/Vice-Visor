@@ -38,6 +38,8 @@ struct World {
     int exists = 0x101, vehicle = 0x101, dead = 0x100;
     int gameplay = 0x101, faded_in = 0x101, first_aim = 0x100, occluded = 0x100;
     int cinematic = 0x100, idle = 0x100, cockpit = 0x100, aiming = 0x100;
+    int playing = 0x101, loading = 0x100, switching = 0x100, fading_in = 0x100, fading_out = 0x100;
+    float system_step = .02f;
     int occlusion_queries = 0, model_queries = 0;
     int burnout = 0x100, water = 0x100, air = 0x100, wheels = 0x101, interior = 0;
     int hit = 0x101, ground_queries = 0, spin_queries = 0, interior_queries = 0;
@@ -61,6 +63,16 @@ struct World {
     Vector3 camera{10, 15, 6}, rot{};
     Vector3 rider{10, 15, 5};
 } world;
+struct TerrainStub {
+    enum Fault { Clear, Disabled, OutOfRange, ShortPair, Miss, Tall, Tilt, Step, Flooded, Inside, Unknown };
+    Fault fault = Clear;
+    const wchar_t* env = L"";
+    unsigned requests = 0, hits = 0, sent = 0;
+    float predicted[18]{};
+    float surface(float x, float y) const {
+        return world.ground + .035f * (x - world.bike.x) + .03f * (y - world.bike.y);
+    }
+} terrain;
 bool nativeExists(uint64_t id) { return id != world.missing; }
 namespace visor {
 struct StreetTires { static constexpr uint64_t sanchez = light, manchez = ultra; };
@@ -104,10 +116,21 @@ int IS_CINEMATIC_IDLE_CAM_RENDERING() { return world.idle; }
 int IS_CINEMATIC_FIRST_PERSON_VEHICLE_INTERIOR_CAM_RENDERING() { return world.cockpit; }
 int IS_AIM_CAM_ACTIVE() { return world.aiming; }
 int IS_SCREEN_FADED_IN() { return world.faded_in; }
+int IS_SCREEN_FADING_IN() { return world.fading_in; }
+int IS_SCREEN_FADING_OUT() { return world.fading_out; }
 int IS_FIRST_PERSON_AIM_CAM_ACTIVE() { return world.first_aim; }
 Vector3 GET_FINAL_RENDERED_CAM_COORD() { return world.camera; }
 Vector3 GET_FINAL_RENDERED_CAM_ROT(int order) { CHECK(order == 2); return world.rot; }
 float GET_FINAL_RENDERED_CAM_FOV() { return world.fov; }
+}
+namespace PLAYER {
+int IS_PLAYER_PLAYING(int id) { CHECK(id == 0); return world.playing; }
+}
+namespace STREAMING {
+int IS_PLAYER_SWITCH_IN_PROGRESS() { return world.switching; }
+}
+namespace DLC {
+int GET_IS_LOADING_SCREEN_ACTIVE() { return world.loading; }
 }
 namespace CLOCK {
 int GET_CLOCK_HOURS() { ++world.clock_reads; return world.hour; }
@@ -117,9 +140,26 @@ int GET_CLOCK_SECONDS() { return world.second; }
 namespace MISC {
 float GET_RAIN_LEVEL() { return world.rain; }
 float GET_FRAME_TIME() { return world.frame; }
-float GET_SYSTEM_TIME_STEP() { return .02f; }
+float GET_SYSTEM_TIME_STEP() { return world.system_step; }
 int GET_GAME_TIMER() { return static_cast<int>(world.ms); }
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
+    if (terrain.requests && p.x != world.bike.x) {
+        CHECK(height && normal && (height % 16) == 0 && (normal % 16) == 0);
+        const unsigned wheel = terrain.hits++ % 6;
+        const auto* expected = terrain.predicted + 3 * wheel;
+        CHECK(p.x == expected[0] && p.y == expected[1] && p.z > expected[2]);
+        auto& z = *reinterpret_cast<float*>(height);
+        z = terrain.surface(p.x, p.y);
+        auto* n = reinterpret_cast<float*>(normal);
+        n[0] = -.035f; n[1] = -.03f; n[2] = .999f;
+        if (wheel == 5) {
+            if (terrain.fault == TerrainStub::Miss) return 0x100;
+            if (terrain.fault == TerrainStub::Tall) z += .7f;
+            if (terrain.fault == TerrainStub::Tilt) n[2] = .6f;
+            if (terrain.fault == TerrainStub::Step) z -= .35f;
+        }
+        return 0x101;
+    }
     if (world.preview) {
         CHECK(p.x == world.bike.x && p.z == world.bike.z);
         ++world.preview_queries;
@@ -152,6 +192,7 @@ int GET_INTERIOR_AT_COORDS(Vector3 p) {
     return world.patch_interior;
 }
 int GET_INTERIOR_FROM_COLLISION(Vector3 p) {
+    if (terrain.fault == TerrainStub::Inside && p.x != world.bike.x) return 12;
     if (world.front_upper && p.y > world.bike.y && p.z >= world.bike.z) return 43;
     return p.z >= world.bike.z ? world.upper_interior : world.floor_interior;
 }
@@ -188,6 +229,7 @@ namespace WATER {
 int GET_WATER_HEIGHT_NO_WAVES(Vector3 p, Any height) {
     CHECK(height && (height % 16) == 0 && world.missing != 0x5D9D3FC0230C96F5ull);
     *reinterpret_cast<float*>(height) = world.ground + .2f;
+    if (terrain.fault == TerrainStub::Flooded && p.x != world.bike.x) return 0x101;
     return world.flooded && p.y == world.bike.y ? 0x101 : 0x100;
 }
 }
@@ -278,6 +320,11 @@ void scriptWait(int ms) {
 }
 using DWORD = uint32_t;
 DWORD GetEnvironmentVariableW(const wchar_t* name, wchar_t* out, DWORD cap) {
+    if (std::wcscmp(name, L"VICE_VISOR_LINEUP") == 0) {
+        CHECK(out && cap == 2);
+        out[0] = terrain.env[0];
+        return static_cast<DWORD>(std::wcslen(terrain.env));
+    }
     if (!lab.telemetry || std::wcscmp(name, L"VODKA_RIDE_TELEMETRY") != 0) return 0;
     CHECK(out && cap >= 2);
     out[0] = L'1';
@@ -656,14 +703,14 @@ uint32_t publish_v3(uint32_t command, uint32_t bike, uint32_t generation,
 uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
                     const emoto::Sample* s, uint32_t size) {
     if (command == 10) {
-        CHECK(lab.registration_pending && bike == lab.expected_bike && bike <= 2 && generation == 7);
+        CHECK(lab.registration_pending && bike == lab.expected_bike && bike >= 1 && bike <= 4 && generation == 7);
         CHECK(!s && !size && lab.visible && lab.alpha == lab.normal_alpha);
         lab.registration_pending = false;
         ++lab.registrations;
         return lab.receipt_answer;
     }
     CHECK(!lab.registration_pending);
-    if (command == 1 && bike <= 2 && lab.answers[1] == 1) lab.registration_pending = true;
+    if (command == 1 && lab.answers[1] == 1) lab.registration_pending = true;
     if (command == 9) {
         CHECK(!s && !size && generation == 7 && bike == lab.expected_bike && bike <= 2);
         CHECK(lab.driver == player && !lab.foot && lab.mounted == ride);
@@ -1855,6 +1902,118 @@ void bind_bee(emoto::Session& session, unsigned bike, bool receipts = true) {
     CHECK(lab.registrations == 1 && !lab.suppressed && !lab.calls[2] && !lab.calls[3]);
 }
 
+uint32_t terrain_exchange(uint32_t op, uint32_t generation, float* xyz, uint32_t bytes) {
+    CHECK(generation == 7 && xyz && bytes == 72 && lab.expected_bike == 2);
+    CHECK(lab.foot && !lab.driver.valid() && !lab.visible && lab.suppressed);
+    if (op == 1) {
+        ++terrain.requests;
+        if (terrain.fault == TerrainStub::Disabled) return 0;
+        // Distinct, splayed front/rear XYs and a flat initial prediction.
+        constexpr float xy[6][2] = {{-1.37f,.46f}, {-1.17f,-.8f}, {1.39f,.55f},
+                                     {1.18f,-.94f}, {2.8f,.04f}, {2.46f,-1.16f}};
+        for (unsigned i = 0; i < 6; ++i) {
+            xyz[i*3] = world.bike.x + xy[i][0];
+            xyz[i*3 + 1] = world.bike.y + xy[i][1];
+            xyz[i*3 + 2] = world.ground;
+        }
+        if (terrain.fault == TerrainStub::OutOfRange) { xyz[0] += 10.f; xyz[3] += 10.f; }
+        if (terrain.fault == TerrainStub::ShortPair) xyz[1] = xyz[4];
+        if (terrain.fault == TerrainStub::Unknown) xyz[2] = nan_value;
+        std::memcpy(terrain.predicted, xyz, sizeof(terrain.predicted));
+        return 1;
+    }
+    CHECK(op == 2 && terrain.fault == TerrainStub::Clear);
+    CHECK(terrain.hits == 6 * terrain.requests);
+    for (unsigned i = 0; i < 18; i += 3) {
+        CHECK(xyz[i] == terrain.predicted[i] && xyz[i+1] == terrain.predicted[i+1]);
+        CHECK(xyz[i+2] == terrain.surface(xyz[i], xyz[i+1]));
+    }
+    ++terrain.sent;
+    return 1;
+}
+
+void lineup_ground() {
+    for (const auto* flag : {L"", L"0", L"true", L"10", L"1"}) {
+        terrain.env = flag;
+        CHECK(emoto::lineup_requested() == (std::wcscmp(flag, L"1") == 0));
+    }
+    for (auto fault : {TerrainStub::Clear, TerrainStub::Disabled, TerrainStub::OutOfRange,
+                       TerrainStub::ShortPair, TerrainStub::Miss, TerrainStub::Tall, TerrainStub::Tilt,
+                       TerrainStub::Step, TerrainStub::Flooded, TerrainStub::Inside, TerrainStub::Unknown}) {
+        terrain = {};
+        terrain.fault = fault;
+        emoto::Session session;
+        bind_bee(session, 2);
+        session.lineup = terrain_exchange;
+        step(session);
+        CHECK(terrain.requests == 1 && !lab.visible && !lab.calls[4]);
+        CHECK(terrain.sent == unsigned(fault == TerrainStub::Clear));
+        if (fault == TerrainStub::Clear) {
+            for (unsigned n = 0; n < 12; ++n) step(session);
+            CHECK(terrain.requests == 1 && terrain.hits == 6);
+            step(session);
+            CHECK(terrain.requests == 2 && terrain.hits == 12 && terrain.sent == 2);
+        }
+        CHECK(session.apply(stock, player) == 1 && session.lineup == terrain_exchange);
+    }
+    terrain = {};
+    for (int fault = 0; fault < 6; ++fault) {
+        emoto::Session session;
+        bind_bee(session, fault == 1 ? 1u : 2u, fault != 2);
+        session.lineup = terrain_exchange;
+        if (fault == 0) { lab.driver = player; lab.mounted = ride; lab.foot = false; }
+        if (fault == 3) lab.answers[2] = 1;
+        if (fault == 4) world.speed = .5f;
+        if (fault == 5) world.air = 0x101;
+        step(session);
+        CHECK(!terrain.requests && !terrain.hits && !terrain.sent);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
+void alternate_ride_receipts() {
+    for (unsigned bike : {3u, 4u}) for (int fault = 0; fault < 4; ++fault) {
+        world = {};
+        lab = {};
+        const bool legacy = fault == 1;
+        world.model = expects_manchez(bike) ? ultra : light;
+        world.paired = world.center_probe = true;
+        lab.expected_bike = bike;
+        lab.receipt_answer = lab.mask_answer = legacy ? 0 : 1;
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        CHECK(lab.registrations == 1 && !lab.suppressed && !lab.calls[3]);
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        world.speed = 41.f;
+        step(session);
+        // Four consecutive high-speed samples with the same chase lens.
+        for (unsigned frame = 1; frame <= 4; ++frame) {
+            world.bike.y += .82f;
+            world.camera.y += .82f;
+            step(session);
+            const auto& pose = lab.lit.road.v2.pose;
+            CHECK(lab.calls[3] == frame + 1 && lab.suppressed == frame + 1 && lab.masked_at_pose);
+            CHECK(pose.bike[1] == world.bike.y && pose.camera[1] == world.camera.y);
+            CHECK(pose.speed_mps == world.speed && std::abs(pose.travel_m - .82f) < .00001f);
+            CHECK(lab.fades == 1 && !lab.resets && !lab.pad_reads && !lab.pulses);
+        }
+        if (fault == 2) lab.mask_answer = 0;
+        if (fault == 3) lab.owned = false;
+        step(session);
+        const bool riding = fault < 2;
+        CHECK(session.ultra_trial(player).valid() == (riding && bike == 4));
+        CHECK(session.light_trial(player).valid() == (riding && bike == 3));
+        CHECK(lab.visible && lab.alpha == (riding ? 1 : lab.normal_alpha));
+        CHECK(lab.calls[4] == unsigned(!riding) && lab.registrations == 1);
+        CHECK(lab.calls[3] == (fault == 3 ? 5u : 6u));
+        CHECK(session.apply(stock, player) == 1 && lab.visible && lab.alpha == lab.normal_alpha);
+    }
+}
+
 void bee_mount_receipts() {
     for (unsigned bike : {1u, 2u}) for (unsigned fault = 0; fault <= 14; ++fault) {
         emoto::Session session;
@@ -2068,7 +2227,7 @@ void bee_idle_orbit() {
         world.ms += 35;
         switch (fault) {
         case 1: world.cockpit = 0x101; break;
-        case 2: world.idle = 0x100; break;
+        case 2: world.idle = 0x100; world.playing = 0x100; break;
         case 3: world.speed = .2f; break;
         case 4: world.camera.y = 19.5f; break;
         case 5: world.bike.x += .010f; break;
@@ -2092,6 +2251,137 @@ void bee_idle_orbit() {
             CHECK(!lab.calls[4] && lab.suppressed == 4 && lab.calls[mounted ? 3 : 2] == 2);
         } else {
             CHECK(lab.photo_calls == unsigned(fault == 11) && lab.visible && lab.alpha == lab.normal_alpha);
+        }
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
+void live_exterior_cinema() {
+    // Every model needs a real hide receipt on the preceding pose
+    // and each cinema pose.
+    for (unsigned bike : {1u, 2u, 3u, 4u}) for (bool mounted : {false, true}) {
+        world = {};
+        lab = {};
+        world.model = expects_manchez(bike) ? ultra : light;
+        world.speed = 0.f;
+        world.paired = world.center_probe = true;
+        world.rider = world.bike;
+        lab.expected_bike = bike;
+        lab.receipt_answer = lab.mask_answer = 1;
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        if (mounted) {
+            lab.foot = false;
+            lab.mounted = ride;
+            lab.driver = player;
+        }
+        step(session);
+        CHECK(lab.suppressed == 1);
+        world.gameplay = 0x100;
+        world.cinematic = 0x101;
+        world.frame = .002548f;
+        world.system_step = .025476f;
+        world.camera.y = mounted ? 12.f : -60.f;
+        if (mounted) {
+            world.bike.y += .10f;
+            world.speed = 20.f;
+        }
+        world.ms += 5;
+        session.tick(player, world.ms + 20);
+        const auto& pose = lab.lit.road.v2.pose;
+        CHECK(lab.calls[mounted ? 3 : 2] == 2 && lab.suppressed == 2 && !lab.photo_calls);
+        CHECK(lab.masked_at_pose && pose.bike[1] == world.bike.y && pose.camera[1] == world.camera.y);
+        CHECK(pose.speed_mps == world.speed && (mounted ? pose.travel_m > .09f : pose.travel_m == 0.f));
+        world.frame = world.system_step = .02f;
+        world.ms += 20;
+        world.camera.y += 1.f;
+        session.tick(player, world.ms + 20);
+        CHECK(lab.suppressed == 3 && !lab.calls[4] && pose.camera[1] == world.camera.y);
+        CHECK(lab.hides == (mounted ? 0 : 1) && lab.fades == (mounted ? 1 : 0));
+        world.gameplay = 0x101;
+        world.cinematic = 0x100;
+        world.ms += 20;
+        session.tick(player, world.ms + 20);
+        CHECK(lab.suppressed == 4 && !lab.calls[4] && !lab.photo_calls);
+        CHECK(session.apply(stock, player) == 1);
+    }
+    for (int fault = 0; fault <= 24; ++fault) {
+        emoto::Session session;
+        bind_bee(session, 2, fault != 20);
+        if (fault != 0) step(session); // cannot acquire from cinema
+        world.gameplay = 0x100;
+        world.cinematic = 0x101;
+        switch (fault) {
+        case 1: world.cinematic = 0x102; break;
+        case 2: world.frame = 0.f; break;
+        case 3: world.cockpit = 0x101; break;
+        case 4: world.first_aim = 0x101; break;
+        case 5: world.aiming = 0x101; break;
+        case 6: world.loading = 0x101; break;
+        case 7: world.switching = 0x101; break;
+        case 8: world.fading_in = 0x101; break;
+        case 9: world.fading_out = 0x101; break;
+        case 10: world.playing = 0x100; break;
+        case 11: world.system_step = nan_value; break;
+        case 12: world.camera.y = 45.f; break;
+        case 13: world.camera.y = 19.75f; break;
+        case 14: world.camera.x = 60.f; break;
+        case 15: world.interior = 4; break;
+        case 16: world.upper_interior = 4; break;
+        case 17: world.ms += 200; break;
+        case 18: world.missing = 0xAD6886E212DF34E0ull; break;
+        case 19: lab.owned = false; break;
+        case 21: world.speed = 10.f; break;
+        case 22: lab.visible = true; break;
+        case 23: lab.answers[2] = 1; break;
+        case 24: lab.mask_answer = 0; break;
+        }
+        step(session);
+        CHECK(lab.visible && lab.calls[4] && !lab.photo_calls);
+        CHECK(lab.calls[2] == (fault == 0 ? 0u : fault >= 23 ? 2u : 1u));
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
+void parked_inspection() {
+    for (unsigned bike : {1u, 2u}) for (int fault = 0; fault <= 12; ++fault) {
+        emoto::Session session;
+        bind_bee(session, bike, fault != 3);
+        if (fault == 2) {
+            lab.foot = false;
+            lab.driver = player;
+            lab.mounted = ride;
+        }
+        if (fault != 1) step(session);
+        world.camera = {10.f, 19.5f, 5.9f};
+        switch (fault) {
+        case 1: break; // no initial acquisition at close range
+        case 2: break; // rider cockpit remains excluded
+        case 3: break; // no acknowledged mask
+        case 4: world.camera = world.bike; break;
+        case 5: world.first_aim = 0x101; break;
+        case 6: world.aiming = 0x101; break;
+        case 7: world.speed = 2.f; break;
+        case 8: world.switching = 0x101; break;
+        case 9: lab.owned = false; break;
+        case 10: world.ms += 200; break;
+        case 11: lab.mask_answer = 0; break;
+        case 12: lab.answers[2] = 1; break;
+        }
+        step(session);
+        if (!fault) {
+            CHECK(!lab.visible && lab.hides == 1 && lab.suppressed == 2 && !lab.photo_calls);
+            CHECK(lab.lit.road.v2.pose.camera[1] == world.camera.y);
+            world.camera.y = 20.5f; // off-axis while walking past
+            step(session);
+            world.camera.y = 15.f;
+            step(session);
+            CHECK(lab.calls[2] == 4 && lab.suppressed == 4 && !lab.restores && !lab.calls[4]);
+        } else {
+            CHECK(lab.visible && lab.alpha == lab.normal_alpha && lab.calls[4] && !lab.photo_calls);
+            CHECK(lab.calls[2] == (fault == 1 || fault == 2 ? 0u : fault >= 11 ? 2u : 1u));
         }
         CHECK(session.apply(stock, player) == 1);
     }
@@ -3375,9 +3665,13 @@ int main() {
     direct_mount_handoff();
     confirmed_entry_handoff();
     bee_mount_receipts();
+    alternate_ride_receipts();
+    lineup_ground();
     bee_pickup();
     bee_parked_fade();
     bee_idle_orbit();
+    live_exterior_cinema();
+    parked_inspection();
     frozen_studio();
     studio_orbit();
     park_in_camera_view();

@@ -323,6 +323,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
                    reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV3")),
                    reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV4")),
                    reinterpret_cast<emoto::Publish>(GetProcAddress(app, "ViceVisorBikeV5")));
+        if (poll && emoto::lineup_requested())
+            bikes.lineup = reinterpret_cast<emoto::Lineup>(GetProcAddress(app, "ViceVisorLineupV1"));
         if (poll) scriptRegister(module, story);
     } else if (reason == DLL_PROCESS_DETACH && poll) {
         scriptUnregister(module);

@@ -368,6 +368,15 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants, reach: f32) -> bool {
     inside.into_iter().all(|hit| hit)
 }
 
+fn rig_in_frustum(ranges: &[Region; 4], parts: &[Constants; 4], reach: f32) -> bool {
+    ranges.iter().zip(parts).any(|(part, c)| in_frustum(part.bounds, c, reach))
+}
+
+// A guest can keep a picture on screen, never a donor visibility probe.
+fn draw_in_frustum(anchor: bool, visible_stands: usize, probe_only: bool) -> bool {
+    anchor || (!probe_only && visible_stands != 0)
+}
+
 // The private upload carries one extra scalar. On-disk VVBK vertices stay
 // unchanged. Negative means linear swingarm travel, 0..1 is the share of
 // travel on rigid hardware, 2 is the tire hugger and 3 the skid plate.
@@ -764,19 +773,27 @@ struct Road {
     lift: f32,
 }
 
-// Project the lower case and swingarm with the fitted chassis transform.
-// The two rolling circles determine the ground plane, not the direction
-// of the casing: the front hub can move sideways at full steering lock.
-fn road(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16]) -> Option<Road> {
+const MAX_ROAD_GRADE: f32 = 0.25;
+
+// World-down points on the two rolling circles, independent of wheel spin.
+fn tread_points(wheels: [&[f32;16]; 2], radii: [f32;2]) -> Option<[[f32;3];2]> {
     let mut feet = [[0.;3];2];
     for ((foot, m), r) in feet.iter_mut().zip(wheels).zip(radii) {
         let flat = m[0].hypot(m[1]);
         if !reviewed_radius(r) || !(0.82..=1.005).contains(&flat) { return None; }
         *foot = [m[12] + r*m[0]*m[2]/flat, m[13] + r*m[1]*m[2]/flat, m[14] - r*flat];
     }
+    Some(feet)
+}
+
+// Project the lower case and swingarm with the fitted chassis transform.
+// The two rolling circles determine the ground plane, not the direction
+// of the casing: the front hub can move sideways at full steering lock.
+fn road(wheels: [&[f32;16]; 2], radii: [f32;2], frame: &[f32;16]) -> Option<Road> {
+    let feet = tread_points(wheels, radii)?;
     let [x,y,z] = std::array::from_fn(|i| feet[0][i] - feet[1][i]);
     let span = x.hypot(y);
-    if !(0.9..=1.65).contains(&span) || !(z.abs() <= 0.25*span) { return None; }
+    if !(0.9..=1.65).contains(&span) || !(z.abs() <= MAX_ROAD_GRADE*span) { return None; }
     let mut middle = [0.;16];
     middle[0] = y/span;
     middle[1] = -x/span;
@@ -930,7 +947,17 @@ struct Flight {
     hold: Option<Held>,
 }
 
+// Noninteractive photo stands share the anchor camera and private depth
+// buffer. Hold their immutable uploads until this particular fence completes.
+struct Stand {
+    pose: super::Frame,
+    parts: [Constants; 4],
+    mesh: Arc<Mesh>,
+    staging: Option<ID3D12Resource>,
+}
+
 struct Held {
+    stands: Vec<Stand>,
     inputs: BikeInputs,
     mesh: Arc<Mesh>,
     surface: Arc<Surface>,
@@ -1010,8 +1037,11 @@ impl Flight {
         let ambient = if grounded && cast.is_none() {
             shadow::ambient(&pose.transforms, radii, &frame.inputs.view, &parts[0])
         } else { None };
+        let rear = if cast.is_none() {
+            shadow::rear_patch(mode, &pose.transforms, radii, &frame.inputs.view, &parts[3])
+        } else { None };
         if *super::RIDE_PROBE {
-            shadow::report(frame, grounded, radii, lighting, cast.as_ref(), depth_format.0);
+            shadow::report(frame, grounded, radii, lighting, cast.as_ref(), rear.as_ref(), depth_format.0);
         }
         let (sample, unbind) = if meter.is_some() {
             crate::barriers::bracket(scene, crate::barriers::ACCESS_SHADER_RESOURCE)
@@ -1037,6 +1067,13 @@ impl Flight {
                 list.ResourceBarrier(&[transition(&frame.mesh.buffer, D3D12_RESOURCE_STATE_COPY_DEST,
                     D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER)]);
             }
+            for stand in &frame.stands {
+                if let Some(staging) = &stand.staging {
+                    list.CopyBufferRegion(&stand.mesh.buffer, 0, staging, 0, stand.mesh.buffer.GetDesc().Width);
+                    list.ResourceBarrier(&[transition(&stand.mesh.buffer, D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER)]);
+                }
+            }
             crate::barriers::record_textures(list, &read);
             list.ResourceBarrier(&[transition(color, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)]);
             list.CopyResource(color, &scene.texture);
@@ -1048,86 +1085,107 @@ impl Flight {
             ]);
             list.SetDescriptorHeaps(&[Some(self.srv.clone())]);
             list.SetGraphicsRootSignature(&surface.pass.root);
-            // The sun and camera passes must see the very same controls.
-            let controls = [reach, lamp_mode(pose)];
-            list.SetGraphicsRoot32BitConstants(2, CONTROL_WORDS, controls.as_ptr().cast(), 0);
-            list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
-            let lights = cast.as_ref().map_or(&lighting, |c| &c.lighting);
-            list.SetGraphicsRoot32BitConstants(1, LIGHT_WORDS, lights.as_ptr().cast(), WORDS);
-            let viewport = |width: u32, height: u32| {
-                list.RSSetViewports(&[D3D12_VIEWPORT {
-                    Width: width as f32, Height: height as f32, MinDepth: 0.0, MaxDepth: 1.0, ..Default::default()
-                }]);
-                list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }]);
-            };
-            let geometry = |matrices: &[Constants;4], surface_cast: Option<&shadow::Cast>| {
-                for (i, (part, words)) in frame.mesh.ranges.iter().zip(matrices).enumerate() {
-                    if let Some(c) = surface_cast {
-                        let surface = c.surface(i);
-                        list.SetGraphicsRoot32BitConstants(1, 12, surface.as_ptr().cast(), WORDS + 8);
-                    }
-                    list.SetGraphicsRoot32BitConstants(1, WORDS, words.as_ptr().cast(), 0);
-                    list.IASetVertexBuffers(0, Some(std::slice::from_ref(&part.vertex)));
-                    list.IASetIndexBuffer(Some(&part.index));
-                    list.DrawIndexedInstanced(part.index.SizeInBytes / 2, 1, 0, 0, 0);
-                }
-            };
-            // Never bind the map for sampling while rendering into it.
-            // This private pass is entirely outside the visibility query.
-            if let Some(c) = &cast {
-                let mask = host.rtv(1, Some(&surface.cast), None);
-                list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                    D3D12_RESOURCE_STATE_RENDER_TARGET)]);
-                list.SetPipelineState(&surface.pass.caster);
-                list.ClearRenderTargetView(mask, &[0.;4], None);
-                list.OMSetRenderTargets(1, Some(&mask), false, None);
-                viewport(CAST_SIZE, CAST_SIZE);
-                geometry(&c.parts, None);
-                list.OMSetRenderTargets(0, None, false, None);
-                list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_RENDER_TARGET,
-                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
-                list.SetPipelineState(&surface.pass.pipeline);
-            }
             let target = host.rtv(0, Some(color), None);
+            let mask = cast.as_ref().map(|_| host.rtv(1, Some(&surface.cast), None));
             list.ClearDepthStencilView(z, D3D12_CLEAR_FLAG_DEPTH, 0.0, 0, None);
-            list.OMSetRenderTargets(1, Some(&target), false, Some(&z));
-            list.SetGraphicsRootDescriptorTable(0, self.srv.GetGPUDescriptorHandleForHeapStart());
-            viewport(w,h);
-            // Query the actual mesh, not its bounding box. Only samples
-            // surviving the shader's world-depth discard and our D32 count.
-            list.BeginQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
-            geometry(parts, cast.as_ref());
-            list.EndQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0);
-            list.ResolveQueryData(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0, 1, &self.samples, 0);
-            // Outside the query: a contact patch cannot authorize hiding
-            // the donor. Each triangle instance uses only the first three
-            // vertices of the already-bound rear wheel, a validated minimum.
-            if let Some(c) = &cast {
-                // Resolve the cast and all three contact terms in one blend.
-                // Restore the patch bounds and feet after the mesh reused them.
-                list.SetGraphicsRoot32BitConstants(1, 12, c.lighting[2..].as_ptr().cast(), WORDS + 8);
-                list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
-                list.DrawInstanced(3, 2, 0, 0);
-            } else if let Some(c) = &ambient {
-                // Same wheel tangents as the daytime cast. Keep these
-                // constants outside the mesh query and never sample the mask.
-                list.SetGraphicsRoot32BitConstants(1, 8, c.feet.as_ptr().cast(), WORDS + 12);
-                list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
-                list.DrawInstanced(3, 2, 0, 0);
-            } else if grounded {
-                if let Some(c) = battery_shadow([&pose.transforms[2], &pose.transforms[3]],
-                    radii,
-                    &pose.transforms[0], &frame.inputs.view, &parts[0])
-                {
+            let primary_draw = (pose, &*frame.mesh, parts, reach, true);
+            let additional = frame.stands.iter().map(|g| (&g.pose, &*g.mesh, &g.parts, 0.0, false));
+            for (pose, model, parts, reach, primary) in std::iter::once(primary_draw).chain(additional) {
+                let rig = &pose.asset.rig.parts;
+                let radii = [rig.front.radius.unwrap_or_default(), rig.rear.radius.unwrap_or_default()];
+                let grounded = shadow::mode(pose) == shadow::Mode::Contact;
+                let stand_cast = if !primary && mask.is_some() {
+                    shadow::for_mode(shadow::mode(pose), parts, &pose.transforms, radii, &frame.inputs.view, lighting)
+                } else { None };
+                let cast = if primary { cast.as_ref() } else { stand_cast.as_ref() };
+                let stand_ambient = if !primary && grounded && cast.is_none() {
+                    shadow::ambient(&pose.transforms, radii, &frame.inputs.view, &parts[0])
+                } else { None };
+                let ambient = if primary { ambient.as_ref() } else { stand_ambient.as_ref() };
+                // The sun and camera passes must see the very same controls.
+                let controls = [reach, lamp_mode(pose)];
+                list.SetGraphicsRoot32BitConstants(2, CONTROL_WORDS, controls.as_ptr().cast(), 0);
+                list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
+                let lights = cast.map_or(&lighting, |c| &c.lighting);
+                list.SetGraphicsRoot32BitConstants(1, LIGHT_WORDS, lights.as_ptr().cast(), WORDS);
+                let viewport = |width: u32, height: u32| {
+                    list.RSSetViewports(&[D3D12_VIEWPORT {
+                        Width: width as f32, Height: height as f32, MinDepth: 0.0, MaxDepth: 1.0, ..Default::default()
+                    }]);
+                    list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }]);
+                };
+                let geometry = |matrices: &[Constants;4], surface_cast: Option<&shadow::Cast>| {
+                    for (i, (part, words)) in model.ranges.iter().zip(matrices).enumerate() {
+                        if let Some(c) = surface_cast {
+                            let surface = c.surface(i);
+                            list.SetGraphicsRoot32BitConstants(1, 12, surface.as_ptr().cast(), WORDS + 8);
+                        }
+                        list.SetGraphicsRoot32BitConstants(1, WORDS, words.as_ptr().cast(), 0);
+                        list.IASetVertexBuffers(0, Some(std::slice::from_ref(&part.vertex)));
+                        list.IASetIndexBuffer(Some(&part.index));
+                        list.DrawIndexedInstanced(part.index.SizeInBytes / 2, 1, 0, 0, 0);
+                    }
+                };
+                // Never bind the map for sampling while rendering into it.
+                // This private pass is entirely outside the visibility query.
+                if let (Some(c), Some(mask)) = (cast, mask) {
+                    // Reuse one mask only after the previous receiver has drawn.
+                    list.OMSetRenderTargets(0, None, false, None);
+                    list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+                    list.SetPipelineState(&surface.pass.caster);
+                    list.ClearRenderTargetView(mask, &[0.;4], None);
+                    list.OMSetRenderTargets(1, Some(&mask), false, None);
+                    viewport(CAST_SIZE, CAST_SIZE);
+                    geometry(&c.parts, None);
+                    list.OMSetRenderTargets(0, None, false, None);
+                    list.ResourceBarrier(&[transition(&surface.cast, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
+                    list.SetPipelineState(&surface.pass.pipeline);
+                }
+                list.OMSetRenderTargets(1, Some(&target), false, Some(&z));
+                list.SetGraphicsRootDescriptorTable(0, self.srv.GetGPUDescriptorHandleForHeapStart());
+                viewport(w,h);
+                // Query the actual mesh, not its bounding box. Only samples
+                // surviving the shader's world-depth discard and our D32 count.
+                if primary { list.BeginQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0); }
+                geometry(parts, cast);
+                if primary { list.EndQuery(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0); }
+                if primary { list.ResolveQueryData(&self.visibility, D3D12_QUERY_TYPE_OCCLUSION, 0, 1, &self.samples, 0); }
+                // Outside the query: a contact patch cannot authorize hiding
+                // the donor. Each triangle instance uses only the first three
+                // vertices of the already-bound rear wheel, a validated minimum.
+                if let Some(c) = cast {
+                    // Resolve the cast and all three contact terms in one blend.
+                    // Restore the patch bounds and feet after the mesh reused them.
+                    list.SetGraphicsRoot32BitConstants(1, 12, c.lighting[2..].as_ptr().cast(), WORDS + 8);
+                    list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
+                    list.DrawInstanced(3, 2, 0, 0);
+                } else if let Some(c) = ambient {
+                    // Same wheel tangents as the daytime cast. Keep these
+                    // constants outside the mesh query and never sample the mask.
+                    list.SetGraphicsRoot32BitConstants(1, 8, c.feet.as_ptr().cast(), WORDS + 12);
+                    list.SetGraphicsRoot32BitConstants(1, WORDS, c.receiver.as_ptr().cast(), 0);
+                    list.DrawInstanced(3, 2, 0, 0);
+                } else if primary && let Some(c) = &rear {
+                    // Only the ridden bike can request a one-wheel depth test.
                     list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
                     list.DrawInstanced(3, 2, 0, 0);
-                }
-                for (i, wheel) in [(2, rig.front), (3, rig.rear)] {
-                    if let Some(c) = contact_patch(&pose.transforms[i], wheel.radius.unwrap_or_default(),
-                        &frame.inputs.view, &parts[i])
+                } else if grounded {
+                    if let Some(c) = battery_shadow([&pose.transforms[2], &pose.transforms[3]],
+                        radii,
+                        &pose.transforms[0], &frame.inputs.view, &parts[0])
                     {
                         list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
                         list.DrawInstanced(3, 2, 0, 0);
+                    }
+                    for (i, wheel) in [(2, rig.front), (3, rig.rear)] {
+                        if let Some(c) = contact_patch(&pose.transforms[i], wheel.radius.unwrap_or_default(),
+                            &frame.inputs.view, &parts[i])
+                        {
+                            list.SetGraphicsRoot32BitConstants(1, WORDS, c.as_ptr().cast(), 0);
+                            list.DrawInstanced(3, 2, 0, 0);
+                        }
                     }
                 }
             }
@@ -1141,6 +1199,8 @@ impl Flight {
     }
 }
 
+type PreparedMesh = (Arc<Mesh>, Option<ID3D12Resource>);
+
 struct Renderer {
     flights: Vec<Flight>,
     fence: ID3D12Fence,
@@ -1148,7 +1208,8 @@ struct Renderer {
     surface: Option<Arc<Surface>>,
     // Keep a prepared upload even if the first pose is offscreen. Only
     // transfer the mesh on the first flight that will actually draw it.
-    mesh: Option<(Arc<Mesh>, Option<ID3D12Resource>)>,
+    mesh: Option<PreparedMesh>,
+    stand_meshes: Option<Vec<PreparedMesh>>,
     // A cold PSO can stall the script longer than FRESH. Never carry the
     // pose across that gap, just give a new sample a warm surface to use.
     deck_touch: Option<Instant>,
@@ -1174,7 +1235,7 @@ impl Renderer {
     fn new(host: &Host) -> Result<Self> {
         // SAFETY: initial value zero, signalled only on our graphics queue.
         let fence = unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE)? };
-        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None, deck_touch: None })
+        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None, stand_meshes: Some(Vec::new()), deck_touch: None })
     }
 
     fn reap(&mut self, opportunistic: bool) -> Result<bool> {
@@ -1273,11 +1334,55 @@ impl Renderer {
         let Some((mesh, staging)) = self.mesh.as_mut() else { return Ok(None) };
         let pose = &inputs.frame;
         let reach = super::fitting::grip_reach(pose.reach_mm, &pose.transforms[1]);
-        if !mesh.ranges.iter().zip(&parts).any(|(part, c)| in_frustum(part.bounds, c, reach)) {
+        let anchor_visible = rig_in_frustum(&mesh.ranges, &parts, reach);
+        // Opt-in local capture. This never creates actors or alters the
+        // physics, visibility tests, or ownership of the playable bike.
+        let mut stands = Vec::new();
+        if !inputs.probe_only && super::lineup::eligible(pose) && super::terrain::enabled()
+            && let Some(cache) = self.stand_meshes.as_mut()
+            && host.video_memory().is_none_or(
+                |[budget, used, ..]| budget.saturating_sub(used) > 32 << 20)
+        {
+            let heights = super::terrain::for_frame(pose);
+            'stand: for guest in super::lineup::parked(pose, heights) {
+                let mut local = [[[0.; 4]; 10]; 4];
+                for (c, matrix) in local.iter_mut().zip(&guest.transforms) {
+                    let Some(value) = constants(matrix, &inputs.view, size, inputs.render,
+                        inputs.jitter, inputs.inverted, white) else { continue 'stand; };
+                    *c = value;
+                }
+                appearance(&mut local, &guest);
+                let index = match cache.iter().position(|(m, _)| Arc::ptr_eq(&m.source, &guest.asset)) {
+                    Some(i) => i,
+                    None => match Mesh::new(host, &guest) {
+                        Ok((model, upload)) => {
+                            cache.push((Arc::new(model), Some(upload)));
+                            tracing::info!(bike=?guest.bike, "E-Moto parked display prepared");
+                            cache.len() - 1
+                        }
+                        Err(error) => {
+                            // A failed optional allocation must not disable the ride.
+                            // In-flight stands retain their own buffers until fenced.
+                            tracing::warn!(%error, bike=?guest.bike, "E-Moto lineup unavailable");
+                            stands.clear();
+                            self.stand_meshes = None;
+                            break;
+                        }
+                    },
+                };
+                let (model, upload) = &mut cache[index];
+                if !rig_in_frustum(&model.ranges, &local, 0.) { continue; }
+                stands.push(Stand { pose: guest, mesh: model.clone(), parts: local, staging: upload.take() });
+            }
+        }
+        if !draw_in_frustum(anchor_visible, stands.len(), inputs.probe_only) {
             super::complete(&inputs.frame, Err("outside camera frustum"), false);
             return Ok(None);
         }
+        // Even when only a stand is in view, record the anchor's own
+        // occlusion query. None of the stand geometry contributes to it.
         let draw = Held {
+            stands,
             inputs, surface: surface.clone(), mesh: mesh.clone(), staging: staging.take(),
             _source: scene.texture.clone(),
         };
@@ -1387,6 +1492,25 @@ pub(crate) fn present(host: &Host, scene: &HostTexture, size: [u32; 2],
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_past_the_anchor_keeps_only_visible_stands_outside_probes() {
+        let ranges = [Region { bounds: [[-0.2; 3], [0.2; 3]], ..Default::default() }; 4];
+        let rig = |x| {
+            let mut c = [[0.; 4]; 10];
+            c[0][0] = 1.;
+            c[3] = [x, 0., 0.5, 1.];
+            rig_in_frustum(&ranges, &[c; 4], 0.)
+        };
+        let anchor = rig(-2.);
+        let stands = [-3., -1.5, 0.].into_iter().filter(|&x| rig(x)).count();
+        assert!(!anchor);
+        assert_eq!(stands, 1);
+        assert!(draw_in_frustum(anchor, stands, false));
+        assert!(!draw_in_frustum(anchor, stands, true));
+        assert!(!draw_in_frustum(anchor, 0, false));
+        assert!(draw_in_frustum(rig(0.), 0, true));
+    }
 
     #[test]
     fn tipped_jet_hardware_projects_with_the_chassis_and_still_obeys_the_frustum() {
@@ -1956,6 +2080,9 @@ mod tests {
             assert_eq!(shadow::mode(&ride), shadow::Mode::Off);
             ride.speed_mps = 15.7;
             assert_eq!(shadow::mode(&ride), shadow::Mode::SunOnly);
+            ride.studio = true;
+            assert_eq!(shadow::mode(&ride), shadow::Mode::SunOnly);
+            ride.studio = false;
             assert!(!ride.contact);
             ride.contact = true;
             assert_eq!(shadow::mode(&ride), shadow::Mode::Contact);
