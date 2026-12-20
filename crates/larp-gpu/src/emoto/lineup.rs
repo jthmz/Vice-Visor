@@ -147,6 +147,7 @@ fn display(
     let fit = Status::new(bike, &model);
     Some(Frame {
         bike: Some(bike),
+        chain_broken: false,
         asset: model,
         transforms,
         front_in: fit.front_in,
@@ -198,6 +199,7 @@ mod tests {
             transforms,
             bike: Some(Bike::Ultra),
             studio: true,
+            chain_broken: false,
             grip_mm: 3,
             reach_mm: 2,
             jet_power: None,

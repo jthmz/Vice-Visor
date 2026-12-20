@@ -23,6 +23,24 @@ fn brake_signal_is_short_lived_and_consumed_by_one_pose() {
     }
 }
 
+#[test]
+fn damaged_chain_is_one_pose_only_never_inherited_by_other_bikes() {
+    let t = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        let mut s = session(bike, Mode::Manual);
+        for cmd in [2, 3, 4, 5] {
+            s.pending_chain = Some(t);
+            assert_eq!(s.take_chain(cmd, t), bike == Bike::Ember && matches!(cmd, 2 | 3));
+            assert!(!s.take_chain(3, t));
+        }
+        s.pending_chain = Some(t);
+        assert!(!s.take_chain(3, t + Duration::from_millis(121)));
+        s.pending_chain = Some(t);
+        s.invalidate();
+        assert!(!s.take_chain(3, t));
+    }
+}
+
 fn parked() -> Sample {
     Sample {
         bike: [5., 10., 1.],
@@ -663,6 +681,99 @@ fn negotiated_suppression_blocks_early_mount_and_preserves_queued_probe_decision
     for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
         assert!(!session(bike, Mode::Parked).require_mask_receipts(bike, 7));
     }
+}
+
+#[test]
+fn ejection_keeps_the_exact_moving_chassis_but_retires_the_rider_and_camera() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    // Ultra gen 15 lost the rider near 52 and 24 m/s. Ember gen 5 was
+    // travelling at 58 m/s. The camera and contact can change immediately.
+    for (bike, speed) in [(Bike::Ultra, 52.22), (Bike::Ultra, 24.23), (Bike::Ember, 58.25),
+                          (Bike::Light, 14.), (Bike::Volta, 10.)] {
+        let mut s = session(bike, Mode::Manual);
+        assert!(s.require_mask_receipts(bike, 7));
+        s.fit.trial = true;
+        let pose = Sample { speed_mps: speed, travel_m: speed * 0.025, ..parked() };
+        let rider = s.update(pose, true, start).unwrap();
+        s.install_ride_pose(rider.clone(), false);
+        s.acknowledge(&rider, at(6));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(7)));
+        let queued = s.guide(at(20)).unwrap();
+        assert!(!queued.probe_only);
+        let (old, pass) = s.masked_exit(at(25)).map(|(f, t)| (f.clone(), t)).unwrap();
+        let mut coast = pose;
+        coast.bike[1] += pose.travel_m;
+        coast.speed_mps *= 0.45;
+        coast.camera[0] -= 3.;
+        coast.fov_deg += 12.;
+        let empty = s.update(coast, false, at(25)).unwrap();
+        assert!(!s.confirmed && s.acknowledged.is_none() && s.masked.is_none());
+        for fault in 0..9 {
+            let mut bad = empty.clone();
+            match fault {
+                0 => bad.generation += 1,
+                1 => bad.asset = session(bike, Mode::Manual).asset,
+                2 => bad.mounted = true,
+                3 => bad.studio = true,
+                4 => bad.taken = at(68),
+                5 => bad.transforms[2][12] += 0.6,
+                6 => bad.transforms[3][13] += 0.6,
+                7 => bad.travel_m = 0.,
+                _ => for m in &mut bad.transforms { m[12] += 1.5; },
+            }
+            assert!(!s.continue_exit(&old, pass, &bad), "fault {fault}");
+            assert!(s.last_pass.is_none() && s.ending_lens.is_none());
+        }
+        assert!(s.continue_exit(&old, pass, &empty));
+        s.install_ride_pose(empty.clone(), true);
+        s.confirmed = true;
+        assert!(s.guide(at(25)).unwrap().probe_only);
+        assert!(!s.take_ending_lens(&queued.frame, true, at(25)));
+        assert!(s.mark_masked(at(26)));
+        let current = s.guide(at(27)).unwrap();
+        assert!(!current.probe_only && !current.frame.mounted);
+        assert_eq!(current.frame.camera, coast.camera);
+        assert_eq!(current.frame.transforms, empty.transforms);
+        assert!(!s.accepts(&queued.frame, at(28)));
+        assert!(!s.take_ending_lens(&queued.frame, false, at(28)));
+        assert!(s.take_ending_lens(&queued.frame, true, at(28)));
+        assert!(!s.take_ending_lens(&queued.frame, true, at(28)));
+        s.acknowledge(&queued.frame, at(29));
+        assert_eq!(s.last_pass, Some(at(6)));
+        assert!(!s.status(at(30)).drawing && !s.mount_candidate(at(30)));
+        assert!(!s.continuing_motor(at(30), 2) && s.masked_exit(at(30)).is_none());
+        s.acknowledge(&empty, at(45));
+        assert!(s.status(at(45)).drawing && !s.mounted_replacement(at(45)));
+    }
+}
+
+#[test]
+fn moving_exit_requires_a_fresh_verified_trial_and_positive_readback() {
+    let now = Instant::now();
+    let mut s = session(Bike::Ember, Mode::Manual);
+    s.fit.trial = true;
+    let f = s.update(Sample { speed_mps: 24., ..parked() }, true, now).unwrap();
+    s.frame = Some(f.clone());
+    s.acknowledge(&f, now);
+    s.confirmed = true;
+    assert!(s.mark_masked(now));
+    assert!(s.masked_exit(now).is_none()); // Legacy bridge.
+    s.mask_receipts = true;
+    assert!(s.masked_exit(now).is_some());
+    assert!(s.masked_exit(now + Duration::from_millis(121)).is_none());
+    s.fit.stock = true;
+    assert!(s.masked_exit(now).is_none());
+    s.fit.stock = false;
+    s.fit.trial = false;
+    assert!(s.masked_exit(now).is_none());
+    s.fit.trial = true;
+    s.masked = None;
+    assert!(s.masked_exit(now).is_none());
+    assert!(s.mark_masked(now));
+    s.missed(&f, now, "zero visible samples");
+    assert!(s.owns_image(now) && s.masked_exit(now).is_none());
 }
 
 #[test]

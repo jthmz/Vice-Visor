@@ -44,6 +44,7 @@ struct Scene {
     Vector3 position{}, forward{0, 1, 0};
     Vector3 velocity{}, attitude{};
     unsigned velocity_calls = 0, attitude_calls = 0;
+    unsigned accelerator_blocks = 0;
     float clearance = 0.f, upright = 1.f;
     uint32_t game_ms = 0;
     uint64_t missing_native = 0;
@@ -95,6 +96,11 @@ void scriptWait(unsigned ms) {
     if (scene.on_wait) scene.on_wait(scene.waits);
 }
 namespace PAD {
+void DISABLE_CONTROL_ACTION(int index, uint32_t key, bool disable) {
+    CHECK(index == 0 && key == 0x5B9FD4E2u && disable);
+    CHECK(scene.model == 0x502184DCCEADEC47ull && scene.player == scene.driver && !scene.dismount);
+    ++scene.accelerator_blocks;
+}
 float GET_CONTROL_NORMAL(int index, uint32_t key) {
     CHECK(index == 0 && scene.missing_native != 0xACD84A9C13C36472ull);
     if (key == 0x65D24C98u) return scene.handbrake;
@@ -2177,6 +2183,37 @@ void ultra_trial_power() {
     }
 }
 
+void ember_chain_coasting() {
+    scene = {};
+    scene.ride = coupe;
+    scene.model = visor::StreetTires::manchez;
+    scene.ultra = scene.extended = true;
+    scene.speed = 20.f;
+    Controls c;
+    const auto tick = [&](Vehicle broken) {
+        scene.now += 50;
+        scene.game_ms += 50;
+        scene.position.y += 1.f;
+        scene.velocity = {0.f, scene.speed, 0.f};
+        c.tick(joe, coupe, {}, coupe, broken);
+    };
+    for (float gas : {1.f, 0.f, 1.f, 0.f, 1.f, 1.f}) {
+        scene.throttle = gas;
+        tick(van); // a different damage handle must not cut this bike
+    }
+    CHECK(scene.velocity_calls > 0 && !scene.accelerator_blocks);
+    const auto writes = scene.velocity_calls;
+    for (unsigned i = 1; i <= 5; ++i) {
+        tick(coupe);
+        CHECK(scene.accelerator_blocks == i && c.power_sample() == 1 && c.power_multiplier() == 1.f);
+        CHECK(scene.velocity_calls == writes && scene.nudges.empty() && !scene.fixed);
+        scene.last_rate(coupe, 1.f);
+    }
+    CHECK(c.apply(10, 0, joe) == 1 && scene.fixed);
+    tick({});
+    CHECK(scene.accelerator_blocks == 5 && c.power_sample() != 1);
+}
+
 void ember_mount_power() {
     constexpr uint32_t extended = (1u << 24) | (1u << 25);
     constexpr uint32_t ready = extended | (201u << 16) | 211u;
@@ -2986,6 +3023,7 @@ int main() {
     trial_curves();
     ultra_trial_power();
     ember_mount_power();
+    ember_chain_coasting();
     cvt_burst();
     cvt_variator();
     cvt_trace();

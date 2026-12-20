@@ -412,6 +412,7 @@ enum Action {
     Case(usize),
     Clue(usize),
     Inspect,
+    ChainTest(u32),
     AddNos,
     Life,
     JasonClothes,
@@ -690,12 +691,22 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     });
                 }
             }
+            let broken = larp_gpu::emoto::chain_broken();
             list.push(choice(
                 "Repair",
                 10,
                 &["Repair vehicle"],
-                "Repair the vehicle in the driver's seat.",
+                if broken { "Replace the snapped chain and restore drive on this Ember MX." }
+                else { "Repair the vehicle in the driver's seat." },
             ));
+            if let Some(generation) = larp_gpu::emoto::chain_test_ride() {
+                list.push(Item {
+                    name: "Test chain break",
+                    value: if broken { "Broken / use Repair" } else { "Ember MX / stopped" }.into(),
+                    help: "Test only. Stop on level ground to snap the chain. Choose Repair to reconnect the drive.",
+                    action: if broken { Action::Unavailable } else { Action::ChainTest(generation) },
+                });
+            }
             list.push(choice(
                 "Wash",
                 11,
@@ -1179,6 +1190,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.choice = b.last_shot;
         }
         Action::Inspect => shop::open(s),
+        Action::ChainTest(id) => s.menu.note = Some(larp_gpu::emoto::request_chain_test(id).into()),
         Action::AddNos => {
             let (op, value) = shop::nitrous_choice(0);
             s.menu.note = visor::submit(op, value, 0, "NOS Burst 5x").err().map(String::from);
@@ -1433,6 +1445,7 @@ pub(super) fn show(s: &State) {
                 Action::StopStorm => "stop",
                 Action::Option(storm::FIRST_PRESET..=storm::LAST_PRESET, _) => "start",
                 Action::Inspect => "scan",
+                Action::ChainTest(_) => "test",
                 Action::Option(storm::START, _) => "review",
                 Action::Option(teleport::OP | visor::STORY_CASH, _) => "review",
                 Action::Option(..) => "choose",

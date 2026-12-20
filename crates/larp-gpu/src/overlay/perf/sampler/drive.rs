@@ -224,6 +224,10 @@ fn append(rows: &mut Vec<Row>, sample: u64, now: u64) {
         return;
     };
     rows.push(speed);
+    if crate::emoto::chain_broken() {
+        rows.push(line("Chain snapped", "Vehicle > Repair", Tone::Rgb(ACTIVE)));
+        return;
+    }
     if let Some((base, extended)) = cvt_stack(sample, now) {
         // Keep the two rows together through throttle changes. Blend the
         // accent as the drive shifts. Show the same ratio the audio reads.

@@ -497,11 +497,16 @@ struct Mesh {
 }
 
 impl Mesh {
-    fn new(host: &Host, frame: &super::Frame) -> Result<(Self, ID3D12Resource)> {
+    fn new(host: &Host, frame: &super::Frame, chain: Option<&[Vertex]>) -> Result<(Self, ID3D12Resource)> {
         let asset = &frame.asset;
+        let mut vertices = asset.parts.each_ref().map(|p| p.vertices.as_slice());
+        if let Some(chassis) = chain {
+            if chassis.len() != vertices[0].len() { return Err(windows::core::Error::empty()); }
+            vertices[0] = chassis;
+        }
         let mut ranges = [Region::default(); 4];
         let mut total = 0u64;
-        for (range, part) in ranges.iter_mut().zip(&asset.parts) {
+        for ((range, part), points) in ranges.iter_mut().zip(&asset.parts).zip(vertices) {
             if part.vertices.is_empty() || part.vertices.len() > 65536 ||
                 part.indices.is_empty() || part.indices.len() > 3_000_000 ||
                 part.indices.len() % 3 != 0 || part.indices.iter().any(|&i| i as usize >= part.vertices.len()) {
@@ -509,8 +514,8 @@ impl Mesh {
             }
             let v = (part.vertices.len() * size_of::<DrawVertex>()) as u32;
             let i = size_of_val(part.indices.as_slice()) as u32;
-            range.bounds = [part.vertices[0].position; 2];
-            for vertex in &part.vertices {
+            range.bounds = [points[0].position; 2];
+            for vertex in points {
                 for (axis, value) in vertex.position.into_iter().enumerate() {
                     range.bounds[0][axis] = range.bounds[0][axis].min(value);
                     range.bounds[1][axis] = range.bounds[1][axis].max(value);
@@ -532,10 +537,17 @@ impl Mesh {
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             ..Default::default()
         }, D3D12_RESOURCE_STATE_COPY_DEST, Pool::Geometry)?;
-        let mut upload = asset.parts.each_ref().map(|part| part.vertices.iter().map(|&source|
+        let mut upload = vertices.map(|points| points.iter().map(|&source|
             DrawVertex { source, travel: 0. }).collect::<Vec<_>>());
         if let Some(bike) = frame.bike && frame.front_in != 0 && frame.rear_in != 0 {
             rear_joints(&mut upload[0], &asset.parts[0].indices, bike);
+            if chain.is_some() {
+                for (i, v) in upload[0].iter_mut().enumerate() {
+                    if let Some(travel) = super::chain::travel(i, v.source.position[2]) {
+                        v.travel = travel;
+                    }
+                }
+            }
             // Reuse TRAVEL on the steering assembly. A value of four
             // marks the blade, including its stripes, on both draw paths.
             for v in &mut upload[1] {
@@ -1209,6 +1221,9 @@ struct Renderer {
     // Keep a prepared upload even if the first pose is offscreen. Only
     // transfer the mesh on the first flight that will actually draw it.
     mesh: Option<PreparedMesh>,
+    chain: super::chain::Selection,
+    chain_mesh: Option<PreparedMesh>,
+    chain_unavailable: bool,
     stand_meshes: Option<Vec<PreparedMesh>>,
     // A cold PSO can stall the script longer than FRESH. Never carry the
     // pose across that gap, just give a new sample a warm surface to use.
@@ -1235,7 +1250,9 @@ impl Renderer {
     fn new(host: &Host) -> Result<Self> {
         // SAFETY: initial value zero, signalled only on our graphics queue.
         let fence = unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE)? };
-        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None, stand_meshes: Some(Vec::new()), deck_touch: None })
+        Ok(Self { flights: Vec::new(), fence, sent: 0, surface: None, mesh: None,
+            chain: Default::default(), chain_mesh: None, chain_unavailable: false,
+            stand_meshes: Some(Vec::new()), deck_touch: None })
     }
 
     fn reap(&mut self, opportunistic: bool) -> Result<bool> {
@@ -1328,10 +1345,25 @@ impl Renderer {
             return Ok(None);
         }
         if self.mesh.as_ref().is_none_or(|(m, _)| !Arc::ptr_eq(&m.source, &inputs.frame.asset)) {
-            let (m, upload) = Mesh::new(host, &inputs.frame)?;
+            let (m, upload) = Mesh::new(host, &inputs.frame, None)?;
             self.mesh = Some((Arc::new(m), Some(upload)));
         }
-        let Some((mesh, staging)) = self.mesh.as_mut() else { return Ok(None) };
+        // Keep independent immutable uploads. A queued flight owns its original
+        // mesh until its fence completes, even when the chain snaps or resets.
+        let broken = self.chain.vertices(&inputs.frame);
+        if let Some(vertices) = broken && !self.chain_unavailable && self.chain_mesh.is_none() {
+            match Mesh::new(host, &inputs.frame, Some(vertices)) {
+                Ok((mesh, upload)) => self.chain_mesh = Some((Arc::new(mesh), Some(upload))),
+                Err(error) => {
+                    self.chain_unavailable = true;
+                    tracing::warn!(%error, "Keeping the intact Ember mesh after chain upload allocation failed");
+                }
+            }
+        }
+        let alternate = self.chain_mesh.as_mut().filter(|(mesh, _)| {
+            broken.is_some() && Arc::ptr_eq(&mesh.source, &inputs.frame.asset)
+        });
+        let Some((mesh, staging)) = alternate.or(self.mesh.as_mut()) else { return Ok(None) };
         let pose = &inputs.frame;
         let reach = super::fitting::grip_reach(pose.reach_mm, &pose.transforms[1]);
         let anchor_visible = rig_in_frustum(&mesh.ranges, &parts, reach);
@@ -1354,7 +1386,7 @@ impl Renderer {
                 appearance(&mut local, &guest);
                 let index = match cache.iter().position(|(m, _)| Arc::ptr_eq(&m.source, &guest.asset)) {
                     Some(i) => i,
-                    None => match Mesh::new(host, &guest) {
+                    None => match Mesh::new(host, &guest, None) {
                         Ok((model, upload)) => {
                             cache.push((Arc::new(model), Some(upload)));
                             tracing::info!(bike=?guest.bike, "E-Moto parked display prepared");

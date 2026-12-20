@@ -202,10 +202,14 @@ pub unsafe extern "C" fn ViceVisorBikeV5(
 ) -> u32 {
     use larp_gpu::emoto::{self, Bike, SampleV5};
     // 9 is a one-pose brake signal. 10 negotiates explicit command 8
-    // receipts at bind time. Older V5 runners reject both through V1.
-    if matches!(command, 6 | 8 | 9 | 10) {
+    // receipts at bind time. 11 marks only the next Ember pose as damaged.
+    // Older V5 runners reject unknown controls through V1.
+    // 12 consumes a one-shot diagnostic request in a private replay session.
+    if matches!(command, 6 | 8 | 9 | 10 | 11 | 12) {
         let Some(bike) = Bike::from_id(id) else { return 0 };
         if !emoto::enabled() || generation == 0 || !data.is_null() || bytes != 0 { return 0; }
+        if command == 12 { return emoto::take_chain_test(bike, generation); }
+        if command == 11 { return emoto::chain_signal(bike, generation); }
         if command == 10 { return emoto::require_mask_receipts(bike, generation); }
         if command == 9 { return emoto::brake_signal(bike, generation); }
         if command == 8 { return emoto::suppressed(bike, generation); }

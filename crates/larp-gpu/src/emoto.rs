@@ -4,6 +4,7 @@ pub(crate) mod draw;
 pub mod deck;
 mod fitting;
 mod chase;
+mod chain;
 mod lineup;
 pub mod terrain;
 mod motor;
@@ -240,6 +241,7 @@ impl From<Sample> for SampleV2 {
 #[derive(Clone)]
 pub(crate) struct Frame {
     pub(crate) studio: bool,
+    pub(crate) chain_broken: bool,
     pub(crate) grip_mm: i32,
     pub(crate) reach_mm: i32,
     // The additive scooter deck has no donor-replacement session.
@@ -657,7 +659,7 @@ struct Session {
     mask_receipts: bool,
     masked: Option<u64>,
     last_pass: Option<Instant>,
-    // One already-dispatched visible image can straddle a lens cut.
+    // One already-dispatched visible image can straddle a lens cut or ejection.
     // Keep only its sequence and the original pass time, never its camera.
     ending_lens: Option<(u64, Instant)>,
     paused_world: Option<PausedWorld>,
@@ -680,6 +682,8 @@ struct Session {
     prior_fit: u64,
     last_sample: Option<Instant>,
     pending_brake: Option<Instant>,
+    pending_chain: Option<Instant>,
+    chain_test: Option<Instant>,
     acknowledged: Option<Visibility>,
     seat_view: Option<SeatView>,
     stand_since: Option<Instant>,
@@ -699,6 +703,8 @@ impl Session {
             sprint: sprint::Sprint::default(),
             ground_samples: None,
             pending_brake: None,
+            pending_chain: None,
+            chain_test: None,
             preload: preload::RiderLoad::default(),
             bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
@@ -761,11 +767,21 @@ impl Session {
             && signal.and_then(|t| now.checked_duration_since(t))
                 .is_some_and(|age| age <= Duration::from_millis(120))
     }
+    // V5 command 11 is renewed by the plugin before each verified pose.
+    // Absent on repair. A lost pose cannot affect a replacement generation.
+    fn take_chain(&mut self, command: u32, now: Instant) -> bool {
+        let pending = self.pending_chain.take();
+        matches!(command, 2 | 3) && self.bike == Bike::Ember &&
+            pending.and_then(|t| now.checked_duration_since(t))
+                .is_some_and(|age| age <= Duration::from_millis(120))
+    }
     fn invalidate(&mut self) {
         self.ground_samples = None;
         self.previous_ride = None;
         self.chase = chase::Chase::default();
         self.pending_brake = None;
+        self.pending_chain = None;
+        self.chain_test = None;
         self.paused_world = None;
         self.ending_lens = None;
         self.prior_fit = 0;
@@ -1074,7 +1090,7 @@ impl Session {
         self.roll = roll;
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
-            studio: false, grip_mm: shift.grip_mm, reach_mm: shift.reach_mm,
+            studio: false, chain_broken: false, grip_mm: shift.grip_mm, reach_mm: shift.reach_mm,
             jet_power: None, sun: None, sun_strength: 0.,
             bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, braking: false, speed_mps: s.speed_mps, travel_m: s.travel_m,
@@ -1089,9 +1105,13 @@ impl Session {
             && f.sequence > self.revision && f.sequence <= self.sequence
     }
     fn install_ride_pose(&mut self, next: Frame, retain: bool) {
+        // A retained previous pose can supply a better camera match. Share
+        // only the chain state, never a transform or visibility receipt.
+        let broken = next.chain_broken;
         let keep = retain && self.mask_receipts && self.fit.trial && next.moving_ride();
         self.previous_ride = self.frame.replace(next)
             .filter(|old| keep && old.moving_ride() && self.masked == Some(old.sequence));
+        if let Some(old) = &mut self.previous_ride { old.chain_broken = broken; }
     }
 
     // A moving script tick and the title's viewport can cross in either
@@ -1157,6 +1177,52 @@ impl Session {
             self.frame.as_ref().is_some_and(|f| self.masked == Some(f.sequence) &&
                 now >= f.taken && now.duration_since(f.taken) <= FRESH &&
                 self.last_pass.is_some_and(|t| now.saturating_duration_since(t) <= GUIDE_WINDOW))
+    }
+    // On ejection the script reports the same bike without a rider while
+    // both wheels are still moving. The stopped seat comparison cannot
+    // describe that handoff. Require a verified fade AND a positive draw
+    // before retiring the rider, never just a successful zero-pixel pass.
+    fn masked_exit(&self, now: Instant) -> Option<(&Frame, Instant)> {
+        let f = self.frame.as_ref()?;
+        let ack = self.acknowledged?;
+        if !f.moving_ride() || !self.mask_receipts || !self.fit.trial || self.fit.occluded
+            || !self.same_mask() || !self.belongs(f) || !self.owns_image(now)
+            || self.last_sample != Some(f.taken) || f.sequence <= self.prior_fit
+            || self.last_pass != Some(ack.proved) || now < ack.proved || !ack.live(now, false)
+        { return None; }
+        Some((f, ack.proved))
+    }
+    // Compare both measured hubs across one script step. A crash can kill
+    // speed, contact and the chase camera at once. The signed travel still
+    // has to agree with the chassis. Never predict the bike from the lens.
+    fn same_moving_exit(&self, before: &Frame, next: &Frame) -> bool {
+        let Some(gap) = next.taken.checked_duration_since(before.taken) else { return false };
+        if !self.mask_receipts || !self.fit.trial || self.fit.stock || self.fit.occluded
+            || self.asset.mode != Mode::Manual || !before.moving_ride() || next.mounted || next.studio
+            || next.burnout || !self.belongs(next) || self.revision != before.sequence
+            || before.sequence.checked_add(1) != Some(next.sequence) || before.bike != next.bike
+            || before.generation != next.generation || !Arc::ptr_eq(&before.asset, &next.asset)
+            || gap > Duration::from_millis(67) || next.travel_m <= 0.01
+        { return false; }
+        let [front, rear] = SeatView::hubs(before);
+        let [new_front, new_rear] = SeatView::hubs(next);
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+        let shift = sub(new_rear, rear);
+        let twist = sub(sub(new_front, front), shift);
+        let axle = sub(front, rear);
+        let along = dot(shift, axle) / dot(axle, axle).sqrt();
+        let limit = (0.35 + 1.5 * before.speed_mps * gap.as_secs_f32()).min(4.);
+        dot(shift, shift) <= limit * limit && dot(twist, twist) <= 0.45 * 0.45
+            && (along - next.travel_m).abs() <= 0.25
+            && dot(shift, shift) - along * along <= (0.30 + 0.15 * along.abs()).powi(2)
+    }
+    fn continue_exit(&mut self, before: &Frame, pass: Instant, next: &Frame) -> bool {
+        if !self.same_moving_exit(before, next) { return false; }
+        // update_road retired the rider's proof and mask. The empty
+        // chassis needs a new suppression receipt before it can display.
+        self.last_pass = Some(pass);
+        self.ending_lens = Some((before.sequence, pass));
+        true
     }
     // A repeated dispatch was observed at 125/127 ms, with a positive
     // readback only 64/72 ms old for that exact sequence. Never extend
@@ -1362,22 +1428,25 @@ impl Session {
     }
     // A dispatch captured the old pose, camera and depth before the switch,
     // but the host has not presented that same image yet. Allow it once,
-    // strictly for display. A probe, movement, seat change, refit or timeout
-    // cannot use this path. The normal depth and frustum tests still run.
+    // strictly for display. A lens cut requires the same frozen bike. The
+    // only moving case is the verified last rider image on an ejection.
     fn take_ending_lens(&mut self, f: &Frame, displaying: bool, now: Instant) -> bool {
         let (Some((seq, pass)), Some(live)) = (self.ending_lens, &self.frame) else { return false };
         if !displaying || !self.confirmed || self.fit.stock || self.asset.mode != Mode::Manual
             || f.sequence != seq || seq != self.revision || seq <= self.prior_fit
             || !self.belongs(live) || live.sequence != self.sequence
             || f.bike != Some(self.bike) || f.generation != self.generation
-            || !Arc::ptr_eq(&f.asset, &self.asset) || f.mounted != live.mounted
-            || f.studio == live.studio || f.transforms != live.transforms
+            || !Arc::ptr_eq(&f.asset, &self.asset)
             || f.taken > live.taken || now < live.taken || now.duration_since(f.taken) > FRESH
             || now < pass || now.duration_since(pass) > GUIDE_WINDOW || self.last_pass.is_none()
             // Commands 7 and 8 are separate. The previous hide is still
             // owned while the script confirms the unchanged new view.
             || (self.masked != Some(seq) && self.masked != Some(live.sequence))
         { return false; }
+        let lens_cut = f.studio != live.studio && f.mounted == live.mounted && f.transforms == live.transforms;
+        if !lens_cut && !(self.masked == Some(live.sequence) && self.same_moving_exit(f, live)) {
+            return false;
+        }
         self.ending_lens = None;
         true
     }
@@ -1539,6 +1608,66 @@ pub fn brake_signal(bike: Bike, generation: u32) -> u32 {
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation) else { return 0 };
     s.pending_brake = Some(Instant::now());
+    1
+}
+
+fn test_chain_enabled() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        ["VICE_VISOR_CHAIN_BREAK", "VICE_VISOR_RIDE_REPLAY"].iter()
+            .all(|key| std::env::var(key).as_deref() == Ok("1"))
+    });
+    *ENABLED
+}
+
+fn has_chain(s: &Session) -> bool {
+    s.bike == Bike::Ember && s.mask_receipts && chain::available(&s.asset)
+}
+
+/// Ride status for the repair prompt. Never wait on the live renderer from F9.
+pub fn chain_broken() -> bool {
+    if !bike_view() { return false; }
+    LIVE.try_lock().is_ok_and(|guard| guard.as_ref().is_some_and(|s|
+        has_chain(s) && s.frame.as_ref().is_some_and(|f| f.mounted && f.chain_broken)))
+}
+
+/// Keep the test button stable while a menu is open. Revalidate the live
+/// seat again at selection time and on the story thread before applying.
+pub fn chain_test_ride() -> Option<u32> {
+    if !test_chain_enabled() || !bike_view() { return None; }
+    let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().filter(|s| has_chain(s)).map(|s| s.generation)
+}
+
+pub fn request_chain_test(generation: u32) -> &'static str {
+    if !test_chain_enabled() || !bike_view() { return "Test unavailable."; }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut().filter(|s| has_chain(s) && s.generation == generation)
+        else { return "Ride the Ember MX first."; };
+    let now = Instant::now();
+    if !s.confirmed || !s.fit.trial || !s.frame.as_ref().is_some_and(|f|
+        f.mounted && !f.studio && f.speed_mps <= 0.1 && now.saturating_duration_since(f.taken) < FRESH) {
+        return "Stop the Ember on level ground first.";
+    }
+    if s.frame.as_ref().is_some_and(|f| f.chain_broken) { return "Use Repair to replace the chain."; }
+    s.chain_test = Some(now);
+    "Chain test requested. Use Repair to restore drive."
+}
+
+pub fn take_chain_test(bike: Bike, generation: u32) -> u32 {
+    if bike != Bike::Ember || !test_chain_enabled() || !bike_view() { return 0; }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut().filter(|s| has_chain(s) && s.generation == generation) else { return 0 };
+    u32::from(s.chain_test.take().is_some_and(|request| request.elapsed() < Duration::from_secs(2)))
+}
+
+/// Damage is visual only here. The caller may apply the gameplay penalty
+/// only after a positive reply for its exact model, mesh and session.
+pub fn chain_signal(bike: Bike, generation: u32) -> u32 {
+    if bike != Bike::Ember || generation == 0 || !bike_view() { return 0; }
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation
+        && s.mask_receipts && chain::available(&s.asset)) else { return 0 };
+    s.pending_chain = Some(Instant::now());
     1
 }
 
@@ -1876,9 +2005,13 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     }
     let now = Instant::now();
     let braking = session.take_brake(command, now);
+    let chain_broken = session.take_chain(command, now);
     let retain = session.owns_image(now);
     let mut same_motor = session.continuing_motor(now, command);
     let hitch = session.masked_hitch(now).map(|(prev, pass)| (prev.clone(), pass));
+    let exit = if command == 2 {
+        session.masked_exit(now).map(|(prev, pass)| (prev.clone(), pass))
+    } else { None };
     let previous_seat = session.frame.as_ref()
         .filter(|f| retain && session.fit.trial && !f.studio && f.mounted != (command == 3))
         .and_then(|f| SeatView::from_frame(f, now))
@@ -1888,6 +2021,10 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         && let Some(mut next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
     {
         next.braking = braking;
+        next.chain_broken = chain_broken;
+        if session.frame.as_ref().is_some_and(|f| f.chain_broken != chain_broken) {
+            tracing::info!(?bike, generation, chain_broken, "E-Moto chain state changed");
+        }
         if let Some((direction, strength)) = light {
             next.sun = Some(direction);
             next.sun_strength = strength;
@@ -1901,7 +2038,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             session.reported |= 64;
             tracing::info!(bike=?bike, sun=?next.sun, direct=next.sun_strength, "E-Moto daylight");
         }
-        let mix = if next.mounted { session.fit.motor_sound } else { MotorMix::Off };
+        let mix = if next.mounted && !chain_broken { session.fit.motor_sound } else { MotorMix::Off };
         let sound = (bike, next.speed_mps, next.burnout);
         let mut continue_image = false;
         if let Some((prev, pass)) = hitch && session.recover_hitch(&prev, pass, &next) {
@@ -1910,6 +2047,13 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             if ride_telemetry() {
                 tracing::info!(?bike, generation, gap_ms=now.duration_since(prev.taken).as_millis() as u64,
                     proof_ms=now.duration_since(pass).as_millis() as u64, "E-Moto resumed on fresh rider pose");
+            }
+        }
+        if let Some((prev, pass)) = exit && session.continue_exit(&prev, pass, &next) {
+            continue_image = true;
+            if ride_telemetry() {
+                tracing::info!(?bike, generation, speed_mps=prev.speed_mps, travel_m=next.travel_m,
+                    "E-Moto retained moving chassis on rider exit");
             }
         }
         if let Some((seat, pass)) = previous_seat && seat.same_chassis(&next) {

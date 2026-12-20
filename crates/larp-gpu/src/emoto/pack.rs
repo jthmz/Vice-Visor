@@ -35,13 +35,7 @@ fn read(file: &Path, limit: usize) -> Result<Vec<u8>, ReadIssue> {
     Ok(data)
 }
 
-pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
-    let name = match bike {
-        Bike::Light => "light-bee-x.vvbike",
-        Bike::Ultra => "ultra-bee.vvbike",
-        Bike::Volta => "volta-72.vvbike",
-        Bike::Ember => "ember-mx.vvbike",
-    };
+pub(super) fn checked(dir: &Path, name: &str) -> Result<(Vec<u8>, String), &'static str> {
     let data = read(&dir.join(name), CAP).map_err(|issue| match issue {
         ReadIssue::Missing => "Model not installed",
         ReadIssue::TooLarge => "Model too large",
@@ -60,6 +54,17 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
     if !sum.eq_ignore_ascii_case(hash) {
         return Err("Checksum mismatch");
     }
+    Ok((data, sum))
+}
+
+pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
+    let name = match bike {
+        Bike::Light => "light-bee-x.vvbike",
+        Bike::Ultra => "ultra-bee.vvbike",
+        Bike::Volta => "volta-72.vvbike",
+        Bike::Ember => "ember-mx.vvbike",
+    };
+    let (data, sum) = checked(dir, name)?;
     // A launcher upgrade can leave an older official pack on disk. Keep
     // custom conversions and lab comparisons intact. In Play a verified
     // stock v2 cannot silently mask the newer bike shipped in the runner.
@@ -67,7 +72,9 @@ pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
         tracing::info!(?bike, "Using updated story model in place of the older stock pack");
         return bundled(bike);
     }
-    prepare(&data, bike, &sum, std::env::var("VICE_VISOR_ULTRA_1380").as_deref() == Ok("1"))
+    let asset = prepare(&data, bike, &sum, std::env::var("VICE_VISOR_ULTRA_1380").as_deref() == Ok("1"))?;
+    super::chain::preload(dir, bike, &sum, &data, &asset);
+    Ok(asset)
 }
 
 fn superseded(bike: Bike, sum: &str, story: bool) -> bool {
@@ -133,7 +140,7 @@ impl Cursor<'_> {
     }
 }
 
-fn parse(data: &[u8], bike: Bike) -> Option<Asset> {
+pub(super) fn parse(data: &[u8], bike: Bike) -> Option<Asset> {
     let mut c = Cursor(data);
     if data.len() > CAP || c.take::<8>()? != *b"VVBK0001" || c.count()? != data.len()
         || c.count()? != bike as usize || u64::from_le_bytes(c.take()?) != bike.model()

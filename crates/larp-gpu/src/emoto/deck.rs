@@ -243,7 +243,7 @@ impl Ride {
             transforms[3] = jets::plume(matrix, thrust);
         }
         let next = Frame {
-            bike: None, generation: self.generation, sequence, taken: now,
+            chain_broken: false, bike: None, generation: self.generation, sequence, taken: now,
             studio: false, grip_mm: 0, reach_mm: 0, jet_power: (kind == Accessory::Jets).then_some(thrust),
             asset: asset(kind), transforms,
             sun: None, sun_strength: 0., contact: false, mounted: true,

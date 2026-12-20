@@ -222,7 +222,8 @@ struct Controls {
 
     // Never carry a rate across a character, vehicle or session change.
     // An empty player means the caller has suspended all game operations.
-    void tick(Ped player, Vehicle ultra_trial = {}, Vehicle light_trial = {}, Vehicle ember_session = {}) {
+    void tick(Ped player, Vehicle ultra_trial = {}, Vehicle light_trial = {}, Vehicle ember_session = {},
+              Vehicle broken_ride = {}) {
         sky_.tick(player);
         if (report_.request) report_.inspect(player);
         select_player(player);
@@ -231,7 +232,8 @@ struct Controls {
         const bool has_trial = ultra_trial.valid() != light_trial.valid();
         if (!player.valid()) return;
         if (mount_.car.valid() && !live_vehicle(mount_.car)) discard_vehicle(mount_.car);
-        if (!active() && !count_ && !has_trial && !mount_.car.valid()) return;
+        const bool chain = broken_ride.valid() && broken_ride == ember_session;
+        if (!active() && !count_ && !has_trial && !mount_.car.valid() && !chain) return;
         // Amortize parked-car cleanup. A selected ride is always checked now.
         if (count_) {
             if (scan_ >= count_) scan_ = 0;
@@ -245,9 +247,19 @@ struct Controls {
             }
             reset();
         }
-        if (!count_ && !ride_.valid() && !has_trial && !mount_.car.valid()) return;
+        if (!count_ && !ride_.valid() && !has_trial && !mount_.car.valid() && !chain) return;
         const Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         if (ride_.valid() && ride_ != car) reset();
+        if (chain && car == broken_ride && car != player && live_vehicle(car) &&
+            PaintReport::model_key(car) == StreetTires::manchez &&
+            !(PED::IS_PED_ON_FOOT(player) & 0xff) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == player) {
+            // This frame only. Let the game coast, steer and brake normally.
+            // No velocity, health or persistent input changes on release.
+            PAD::DISABLE_CONTROL_ACTION(0, 0x5B9FD4E2u, TRUE); // INPUT_VEH_ACCELERATE
+            if (ember_) pause_ember(player, car);
+            else if (ride_ == car) reset();
+            return;
+        }
         if (mount_.car.valid() && car == mount_.car) {
             // A thrown rider must not power an empty scooter, a passenger
             // seat or the next vehicle to reuse this slot. Arm cold on a
@@ -323,15 +335,7 @@ struct Controls {
             if (ember_ && (approved != Trial::Ultra || !nativeExists(0xACD84A9C13C36472ull))) {
                 // Same driver and seat, but focus or rendering paused. Cut
                 // both assists without refilling NOS or undoing a manual edit.
-                if (in_trial()) {
-                    if (rate_ != 1.f || roll_applied_) write_rate(player, car, 1.f);
-                    rate_ = 1.f;
-                    roll_applied_ = false;
-                    trial_ = Trial::Stock;
-                    cvt_.change_profile();
-                    if (burst_mode_) burst_.step(GetTickCount64(), 0.f, 1.f);
-                }
-                return;
+                return pause_ember(player, car);
             }
             if (!ember_ && approved == Trial::Ultra && car == ember_session) {
                 ember_ = true;
@@ -543,6 +547,15 @@ private:
         scooter_.finish(reason);
         scooter_mode_ = false;
         burst_.reset();
+    }
+    void pause_ember(Ped player, Vehicle car) {
+        if (!in_trial()) return;
+        if (rate_ != 1.f || roll_applied_) write_rate(player, car, 1.f);
+        rate_ = 1.f;
+        roll_applied_ = false;
+        trial_ = Trial::Stock;
+        cvt_.change_profile();
+        if (burst_mode_) burst_.step(GetTickCount64(), 0.f, 1.f);
     }
     void forget() {
         rocket_.finish();

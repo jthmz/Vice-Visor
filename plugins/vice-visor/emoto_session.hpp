@@ -1,4 +1,5 @@
 #pragma once
+#include "emoto_drivetrain.hpp"
 
 // Include after spawn.hpp, emoto.hpp and the SDK in plugin.cpp. Session is
 // owned by the story fiber. Only the spawn and its visibility wait can yield.
@@ -76,6 +77,22 @@ struct Session {
     Vehicle ember_session(Ped player) const {
         return active() && !ending_ && player == owner_ && bike_ == 4 ? car_ : Vehicle{};
     }
+    // Damage belongs to this spawn, including across a renderer pause.
+    // Never withhold power from a different Manchez, a passenger or an
+    // abandoned bike. Recheck even when the previous pose was accepted.
+    Vehicle broken_ride(Ped p) const {
+        if (!chain_.broken() || !ember_session(p).valid() || model_ != visor::StreetTires::manchez ||
+            !focused() || !matches(car_, model_) || !::same_spawn(p, car_, model_, true) ||
+            (ENTITY::IS_ENTITY_DEAD(car_) & 0xff) || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) ||
+            (PED::IS_PED_ON_FOOT(p) & 0xff) || PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car_ ||
+            VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) != p) return {};
+        return car_;
+    }
+    void repair_chain(Ped p) {
+        if (!broken_ride(p).valid()) return;
+        chain_.repair();
+        chain_log("repaired");
+    }
 
     int apply(const Request& r, Ped p) {
         if (!r.id || r.reserved) return 5;
@@ -144,6 +161,12 @@ struct Session {
         // also pair the moving rider with the correct rendered viewport.
         // Older runners can decline without changing their existing path.
         receipts_ = lighting_ && publish(10, bike_, generation_, nullptr, 0) == 1;
+        if (bike_ == 4 && receipts_ && flag_enabled(L"VICE_VISOR_CHAIN_BREAK") &&
+            nativeExists(world_speed) && nativeExists(0xF863094301664992ull)) {
+            chain_.set_enabled(true);
+            chain_test_ = flag_enabled(L"VICE_VISOR_RIDE_REPLAY");
+            chain_log("armed");
+        }
         ground_trace_.enabled = contact_ && ride_diagnostics();
         return 1;
     }
@@ -152,6 +175,7 @@ struct Session {
     // through a wash, repair or tune, even while the previous bike recovers.
     // Streaming operations (including nitrous) still need a clean handoff.
     bool before_request(uint32_t op) {
+        interrupt_chain();
         // A stale mount or duplicate Spawn parked request must be rejected
         // before touching the current donor. Preserve pending cleanup.
         if (op == 53 && active() && !ending_ && !restore_attempts_) return true;
@@ -161,6 +185,7 @@ struct Session {
     }
 
     bool suspend() {
+        interrupt_chain();
         support_ = {};
         rolling_ = {};
         if (moving_contact_) next_floor_ms_ = 0;
@@ -190,6 +215,7 @@ struct Session {
                               (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff);
         const bool parking = on_foot && !entering && !using_car.valid() && empty(car_, driver);
         const bool changing = !mounted && !parking;
+        if (!mounted) interrupt_chain();
         bool waiting_for_target = false;
         if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
             ((receipts_ || bee()) && !changing && !::same_spawn(p, car_, model_, mounted)) ||
@@ -203,11 +229,11 @@ struct Session {
             }
             return;
         }
-        // A Bee already faded for the rider can keep the same chassis fade
+        // A bike with verified per-pose masks can keep the same chassis fade
         // when parked. Resetting opacity before switching to a full hide
         // exposes the donor on dismount, then repeats the swap on pickup.
         // An initial parked spawn still needs a full, acknowledged hide.
-        const bool parked_fade = parking && bee() && faded_;
+        const bool parked_fade = parking && seat_fade() && faded_;
         const bool restoring = parking ? faded_ && !parked_fade : hidden_;
         // The native occlusion flag still describes the previous frame's
         // hidden chassis on this handoff. Use the existing depth pass for
@@ -215,7 +241,7 @@ struct Session {
         const bool parked_handoff = hidden_ && restoring && moving_contact_ &&
             !suspended_ && !seat_.retry && seat_.ack_ms && now_ms >= seat_.ack_ms &&
             now_ms - seat_.ack_ms <= 120;
-        const bool transfer_hide = bee() && parked_handoff;
+        const bool transfer_hide = seat_fade() && parked_handoff;
         if (restoring && !transfer_hide && !restore_for_seat(driver)) return;
         // Never claim another mod's invisibility as our own.
         if (!hidden_ && !visible(car_)) {
@@ -245,6 +271,7 @@ struct Session {
                     else {
                         if (!confirm_suppression()) return;
                         in_studio_ = true;
+                        interrupt_chain();
                         ground_trace_.reason = nullptr;
                         log_camera(camera);
                         return;
@@ -268,8 +295,8 @@ struct Session {
             return;
         }
         missed_ = 0;
-        bool exterior = false, wheel_contact = false;
-        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior, wheel_contact);
+        bool exterior = false, wheel_contact = false, airborne = false;
+        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior, wheel_contact, airborne);
         const bool retained = camera.state == Check::Cinema || camera.state == Check::Inspection;
         const bool displaced = !mounted && (sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f);
         if (retained && (!exterior || displaced || !::same_spawn(p, car_, model_, mounted) ||
@@ -317,6 +344,33 @@ struct Session {
         // The lens itself works indoors too. V5 runners without the optional
         // brake pulse ignore command 9. Never treat its reply as pose proof.
         if (braking) publish(9, bike_, generation_, nullptr, 0);
+        if (chain_.enabled()) {
+            // A one-use request is consumed before eligibility checks.
+            // A moving or parked bike cannot save a test for a later stop.
+            const bool test = chain_test_ && !retained && mask_confirmed_ &&
+                              publish(12, bike_, generation_, nullptr, 0) == 1;
+            if (!chain_.broken()) {
+                if (mounted && !retained && exterior && mask_confirmed_ && mounted_trial(p, 4).valid() &&
+                    detail::live_exterior_world()) {
+                    sample_chain(sample.pose, now_ms, airborne, wheel_contact);
+                } else interrupt_chain();
+            }
+            if (test) {
+                const bool stopped = mounted && exterior && !airborne && wheel_contact && road.grounded == 1.f &&
+                    sample.burnout == 0.f && sample.pose.speed_mps <= .10f && std::abs(sample.pose.travel_m) <= .01f &&
+                    ::same_spawn(p, car_, model_, true) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) == p &&
+                    PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == car_ && !(PED::IS_PED_ON_FOOT(p) & 0xff);
+                chain_log(stopped && chain_.stationary_test() ? "stationary test" : "stationary test rejected");
+            }
+            // One exact-generation pulse per ordinary pose. A runner without
+            // the matching broken mesh must never strand the player.
+            if (chain_.broken()) {
+                if (publish(11, bike_, generation_, nullptr, 0) != 1) {
+                    chain_.set_enabled(false);
+                    chain_log("renderer declined, drive restored");
+                } else if (chain_.consume_break()) chain_log("snapped, use Repair to restore drive");
+            }
+        }
         const auto response = publish(mounted ? 3u : 2u, bike_, generation_, &sample.pose,
                                       lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
@@ -346,6 +400,7 @@ struct Session {
             return;
         }
         if (response == 1) {
+            interrupt_chain();
             // A short hitch can expire proof during either seat animation.
             // Restore now. Preserve only permission to probe, never to hide.
             // Neither the last acknowledgment nor the exit start advances.
@@ -375,7 +430,7 @@ struct Session {
         if (!changing) {
             // Parking used to reset the fade. Keep its single repair
             // attempt per seat even when the same fade now spans both.
-            if (bee() && seat_.riding && parking) refaded_ = false;
+            if (seat_fade() && seat_.riding && parking) refaded_ = false;
             seat_ = {now_ms, 0, mounted, false, false};
         } else {
             if (seat_.retry)
@@ -433,6 +488,28 @@ struct Session {
     }
 
 private:
+    DrivetrainBreak chain_{};
+    bool chain_test_ = false;
+    static constexpr uint64_t world_speed = 0x95BE623A0D24F67Eull;
+    void chain_log(const char* reason) const {
+        char msg[140]{};
+        std::snprintf(msg, sizeof(msg), "Vice Visor / Ember MX / chain / spawn %u / %s", generation_, reason);
+        logLine(msg);
+    }
+    void interrupt_chain() {
+        if (chain_.sustained_flight() && !chain_.broken()) chain_log("flight interrupted");
+        chain_.interrupt();
+    }
+    void sample_chain(const Sample& pose, uint64_t now_ms, bool air, bool wheels) {
+        // The generated SDK wrapper takes a Vector3 instead of a handle.
+        // Use the same world velocity native and two-cell handle as BikeCvt.
+        const auto velocity = vh::invoke<Vector3>(world_speed, car_, FALSE);
+        const bool tracking = chain_.sustained_flight();
+        chain_.step({generation_, static_cast<uint32_t>(MISC::GET_GAME_TIMER()), now_ms,
+                     pose.bike[2], velocity.z, true, air, wheels});
+        if (tracking != chain_.sustained_flight())
+            chain_log(tracking ? "landing rejected" : "sustained flight");
+    }
     bool bee() const { return lighting_ && (bike_ == 1 || bike_ == 2); }
 
     bool restore_for_seat(Ped driver) {
@@ -481,9 +558,12 @@ private:
         suspend();
         return false;
     }
+    // Preserve legacy Bee support. The Volta and Ember must have negotiated
+    // the per-pose visibility contract before carrying opacity across seats.
+    bool seat_fade() const { return bee() || (receipts_ && (bike_ == 3 || bike_ == 4)); }
     bool still_suppressed(bool mounted) const {
         if (!mounted && hidden_) return !visible(car_);
-        if (!mounted && !bee()) return false;
+        if (!mounted && !seat_fade()) return false;
         return faded_ && visible(car_) && ENTITY::GET_ENTITY_ALPHA(car_) == applied_alpha_ &&
             (ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(owner_) & 0xff);
     }
@@ -659,7 +739,7 @@ private:
         }
         // The parking pass may hide the whole donor. Never seat a rider
         // on a hidden entity or borrow someone else's visibility override.
-        const bool carry_bee = bee() && transfer;
+        const bool carry_bee = seat_fade() && transfer;
         const bool keep_fade = carry_bee && faded_;
         if ((!keep_fade && !restore()) || !visible(car_)) return 39;
         if (const int check = ready(); check != 1) {
@@ -797,13 +877,13 @@ private:
 
     // Same switches as the runner's ride telemetry. Read once per spawn,
     // never from the per-frame road probe or the graphics packet.
+    static bool flag_enabled(const wchar_t* name) {
+        wchar_t flag[2]{};
+        return GetEnvironmentVariableW(name, flag, 2) == 1 && flag[0] == L'1';
+    }
     static bool ride_diagnostics() {
-        const auto enabled = [](const wchar_t* name) {
-            wchar_t flag[2]{};
-            return GetEnvironmentVariableW(name, flag, 2) == 1 && flag[0] == L'1';
-        };
-        return enabled(L"VODKA_RIDE_TELEMETRY") ||
-               (enabled(L"VICE_VISOR_BIKE_LAB") && enabled(L"VICE_VISOR_RIDE_REPLAY"));
+        return flag_enabled(L"VODKA_RIDE_TELEMETRY") ||
+               (flag_enabled(L"VICE_VISOR_BIKE_LAB") && flag_enabled(L"VICE_VISOR_RIDE_REPLAY"));
     }
     struct GroundTrace {
         bool enabled = false;
@@ -1138,7 +1218,7 @@ private:
 
     bool was_mounted_ = false;
     void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road,
-                bool& exterior, bool& wheel_contact) {
+                bool& exterior, bool& wheel_contact, bool& airborne) {
         const Sample& s = out.pose;
         if (!mounted) ground_trace_.reason = nullptr;
         // Frame and shadow support cannot borrow the other seat's plane.
@@ -1185,6 +1265,7 @@ private:
         const bool parked = road && moving_contact_ && !mounted && s.speed_mps <= .10f &&
                             std::abs(s.travel_m) <= .01f;
         const bool air = (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) != 0;
+        airborne = air;
         if (air || !(VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car_) & 0xff)) {
             if (mounted && road) mounted_ground(air ? "air" : "wheels", s, now_ms);
             if (parked) parked_report(1, "wheel contact unavailable", s, *road);

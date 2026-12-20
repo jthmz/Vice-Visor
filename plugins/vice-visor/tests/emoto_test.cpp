@@ -268,6 +268,10 @@ struct Lab {
     bool reset_accepted = true;
     int alpha = 0, normal_alpha = 0, fades = 0, resets = 0, full_opacity = 0;
     unsigned calls[6]{};
+    bool chain_opt_in = false, chain_supported = false, chain_pending = false;
+    bool replay = false, test_snap = false;
+    unsigned chain_pulses = 0, chain_events = 0, chain_reads = 0;
+    float vertical_mps = 0.f;
     unsigned suppressed = 0, photo_calls = 0;
     float brake = 0.f, handbrake = 0.f, pool_brightness = 0.f, rear_brightness = 0.f;
     unsigned pad_reads = 0, pulses = 0, pulse_before = 0, pools = 0, reflections = 0;
@@ -290,6 +294,7 @@ struct Lab {
 int wait_count = 0, visible_after = -1, driver_after = -1;
 void logLine(const char* s) {
     CHECK(s && *s);
+    if (std::strstr(s, "snapped, use Repair")) ++lab.chain_events;
     if (std::strstr(s, "E-Moto / mounted ground")) {
         ++lab.ground_logs;
         std::snprintf(lab.last_ground, sizeof(lab.last_ground), "%s", s);
@@ -320,6 +325,12 @@ void scriptWait(int ms) {
 }
 using DWORD = uint32_t;
 DWORD GetEnvironmentVariableW(const wchar_t* name, wchar_t* out, DWORD cap) {
+    if ((std::wcscmp(name, L"VICE_VISOR_CHAIN_BREAK") == 0 && lab.chain_opt_in) ||
+        (std::wcscmp(name, L"VICE_VISOR_RIDE_REPLAY") == 0 && lab.replay)) {
+        CHECK(out && cap == 2);
+        out[0] = L'1';
+        return 1;
+    }
     if (std::wcscmp(name, L"VICE_VISOR_LINEUP") == 0) {
         CHECK(out && cap == 2);
         out[0] = terrain.env[0];
@@ -499,8 +510,15 @@ void DRAW_LIGHT_WITH_RANGE(Vector3 v, int r, int g, int b, float radius, float b
 }
 }
 
+namespace vh {
+template<class T> T invoke(uint64_t hash, Vehicle bike, int relative) {
+    CHECK(hash == 0x95BE623A0D24F67Eull && nativeExists(hash) && bike == ride && !relative);
+    CHECK(lab.expected_bike == 4 && lab.chain_opt_in && lab.driver == player && !lab.foot);
+    ++lab.chain_reads;
+    return T{0.f, 0.f, lab.vertical_mps};
+}
+}
 #include "../emoto_session.hpp"
-#include "../emoto_drivetrain.hpp"
 #include "../scooter_jets.hpp"
 
 void rocket_pods() {
@@ -703,6 +721,22 @@ uint32_t publish_v3(uint32_t command, uint32_t bike, uint32_t generation,
 
 uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
                     const emoto::Sample* s, uint32_t size) {
+    if (lab.chain_pending) {
+        CHECK((command == 2 || command == 3) && bike == 4 && generation == 7);
+        lab.chain_pending = false;
+    }
+    if (command == 12) {
+        CHECK(lab.replay && lab.chain_opt_in && !s && !size && generation == 7 && bike == 4);
+        if (!lab.test_snap) return 0;
+        lab.test_snap = false;
+        return 1;
+    }
+    if (command == 11) {
+        CHECK(lab.chain_opt_in && !s && !size && generation == 7 && bike == 4);
+        ++lab.chain_pulses;
+        lab.chain_pending = true;
+        return lab.chain_supported ? 1u : 0u;
+    }
     if (command == 10) {
         CHECK(lab.registration_pending && bike == lab.expected_bike && bike >= 1 && bike <= 4 && generation == 7);
         CHECK(!s && !size && lab.visible && lab.alpha == lab.normal_alpha);
@@ -2179,6 +2213,45 @@ void bee_pickup() {
     }
 }
 
+void negotiated_parked_fade() {
+    for (unsigned bike : {3u, 4u}) for (unsigned fault : {0u, 1u, 2u, 3u}) {
+        world = {};
+        lab = {};
+        world.speed = 0.f;
+        world.paired = world.center_probe = true;
+        world.rider = world.bike;
+        world.model = expects_manchez(bike) ? ultra : light;
+        lab.expected_bike = bike;
+        lab.normal_alpha = lab.alpha = 255;
+        lab.receipt_answer = lab.mask_answer = fault == 1 ? 0 : 1;
+        lab.answers[2] = lab.answers[3] = 2;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        step(session);
+        CHECK(lab.fades == 1 && lab.alpha == 1);
+        lab.foot = true;
+        lab.driver = lab.mounted = {};
+        if (fault == 2) lab.mask_answer = 0;
+        if (fault == 3) lab.driver = stranger;
+        step(session);
+        if (!fault) {
+            CHECK(lab.masked_at_pose && lab.visible && lab.alpha == 1 && !lab.hides && !lab.resets);
+            CHECK(!session.light_trial(player).valid() && !session.ultra_trial(player).valid());
+            step(session);
+            CHECK(lab.alpha == 1 && lab.fades == 1);
+        } else if (fault == 1) {
+            CHECK(!lab.visible && lab.hides == 1 && lab.resets == 1);
+        } else {
+            CHECK(lab.visible && lab.alpha == 255 && lab.resets == 1 && lab.calls[4]);
+        }
+        CHECK(session.apply(stock, player) == 1 && lab.visible && lab.alpha == 255);
+    }
+}
+
 void bee_parked_fade() {
     for (unsigned bike : {1u, 2u}) {
         emoto::Session session;
@@ -2918,8 +2991,105 @@ void versions_and_spin() {
     CHECK(session.apply(stock, player) == 1);
 }
 
-// Synthetic 50 Hz telemetry only. These tests neither tick Session nor use
-// mock natives, and must continue to work with the detector disconnected.
+// Verify the mounted path through Session, including the V5 mesh receipt.
+void ember_chain_session() {
+    enum Scenario { Live, OptOut, Unsupported, OtherBike, Menu, MissingPad, Loading, LateDecline, Stationary };
+    for (auto scenario : {Live, OptOut, Unsupported, OtherBike, Menu, MissingPad, Loading, LateDecline, Stationary}) {
+        world = {};
+        lab = {};
+        world.model = ultra;
+        world.speed = 0.f;
+        world.paired = world.center_probe = true;
+        world.rider = world.bike;
+        lab.expected_bike = scenario == OtherBike ? 2 : 4;
+        lab.answers[2] = lab.answers[3] = 2;
+        lab.receipt_answer = lab.mask_answer = 1;
+        lab.chain_opt_in = scenario != OptOut;
+        lab.chain_supported = scenario != Unsupported;
+        lab.replay = scenario == Stationary || scenario == OptOut || scenario == OtherBike;
+        if (scenario == MissingPad) world.missing = 0xF863094301664992ull;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, ultra, lab.expected_bike, 0}, player) == 1);
+        step(session);
+        if (scenario == Stationary) {
+            lab.test_snap = true;
+            step(session);
+            CHECK(!lab.test_snap && !lab.chain_pulses); // no driver
+        }
+        lab.driver = player;
+        lab.foot = false;
+        lab.mounted = ride;
+        for (int i = 0; i < 12; ++i) step(session);
+        CHECK(session.ultra_trial(player) == ride);
+        if (scenario == Stationary) {
+            world.speed = 4.f;
+            lab.test_snap = true;
+            step(session);
+            CHECK(!lab.test_snap && !lab.chain_pulses);
+            world.speed = 0.f;
+            step(session);
+            CHECK(!lab.chain_events); // rejected request is not saved
+            lab.test_snap = true;
+            step(session);
+            CHECK(!lab.test_snap && session.broken_ride(player) == ride);
+            CHECK(lab.chain_pulses == 1 && lab.chain_events == 1);
+            session.repair_chain(player);
+            step(session);
+            CHECK(lab.chain_pulses == 1 && !session.broken_ride(player).valid());
+            CHECK(session.apply(stock, player) == 1);
+            continue;
+        }
+        world.air = 0x101;
+        world.wheels = 0x100;
+        for (unsigned i = 1; i <= 75; ++i) {
+            const float t = static_cast<float>(i) * .02f;
+            world.bike.z = 5.f - 5.f * t * t;
+            world.camera.z = world.bike.z + 1.f;
+            lab.vertical_mps = -10.f * t;
+            if (scenario == Menu && i == 64) CHECK(session.before_request(11));
+            world.loading = scenario == Loading && i == 64 ? 0x101 : 0x100;
+            step(session);
+        }
+        world.air = 0x100;
+        world.wheels = 0x101;
+        world.ground = world.bike.z - .48f;
+        lab.vertical_mps = 0.f;
+        for (int i = 0; i < 4; ++i) step(session);
+        CHECK(!session.broken_ride(player).valid() && !lab.chain_pulses);
+        step(session);
+        step(session);
+        if (scenario == Live || scenario == LateDecline) {
+            CHECK(lab.chain_events == 1 && lab.chain_pulses == 2 && !lab.chain_pending);
+            CHECK(session.broken_ride(player) == ride && !session.broken_ride(stranger).valid());
+            lab.owned = false;
+            session.repair_chain(player);
+            CHECK(!session.broken_ride(player).valid());
+            lab.owned = true;
+            CHECK(session.broken_ride(player) == ride);
+            lab.driver = lab.mounted = {};
+            lab.foot = true;
+            step(session);
+            CHECK(!session.broken_ride(player).valid() && lab.chain_pulses == 3);
+            lab.driver = player;
+            lab.mounted = ride;
+            lab.foot = false;
+            step(session);
+            CHECK(session.broken_ride(player) == ride && lab.chain_pulses == 4);
+            if (scenario == Live) session.repair_chain(player);
+            else lab.chain_supported = false;
+            step(session);
+            CHECK(lab.chain_pulses == (scenario == Live ? 4u : 5u) && lab.chain_events == 1);
+        } else {
+            CHECK(lab.chain_pulses == (scenario == Unsupported ? 1u : 0u) && !lab.chain_events);
+            if (scenario == OtherBike || scenario == OptOut || scenario == MissingPad) CHECK(!lab.chain_reads);
+        }
+        CHECK(!session.broken_ride(player).valid() && !lab.chain_pending);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
+// Synthetic 50 Hz telemetry only, independent of Session and game natives.
 void drivetrain_landings() {
     struct Ride {
         emoto::DrivetrainBreak sensor{};
@@ -2932,6 +3102,11 @@ void drivetrain_landings() {
         void ground(unsigned count) {
             in.airborne = false;
             in.all_wheels = true;
+            in.vz_mps = 0.f;
+            for (unsigned i = 0; i < count; ++i) tick();
+        }
+        void partial(unsigned count) {
+            in.airborne = in.all_wheels = false;
             in.vz_mps = 0.f;
             for (unsigned i = 0; i < count; ++i) tick();
         }
@@ -2978,6 +3153,25 @@ void drivetrain_landings() {
     ride_test.fall();
     ride_test.ground(6);
     CHECK(!ride_test.sensor.broken());
+
+    // 4 partial ticks + the next sample = exactly 100 ms between known
+    // states. One more tick, a wheelie or any interruption cancels it.
+    enum Transition { BothEdges, LongLaunch, LongLanding, WheelieLaunch, PauseLaunch, PauseLanding };
+    for (auto edge : {BothEdges, LongLaunch, LongLanding, WheelieLaunch, PauseLaunch, PauseLanding}) {
+        Ride r;
+        r.sensor.set_enabled(true);
+        r.ground(10);
+        r.partial(edge == WheelieLaunch ? 75 : edge == LongLaunch ? 5 : 4);
+        if (edge == PauseLaunch) r.sensor.interrupt();
+        r.fall();
+        r.partial(edge == LongLanding ? 5 : 4);
+        if (edge == PauseLanding) r.sensor.interrupt();
+        r.ground(4);
+        CHECK(!r.sensor.broken());
+        r.ground(1);
+        CHECK(r.sensor.broken() == (edge == BothEdges));
+        CHECK(r.sensor.consume_break() == (edge == BothEdges));
+    }
 
     enum Fault { Wheelie, SameLevel, Short, Soft, Downhill, NoLaunch, Paused, WallHitch,
                  GameHitch, Menu, Respawn, Warp, Invalid, Bounce, Flags, Disable };
@@ -3771,6 +3965,7 @@ int main() {
     lineup_ground();
     bee_pickup();
     bee_parked_fade();
+    negotiated_parked_fade();
     bee_idle_orbit();
     live_exterior_cinema();
     parked_inspection();
@@ -3784,6 +3979,7 @@ int main() {
     bounded_cleanup();
     versions_and_spin();
     drivetrain_landings();
+    ember_chain_session();
     wheel_contact();
     rolling_contact();
     mounted_ground_diagnostics();

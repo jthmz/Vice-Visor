@@ -6,6 +6,7 @@
 #include <natives.h>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <type_traits>
@@ -234,7 +235,8 @@ void story() {
         clothes.observe(p);
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
-        controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p), bikes.ember_session(p));
+        const auto broken_ride = bikes.broken_ride(p);
+        controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p), bikes.ember_session(p), broken_ride);
         deck.tick(fan_deck, controls.fan_ride(), GetTickCount64());
         jets.tick(jets_send, controls.rocket_mount(), controls.rocket_thrust(), GetTickCount64(),
                   !controls.rocket_ride().valid());
@@ -250,7 +252,10 @@ void story() {
             const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop) : bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();
-            result = ready ? dispatch(r, p, controls, vitals, scenes) : 39;
+            const bool power_request = r.op == 13 || r.op == 22;
+            result = !ready ? 39 : power_request && broken_ride.valid() ? 43 :
+                dispatch(r, p, controls, vitals, scenes);
+            if (r.op == 10 && result == 1 && broken_ride.valid()) bikes.repair_chain(p);
             const bool fan = r.op == 1 && (r.flags & visor::Controls::fan_spawn) && (r.flags & 16);
             if (r.op == 32 || r.op == 13 || fan) report(local_player(), controls, vitals);
             char status[100]{};
