@@ -312,7 +312,7 @@ void occupied_placement() {
 }
 
 void bike_placement() {
-    const auto place = [](unsigned skip) {
+    const auto place = [](unsigned skip, Vector3 aim = {}) {
         scene.bike = true;
         vehicle_spots = {};
         unsigned probes = 0;
@@ -320,8 +320,21 @@ void bike_placement() {
             if (++probes <= skip) return false;
             at.z -= .75f;
             return true;
-        }, true);
+        }, true, aim);
     };
+    // The simulated player looks along +X, the camera along -Y.
+    // A blocked primary must still rotate both clearance checks, leave
+    // the original heading alone, and reserve the corrected world spot.
+    scene = {};
+    scene.blocked = 1;
+    CHECK(place(0, {0.f, -1.f, 0.f, 0.f}) == 1);
+    CHECK(scene.checked[0].x == scene.origin.x && scene.checked[0].y == scene.origin.y - 5.f);
+    CHECK(scene.position.x == scene.origin.x - 3.25f && scene.position.y == scene.origin.y - 4.25f);
+    CHECK(scene.checks == 3 && scene.rotation == scene.heading);
+    CHECK(VehicleSpots::distance2(scene.checked[2], scene.position) == 0.f);
+    CHECK(vehicle_spots.reserved(scene.position, scene.clock));
+    scene = {};
+    CHECK(place(0, {0.f, 2.f, 0.f, 0.f}) == 7 && !scene.calls && !scene.checks);
     // Try both sides on a busy street or a curb. Every approved fallback
     // can be mounted from the origin and was checked at its final height.
     for (unsigned i = 0; i < 5; ++i) {

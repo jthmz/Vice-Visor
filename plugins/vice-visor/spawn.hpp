@@ -101,7 +101,8 @@ struct VehicleSpots {
     }
 
     template<class CheckVehicle>
-    int choose(Ped p, Vector3 offset, bool side, Vector3& at, CheckVehicle check, bool near_rider) const {
+    int choose(Ped p, Vector3 offset, bool side, Vector3& at, CheckVehicle check,
+               bool near_rider, Vector3 aim = {}) const {
         if (!nativeExists(0xBC7CEFEA7DA35C12ull)) return 26; // IS_POSITION_OCCUPIED
         const auto here = ENTITY::GET_ENTITY_COORDS(p, FALSE);
         if (!std::isfinite(here.x) || !std::isfinite(here.y) || !std::isfinite(here.z)) return 7;
@@ -115,19 +116,28 @@ struct VehicleSpots {
             return distance2(here, where) <= radius * radius || reserved(where, now) ||
                 (MISC::IS_POSITION_OCCUPIED(where, radius, FALSE, TRUE, TRUE, FALSE, FALSE, p, FALSE) & 0xff);
         };
+        // Optional horizontal unit direction for an E-Moto parking fan.
+        // Rotate positions before any occupancy checks. Heading is unchanged.
+        const bool rotate = near_rider && (aim.x != 0.f || aim.y != 0.f);
+        if (rotate && !(std::abs(aim.x*aim.x + aim.y*aim.y - 1.f) < .001f)) return 7;
         bool bad_surface = false;
         for (float shift : shifts) {
+            Vector3 candidate = offset;
             if (shift != 0.f) {
-                Vector3 candidate = offset;
                 if (near_rider) {
                     const bool wide = std::abs(shift) > 1.f;
                     candidate.x = (shift < 0.f ? -1.f : 1.f) * (wide ? 5.25f : 3.25f);
                     candidate.y = wide ? 1.6f : 4.25f;
                 } else if (side) candidate.y += 7.5f * shift;
                 else candidate.x += 6.25f * shift;
-                at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, candidate);
-                if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return 7;
             }
+            if (rotate) {
+                at = {here.x + candidate.y * aim.x + candidate.x * aim.y,
+                      here.y + candidate.y * aim.y - candidate.x * aim.x, here.z, 0.f};
+            } else if (shift != 0.f) {
+                at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, candidate);
+            }
+            if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return 7;
             if (occupied(at)) continue;
             const float original_z = at.z;
             if (!check(at)) {
@@ -271,7 +281,7 @@ inline void prepare_new_vehicle(Ped player, Vehicle car, uint64_t expected) {
 
 template<class CheckVehicle>
 int create_checked(const Request& r, Ped p, Entity* spawned, PedVisibility* visibility, CheckVehicle check,
-                   bool near_rider = false) {
+                   bool near_rider = false, Vector3 aim = {}) {
     // Low bits choose forward / left / right. Bits 2-3 select spacing.
     const unsigned side = r.flags & 3;
     const unsigned space = (r.flags >> 2) & 3;
@@ -294,7 +304,7 @@ int create_checked(const Request& r, Ped p, Entity* spawned, PedVisibility* visi
     BOOL accepted = FALSE;
     switch (r.op) {
         case 1: {
-            const int space_result = vehicle_spots.choose(p, offset, side != 0, at, check, near_rider);
+            const int space_result = vehicle_spots.choose(p, offset, side != 0, at, check, near_rider, aim);
             if (space_result != 1) return space_result;
             accepted = spawnVehicle(r.value, at, heading, &out);
             break;

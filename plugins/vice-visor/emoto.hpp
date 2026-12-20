@@ -127,7 +127,7 @@ inline bool chassis(Vehicle car, Pose& p) {
 // Final camera conventions from Modmee 0.31.21 creator.inc and thumbs.inc:
 // order 2, radians, vertical FOV in degrees. Roll rotates the screen basis
 // about the sight line. Keep the player's real camera entirely untouched.
-inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool owned = false) {
+inline bool read_lens(Pose& p, float& fov) {
     p.pos = CAM::GET_FINAL_RENDERED_CAM_COORD();
     const auto rot = CAM::GET_FINAL_RENDERED_CAM_ROT(2);
     fov = CAM::GET_FINAL_RENDERED_CAM_FOV();
@@ -140,6 +140,10 @@ inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool
     const Vector3 horizontal{cz, sz, 0.f};
     p.right = sub(scale(horizontal, std::cos(rot.y)), scale(cross(horizontal, p.forward), std::sin(rot.y)));
     p.up = cross(p.right, p.forward);
+    return true;
+}
+inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool owned = false) {
+    if (!read_lens(p, fov)) return false;
     // The SDK labels IS_FIRST_PERSON_CAMERA_ACTIVE "guide-order-conflict".
     // Use the verified pose to exclude cockpit-distance and rearward views.
     const auto d = sub(target, p.pos);

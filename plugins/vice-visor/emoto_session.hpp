@@ -9,6 +9,39 @@ namespace emoto {
 using Publish = uint32_t (*)(uint32_t command, uint32_t bike_id, uint32_t generation,
                              const Sample* sample, uint32_t size);
 
+namespace detail {
+// On foot the camera can orbit independently of the player. Never move
+// the camera. Prefer the original parking fan if straight ahead is framed.
+// This coarse center test does not replace native occlusion or GPU proof.
+struct ParkingView {
+    Pose lens{};
+    float half_slope = 0.f;
+
+    bool frames(Vector3 at) const {
+        const auto d = sub(at, lens.pos);
+        const float depth = dot(d, lens.forward);
+        const float half_height = depth * half_slope;
+        // Leave room around the center, using a conservative 4:3 width.
+        return world_point(at) && depth > 1.6f &&
+            std::abs(dot(d, lens.up)) <= .90f * half_height &&
+            std::abs(dot(d, lens.right)) <= 1.20f * half_height;
+    }
+    bool prepare(Ped player, Vector3& aim) {
+        aim = {};
+        float fov{};
+        if ((CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) != 1 ||
+            (CAM::IS_SCREEN_FADED_IN() & 0xff) != 1 || !read_lens(lens, fov)) return false;
+        half_slope = std::tan(fov * .00872664626f);
+        const Vector3 flat{lens.forward.x, lens.forward.y, 0.f};
+        if (dot(flat, flat) < .04f) return false;
+        const auto ahead = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(player, {0.f, 5.f, 0.f});
+        if (!world_point(ahead)) return false;
+        if (!frames(ahead)) aim = unit(flat);
+        return true;
+    }
+};
+} // namespace detail
+
 struct Session {
     Publish publish = nullptr;
     void bind(Publish v1, Publish v2, Publish v3 = nullptr, Publish v4 = nullptr, Publish v5 = nullptr) {
@@ -50,9 +83,15 @@ struct Session {
         // missing slot 4 must never fall back to slot 2 or a stock spawn.
         if (publish(0, r.flags, r.id, nullptr, 0) != 1) return 38;
 
+        detail::ParkingView view{};
+        Vector3 aim{};
+        if (lighting_ && !view.prepare(p, aim)) return 68;
         Vehicle created{};
         const int result = ::create_checked(Request{r.id, 1, r.value, 0, 0}, p, &created, nullptr,
-            [&](Vector3& at) { return !lighting_ || preview_ground(p, at, r.flags); }, true);
+            [&](Vector3& at) {
+                // A ground correction can put a candidate outside the view.
+                return !lighting_ || (preview_ground(p, at, r.flags) && view.frames(at));
+            }, true, aim);
         if (result != 1) return result;
         // Creation can stream for several frames. Leave the donor exactly
         // as created on every failure, including a new driver or lost focus.

@@ -397,7 +397,7 @@ impl Link {
                     39 => "Waiting for the original bike to return. Try again.".into(),
                     40 if p.request.op == 53 => "Restore the current bike before spawning another.".into(),
                     30 if p.request.op == 53 => "Move to open ground and try the bike again.".into(),
-                    68 if p.request.op == 53 => "Bike not spawned. Face flat pavement away from curbs.".into(),
+                    68 if p.request.op == 53 => "Bike not spawned. Look at clear, flat pavement 5 m ahead.".into(),
                     68 if p.request.op == 1 => "No open water here. Face deeper water from a low dock.".into(),
                     2 | 5 | 26 if matches!(p.request.op, 53 | 54) =>
                         "Check the matching Vice Visor bike plugin and game build.".into(),
@@ -555,7 +555,7 @@ impl Link {
             1 => self.unavailable(now).map_or(Ok(()), Err),
             4 => Err("Get off your current ride first."),
             7 => Err("Player changed or game paused. Pick your bike again."),
-            30 | 68 => Err("Face clear, level pavement away from traffic and try again."),
+            30 | 68 => Err("Look at clear, level pavement 5 m ahead and try again."),
             38 => Err("This model or its renderer is unavailable."),
             39 | 40 | 64 => Err("The last bike is busy. Get off and keep its seat clear."),
             2 | 5 | 26 => Err("Check the matching Vice Visor runner and plugin."),

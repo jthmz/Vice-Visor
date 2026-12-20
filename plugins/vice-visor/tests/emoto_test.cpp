@@ -84,8 +84,8 @@ Vector3 GET_ENTITY_COORDS(Vehicle v, int flag) {
     CHECK(flag == FALSE);
     return v == player ? world.rider : world.bike;
 }
-Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Vehicle, Vector3 local) {
-    auto p = world.bike;
+Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Vehicle who, Vector3 local) {
+    auto p = who == player ? world.rider : world.bike;
     auto add = [&](Vector3 axis, float distance) {
         p.x += axis.x * distance;
         p.y += axis.y * distance;
@@ -292,11 +292,14 @@ bool same_spawn(Ped p, Vehicle v, uint64_t model, bool allow_driver, Vehicle ent
         lab.seat_free || (allow_driver && entering == v));
 }
 template<class CheckVehicle>
-int create_checked(const Request& r, Ped p, Vehicle* out, void*, CheckVehicle check, bool near_rider) {
+int create_checked(const Request& r, Ped p, Vehicle* out, void*, CheckVehicle check, bool near_rider, Vector3 aim) {
     CHECK(lab.calls[0] && r.id == 7 && r.op == 1 && r.value == world.model);
     CHECK(!r.flags && !r.reserved && p == player && near_rider);
     world.preview_slot = lab.expected_bike;
     world.preview = true;
+    if (aim.x != 0.f || aim.y != 0.f) {
+        world.bike = {world.rider.x + aim.x * 5.f, world.rider.y + aim.y * 5.f, world.rider.z};
+    }
     lab.placed = world.bike;
     const bool allowed = check(lab.placed);
     world.preview = false;
@@ -1880,6 +1883,60 @@ void restoration() {
 
 bool close_to(float x, float y) { return std::abs(x - y) < .0001f; }
 
+void park_in_camera_view() {
+    for (unsigned id : {1u, 2u, 3u, 4u}) {
+        for (float yaw : {0.f, .1f, half_pi, -half_pi, 2.f * half_pi}) {
+            world = {};
+            lab = {};
+            world.model = expects_manchez(id) ? ultra : light;
+            lab.expected_bike = id;
+            world.rot.z = yaw;
+            emoto::Session session;
+            session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+            CHECK(session.apply({7, 53, world.model, id, 0}, player) == 1);
+            const float angle = std::abs(yaw) < .2f ? 0.f : yaw;
+            CHECK(close_to(lab.placed.x, world.rider.x - std::sin(angle) * 5.f));
+            CHECK(close_to(lab.placed.y, world.rider.y + std::cos(angle) * 5.f));
+            CHECK(lab.creates == 1 && world.preview_queries > 0);
+            CHECK(session.apply(stock, player) == 1);
+        }
+    }
+    for (int fault = 0; fault < 6; ++fault) {
+        world = {};
+        lab = {};
+        if (fault == 0) world.fov = nan_value;
+        if (fault == 1) world.rot.x = half_pi;
+        if (fault == 2) world.gameplay = 0x100;
+        if (fault == 3) world.camera.y = 19.5f; // cockpit distance
+        if (fault == 4) {
+            world.fov = 32.f; // in frame until corrected to the street
+            world.ground = world.bike.z - 1.334f;
+        }
+        if (fault == 5) world.faded_in = 0x100;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, light, 1, 0}, player) == 68);
+        CHECK(!session.active() && !lab.creates && !lab.calls[1]);
+    }
+    // A centered bike still needs a visible donor and an accepted frame.
+    world = {};
+    lab = {};
+    world.rot.z = half_pi;
+    world.speed = 0.f;
+    world.paired = world.center_probe = true;
+    world.occluded = 0x101;
+    lab.answers[2] = 2;
+    emoto::Session session;
+    session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    CHECK(world.occlusion_queries && !lab.calls[2] && lab.visible && !lab.seat_calls);
+    world.occluded = 0x100;
+    step(session);
+    CHECK(lab.calls[2] == 1 && !lab.visible);
+    CHECK(session.apply(stock, player) == 1 && lab.visible);
+}
+
 void park_near_ground() {
     for (unsigned id : {1u, 2u, 3u, 4u}) {
         for (float slope : {-.06f, 0.f, .06f}) {
@@ -2842,6 +2899,7 @@ int main() {
     confirmed_entry_handoff();
     frozen_studio();
     studio_orbit();
+    park_in_camera_view();
     park_near_ground();
     parked_handoff_waits_for_support();
     fresh_seat_contact();
