@@ -24,6 +24,15 @@ const SAMPLES_PER_MS: usize = super::super::RATE as usize / 1000;
 const MAX_BLOCKS: u32 = (START_MS * SAMPLES_PER_MS as u64 / FRAME as u64) as u32;
 static START_BLOCKS: AtomicU32 = AtomicU32::new(0);
 
+// Both 0.8.1 Bee starts had a mono lead and a field filling channels
+// 0–5 instead of the rear pair alone. Keep this short trim distinct
+// from the rear starter. It needs the complete field on every block
+// and leaves 30 dB more margin for quiet sends to remain detectable.
+const COLD_DB: i32 = -24;
+const COLD_GAIN: f32 = 0.06309573;
+const COLD_LIMIT: u32 = (QUARANTINE_MS * SAMPLES_PER_MS as u64 / FRAME as u64) as u32;
+static COLD_BLOCKS: AtomicU32 = AtomicU32::new(0);
+
 // Only the opt-in lab meter thread drains these first-seen events. A
 // 100 ms bin of independent channel peaks can hide an initial mono block.
 static EVENTS: AtomicU32 = AtomicU32::new(0);
@@ -42,6 +51,11 @@ const EXPIRED: u32 = 1 << 11;
 const EARLY_PAIR: u32 = 1 << 12;
 
 pub(super) fn take_start_blocks() -> u32 {
+    let cold = COLD_BLOCKS.swap(0, Ordering::Relaxed);
+    if cold > 0 {
+        tracing::info!(blocks=cold, witness="12/8 channels 0-5", target_db=COLD_DB,
+            "E-Moto Street cold start attenuation");
+    }
     let seen = EVENTS.swap(0, Ordering::Relaxed);
     if seen != 0 {
         let has = |flag: u32| seen & flag != 0;
@@ -68,6 +82,14 @@ struct Starter {
     active: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ColdStart {
+    dominant: bool,
+    last_field: Option<Instant>,
+    paired: bool,
+    blocks: u32,
+}
+
 #[derive(Default, Clone, Copy)]
 struct Route {
     ride: u32,
@@ -80,6 +102,8 @@ struct Route {
     reported: u32,
     locked: bool,
     starter: Option<Starter>,
+    cold: Option<ColdStart>,
+    cold_blocked: bool,
 }
 
 thread_local! {
@@ -126,9 +150,15 @@ impl Route {
         self.conflict = Some(now);
         self.lead = None;
         self.starter = None;
+        self.cold = None;
     }
 
     fn partial(&mut self, i: usize, now: Instant, levels: [f32; 4]) {
+        // An already active front field may belong to passing traffic.
+        // Remember this before reject clears the old normal witness.
+        if self.last.is_none() && self.field.is_some_and(|f| recent(now, f, QUARANTINE_MS)) {
+            self.cold_blocked = true;
+        }
         // The first non-silent block can have channel 0 alone. Preserve
         // the full 180 ms mute quarantine after the LAST such block.
         // Any unrelated, non-finite, late or interrupted signal closes
@@ -193,6 +223,46 @@ impl Route {
         }
     }
 
+    // Independent per-channel meter peaks in a 100 ms bin cannot prove
+    // simultaneous activity. Require it twice on the live mixer thread,
+    // with a fresh block from the same stereo source between observations.
+    fn cold_field(&mut self, now: Instant, front: [f32; 4], rear: [f32; 4]) {
+        let (Some(cold), Some((_, source))) = (&mut self.cold, self.last) else { return };
+        let active = front.iter().filter(|&&v| v > 1e-10).count();
+        let complete = active == 4 && rear[0] > 1e-10 && rear[1] > 1e-10;
+        if !recent(now, source, 28) || !front.iter().chain(&rear).all(|v| v.is_finite())
+            || rear[2] > 1e-10 || rear[3] > 1e-10
+            || cold.last_field.is_some_and(|t| !recent(now, t, 28))
+        {
+            self.cold = None;
+        } else if complete {
+            if cold.last_field.is_some_and(|t| source <= t) { return; }
+            cold.paired = cold.last_field.is_some();
+            cold.last_field = Some(now);
+        } else if cold.last_field.is_some() || active == 4 || (active == 0 && rear[0] > 1e-10 && rear[1] > 1e-10) {
+            // A few front channels may arrive first. A front-only bed,
+            // rear-pair route or loss of a proven channel ends this try.
+            self.cold = None;
+        }
+    }
+
+    fn field_block(&mut self, now: Instant, front: [f32; 4], rear: [f32; 4]) {
+        self.cold_field(now, front, rear);
+        if front.iter().all(|x| x.is_finite() && *x > 1e-10) {
+            self.ordinary_field(now);
+        } else {
+            self.witness(now, front, rear);
+        }
+    }
+
+    fn invalidate_cold_slot(&mut self, i: usize) -> bool {
+        if self.cold.is_none() && self.lead.is_none() { return false; }
+        if i != 12 && !self.last.or(self.lead).is_some_and(|(id, _)| id == i) { return false; }
+        self.cold = None;
+        self.cold_blocked = true;
+        true
+    }
+
     fn source(&mut self, i: usize, now: Instant, dominant: bool) -> Gain {
         let prior = self.last.replace((i, now));
         let Some((old, tick)) = prior else {
@@ -206,6 +276,9 @@ impl Route {
             if self.conflict.is_none() || lead.is_some() {
                 if lead.is_some() { self.note(RESUMED); }
                 if dominant { self.note(DOMINANT); }
+                if lead.is_some() && i != 12 && !self.cold_blocked {
+                    self.cold = Some(ColdStart { dominant, ..ColdStart::default() });
+                }
                 self.starter = Some(Starter {
                     began: lead.map_or(now, |(_, first)| first), last_pair: None,
                     paired: false, dominant, allow_early: lead.is_some(), blocks: 0, active: false,
@@ -219,6 +292,7 @@ impl Route {
             self.field = None;
             self.locked = false;
             self.starter = None;
+            self.cold = None;
             self.note(GAP);
             return Gain::Pass;
         }
@@ -236,7 +310,25 @@ impl Route {
             self.note(DOMINANT);
         }
         let quarantined = self.conflict.is_some_and(|t| recent(now, t, QUARANTINE_MS));
+        if let Some(cold) = &mut self.cold {
+            // Each source must have its own intervening field. No reuse
+            // across missing callbacks, changes of slot or long pauses.
+            if !recent(now, tick, 28) || cold.last_field.is_some_and(|f| f <= tick || !recent(now, f, 28)) {
+                self.cold = None;
+            } else if quarantined {
+                if cold.blocks >= COLD_LIMIT {
+                    self.cold = None;
+                } else if cold.paired && (cold.blocks > 0 || (cold.dominant && dominant)) {
+                    let from = if cold.blocks == 0 { 1. } else { COLD_GAIN };
+                    cold.blocks += 1;
+                    return Gain::Ramp(from, COLD_GAIN);
+                } else {
+                    cold.dominant |= dominant;
+                }
+            }
+        }
         if !quarantined {
+            let was_cold = self.cold.take().is_some_and(|c| c.blocks != 0);
             // After silencing the source its downstream signal naturally goes
             // quiet. Require a new witness after a gap, conflict or new ride.
             if self.locked {
@@ -245,6 +337,7 @@ impl Route {
             if self.field.is_some_and(|t| recent(now, t, 28)) {
                 self.locked = true;
                 self.note(NORMAL);
+                if was_cold { return Gain::Ramp(COLD_GAIN, 0.); }
                 if self.starter.take().is_some_and(|s| s.active) {
                     return Gain::Ramp(START_GAIN, 0.);
                 }
@@ -331,6 +424,10 @@ pub(super) unsafe fn visit(
 ) {
     let field = i == 12 && n == 8 && sends == 0;
     if !field && (n != 4 || sends != 2) {
+        let mut state = ROUTE.get();
+        if state.invalidate_cold_slot(i) {
+            ROUTE.set(state);
+        }
         return;
     }
     let now = Instant::now();
@@ -346,17 +443,18 @@ pub(super) unsafe fn visit(
     }
     let levels = pcm.map(|p| power(unsafe { &*p }));
     if field {
-        if levels.iter().all(|x| x.is_finite() && *x > 1e-10) {
+        if state.cold.is_none() && levels.iter().all(|x| x.is_finite() && *x > 1e-10) {
             state.ordinary_field(now);
-        } else if state.starter.is_some() {
+        } else if state.starter.is_some() || state.cold.is_some() {
             // SAFETY: only for the eight-channel field. Read the second
             // half only after checking alignment, aliasing and overlap.
             let rear = std::array::from_fn(|c| unsafe { (*buffers.add(c + 4)).cast_mut() });
             if separate_halves(&pcm, &rear) {
-                state.witness(now, levels, rear.map(|p| power(unsafe { &*p })));
+                state.field_block(now, levels, rear.map(|p| power(unsafe { &*p })));
             } else {
                 state.starter = None;
                 state.lead = None;
+                state.cold = None;
                 state.note(INVALID_REAR);
             }
         }
@@ -366,6 +464,8 @@ pub(super) unsafe fn visit(
     if !stereo(levels) {
         if levels.iter().any(|v| !v.is_finite() || *v > 1e-10) {
             state.partial(i, now, levels);
+        } else {
+            state.invalidate_cold_slot(i);
         }
         ROUTE.set(state);
         return;
@@ -379,9 +479,11 @@ pub(super) unsafe fn visit(
         // SAFETY: the four source buffers passed the overlap check above.
         attenuate(unsafe { &mut **ptr }, gain);
     }
-    let starter = matches!(gain, Gain::Ramp(_, to) if to == START_GAIN);
+    let cold = matches!(gain, Gain::Ramp(_, to) if to == COLD_GAIN);
+    let starter = cold || matches!(gain, Gain::Ramp(_, to) if to == START_GAIN);
     if starter && super::meters::enabled() {
-        START_BLOCKS.fetch_add(1, Ordering::Relaxed);
+        let counter = if cold { &COLD_BLOCKS } else { &START_BLOCKS };
+        counter.fetch_add(1, Ordering::Relaxed);
     }
     larp_gpu::emoto::record_street_block(ride, starter);
 }
@@ -567,6 +669,129 @@ mod tests {
         assert!(r.starter.is_none());
         assert_eq!(r.source(68, t(180), true), Gain::Down);
         assert_eq!(r.source(68, t(185), true), Gain::Silent);
+    }
+
+    #[test]
+    fn cold_start_requires_two_interleaved_full_fields_before_a_partial_fade() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        assert!((20. * COLD_GAIN.log10() - COLD_DB as f32).abs() < 0.001);
+        for id in [64, 71] {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(id, t(0), MONO_0);
+            assert_eq!(r.source(id, t(5), true), Gain::Pass);
+            // The field can fill in over several callbacks. No combination
+            // of partial observations qualifies as a simultaneous response.
+            r.field_block(t(6), [0.01, 0., 0., 0.], [0.; 4]);
+            assert_eq!(r.source(id, t(10), true), Gain::Pass);
+            r.field_block(t(11), [0., 0.01, 0.01, 0.01], REAR);
+            assert_eq!(r.source(id, t(15), true), Gain::Pass);
+            r.field_block(t(16), [0.01; 4], REAR);
+            r.field_block(t(17), [0.01; 4], REAR);
+            assert_eq!(r.source(id, t(20), true), Gain::Pass);
+            r.field_block(t(21), [0.01; 4], REAR);
+            for ms in (25..QUARANTINE_MS).step_by(5) {
+                let gain = r.source(id, t(ms), ms == 25);
+                assert_eq!(gain, Gain::Ramp(if ms == 25 { 1. } else { COLD_GAIN }, COLD_GAIN));
+                assert!(!r.locked && r.starter.is_none());
+                let mut samples = [1.; FRAME];
+                attenuate(&mut samples, gain);
+                assert!(samples.iter().all(|&v| v > 0.));
+                assert!(samples[SAMPLES_PER_MS..].iter().all(|&v| v == COLD_GAIN));
+                // Keep a quiet send verifiable even under the trim.
+                let send = power(&samples) * 1e-6;
+                r.field_block(t(ms + 1), [send; 4], [send, send, 0., 0.]);
+            }
+            assert_eq!(r.source(id, t(QUARANTINE_MS), false), Gain::Ramp(COLD_GAIN, 0.));
+            assert!(r.locked && r.cold.is_none());
+            assert_eq!(r.source(id, t(185), false), Gain::Silent);
+        }
+    }
+
+    #[test]
+    fn ordinary_beds_and_ambiguous_sources_cannot_earn_the_cold_fade() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for case in 0..9 {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(71, t(0), MONO_0);
+            for ms in (5..150).step_by(5) {
+                // A lone dominant channel pair is insufficient.
+                let dominant = case != 0 && (case != 1 || ms == 5);
+                assert_eq!(r.source(71, t(ms), dominant), Gain::Pass, "case {case}");
+                let mut front = [0.01; 4];
+                let mut rear = REAR;
+                match case {
+                    2 => rear = [0.; 4],
+                    3 => rear[1] = 0.,
+                    4 => rear[3] = 0.001,
+                    5 => rear[2] = f32::NAN,
+                    6 => front[1] = f32::INFINITY,
+                    7 => front[2] = 0.,
+                    8 if ms == 10 => continue, // missed interleaved field
+                    _ => {}
+                }
+                r.field_block(t(ms + 1), front, rear);
+                assert!(!r.locked);
+            }
+        }
+        let mut r = Route::default();
+        r.begin(1);
+        r.source(64, t(0), true);
+        assert!(r.cold.is_none()); // no mono lead
+        r.begin(2);
+        r.ordinary_field(t(0));
+        r.partial(64, t(1), MONO_0);
+        r.source(64, t(5), true);
+        assert!(r.cold.is_none()); // pre-existing field
+        r.begin(3);
+        r.partial(64, t(0), MONO_0);
+        assert!(!r.invalidate_cold_slot(77));
+        assert!(r.invalidate_cold_slot(64));
+        r.source(64, t(5), true);
+        assert!(r.cold.is_none()); // lead interrupted by a slot change
+    }
+
+    #[test]
+    fn cold_start_cannot_survive_a_change_or_restart_after_loss() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for case in 0..10 {
+            let mut r = Route::default();
+            r.begin(1);
+            r.partial(64, t(0), MONO_0);
+            for ms in [5, 10] {
+                assert_eq!(r.source(64, t(ms), true), Gain::Pass);
+                r.field_block(t(ms + 1), [0.01; 4], REAR);
+            }
+            assert_eq!(r.source(64, t(15), true), Gain::Ramp(1., COLD_GAIN));
+            r.field_block(t(16), [0.01; 4], REAR);
+            let mut id = 64;
+            match case {
+                0 => r.field_block(t(17), [0.01; 4], [0.; 4]),
+                1 => r.field_block(t(17), [0.; 4], REAR),
+                2 => assert!(r.invalidate_cold_slot(12)),
+                3 => assert!(r.invalidate_cold_slot(64)),
+                4 => id = 71, // different stereo group
+                5 => r.reject(t(17)),
+                6 => r.partial(64, t(17), MONO_0),
+                7 => r.begin(2),
+                8 => r.cold.as_mut().unwrap().blocks = COLD_LIMIT,
+                _ => {}
+            }
+            let now = if case == 9 { 44 } else { 20 };
+            let mut traffic = [-0.42; FRAME];
+            attenuate(&mut traffic, r.source(id, t(now), true));
+            assert_eq!(traffic, [-0.42; FRAME], "case {case}");
+            assert!(r.cold.is_none() && !r.locked);
+            if case == 7 { continue; } // fresh ride has its own normal lock
+            for ms in ((now + 5)..150).step_by(5) {
+                r.field_block(t(ms - 1), [0.01; 4], REAR);
+                assert_eq!(r.source(id, t(ms), true), Gain::Pass, "case {case}");
+            }
+        }
     }
 
     #[test]
