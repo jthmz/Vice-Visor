@@ -230,7 +230,9 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     c.rect(16,561,396,1,p.border);
     let confirming = menu.rows.iter().any(|row| field(row,60)=="confirm");
     let action = field(menu.intro,129);
-    if !confirming && matches!(action, "Apply my fit" | "Undo fit") {
+    if menu.rows.iter().any(|row| field(row,60)=="confirm" && field(row,34).starts_with('<')) {
+        fitting::labeled_controls(c,s,menu.prompts,Dock::Bike,["", "Choose", "Confirm", "Cancel"]);
+    } else if !confirming && matches!(action, "Apply my fit" | "Undo fit") {
         fit_controls(c,s,menu.prompts,action,accent);
     } else {
         fitting::controls(c,s,menu.prompts,Dock::Bike,confirming);
@@ -313,6 +315,13 @@ mod tests {
         panel.rows[1].spans.pop();
         let clean = render(&panel,Look::menu(1)).unwrap();
         assert!(confirm.pixels == clean.pixels, "No shortcuts during confirmation");
+        panel.rows[3].spans[0].text = "Ride this bike".into();
+        panel.rows[3].spans[1].text = "< Mount on foot >".into();
+        let mount = render(&panel,Look::menu(1)).unwrap();
+        assert!(clean.pixels[607*428..] != mount.pixels[607*428..], "Show horizontal choice at the seat prompt");
+        panel.rows[3].spans[1].text = "Checking seat".into();
+        let waiting = render(&panel,Look::menu(1)).unwrap();
+        assert_eq!(clean.pixels[570*428..], waiting.pixels[570*428..]);
     }
 
     #[test]

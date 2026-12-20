@@ -177,7 +177,7 @@ Open **Portrait** to design the pixel art that appears in menus and home scenes.
 
 ![The compact Mandy fitting room showing nine outfits and keyboard controls](art/vice-life-fitting.png)
 
-Play Lucia as Mandy with the separate [Mandy Love mod](mods-manager.md) by DeathWeaver, based on Sweet-Victory's Protagonist Swap. In **F10 → Player**, choose **Play Lucia as → Mandy** and **Mandy wears → Her own outfit**. Follow the reload prompt if you changed those settings. Back up your story save first. The game can autosave a changed outfit. Jason keeps his own wardrobe.
+Play Lucia as Mandy with the separate [Mandy Love mod](mods-manager.md) by DeathWeaver, based on Sweet-Victory's Protagonist Swap. In **F10 → Player**, choose **Play Lucia as → Mandy** and **Mandy wears → Her own outfit**. In the ride test build, choose **Fixed outfit** or [**Own + game gear**](spawn.md#helmets-with-mandy). Follow the reload prompt if you changed those settings. Back up your story save first. The game can autosave a changed outfit. Jason keeps his own wardrobe.
 
 In the regular **Local preview**, open **F10 → Life → Create a character → 3D appearance**. The menu slides over to the right so the character stays in view.
 

@@ -27,6 +27,11 @@ impl Device {
             .replace("{pin}", pin)
             .replace("{studio}", studio)
             .replace("{editor_tabs}", editor_tabs)
+            .replace("{items}", match self {
+                Self::Keyboard => "open Loadout > Items",
+                Self::Xbox => "hold LB and tap RB",
+                Self::PlayStation => "hold L1 and tap R1",
+            })
             .into()
     }
 }

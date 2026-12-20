@@ -122,7 +122,7 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
     }
     rows.push(Line(
         "Mandy's outfits", "Player options".into(), "open",
-        "Open Mandy's outfit in Player. Set Mandy wears to Her own outfit to use her nine presets.".into(),
+        "In Player, set Mandy wears to Fixed outfit or Own + game gear to use her nine presets.".into(),
         Pick::Do(Action::Wardrobe),
     ));
     rows

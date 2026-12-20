@@ -20,7 +20,9 @@ The footage comes from earlier test builds. Solstice, the rally body shown in Bl
 
 **Seeing a Sanchez or Manchez?** Those motorcycles provide handling, collision and rider movement. Wait for the custom model to appear in third person. The smaller stock name can remain on screen. The **E-Moto** card and **F9** identify the fitted ride. [If the original is still showing](#if-the-original-is-still-showing), check the camera and the road surface first.
 
-**Upcoming changes** · The next matching runner and plugin add [Ember MX v3](#ember-mx-and-full-length-ultra-tests), [smoother power delivery](#try-a-continuous-pull) and an experimental [Photo Studio view](#photo-studio). The clips above show earlier builds. The new camera and riding changes still need in-game checks.
+**Ride test build** · At **Ride this bike**, use Left or Right to choose **Mount on foot**. Confirm, walk up to the bike and use the normal enter button (**Y / Triangle**). This keeps the game's boarding animation and gives Auto Equip Helmet a chance to run. Instant mounting is still the default. Older builds have **Ride trial → Confirm fit** for manual boarding. See [Helmets with Mandy](spawn.md#helmets-with-mandy).
+
+**Upcoming changes** · The next matching runner and plugin add [Ember MX v3](#ember-mx-and-full-length-ultra-tests), [smoother power delivery](#try-a-continuous-pull) and an experimental [Photo Studio view](#photo-studio). The clips above show earlier builds. The 0.8.1 test runner kept all four bikes visible in individual Photo Studio captures. Check again after changing the camera, location or rider.
 
 **Missing the menu?** Check for the [matching story plugin and ViceHook](spawn.md#install-the-story-plugin) and launch the updated **Play Vice Visor** shortcut. The separate Studio, dedicated Vice Life and developer preview each have their own setup.
 

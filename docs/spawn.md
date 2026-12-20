@@ -230,7 +230,7 @@ Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA o
 | --- | --- | --- |
 | **Play Lucia as** | Lucia, Mandy | `mod = off` for Lucia. `mod = on` and `lucia = mandy` for Mandy. |
 | **Mandy's outfit** | Outfit 1 to 9 | `lucia_look`, from 0 to 8 |
-| **Mandy wears** | Lucia's wardrobe, Her own outfit | `lucia_clothes` |
+| **Mandy wears** (ride test build) | Lucia's wardrobe, Own + game gear, Fixed outfit | `wardrobe` and `lucia_clothes` together |
 | **Beachwear** (0.4.0 and later) | [02 Leopard bikini, 05 Red wrap + shorts, 08 Pink bikini top + shorts](mods-manager.md#beachwear) | `lucia_look` only, set to 1, 4 or 7 |
 
 **Shuffle Mandy outfit** picks a different preset for review. Confirm to save it. The shuffle uses the same setting as **Mandy's outfit**.
@@ -242,6 +242,20 @@ The mod rereads its file every second, so a choice applies without a restart. **
 Vice Visor preserves comments and unrelated settings. If your file uses the older `look` spelling for `lucia_look`, the outfit choice updates both spellings wherever they appear. If the file moves or changes while you're choosing, open the row again to review the latest settings before saving.
 
 The install check verifies the plugin file. To check the actual swap, load a scene as Lucia and look for Mandy. If the model stays the same, check `protagonist-swap.log` beside the plugin and consult [Mandy Love's notes](https://github.com/UnrisenWeaver/mandy-love-vodka). Avoid running the full Protagonist Swap Mod or another character editor alongside it.
+
+### Helmets with Mandy
+
+Start on a regular motorcycle and get on normally. In the **Mandy** profile, check **Pause → Settings → Gameplay → Auto Equip Helmet**. To try it manually, close F10, hold **LB** and tap **RB** (PlayStation **L1** then **R1**). Choose **Items → Headgear → Helmet** and follow the prompt. On keyboard use your Loadout and Items bindings. See the [in-game helmet guide](https://allthings.how/gta-6-helmets/). Some vehicles may have different equipment.
+
+If the helmet disappears when the outfit refreshes, the ride test build has a new option under **F10 → Player → Mandy wears**. Back up your save before trying it. No option changes the game's Auto Equip Helmet preference.
+
+| Choice | What Mandy can wear |
+| --- | --- |
+| **Fixed outfit** | Keeps the preset, with shops and barber off. This is the starting mode on a fresh Mandy profile. |
+| **Own + game gear** | Keeps Mandy's preset as the base and lets the game apply compatible gear, shops and barber changes. Lucia's story clothing stays off. |
+| **Lucia's wardrobe** | Also lets the mod apply Lucia's story and saved clothes to Mandy. |
+
+Confirm once to change modes. Check her face and clothes before saving. If they look right, use a spare slot and reload once. If pieces go missing, return to **Fixed outfit** and reload your known-good save. The [mod's outfit rules](https://github.com/UnrisenWeaver/mandy-love-vodka/blob/e72b195ef71d8f527fcd70b20117cdd44d3de22b/source/src/wears.rs#L720-L792) distinguish whole outfits from individual accessories. Whether a particular helmet stays visible still needs checking in game.
 
 ## Install the story plugin
 

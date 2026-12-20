@@ -389,7 +389,7 @@ pub(super) fn show(s: &State, d: &Character) {
             editor_hint.as_str()
         }
         0 => {
-            "Try nine outfits on Mandy as Lucia. In Player, select Mandy and Her own outfit first. Kept looks save separately."
+            "In Player, choose Mandy and either Fixed outfit or Own + game gear. Try nine presets. Kept looks save separately."
         }
         1 if l.letter.is_some() => {
             "Type a name or move with Left/Right and change letters with Up/Down. Up to 12 characters. {select} keeps it. {back} restores the previous name."

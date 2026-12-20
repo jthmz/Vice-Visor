@@ -1064,6 +1064,27 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(fs::read_to_string(&swap).unwrap(), disabled);
     assert!(!lead_rows().iter().any(|row| matches!(row.action, Action::JasonClothes)));
     assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
+    // Mandy Play starts with both flags off. A gear change must not touch
+    // her preset, Jason, another editor's changes or the game command queue.
+    let fixed = "mod = on\nlucia = mandy\nlucia_look = 7\nwardrobe = off\nlucia_clothes = off\njason = jason\n";
+    fs::write(&swap, fixed).unwrap();
+    keys(&[UP, UP, CONFIRM, LEFT, BACK]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), fixed);
+    assert_eq!(lead_rows()[2].value, "Fixed outfit");
+    keys(&[CONFIRM, LEFT]);
+    let external = format!("{fixed}; updated\n");
+    fs::write(&swap, &external).unwrap();
+    press(CONFIRM);
+    assert_eq!(state().as_ref().unwrap().menu.note.as_deref(), Some(LEAD_CHANGED));
+    assert_eq!(fs::read_to_string(&swap).unwrap(), external);
+    keys(&[CONFIRM, LEFT, CONFIRM]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), external.replace("wardrobe = off", "wardrobe = on"));
+    assert_eq!(lead_rows()[2].value, "Own + game gear");
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), external);
+    assert_eq!(poll().id, 0);
+    keys(&[DOWN, DOWN]);
+    fs::write(&swap, &disabled).unwrap();
     check_life_fitting(&swap);
     assert_eq!(poll().id, 0);
     keys(&[UP; 4]);

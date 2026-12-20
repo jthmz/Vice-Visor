@@ -1,7 +1,7 @@
 //! Play as Mandy. A switch for the separately installed Mandy Love mod by
 //! DeathWeaver, a Mandy-only build of Sweet-Victory's Protagonist Swap Mod.
 //! That mod does the work and rereads `protagonist-swap.ini` beside its own
-//! file every second. This module only edits three documented lines of that
+//! file every second. This module only edits documented settings in that
 //! file. No game call, no code from the mod and no model data live here.
 
 use std::path::PathBuf;
@@ -11,7 +11,20 @@ pub(super) const LIMIT: usize = 64 * 1024;
 
 pub(super) const PLAY: &[&str] = &["Lucia", "Mandy"];
 pub(super) const LOOKS: &[&str] = &super::OUTFITS;
-pub(super) const WEARS: &[&str] = &["Lucia's wardrobe", "Her own outfit"];
+// These are effective modes, not just lucia_clothes. When wardrobe is
+// off the mod ignores lucia_clothes and replaces composed outfits.
+const STORY: usize = 0;
+const GEAR: usize = 1;
+const FIXED: usize = 2;
+pub(super) const WEARS: &[&str] = &["Lucia's wardrobe", "Own + game gear", "Fixed outfit"];
+
+pub(super) fn wears_help(pick: usize) -> &'static str {
+    match pick {
+        STORY => "Use Lucia's saved and story clothes on Mandy. Enables shops and the barber. Outfits can autosave. Use a spare save slot.",
+        GEAR => "Keep Mandy's preset and allow game gear, shops and barber. Try Auto Equip Helmet under Gameplay. Outfits can autosave. Use a spare slot.",
+        _ => "Keep Mandy in her preset. Turns off shops and barber. If a helmet disappears, try Own + game gear.",
+    }
+}
 
 // Three photographed looks, in gallery order. The picker has room for 21
 // characters between its arrows. The help text gives the full name of 08.
@@ -27,7 +40,6 @@ const BEACH_LOOKS: [usize; BEACHWEAR.len()] = [1, 4, 7];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Lead {
     pub(super) picks: [usize; 3],
-    wardrobe: bool,
 }
 
 impl Lead {
@@ -36,8 +48,8 @@ impl Lead {
         if self.picks[0] == 0 {
             return Err("Select Mandy first");
         }
-        if self.wardrobe && self.picks[2] == 0 {
-            return Err("Use her own outfit");
+        if self.picks[2] == STORY {
+            return Err("Use a Mandy preset");
         }
         Ok(self.picks[1])
     }
@@ -104,10 +116,12 @@ pub(super) fn parse(text: &str) -> Lead {
             _ => {}
         }
     }
-    Lead {
-        picks: [usize::from(on && mandy), look, usize::from(own)],
-        wardrobe,
-    }
+    let wears = match (wardrobe, own) {
+        (false, _) => FIXED,
+        (true, true) => GEAR,
+        (true, false) => STORY,
+    };
+    Lead { picks: [usize::from(on && mandy), look, wears] }
 }
 
 /// Replace every line that sets `key`, keeping its comment and line ending.
@@ -117,9 +131,11 @@ pub(super) fn set(text: &str, key: &str, value: &str) -> String {
     let mut found = false;
     for line in text.split_inclusive('\n') {
         let body = line.trim_end_matches(['\r', '\n']);
-        // Both outfit spellings participate in last-line-wins parsing.
+        // Both spellings participate in last-line-wins parsing.
         if let Some((k, _)) = entry(body)
-            && (k == key || (key == "lucia_look" && k == "look"))
+            && (k == key
+                || (key == "lucia_look" && k == "look")
+                || (key == "wardrobe" && k == "lucia_wardrobe"))
         {
             found = true;
             out.push_str(&k);
@@ -165,8 +181,21 @@ pub(super) fn choose(text: &str, row: usize, pick: usize) -> Option<(String, &'s
             set(text, "lucia_look", &n.to_string()),
             "Outfit saved. The mod applies it within a second.",
         ),
-        (2, 0) => (set(text, "lucia_clothes", "on"), RELOAD),
-        (2, 1) => (set(text, "lucia_clothes", "off"), RELOAD),
+        (2, STORY | GEAR | FIXED) => {
+            let current = checked(text).ok()?;
+            if current.picks[0] != 1 {
+                return None;
+            }
+            // A single compare-and-save applies the pair. Never expose the
+            // mod to an intermediate wardrobe=on with stale story clothes.
+            let next = if current.picks[2] == pick {
+                text.to_owned()
+            } else {
+                let next = set(text, "lucia_clothes", if pick == STORY { "on" } else { "off" });
+                set(&next, "wardrobe", if pick == FIXED { "off" } else { "on" })
+            };
+            (next, "Check Mandy's face and outfit. Save to a new slot and reload once.")
+        }
         _ => return None,
     })
 }
@@ -240,6 +269,41 @@ mod tests {
                 assert!(note.len() <= 74);
             }
         }
+    }
+
+    #[test]
+    fn game_gear_respects_the_effective_wardrobe_and_preserves_the_rider() {
+        let held = WRITTEN
+            .replace("lucia_look = 0", "lucia_look = 7")
+            .replace("wardrobe = on", "wardrobe = on ; old\r\nlucia_wardrobe = off ; locked");
+        // The old UI said Lucia's wardrobe here, despite the effective lock.
+        assert_eq!(parse(&held).picks, [1, 7, FIXED]);
+        assert_eq!(choose(&held, 2, FIXED).unwrap().0, held);
+        let (gear, note) = choose(&held, 2, GEAR).unwrap();
+        assert_eq!(gear, held.replace("off ; locked", "on ; locked")
+            .replace("lucia_clothes = on", "lucia_clothes = off"));
+        assert_eq!(parse(&gear).picks, [1, 7, GEAR]);
+        assert_eq!(fitting(&gear), Ok(7));
+        assert!(note.contains("new slot") && wears_help(GEAR).contains("Helmet"));
+        let fixed = choose(&gear, 2, FIXED).unwrap().0;
+        assert_eq!(fixed, gear.replace("wardrobe = on", "wardrobe = off"));
+        assert_eq!(parse(&fixed).picks, [1, 7, FIXED]);
+        let story = choose(&fixed, 2, STORY).unwrap().0;
+        assert_eq!(story, gear.replace("lucia_clothes = off", "lucia_clothes = on"));
+        assert!(fitting(&story).is_err());
+        assert_eq!(parse(&story).picks, [1, 7, STORY]);
+    }
+
+    #[test]
+    fn gear_is_opt_in_and_rejects_an_inactive_or_damaged_profile() {
+        let short = "lucia = mandy\nwardrobe = 0\n";
+        assert_eq!(choose(short, 2, GEAR).unwrap().0,
+            "lucia = mandy\nwardrobe = on\nlucia_clothes = off\n");
+        for extra in ["mod = off", "lucia = lucia", "jason = mandy", "wardrobe = invalid", "look = 10"] {
+            assert!(choose(&format!("{short}{extra}"), 2, GEAR).is_none());
+        }
+        assert!(choose(short, 2, WEARS.len()).is_none());
+        assert!(WEARS.iter().all(|name| name.len() <= 21));
     }
 
     #[test]

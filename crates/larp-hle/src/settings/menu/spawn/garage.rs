@@ -381,8 +381,11 @@ enum Edit {
     Spawn,
     RocketRide,
     FanRide,
-    RideTrial,
-    MountBike(u32), // original spawn generation
+    // All three prompts are bound to the parked spawn, even when entry
+    // will be handled by the game after the menu has closed.
+    RideTrial(u32),
+    MountBike(u32),
+    MountOnFoot(u32),
     Boarding(u32), // separate one-shot request ID
     Delete,
     Finish(usize),
@@ -927,9 +930,9 @@ pub(in crate::settings::menu) fn pad_keys(b: &Browser) -> &'static str {
         Some(Edit::Spawn) => PARK_PAD,
         Some(Edit::FanRide | Edit::RocketRide) => "LB/RB Ride/Park   Left/Right Side   Up/Down Distance   A Spawn   B Cancel",
         Some(Edit::Delete) => "A Remove   B Cancel",
-        Some(Edit::MountBike(_)) => "A Confirm & mount   B Cancel",
+        Some(Edit::MountBike(_) | Edit::MountOnFoot(_)) => "Left/Right Choose   A Confirm   B Cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
-        Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "A Confirm   B Cancel",
+        Some(Edit::Display | Edit::Clear | Edit::RideTrial(_)) => "A Confirm   B Cancel",
         None if matches!(b.garage.view, View::Electric(..)) =>
             "Up/Down Move   Left/Right Fit   A Select   B Back",
         Some(Edit::Remix(_)) => "Left/Right Reroll   A Apply   B Cancel",
@@ -943,9 +946,9 @@ pub(in crate::settings::menu) fn keys(b: &Browser) -> &'static str {
         Some(Edit::Spawn) => PARK_KEYS,
         Some(Edit::FanRide | Edit::RocketRide) => "PgUp/PgDn Ride/Park   Arrows Place   Enter Spawn   Esc Cancel",
         Some(Edit::Delete) => "Enter/A remove    Esc/B cancel    F10 close",
-        Some(Edit::MountBike(_)) => "Enter/A confirm & mount    Esc/B cancel",
+        Some(Edit::MountBike(_) | Edit::MountOnFoot(_)) => "Left/Right choose    Enter confirm    Esc cancel",
         Some(Edit::Boarding(_)) => "Checking rider and seat",
-        Some(Edit::Display | Edit::Clear | Edit::RideTrial) => "Enter/A confirm    Esc/B cancel    F10 close",
+        Some(Edit::Display | Edit::Clear | Edit::RideTrial(_)) => "Enter/A confirm    Esc/B cancel    F10 close",
         None if matches!(b.garage.view, View::Electric(..)) =>
             "Up/Down Move    Left/Right Fit    Enter Select    Esc Back",
         Some(Edit::Remix(_)) => "Left/Right reroll    Enter/A apply    Esc/B cancel",

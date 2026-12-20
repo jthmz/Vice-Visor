@@ -262,6 +262,7 @@ const HOURS: &[&str] = &[
 const PLACE: u32 = 100;
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
+const MANDY_WEAR: u32 = LEAD + 2;
 const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
@@ -482,7 +483,7 @@ fn beachwear(now: Option<lead::Lead>) -> Item {
         Some(Err(reason)) => (
             reason,
             Action::Unavailable,
-            "Set Play Lucia as to Mandy and Mandy wears to Her own outfit. Beachwear never changes these settings.",
+            "Choose Mandy, then Fixed outfit or Own + game gear. Beachwear never changes these settings.",
         ),
         Some(Ok(pick)) => (
             pick.map_or("Outside beachwear", |i| lead::BEACHWEAR[i]),
@@ -506,19 +507,27 @@ fn lead_rows() -> Vec<Item> {
     [
         ("Play Lucia as", lead::PLAY, "Needs the separate Mandy Love mod, enabled under Mods. Mandy takes Lucia's place in play, missions and cutscenes. Jason stays Jason. Voices do not change."),
         ("Mandy's outfit", lead::LOOKS, "Changes Mandy only, even while playing Jason. For Jason, choose Jason's clothes below or open Life > Change clothes."),
-        ("Mandy wears", lead::WEARS, "Lucia's wardrobe puts the save's and the story's outfits on Mandy, clothes only. Her own outfit keeps the look chosen above."),
+        ("Mandy wears", lead::WEARS, "On a bike, close F10, {items} and choose Headgear. If a helmet disappears, try Own + game gear. This also enables shops and the barber."),
     ]
     .into_iter()
     .enumerate()
     .map(|(row, (name, options, help))| {
         let mut item = choice(name, LEAD + row as u32, options, help);
         item.value = now.map_or("Not installed", |lead| options[lead.picks[row]]).into();
+        if row == 2 && let Some((_, text)) = &file && !lead::active(text) {
+            item.value = if now.is_some_and(|lead| lead.picks[0] == 0) {
+                "Select Mandy first"
+            } else {
+                "Check Mods Manager"
+            }.into();
+            item.action = Action::Unavailable;
+        }
         item
     })
     .chain([Item {
         name: "Shuffle Mandy outfit",
         value: if now.is_some() { "Random preset" } else { "Not installed" }.into(),
-        help: "Roll another preset and confirm to save. Needs Mandy Love with Her own outfit selected. Leaves your wardrobe settings alone.",
+        help: "Roll another preset and confirm to save. Use Fixed outfit or Own + game gear. Leaves your wardrobe settings alone.",
         action: Action::Option(LEAD + 3, lead::LOOKS),
     }])
     .chain([beachwear(now)])
@@ -1309,6 +1318,8 @@ pub(super) fn show(s: &State) {
         night::reflection(case, i).into()
     } else if let (Some(Item { action: Action::Option(21, _), .. }), Some(6 | trips::MAX_THUNDERSTORM)) = (list.get(at), b.choice) {
         STORM_WARNING.into()
+    } else if let (Some(Item { action: Action::Option(MANDY_WEAR, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        lead::wears_help(i).into()
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {
         live_power_help(13, i, overlay::perf::bike_cvt_enabled())
     } else if let (Some(Item { action: Action::Option(22, _), .. }), Some(i)) = (list.get(at), b.choice) {

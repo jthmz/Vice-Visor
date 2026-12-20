@@ -2,6 +2,17 @@ use super::*;
 use std::fs;
 
 #[test]
+fn helmet_help_uses_the_players_device_and_leaves_custom_keybinds_alone() {
+    for (device, hint) in [
+        (Device::Keyboard, "open Loadout > Items"),
+        (Device::Xbox, "hold LB and tap RB"),
+        (Device::PlayStation, "hold L1 and tap R1"),
+    ] {
+        assert_eq!(device.help("Close F10, {items}."), format!("Close F10, {hint}."));
+    }
+}
+
+#[test]
 fn controller_shortcuts_preserve_edits_and_return_normal_input() {
     const CHILD: &str = "LARP_TEST_VICE_VISOR_GAMEPAD";
     if std::env::var_os(CHILD).is_none() {

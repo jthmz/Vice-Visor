@@ -136,7 +136,7 @@ Open **Mods Manager → Characters → Mandy → Beachwear**. The numbers match 
 
 These are three of the nine outfits in the supported Mandy Love build. **All 9** takes you back to the full collection. Clothing from a save can appear when you first load. If that happens, try another number and switch back before taking a photo.
 
-Vice Visor 0.4.0 also includes **F10 → Player → Beachwear**. Choose **Mandy** and **Her own outfit** first if Lucia’s clothes are taking priority. Press **A / Enter**, browse with left and right, then confirm or cancel with **B / Esc**. Only confirmation writes the outfit number. Older runners can select the same numbers under **Mandy's outfit**.
+Vice Visor 0.4.0 also includes **F10 → Player → Beachwear**. Choose **Mandy** and **Her own outfit** first if Lucia’s clothes are taking priority. In the ride test build, choose **Fixed outfit** or [**Own + game gear**](spawn.md#helmets-with-mandy). Press **A / Enter**, browse with left and right, then confirm or cancel with **B / Esc**. Only confirmation writes the outfit number. Older runners can select the same numbers under **Mandy's outfit**.
 
 ## Updates, repair and removal
 

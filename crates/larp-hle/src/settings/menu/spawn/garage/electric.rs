@@ -64,7 +64,7 @@ impl Garage {
                 Mode::Parked => "Preview only".into(),
             },
             help: match mode {
-                Mode::Manual => "Select Spawn parked and keep the bike in view. Stand within 6 m, choose Ride this bike and confirm. Adjust rims, paint and motor sound here.",
+                Mode::Manual => "Select Spawn parked and keep the bike in view. Choose Ride this bike to mount instantly or walk up yourself. Adjust rims, paint and motor sound here.",
                 Mode::Aligned => "Choose Spawn parked, wait for the fitted model, then close the menu and get on normally.",
                 Mode::Parked => "Parked preview only. Mounting shows the original motorcycle. Install a rideable pack to use this model on the road.",
             },
@@ -283,15 +283,35 @@ pub(super) fn act(s: &mut State, a: u32, bike: Bike) {
     }
 }
 
-fn confirm_mount(s: &mut State, refreshing: bool, request: impl FnOnce() -> Result<u32, &'static str>) {
-    if refreshing {
+fn confirm_mount(
+    s: &mut State,
+    refreshing: impl FnOnce(u32) -> bool,
+    request_seat: impl FnOnce(u32) -> Result<u32, &'static str>,
+    approve_fit: impl FnOnce(u32) -> bool,
+) {
+    let (generation, instant) = match s.menu.spawn.garage.edit {
+        Some(Edit::MountBike(id)) => (id, true),
+        Some(Edit::MountOnFoot(id) | Edit::RideTrial(id)) => (id, false),
+        _ => return,
+    };
+    if refreshing(generation) {
         // Keep the prompt for this exact parked view. Discard the press:
         // a later GPU result can never seat the player by itself.
         s.menu.note = Some("View was refreshing. Keep the bike in sight and confirm again.".into());
         return;
     }
     s.menu.spawn.garage.cancel();
-    match request() {
+    if !instant {
+        // Only approve this parked fit. The game's normal entry action
+        // chooses the seat later. Never queue a mount or toggle off a trial.
+        if approve_fit(generation) {
+            close_with(s, CONFIRM);
+        } else {
+            s.menu.note = Some("Bike or view changed. Face the parked bike and try again.".into());
+        }
+        return;
+    }
+    match request_seat(generation) {
         Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::Boarding(ticket)),
         Err(why) => s.menu.note = Some(why.into()),
     }
@@ -301,24 +321,20 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
     let row = s.menu.cursor[GARAGE];
     let yes = a & CONFIRM != 0;
     if matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(_))) { return; }
-    if let Some(Edit::MountBike(generation)) = s.menu.spawn.garage.edit {
+    if let Some(edit @ (Edit::MountBike(_) | Edit::MountOnFoot(_) | Edit::RideTrial(_))) = s.menu.spawn.garage.edit {
         if a & BACK != 0 {
             s.menu.spawn.garage.cancel();
-        } else if yes {
-            confirm_mount(s, emoto::refreshing_parked_view(bike, generation),
-                || visor::request_mount(bike, generation));
-        }
-        return;
-    }
-    if matches!(s.menu.spawn.garage.edit, Some(Edit::RideTrial)) {
-        if a & BACK != 0 || yes {
-            s.menu.spawn.garage.cancel();
-            if yes && a & BACK == 0 {
-                match emoto::edit(bike, Adjustment::Trial, 0) {
-                    Ok(()) => close_with(s, CONFIRM),
-                    Err(why) => s.menu.note = Some(why.into()),
-                }
-            }
+        } else if matches!(a, LEFT | RIGHT) {
+            // Repeat on a held stick must not cycle back to instant mounting.
+            s.menu.repeat = None;
+            s.menu.spawn.garage.edit = Some(match edit {
+                Edit::MountBike(id) => Edit::MountOnFoot(id),
+                Edit::MountOnFoot(id) => Edit::MountBike(id),
+                _ => edit,
+            });
+        } else if a == CONFIRM {
+            confirm_mount(s, |id| emoto::refreshing_parked_view(bike, id),
+                |id| visor::request_mount(bike, id), |id| emoto::approve_mount(bike, id));
         }
         return;
     }
@@ -346,6 +362,7 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
     let result = match row {
         0 if offer_ride(Ok(mode), live) => {
             if let Some(generation) = emoto::mount_generation(bike) {
+                s.menu.repeat = None;
                 s.menu.spawn.garage.edit = Some(Edit::MountBike(generation));
                 return;
             }
@@ -369,8 +386,11 @@ fn fitting_action(s: &mut State, a: u32, bike: Bike, mode: Mode, shown: &[Bike])
         }
         TRIAL if live.is_some_and(ready) => {
             if mode == Mode::Aligned { return close_with(s, CONFIRM); }
-            s.menu.spawn.garage.edit = Some(Edit::RideTrial);
-            return;
+            if let Some(generation) = emoto::mount_generation(bike) {
+                s.menu.spawn.garage.edit = Some(Edit::RideTrial(generation));
+                return;
+            }
+            Err(WAIT_TO_MOUNT)
         }
         TRIAL => Err("Stay on foot. Face the parked bike and wait for the custom model."),
         MOTOR_SOUND => emoto::edit(bike, Adjustment::MotorSound, 1),
@@ -401,6 +421,17 @@ fn motor_help(mix: Option<MotorMix>, solo_available: bool) -> &'static str {
     }
 }
 
+// After F10 closes, the default enter-vehicle key uses the same physical
+// button as Pin in the menu (F / Y / Triangle). The player can rebind it.
+fn boarding_help(on_foot: bool, solo: bool) -> &'static str {
+    match (on_foot, solo) {
+        (true, true) => "Whine only mutes all other game audio. {select} closes F10. Walk to the bike and press {pin} (default). {back} cancels.",
+        (true, false) => "{select} closes F10 and leaves you on foot. Walk up to the bike, then press {pin} (default) to get on. {back} cancels.",
+        (false, true) => "Whine only mutes all other game audio. Stand within 6 m. {select} mounts this bike now. {back} cancels.",
+        (false, false) => "Stand within 6 m. {select} seats you on this bike now. {back} cancels.",
+    }
+}
+
 fn instructions(
     row: usize, confirm: bool, mode: Result<Mode,&'static str>, mix: Option<MotorMix>, solo_available: bool,
 ) -> &'static str {
@@ -408,7 +439,7 @@ fn instructions(
         if solo_available && mix == Some(MotorMix::Solo) {
             return "Whine only mutes all other game audio while riding. {select} starts the trial. {back} lets you change Motor sound.";
         }
-        return "Check the fit. {select} starts a solo ride. A passenger restores the stock bike. {back} keeps fitting. Once aboard, try Vehicle > Bike CVT.";
+        return "Check the fit. {select} approves it and closes F10. Walk up and press {pin} (default) to ride alone. {back} keeps fitting.";
     }
     match row {
         0 if mode == Ok(Mode::Parked) => "Spawn on level ground and inspect the parked model. Mounting shows the original bike.",
@@ -546,27 +577,32 @@ pub(super) fn show(s: &State, bike: Bike) {
     }
     let live = emoto::status(bike);
     let solo_available = mode == Ok(Mode::Manual) && emoto::solo_available();
-    let confirm = matches!(s.menu.spawn.garage.edit, Some(Edit::RideTrial));
+    let edit = s.menu.spawn.garage.edit;
+    let confirm = matches!(edit, Some(Edit::RideTrial(_)));
     let mut items = model_rows(bike, mode, live, confirm);
     let other = other_active(bike);
-    let mounting = matches!(s.menu.spawn.garage.edit, Some(Edit::MountBike(_)));
-    let boarding = matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(_)));
+    let on_foot = matches!(edit, Some(Edit::MountOnFoot(_)));
+    let mounting = on_foot || matches!(edit, Some(Edit::MountBike(_)));
+    let boarding = matches!(edit, Some(Edit::Boarding(_)));
     if mounting || boarding {
-        items[0] = ("Ride this bike".into(), if boarding { "Checking seat" } else { "Confirm & mount" }.into(), "confirm");
+        let value = if boarding { "Checking seat" } else if on_foot { "< Mount on foot >" } else { "< Instant mount >" };
+        items[0] = ("Ride this bike".into(), value.into(), "confirm");
     } else if let Some(active) = other {
         items[0].1 = "Other bike active".into();
         items[RESTORE].1 = active.label().into();
     }
-    let status = fitting_status(bike, mode, live, other, solo_available);
+    let status = if mounting {
+        "Left / Right to choose how to get on".into()
+    } else {
+        fitting_status(bike, mode, live, other, solo_available)
+    };
     let row = s.menu.cursor[GARAGE];
     let help = match (row, live) {
         (0, _) if boarding => "Checking the selected bike. Stay on foot. The menu closes after the driver seat is confirmed.",
-        (0, _) if mounting && solo_available && live.is_some_and(|v| v.motor_sound == MotorMix::Solo) =>
-            "{select} mounts this bike only. Whine only mutes all other game audio while riding. {back} cancels.",
-        (0, _) if mounting => "{select} approves the fit and seats you on this bike only. Stand within 6 m. {back} cancels.",
+        (0, _) if mounting => boarding_help(on_foot, solo_available && live.is_some_and(|v| v.motor_sound == MotorMix::Solo)),
         (0, Some(v)) if offer_ride(mode, live) && !ready(v) =>
-            "Wait for an empty seat and a clear view of the custom bike. When Check seat appears, select twice to mount.",
-        (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Select twice to mount this bike. Choose Ride trial to approve only the fit.",
+            "Wait for an empty seat and a clear view of the custom bike. When Check seat appears, choose how to get on.",
+        (0, Some(_)) if offer_ride(mode, live) => "Check the seat and wheels. Press {select}, then use Left or Right to choose Instant mount or Mount on foot.",
         (0, None) if other.is_some() => "Go up one row to Restore original, then return here to spawn the other bike.",
         (0 | TRIAL, Some(_)) if mode == Ok(Mode::Parked) => parked_help(bike),
         (0, Some(v)) if mode == Ok(Mode::Aligned) && !v.stock =>
@@ -841,12 +877,12 @@ mod tests {
             assert!(state.menu.spawn.garage.fit_undo.is_none());
         }
         for _ in 0..TRIAL { fitting_action(&mut state, DOWN, bike, Mode::Manual, &BIKES); }
-        state.menu.spawn.garage.edit = Some(Edit::RideTrial);
+        state.menu.spawn.garage.edit = Some(Edit::RideTrial(7));
         state.menu.note = None;
         for key in [PIN, STUDIO_KEY] {
             fitting_action(&mut state, key, bike, Mode::Manual, &BIKES);
             assert!(state.menu.note.is_none());
-            assert!(matches!(state.menu.spawn.garage.edit, Some(Edit::RideTrial)));
+            assert!(matches!(state.menu.spawn.garage.edit, Some(Edit::RideTrial(7))));
         }
         fitting_action(&mut state, DOWN, bike, Mode::Manual, &BIKES);
         fitting_action(&mut state, BACK, bike, Mode::Manual, &BIKES);
@@ -1026,6 +1062,69 @@ mod tests {
     }
 
     #[test]
+    fn entry_instructions_explain_when_to_use_the_game_button_and_solo_audio() {
+        use crate::settings::menu::prompts::Device;
+        for (device, confirm, enter, cancel) in [
+            (Device::Keyboard, "Enter", "F", "Esc"),
+            (Device::Xbox, "A", "Y", "B"),
+            (Device::PlayStation, "Cross", "Triangle", "Circle"),
+        ] {
+            for solo in [false, true] {
+                let walk = device.help(boarding_help(true, solo));
+                let direct = device.help(boarding_help(false, solo));
+                assert!(walk.contains(&format!("{confirm} closes F10")));
+                assert!(walk.contains(&format!("press {enter} (default)")));
+                assert!(direct.contains("within 6 m") && direct.contains("now"));
+                for hint in [walk, direct] {
+                    assert!(hint.contains(&format!("{cancel} cancels")));
+                    assert_eq!(hint.contains("all other game audio"), solo);
+                    assert!(wrap(&hint, usize::from(COLUMNS - 2)).len() <= 3);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn walk_up_and_fit_only_bind_the_exact_parked_bike_without_requesting_a_seat() {
+        let mut s = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        fn no_seat(_: u32) -> Result<u32, &'static str> { panic!("walk-up must not request a seat") }
+        for bike in BIKES {
+            s.menu.open = true;
+            enter(&mut s, View::Electric(bike, BikeSource::Movies), 0);
+            s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
+            s.menu.repeat = Some((RIGHT, std::time::Instant::now()));
+            fitting_action(&mut s, RIGHT, bike, Mode::Manual, &BIKES);
+            assert!(s.menu.repeat.is_none());
+            assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountOnFoot(7))));
+            fitting_action(&mut s, LEFT, bike, Mode::Manual, &BIKES);
+            assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountBike(7))));
+            fitting_action(&mut s, LEFT, bike, Mode::Manual, &BIKES);
+            fitting_action(&mut s, CONFIRM | RIGHT, bike, Mode::Manual, &BIKES);
+            assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountOnFoot(7))));
+            assert_eq!(s.menu.cursor[GARAGE], 0);
+            fitting_action(&mut s, BACK | CONFIRM, bike, Mode::Manual, &BIKES);
+            assert!(s.menu.open && s.menu.spawn.garage.edit.is_none());
+
+            for (edit, row) in [(Edit::MountOnFoot(7), 0), (Edit::RideTrial(7), TRIAL)] {
+                s.menu.open = true;
+                s.menu.cursor[GARAGE] = row;
+                s.menu.spawn.garage.edit = Some(edit);
+                confirm_mount(&mut s, |id| id == 7, no_seat, |_| panic!("must wait for a fresh frame"));
+                assert!(s.menu.spawn.garage.edit.is_some() && s.menu.open);
+                confirm_mount(&mut s, |_| false, no_seat, |id| id == 8); // same model, new spawn
+                assert!(s.menu.spawn.garage.edit.is_none() && s.menu.open);
+                assert!(s.menu.note.as_deref().unwrap().contains("changed"));
+                s.menu.spawn.garage.edit = Some(edit);
+                confirm_mount(&mut s, |_| false, no_seat, |id| id == 7);
+                assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn a_refresh_preserves_only_the_prompt_and_requires_another_press() {
         let mut s = State {
             path: Default::default(), file: crate::settings::file::File::parse(""),
@@ -1034,16 +1133,17 @@ mod tests {
         s.menu.open = true;
         enter(&mut s, View::Electric(Bike::Light, BikeSource::Movies), 0);
         s.menu.spawn.garage.edit = Some(Edit::MountBike(7));
-        confirm_mount(&mut s, true, || panic!("must not request a seat while refreshing"));
+        fn no_fit(_: u32) -> bool { panic!("instant mounting must wait for delivery") }
+        confirm_mount(&mut s, |_| true, |_| panic!("must not request a seat while refreshing"), no_fit);
         assert!(s.menu.note.as_deref().unwrap().contains("confirm again"));
         fitting_action(&mut s, 0, Bike::Light, Mode::Manual, &BIKES);
         assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::MountBike(7))));
-        confirm_mount(&mut s, false, || Err("Bike changed"));
+        confirm_mount(&mut s, |_| false, |_| Err("Bike changed"), no_fit);
         assert!(s.menu.spawn.garage.edit.is_none() && s.menu.open);
         assert_eq!(s.menu.note.as_deref(), Some("Bike changed"));
         s.menu.spawn.garage.edit = Some(Edit::MountBike(9));
-        confirm_mount(&mut s, true, || panic!("must not queue a retry"));
-        confirm_mount(&mut s, false, || Ok(10));
+        confirm_mount(&mut s, |_| true, |_| panic!("must not queue a retry"), no_fit);
+        confirm_mount(&mut s, |_| false, |id| { assert_eq!(id, 9); Ok(10) }, no_fit);
         assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(10))));
         assert!(s.menu.open);
     }
