@@ -71,6 +71,11 @@ struct Session {
     Vehicle ultra_trial(Ped player) const {
         return manchez_slot(bike_) ? mounted_trial(player, bike_) : Vehicle{};
     }
+    // Identity only. A temporary renderer pause keeps this handle, but
+    // assistance also needs a matching mounted ultra_trial on every tick.
+    Vehicle ember_session(Ped player) const {
+        return active() && !ending_ && player == owner_ && bike_ == 4 ? car_ : Vehicle{};
+    }
 
     int apply(const Request& r, Ped p) {
         if (!r.id || r.reserved) return 5;

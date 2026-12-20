@@ -3,6 +3,7 @@
 pub(crate) mod draw;
 pub mod deck;
 mod fitting;
+mod chase;
 mod lineup;
 pub mod terrain;
 mod motor;
@@ -671,6 +672,7 @@ struct Session {
     // One adjacent, already masked rider pose for a viewport recorded
     // across the story/render thread boundary. Never a second live pose.
     previous_ride: Option<Frame>,
+    chase: chase::Chase,
     sequence: u64,
     revision: u64,
     // A parked cosmetic edit retires its readbacks without taking the
@@ -702,7 +704,7 @@ impl Session {
             roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
             interruptions: [0; 5], confirmed: false, mask_receipts: false, masked: None,
             last_pass: None, resume_card: false, announced: false,
-            frame: None, previous_ride: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
+            frame: None, previous_ride: None, chase: chase::Chase::default(), last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
             ending_lens: None,
             paused_world: None,
         }
@@ -734,6 +736,7 @@ impl Session {
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
         self.previous_ride = None;
+        self.chase = chase::Chase::default();
         self.paused_world = None;
         self.ending_lens = None;
         self.masked = None;
@@ -761,6 +764,7 @@ impl Session {
     fn invalidate(&mut self) {
         self.ground_samples = None;
         self.previous_ride = None;
+        self.chase = chase::Chase::default();
         self.pending_brake = None;
         self.paused_world = None;
         self.ending_lens = None;
@@ -1204,6 +1208,7 @@ impl Session {
     }
     fn retire_lens(&mut self, sequence: u64) {
         self.previous_ride = None;
+        self.chase = chase::Chase::default();
         // Both callers have checked owns_image() on this exact sequence.
         // Retire its proof immediately. Only presentation can use this tag.
         // A zero-pixel pass may keep the hide but revoke the frame.
@@ -1634,15 +1639,17 @@ pub(crate) fn align_ride(frame: &mut Frame, viewport: &crate::dlssfg::Camera) {
     let trace = *TRACE && COUNTER.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
         |v| (v < 12000).then_some(v + 1)).is_ok();
     if !trace && frame.camera_offset(viewport) < 0.08 { return; }
-    let Ok(guard) = LIVE.try_lock() else {
+    let Ok(mut guard) = LIVE.try_lock() else {
         if trace {
             tracing::info!(queued=frame.sequence, generation=frame.generation, "E-Moto pose busy");
         }
         return;
     };
-    let Some(s) = guard.as_ref().filter(|s| s.mask_receipts && s.paused_world.is_none()) else { return; };
+    let Some(s) = guard.as_mut().filter(|s| s.mask_receipts && s.paused_world.is_none()) else { return; };
     let now = Instant::now();
-    let matched = s.adjacent_ride(frame, viewport, now).cloned();
+    let shift = s.chase_delta(frame, viewport, now);
+    let matched = if shift.is_some() { None }
+        else { s.adjacent_ride(frame, viewport, now).cloned() };
     let live = s.frame.as_ref().map(|f| f.sequence);
     let prev = s.previous_ride.as_ref().map(|f| f.sequence);
     let mask = s.masked;
@@ -1652,13 +1659,17 @@ pub(crate) fn align_ride(frame: &mut Frame, viewport: &crate::dlssfg::Camera) {
         let axis = std::array::from_fn(|i| frame.transforms[0][8+i]);
         let center = std::array::from_fn(|i| frame.transforms[0][12+i] - viewport.matrix[3][i]);
         tracing::info!(bike=?frame.bike, generation=frame.generation, queued=frame.sequence,
-            ?prev, ?live, ?mask, paired=?matched.as_ref().map(|m| m.sequence),
+            ?prev, ?live, ?mask, ?shift, paired=?matched.as_ref().map(|m| m.sequence),
             along=dot(delta, axis), depth=dot(center, frame.camera_forward),
             tick_m=frame.travel_m, speed_mps=frame.speed_mps,
             age_ms=now.saturating_duration_since(frame.taken).as_millis() as u64,
             "E-Moto lens trace");
     }
     if frame.camera_offset(viewport) < 0.08 { return; }
+    if let Some(offset) = shift {
+        chase::translate(frame, offset);
+        return;
+    }
     if ride_telemetry() {
         static COUNTS: [std::sync::atomic::AtomicU32; 2] =
             [const { std::sync::atomic::AtomicU32::new(0) }; 2];

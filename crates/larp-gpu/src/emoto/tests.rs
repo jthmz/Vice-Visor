@@ -107,6 +107,72 @@ fn moving_viewport_selects_only_its_own_adjacent_masked_chassis() {
 }
 
 #[test]
+fn repeated_render_uses_measured_camera_travel_only_after_a_confirmed_chase() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let eye = |sample: Sample, ahead: f32| {
+        let [x, y, z] = sample.camera;
+        crate::dlssfg::Camera {
+            matrix: [[1., 0., 0., 0.], [0., 0., 1., 0.], [0., -1., 0., 0.], [x, y + ahead, z, 1.]],
+            fov_degrees: sample.fov_deg, near: 0.1, far: 1000., aspect: 16. / 9.,
+        }
+    };
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+        let mut s = session(bike, Mode::Manual);
+        assert!(s.require_mask_receipts(bike, 7));
+        s.fit.trial = true;
+        let mut sample = Sample { speed_mps: 60., travel_m: 1.5, ..parked() };
+        let first = s.update(sample, true, start).unwrap();
+        s.install_ride_pose(first.clone(), false);
+        s.acknowledge(&first, at(2));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(3)));
+        assert_eq!(s.chase_delta(&first, &eye(sample, 1.50), at(18)), None);
+        sample.bike[1] += 1.5;
+        sample.camera[1] += 1.5;
+        let second = s.update(sample, true, at(25)).unwrap();
+        s.install_ride_pose(second.clone(), true);
+        assert!(s.mark_masked(at(26)));
+        s.acknowledge(&second, at(27));
+        // An ordinary viewport is a tick ahead of the sampled lens.
+        assert_eq!(s.chase_delta(&second, &eye(sample, 1.50), at(43)), Some([0.;3]));
+        let original = s.last_pass;
+        for (time, lead, offset) in [(68, 3.03, 1.53), (93, 4.51, 3.01)] {
+            let delta = s.chase_delta(&second, &eye(sample, lead), at(time)).unwrap();
+            let mut visible = second.clone();
+            chase::translate(&mut visible, delta);
+            for (a,b) in visible.transforms.iter().zip(second.transforms) {
+                assert_eq!(&a[..13], &b[..13]);
+                assert!((a[13] - b[13] - offset).abs() < 0.001);
+                assert_eq!(&a[14..], &b[14..]);
+            }
+            assert_eq!(visible.sequence,second.sequence);
+            assert_eq!(visible.taken,second.taken);
+            assert_eq!(s.frame.as_ref().unwrap().transforms,second.transforms);
+            assert_eq!(s.last_pass, original);
+        }
+        // A sequence can never acquire more than two extra moving frames.
+        assert_eq!(s.chase_delta(&second, &eye(sample, 4.6), at(95)), None);
+        for fault in 0..7 {
+            s.chase = chase::Chase::default();
+            s.chase_delta(&second, &eye(sample, 1.50), at(43));
+            let mut queued = second.clone();
+            let mut camera = eye(sample, 3.0);
+            match fault {
+                0 => camera.matrix[3][0] += 1.,
+                1 => camera.fov_degrees += 3.,
+                2 => camera.matrix[3][1] += 9.,
+                3 => queued.studio = true,
+                4 => queued.generation += 1,
+                5 => queued.mounted = false,
+                _ => s.masked = None,
+            }
+            assert_eq!(s.chase_delta(&queued, &camera, at(68)), None, "fault {fault}");
+        }
+    }
+}
+
+#[test]
 fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);

@@ -1494,6 +1494,8 @@ void parked_to_riding() {
         CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
         step(session);
         CHECK(!lab.visible && lab.hides == 1);
+        CHECK(session.ember_session(player) == (bike == 4 ? ride : Vehicle{}));
+        CHECK(!session.ember_session(stranger).valid());
         CHECK(!session.ultra_trial(player).valid());
         CHECK(!session.light_trial(player).valid());
         lab.foot = false;
@@ -1502,6 +1504,7 @@ void parked_to_riding() {
         step(session);
         CHECK(lab.visible && lab.restores == 1 && lab.alpha == 1 && lab.rider_visible);
         CHECK(session.ultra_trial(player) == (expects_manchez(bike) ? ride : Vehicle{}));
+        CHECK(session.ember_session(player) == (bike == 4 ? ride : Vehicle{}));
         CHECK(session.light_trial(player) == (!expects_manchez(bike) ? ride : Vehicle{}));
         CHECK(!session.ultra_trial(stranger).valid());
         CHECK(!session.light_trial(stranger).valid());
@@ -1521,6 +1524,7 @@ void parked_to_riding() {
         step(session);
         CHECK(lab.visible && lab.fades == 2 && lab.alpha == 1);
         CHECK(session.apply(stock, player) == 1 && !session.active());
+        CHECK(!session.ember_session(player).valid());
         CHECK(!session.ultra_trial(player).valid());
         CHECK(!session.light_trial(player).valid());
         CHECK(lab.visible && lab.rider_visible && lab.resets == 2 && lab.alpha == lab.normal_alpha);

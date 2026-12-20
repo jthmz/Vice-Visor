@@ -141,13 +141,14 @@ struct Controls {
 
     // Only a running override needs the script's per-frame wakeup.
     bool active() const { return rate_ > 1.f || smooth_ || burst_mode_ || cvt_.armed() ||
-                                in_trial() || fan_.armed() || jets_armed(); }
+                                in_trial() || ember_ || fan_.armed() || jets_armed(); }
     unsigned assist_mph() const { return cvt_.assist_mph(trial_ == Trial::Ultra); }
     float power_multiplier() const { return ride_.valid() ? rate_ : 1.f; }
     // CVT uses the first two bytes for mode and ratio, the third for an
     // independent acceleration tune (zero for factory), bit 24 for the
     // extended range and bit 25 for a confirmed Ultra Bee trial.
     uint32_t power_sample() const {
+        if (ember_ && !in_trial()) return 1u;
         if (rocket_.armed()) return rocket_.sample();
         if (road_.armed()) return road_.sample();
         if (fan_.armed()) return fan_.sample();
@@ -177,6 +178,8 @@ struct Controls {
     // Read the selected tune, independent of a Burst timer, Smooth's
     // instantaneous multiplier, or any previously requested cosmetics.
     unsigned selected_tune(Ped player, Vehicle car) const {
+        if (owner_ == player && ember_ && ride_ == car)
+            return static_cast<unsigned>(in_trial() ? ember_power_ : Tune::Normal);
         return static_cast<unsigned>(owner_ == player ? power_for(car) : Tune::Normal);
     }
 
@@ -219,7 +222,7 @@ struct Controls {
 
     // Never carry a rate across a character, vehicle or session change.
     // An empty player means the caller has suspended all game operations.
-    void tick(Ped player, Vehicle ultra_trial = {}, Vehicle light_trial = {}) {
+    void tick(Ped player, Vehicle ultra_trial = {}, Vehicle light_trial = {}, Vehicle ember_session = {}) {
         sky_.tick(player);
         if (report_.request) report_.inspect(player);
         select_player(player);
@@ -290,7 +293,7 @@ struct Controls {
         }
         const Vehicle trial_car = ultra_trial.valid() ? ultra_trial : light_trial;
         const bool candidate = has_trial && trial_car == car;
-        if (cvt_.armed() || in_trial() || candidate) {
+        if (cvt_.armed() || in_trial() || ember_ || candidate) {
             // CVT belongs to this one rider, generation and exact model.
             // It is never remembered as a parked tune or carried over.
             if (car == player || !live_vehicle(car)) {
@@ -299,7 +302,7 @@ struct Controls {
             }
             const auto model = PaintReport::model_key(car);
             if ((cvt_.armed() && model != cvt_.model()) ||
-                (trial_ == Trial::Ultra && model != StreetTires::manchez) ||
+                ((trial_ == Trial::Ultra || ember_) && model != StreetTires::manchez) ||
                 (trial_ == Trial::Light && model != StreetTires::sanchez)) {
                 discard_vehicle(car);
                 return;
@@ -314,6 +317,28 @@ struct Controls {
                 if (car == ultra_trial && model == StreetTires::manchez) approved = Trial::Ultra;
                 if (car == light_trial && model == StreetTires::sanchez) approved = Trial::Light;
             }
+            // Ember shares the Ultra chassis. Neither the chassis nor the
+            // session handle alone grants its temporary ride defaults.
+            if (ember_ && car != ember_session) return reset();
+            if (ember_ && (approved != Trial::Ultra || !nativeExists(0xACD84A9C13C36472ull))) {
+                // Same driver and seat, but focus or rendering paused. Cut
+                // both assists without refilling NOS or undoing a manual edit.
+                if (in_trial()) {
+                    if (rate_ != 1.f || roll_applied_) write_rate(player, car, 1.f);
+                    rate_ = 1.f;
+                    roll_applied_ = false;
+                    trial_ = Trial::Stock;
+                    cvt_.change_profile();
+                    if (burst_mode_) burst_.step(GetTickCount64(), 0.f, 1.f);
+                }
+                return;
+            }
+            if (!ember_ && approved == Trial::Ultra && car == ember_session) {
+                ember_ = true;
+                ember_power_ = Tune::Burst;
+                cvt_.enable(model, true);
+                logLine("Vice Visor / Ember MX / NOS Burst and extended Bike CVT armed");
+            }
             if (trial_ != approved) {
                 // A suspended or restored custom bike must immediately lose
                 // its trial-only gain. Preserve the driver's selected tune.
@@ -325,7 +350,7 @@ struct Controls {
             if (cvt_.armed() || in_trial()) {
                 ride_ = car;
                 cvt_.step(player, car, GetTickCount64(), trial_);
-                const auto tune = power_for(car);
+                const auto tune = ember_ ? ember_power_ : power_for(car);
                 if (tune != Tune::Normal || roll_applied_ || cvt_.corner_rate(1.f) > 1.f)
                     apply_tune(player, car, tune);
                 return;
@@ -415,7 +440,10 @@ private:
         if (field == 5) {
             const auto tune = static_cast<Tune>(idx + 1);
             if (mount_.car == car) mount_ = {};
-            remember_power(car, tune);
+            if (ember_ && ride_ == car) {
+                if (!in_trial()) return false;
+                ember_power_ = tune;
+            } else remember_power(car, tune);
             if (PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == car &&
                 VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == p)
                 apply_tune(p, car, tune);
@@ -445,6 +473,9 @@ private:
     BikeCvt cvt_{};
     using Trial = BikeCvt::Trial;
     Trial trial_ = Trial::Stock;
+    // Live only. Never put the Ember default or its overrides in powers_.
+    bool ember_ = false;
+    Tune ember_power_ = Tune::Normal;
     bool in_trial() const { return trial_ != Trial::Stock; }
     bool roll_applied_ = false;
 
@@ -519,6 +550,8 @@ private:
         fan_.finish();
         cvt_.finish();
         trial_ = Trial::Stock;
+        ember_ = false;
+        ember_power_ = Tune::Normal;
         roll_applied_ = false;
         finish_burst("driver or ride changed");
         ride_ = {};
@@ -560,7 +593,13 @@ private:
                 scooter_mode_ = scooter;
             }
             const float throttle = PAD::GET_CONTROL_NORMAL(0, 0x5B9FD4E2u); // INPUT_VEH_ACCELERATE
-            const float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
+            float brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu); // INPUT_VEH_BRAKE
+            if (ember_) {
+                const float hand = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u);
+                const float exit = PAD::GET_CONTROL_NORMAL(0, 0xFEFAB9B4u);
+                if (!(hand >= 0.f && hand <= .05f && exit >= 0.f && exit <= .05f) ||
+                    (PED::IS_PED_RAGDOLL(player) & 0xff)) brake = 1.f;
+            }
             const auto now = GetTickCount64();
             const float rate = burst_.step(now, throttle, brake, scooter);
             // Log transitions only. A short throttle pulse can begin and end
@@ -625,6 +664,7 @@ private:
         if (!(ENTITY::IS_ENTITY_A_VEHICLE(car) & 0xff) ||
             VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) != player) return 6;
         if (op == 13) {
+            if (ember_ && ride_ == car && !in_trial()) return 43;
             if (!nativeExists(0x4C80A64DFE011982ull)) return 42;
             if (PED::IS_PED_ON_FOOT(player) & 0xff) return 6;
             // Reject before changing the saved road tune or resetting CVT.

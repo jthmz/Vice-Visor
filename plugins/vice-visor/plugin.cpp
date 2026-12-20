@@ -234,7 +234,7 @@ void story() {
         clothes.observe(p);
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
-        controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p));
+        controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p), bikes.ember_session(p));
         deck.tick(fan_deck, controls.fan_ride(), GetTickCount64());
         jets.tick(jets_send, controls.rocket_mount(), controls.rocket_thrust(), GetTickCount64(),
                   !controls.rocket_ride().valid());

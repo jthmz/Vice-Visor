@@ -2177,6 +2177,82 @@ void ultra_trial_power() {
     }
 }
 
+void ember_mount_power() {
+    constexpr uint32_t extended = (1u << 24) | (1u << 25);
+    constexpr uint32_t ready = extended | (201u << 16) | 211u;
+    for (int stop = 0; stop < 3; ++stop) {
+        scene = {};
+        scene.ride = coupe;
+        scene.model = visor::StreetTires::manchez;
+        scene.ultra = scene.extended = true;
+        scene.speed = 20.f;
+        Controls c;
+        const auto frame = [&](float gas, bool approved = true) {
+            scene.throttle = gas;
+            scene.now += 50;
+            scene.game_ms += 50;
+            scene.position.y += scene.speed * .05f;
+            scene.velocity = {0.f, scene.speed, 0.f};
+            c.tick(joe, approved ? coupe : Vehicle{}, {}, coupe);
+        };
+        // Session identity alone, an ambiguous trial, the wrong chassis
+        // or an Ultra on a different generation must never get the pair.
+        frame(0.f, false);
+        c.tick(joe, coupe, coupe, coupe);
+        scene.model = visor::StreetTires::sanchez;
+        c.tick(joe, coupe, {}, coupe);
+        CHECK(!c.active() && !c.armed_count());
+        scene.model = visor::StreetTires::manchez;
+        c.tick(joe, coupe, {}, van);
+        CHECK(c.power_sample() == 1 && c.selected_tune(joe, coupe) == 1);
+        c.tick(joe);
+        scene.missing_native = 0xACD84A9C13C36472ull;
+        frame(0.f);
+        CHECK(!c.active());
+        scene.missing_native = 0;
+        frame(1.f);
+        CHECK(c.power_sample() == ready && c.assist_mph() == 165);
+        CHECK(!c.armed_count() && c.selected_tune(joe, coupe) == 5);
+        Vehicle captured{};
+        uint32_t style{};
+        CHECK(c.capture(joe, captured, style) == 1 && captured == coupe && !style);
+        for (float gas : {0.f, 1.f, 0.f, 1.f, 1.f}) frame(gas);
+        CHECK(c.power_sample() == (extended | (204u << 16) | (100u << 8) | 212u));
+        scene.last_rate(coupe, 5.f);
+        const auto pushes = scene.velocity_calls;
+        CHECK(pushes > 0);
+        if (stop == 0) scene.brake = 1.f;
+        if (stop == 1) scene.handbrake = 1.f;
+        frame(1.f, stop != 2);
+        CHECK(scene.velocity_calls == pushes);
+        scene.last_rate(coupe, 1.f);
+        CHECK(c.power_sample() == (stop == 2 ? 1u : extended | (210u << 16) | 211u));
+        scene.brake = scene.handbrake = 0.f;
+        frame(0.f, false);
+        CHECK(c.power_sample() == 1);
+        for (float gas : {0.f, 1.f, 0.f, 1.f}) frame(gas);
+        CHECK((c.power_sample() >> 16 & 255u) == 210); // No refill after a renderer pause.
+        CHECK(c.apply(13, 1, joe) == 1 && c.apply(13, Controls::live_cvt, joe) == 1);
+        frame(0.f);
+        CHECK(c.assist_mph() == 135 && c.selected_tune(joe, coupe) == 2 && !c.armed_count());
+        CHECK(c.apply(13, Controls::reset_all_power, joe) == 1);
+        frame(0.f, false);
+        frame(0.f);
+        CHECK(c.power_sample() == 1 && c.selected_tune(joe, coupe) == 1);
+        scene.dismount = true;
+        frame(0.f);
+        CHECK(!c.active());
+        scene.dismount = false;
+        frame(0.f);
+        CHECK(c.power_sample() == ready);
+        if (stop == 0) scene.driver = other;
+        if (stop == 1) scene.model = visor::StreetTires::sanchez;
+        if (stop == 2) scene.ride = van;
+        frame(0.f);
+        CHECK(!c.active() && c.power_sample() == 1 && !c.armed_count());
+    }
+}
+
 void cvt_burst() {
     Controls c;
     cvt_setup(c);
@@ -2909,6 +2985,7 @@ int main() {
     trial_steering();
     trial_curves();
     ultra_trial_power();
+    ember_mount_power();
     cvt_burst();
     cvt_variator();
     cvt_trace();

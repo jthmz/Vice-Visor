@@ -538,8 +538,6 @@ impl Voice {
             let body = (self.fixed_hz / 60.).min(1.);
             let field = (0.061 + 0.004 * self.deep) * body * winding.sin()
                 + (0.025 + 0.021 * thrust) * shelf * (2. * winding).sin();
-            let links = (0.027 + 0.019 * thrust) * body * chain
-                + (0.013 + 0.099 * thrust + 0.032 * coast) * (1. + 0.45 * chain) * grit;
             // On lift, crossfade to the lower sideband before speed falls,
             // then sustain it only during deceleration.
             let drag = coast.max((2. * (self.held - thrust)).min(1.));
@@ -556,15 +554,24 @@ impl Voice {
             self.coil_load += slew * (thrust - self.coil_load);
             if self.coil_load < 1e-7 { self.coil_load = 0.; }
             let coil = (self.coil_phase + 0.12 * spin + 0.08 * chain).sin();
-            // One leading mesh pitch with a quieter half-order pair and
-            // its second harmonic. The 0.53 and 1.06 orders share phase.
+            // In a long highway pull the rising noise resonances can bury
+            // the motor. Use the existing load memory to keep the initial
+            // bite, then soften the chatter as mesh crosses 2.0–2.6 kHz.
+            let sustained = self.coil_load * ((self.fixed_hz - 165.) / 50.).clamp(0., 1.);
+            let chatter = 1. - 0.60 * sustained;
+            let links = (0.027 + 0.019 * thrust) * body * chain
+                + (0.013 + 0.099 * thrust + 0.032 * coast) * (1. + 0.45 * chain) * grit * chatter;
+            // Keep the 0.53 and 1.06 orders in phase. Lower the 1.06
+            // harmonic more than the main gear tone during a long pull
+            // to reduce the audible beating between them.
             self.countershaft = (self.countershaft + 6.36 * shaft_step) % TAU;
             let mate = self.countershaft + 0.10 * spin + 0.11 * grit;
+            let harmonics = (0.030 + 0.075 * thrust + 0.011 * coast) * (2. * mate).sin()
+                + (0.014 + 0.084 * thrust + 0.017 * coast) * shelf * (2. * mesh).sin();
             let gear = (0.068 + 0.140 * thrust + 0.051 * coast) * (1. - 0.35 * drag) * shelf
-                * (1. - 0.16 * rise) * mesh.sin()
+                * (1. - 0.16 * rise) * (1. - 0.10 * sustained) * mesh.sin()
                 + (0.039 + 0.035 * thrust + 0.017 * coast) * mate.sin()
-                + (0.030 + 0.075 * thrust + 0.011 * coast) * (2. * mate).sin()
-                + (0.014 + 0.084 * thrust + 0.017 * coast) * shelf * (2. * mesh).sin()
+                + (1. - 0.45 * sustained) * harmonics
                 + (0.046 * thrust + 0.104 * rise) * shelf * coil;
             let overrun = 0.090 * drag * (1. - 0.58 * coast)
                 * (mesh - 3. * self.armature + 0.28 * spin).sin();
@@ -597,7 +604,7 @@ impl Voice {
                 + self.case_band * (1.08 + 0.40 * chain)
                 + grit * (0.27 + 0.16 * chain))
                 * pressure * (0.13 + 0.40 * thrust + 0.20 * coast + 0.16 * rise)
-                * (0.32 + 0.68 * body);
+                * (0.32 + 0.68 * body) * chatter;
             let fixed = field + links + gear + overrun + shelf * whine + rasp;
             let width = 0.012 * shelf * ((self.chain - self.armature).sin() + 0.4 * grit);
             dry = (1. - self.mix) * dry + self.mix * fixed;
@@ -755,6 +762,35 @@ mod tests {
             assert!(high < fast && fast < fastest && fastest < 14_200. / 60.);
             assert_eq!(Voice::fixed_drive_hz(bike, 0., true),
                        Voice::fixed_drive_hz(bike, 14., false));
+        }
+    }
+
+    #[test]
+    fn highway_pull_keeps_motor_orders_clear_above_the_rasp() {
+        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+            let mut voice = Voice { strong: true, cvt: true, cvt_ratio: Some(4.5), ..Default::default() };
+            let input = Some((bike, 60., false));
+            for _ in 0..RATE { voice.tick(input); }
+            // Project the rendered mid channel onto five lower motor
+            // orders and the nearby 1.06 harmonic over a third of a second.
+            let mut levels = [0.; 6];
+            let mut energy = 0.;
+            let frames = RATE / 3;
+            for _ in 0..frames {
+                let [l, r] = voice.tick(input);
+                assert!(l.abs() < 0.12 && r.abs() < 0.12);
+                let mid = 0.5 * (l + r);
+                energy += mid * mid;
+                let phases = [4. * voice.armature, 8. * voice.armature, voice.chain,
+                              voice.countershaft, voice.mesh, 2. * voice.countershaft];
+                for (level, phase) in levels.iter_mut().zip(phases) {
+                    *level += mid * phase.sin();
+                }
+            }
+            let tones = 2. * levels[..5].iter().map(|v| v * v).sum::<f32>() / frames as f32;
+            assert!(tones > 0.40 * energy, "{bike:?} motor share {}", tones / energy);
+            assert!(levels[4] > 0.010 * frames as f32);
+            assert!(levels[5].abs() < 0.60 * levels[4]);
         }
     }
 
