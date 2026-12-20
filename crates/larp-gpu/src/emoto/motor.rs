@@ -342,8 +342,9 @@ struct Voice {
     shaft: f32, electric: f32, belt: f32,
     cvt: bool, cvt_ratio: Option<f32>, wheel_hz: f32,
     strong: bool, mix: f32, pull: f32,
-    fixed_hz: f32, armature: f32, chain: f32, mesh: f32, held: f32,
-    coil_phase: f32, coil_load: f32,
+    road_hz: f32, fixed_hz: f32, armature: f32, chain: f32, mesh: f32, held: f32,
+    crest_mps: f32, coast_frames: u32, crest_load: f32,
+    coil_phase: f32, coil_load: f32, inverter: f32,
     hz: f32, cruise: f32, load: f32, deep: f32, gain: f32,
     noise: u32, fast: f32, slow: f32,
 }
@@ -372,7 +373,34 @@ impl Voice {
         hz.min(190.) + headroom * extra / (headroom + extra)
     }
 
+    // The ride packet has speed and burnout, not a throttle channel.
+    // After a measured pull the donor can lose ~0.4 m/s in 200 ms
+    // during a shift. Bridge that notch in sound only. Never refresh
+    // from the held load itself or hide a continuing drop in road speed.
+    fn bridge(&mut self, input: Option<Input>) -> f32 {
+        const FADE: u32 = RATE / 20;
+        if let Some((_, speed, burnout)) = input {
+            if self.gain == 0. || self.cvt || burnout || speed < 3. {
+                self.coast_frames = 0;
+            } else if speed > self.crest_mps && self.load > 0.22 {
+                self.coast_frames = RATE / 5 + FADE;
+                self.crest_load = self.load;
+            }
+            if self.coast_frames == 0 || speed >= self.crest_mps {
+                self.crest_mps = speed;
+            } else if self.crest_mps - speed > 0.45 {
+                // Braking. Follow the falling pitch immediately and let the
+                // return winding in over 50 ms, even early in the hold.
+                self.coast_frames = self.coast_frames.min(FADE);
+            }
+        }
+        let blend = self.coast_frames.min(FADE) as f32 / FADE as f32;
+        self.coast_frames = self.coast_frames.saturating_sub(1);
+        blend
+    }
+
     fn tick(&mut self, input: Option<Input>) -> [f32; 2] {
+        let bridge = self.bridge(input);
         if let Some((bike, speed, burnout)) = input {
             // Estimated rotor turns per metre. Use a soft knee above normal
             // road speeds so a fast tune doesn't hit an audible pitch wall.
@@ -383,10 +411,11 @@ impl Voice {
                 Bike::Ember => (3.78, 0.80),
             };
             let turns = (speed * ratio).max(if burnout { 72. } else { 0. });
-            let fixed = Self::fixed_drive_hz(bike, speed, burnout);
+            let rolling = speed + bridge * (self.crest_mps - speed).min(0.45);
+            let fixed = Self::fixed_drive_hz(bike, rolling, burnout);
             let excess = (turns - 95.).max(0.);
             let wheel = turns.min(95.) + 60. * excess / (60. + excess);
-            // Follow the plugin's actual virtual reduction during pull.
+            // The quieter Soft preview follows the virtual reduction.
             // While coasting, follow its nominal curve so releasing the
             // throttle won't suddenly pitch the rotor up. The belt still
             // follows road speed while the winding settles near 6,500 rpm.
@@ -409,6 +438,7 @@ impl Voice {
                 self.hz = if burnout { 0. } else { target };
                 self.wheel_hz = if burnout { 0. } else { wheel };
                 self.fixed_hz = if burnout { 0. } else { fixed };
+                self.road_hz = self.fixed_hz;
                 self.cruise = self.wheel_hz;
                 self.deep = depth;
             }
@@ -419,7 +449,10 @@ impl Voice {
             self.pull += 0.00045 * (pulling - self.pull);
             self.hz += 0.00055 * (target - self.hz);
             self.wheel_hz += 0.00055 * (wheel - self.wheel_hz);
-            self.fixed_hz += 0.00055 * (fixed - self.fixed_hz);
+            // Two cascaded ~22 ms poles. A new road-speed sample changes
+            // the slope gradually instead of stepping the winding pitch.
+            self.road_hz += 0.00095 * (fixed - self.road_hz);
+            self.fixed_hz += 0.00095 * (self.road_hz - self.fixed_hz);
             // About 89 ms of lag at 48 kHz. Retain short changes in load,
             // but settle promptly after braking into a steady cruise.
             self.cruise += 0.000235 * (self.wheel_hz - self.cruise);
@@ -442,14 +475,14 @@ impl Voice {
         self.belt = (self.belt + (21. + 2. * self.deep) * belt_step) % TAU;
         let rotor = self.shaft.sin();
         let drive = self.load.max(0.);
-        let coast = (-self.load).max(0.);
+        let coast = (-self.load).max(0.) * (1. - bridge);
         // Keep phase through Soft/Strong fades. One tooth passes per
         // sprocket pitch, independent of the CVT's virtual reduction.
         let fixed_step = TAU * self.fixed_hz / RATE as f32;
         self.armature = (self.armature + fixed_step) % TAU;
         self.chain = (self.chain + fixed_step * (Self::FRONT / Self::PRIMARY)) % TAU;
         self.mesh = 12. * self.armature;
-        let thrust = drive.max(self.pull);
+        let thrust = drive.max(self.pull).max(bridge * self.crest_load);
         self.held = thrust.max(self.held * 0.999866); // ~155 ms torque memory
         // A little filtered tooth chatter breaks up the pure sine tones.
         // Both one-poles follow the same noise, so their difference rejects
@@ -460,31 +493,31 @@ impl Voice {
         self.slow += 0.045 * (noise - self.slow);
         let grit = self.fast - self.slow;
         let e = self.electric + (0.055 + 0.055 * drive) * rotor;
-        let low = (0.08 + 0.15 * self.deep) * rotor + 0.30 * e.sin();
-        let winding = low + (0.13 + 0.08 * drive) * (2. * e).sin()
+        // Use shaft rotation for modulation only. A direct low shaft note
+        // under the electric orders sounded like a second idling engine.
+        let winding = (0.20 + 0.10 * drive) * (2. * e).sin()
             + (0.03 + 0.14 * coast) * (3. * e - 0.5 * rotor).sin();
         // The smaller motor sings higher under load. Ease the treble at
         // high rpm and let the lower winding orders carry a long cruise.
         let treble = (1. - 0.004 * self.hz) * (1. - 0.23 * self.deep);
         let whine = (0.032 + 0.15 * drive) * (6. * e + 0.47 * rotor).sin();
         let teeth = (self.belt + 0.65 * rotor + 0.21 * grit).sin();
-        let belt = (0.042 + 0.045 * drive) * teeth + (0.055 + 0.045 * drive) * grit;
+        let belt = (0.042 + 0.045 * drive) * teeth + (0.025 + 0.028 * drive) * grit;
         let mut dry = (0.43 + 0.41 * self.load.abs()) * winding + treble * (whine + belt);
-        let side = 0.018 * treble * ((self.belt - self.shaft).sin() + grit);
+        let mut side = 0.018 * treble * ((self.belt - self.shaft).sin() + grit);
         if self.mix > 0.0001 {
-            // Give the fixed drive the foreground as the CVT settles.
-            // Load changes timbre, never pitch. A little tooth chatter
-            // under the winding breaks up the glassy harmonic stack.
+            // Strong, Street and Solo share one continuous reduction. CVT
+            // assistance can load the motor, never shift a second voice.
             let spin = self.armature.sin();
             let chain = (self.chain + 0.15 * spin + 0.18 * grit).sin();
             let winding = 4. * self.armature + 0.14 * spin + 0.09 * chain;
             let top = self.fixed_hz / (14_200. / 60.);
             let shelf = 1. - 0.38 * top * top;
-            let field = (0.018 + 0.045 * self.deep) * spin
-                + (0.072 + 0.084 * thrust) * winding.sin()
-                + (0.033 + 0.058 * thrust) * shelf * (2. * winding).sin();
-            let links = (0.030 + 0.030 * thrust) * chain
-                + (0.035 + 0.055 * thrust) * (1. + 0.65 * chain) * grit;
+            let body = (self.fixed_hz / 60.).min(1.);
+            let field = (0.080 + 0.095 * thrust + 0.030 * self.deep) * body * winding.sin()
+                + (0.045 + 0.063 * thrust) * shelf * (2. * winding).sin();
+            let links = (0.030 + 0.027 * thrust) * body * chain
+                + (0.012 + 0.025 * thrust) * (1. + 0.40 * chain) * grit;
             // On lift, crossfade to the lower sideband before speed falls,
             // then sustain it only during deceleration.
             let drag = coast.max((2. * (self.held - thrust)).min(1.));
@@ -503,15 +536,31 @@ impl Voice {
             self.coil_load += slew * (thrust - self.coil_load);
             if self.coil_load < 1e-7 { self.coil_load = 0.; }
             let coil = (self.coil_phase + 0.12 * spin + 0.08 * chain).sin();
-            let gear = (0.025 + 0.136 * thrust) * (1. - 0.65 * drag) * shelf
-                * ((1. - 0.50 * rise) * mesh.sin() + (0.18 * thrust + 0.72 * rise) * shelf * coil);
-            let overrun = 0.13 * drag * (mesh - 3. * self.shaft + 0.28 * spin).sin();
-            dry += self.mix * (field + links + gear + overrun - 0.58 * dry);
+            let gear = (0.030 + 0.145 * thrust) * (1. - 0.65 * drag) * shelf
+                * ((1. - 0.50 * rise) * mesh.sin() + (0.24 * thrust + 0.81 * rise) * shelf * coil);
+            let overrun = 0.13 * drag * (mesh - 3. * self.armature + 0.28 * spin).sin();
+
+            // Stylized inverter carrier and rotor-spaced sidebands. The
+            // Light Bee is bright and quick, the Ultra has a lower, fuller
+            // sweep. Even at the top of the tuning range it stays <4.3 kHz.
+            let carrier = 2190. - 580. * self.deep + (8.75 - 1.75 * self.deep) * self.fixed_hz;
+            self.inverter += TAU * carrier / RATE as f32;
+            if self.inverter >= TAU { self.inverter -= TAU; }
+            let phase = self.inverter + (0.14 + 0.19 * thrust) * spin + 0.06 * chain;
+            // Let the carrier recede on cruise. Lift rings out at the
+            // ninth order, braking brings up the lower return sideband.
+            let whine = (0.004 + 0.061 * thrust + 0.030 * rise) * phase.sin()
+                + 0.040 * coast * (phase - 3. * self.armature).sin();
+            let fixed = field + links + gear + overrun + shelf * whine;
+            let width = 0.012 * shelf * ((self.chain - self.armature).sin() + 0.4 * grit);
+            dry = (1. - self.mix) * dry + self.mix * fixed;
+            side = (1. - self.mix) * side + self.mix * width;
         } else {
             // Enabling Strong during a steady Soft ride is not a new pull.
             self.coil_load = thrust;
         }
-        let amp = 0.095 * self.gain * (self.hz / 16.).min(1.) * (1. + 1.5 * self.mix);
+        let rotor_hz = (1. - self.mix) * self.hz + self.mix * self.fixed_hz;
+        let amp = 0.095 * self.gain * (rotor_hz / 16.).min(1.) * (1. + 1.5 * self.mix);
         let (l, r) = (amp * (dry + side), amp * (dry - side));
         // Stereo-linked soft knee, asymptotic peak below 0.12 full scale.
         let peak = l.abs().max(r.abs());
@@ -715,7 +764,7 @@ mod tests {
                 for _ in 0..4096 {
                     let [l, r] = voice.tick(input);
                     driven += (l + r) * voice.mesh.sin();
-                    drag += (l + r) * (voice.mesh - 3. * voice.shaft).sin();
+                    drag += (l + r) * (voice.mesh - 3. * voice.armature).sin();
                 }
                 (driven / 4096., drag / 4096.)
             };
@@ -728,6 +777,92 @@ mod tests {
             let (_, settled) = levels(&mut voice);
             assert!(drive > 0.015 && drive > lifted + 0.01);
             assert!(drag > 0.01 && drag > before + 0.005 && drag > settled + 0.005);
+        }
+    }
+
+    #[test]
+    fn untuned_shift_notch_glides_but_braking_and_cruise_end_the_hold() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            for braking in [false, true] {
+                let mut voice = Voice { strong: true, ..Default::default() };
+                let note = |speed| Some((bike, speed, false));
+                for i in 0..=24000 {
+                    voice.tick(note(14. + 6. * i as f32 / 24000.));
+                }
+                let peak = voice.fixed_hz;
+                assert!(voice.held > 0.5);
+                if braking {
+                    // Even at the start of a hold, a larger speed loss
+                    // should hand the pitch and timbre back to braking.
+                    for _ in 0..4800 { voice.tick(note(17.)); }
+                    assert_eq!(voice.coast_frames, 0);
+                    assert!(voice.fixed_hz < peak - 3. && voice.load < -0.25);
+                } else {
+                    for i in 1..=9600 {
+                        voice.tick(note(20. - 0.4 * i as f32 / 9600.));
+                        assert!(voice.fixed_hz >= peak && voice.held > 0.5);
+                    }
+                    for _ in 0..24000 { voice.tick(note(19.6)); }
+                    assert_eq!(voice.coast_frames, 0);
+                    assert!((voice.fixed_hz - Voice::fixed_drive_hz(bike, 19.6, false)).abs() < 0.03);
+                    assert!(voice.held < 0.1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn single_speed_output_ignores_ratio_steps_at_equal_load() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut fixed = Voice { strong: true, cvt: true, cvt_ratio: Some(7.2), ..Default::default() };
+            let mut varying = Voice { strong: true, cvt: true, ..Default::default() };
+            for i in 0..24000 {
+                // Coarse game updates, including a full change in virtual
+                // reduction. The rendered sound must stay on one rotor.
+                let input = Some((bike, 15. + (i / 1200) as f32 * 0.55, false));
+                varying.cvt_ratio = Some(if (i / 1200) % 2 == 0 { 10. } else { 4.5 });
+                let prior = varying.fixed_hz;
+                assert_eq!(fixed.tick(input), varying.tick(input));
+                if i > 0 {
+                    let step = varying.fixed_hz - prior;
+                    assert!((0.0..0.006).contains(&step));
+                }
+            }
+            assert!((fixed.hz - varying.hz).abs() > 1.);
+        }
+    }
+
+    #[test]
+    fn rendered_inverter_rises_on_pull_and_returns_lower_during_regen() {
+        for (bike, base, order) in [(Bike::Light, 2190., 8.75), (Bike::Ultra, 1610., 7.)] {
+            let mut voice = Voice { strong: true, ..Default::default() };
+            // Follow the *rendered* carrier and its lower sideband as
+            // speed changes, without an active tune or a throttle flag.
+            let mut listen = |from: f32, to: f32| {
+                let mut carrier = 0.;
+                let mut regen = 0.;
+                let mut shaft = 0.;
+                for i in 0..24000 {
+                    let speed = from + (to - from) * i as f32 / 24000.;
+                    let before = voice.inverter;
+                    let [l, r] = voice.tick(Some((bike, speed, false)));
+                    let step = (voice.inverter - before).rem_euclid(TAU);
+                    let expected = TAU * (base + order * voice.fixed_hz) / RATE as f32;
+                    assert!((step - expected).abs() < 1e-5);
+                    if i >= 12000 {
+                        carrier += (l + r) * voice.inverter.sin();
+                        regen += (l + r) * (voice.inverter - 3. * voice.armature).sin();
+                        shaft += (l + r) * voice.armature.sin();
+                    }
+                }
+                assert!((shaft / 12000.).abs() < 0.002);
+                (carrier / 12000., regen / 12000.)
+            };
+            let (cruise, quiet) = listen(14., 14.);
+            let (pull, _) = listen(14., 22.);
+            let (coast, braking) = listen(22., 14.);
+            assert!(pull > cruise + 0.006 && pull > coast + 0.006);
+            assert!(braking > 0.004 && braking > quiet + 0.003);
         }
     }
 
