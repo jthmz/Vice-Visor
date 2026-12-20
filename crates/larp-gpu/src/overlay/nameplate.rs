@@ -136,6 +136,7 @@ mod tests {
         for (bike, name) in [
             (Bike::Light, "Light Bee X"), (Bike::Ultra, "Ultra Bee"),
             (Bike::Volta, "Volta 72"), (Bike::Ember, "Ember MX"),
+            (Bike::Arctic, "XE Pro R"),
         ] {
             let mut slot = Some(mount(now, bike));
             assert!(poll(&mut slot, now, true).is_none());

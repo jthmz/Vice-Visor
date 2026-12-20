@@ -37,10 +37,8 @@ impl Style {
         let selected_label = menu.rows.iter().find(|row| super::selected(row)).map(first);
         let electric = if menu.page() == "Spawn" {
             match selected_label {
-                Some("E-Moto" | "Surron / Light Bee X") => Some(Bike::Light),
-                Some("Surron / Ultra Bee") => Some(Bike::Ultra),
-                Some("E-Moto / Volta 72") => Some(Bike::Volta),
-                Some("E-Moto / Ember MX") => Some(Bike::Ember),
+                Some("E-Moto") => Some(Bike::Light),
+                Some(name) => Bike::ALL.into_iter().find(|bike| bike.menu_title() == name),
                 _ => None,
             }
         } else {

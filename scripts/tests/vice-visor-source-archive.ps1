@@ -18,6 +18,7 @@ $required = @(
     'apps/larp/Cargo.toml', 'apps/larp/build.rs', 'apps/larp/src/main.rs',
     'e-moto/models/light-bee-x.vvbike', 'e-moto/models/ultra-bee.vvbike',
     'e-moto/models/volta-72.vvbike', 'e-moto/models/ember-mx.vvbike',
+    'e-moto/models/xe-pro-r.vvbike',
     'crates/larp-hle/src/settings/visor.rs', 'shaders/replace/README.md',
     'crates/larp-hle/src/settings/menu/life/clothes.rs',
     'crates/larp-gpu/src/overlay/visor/motors/fleet.rs',

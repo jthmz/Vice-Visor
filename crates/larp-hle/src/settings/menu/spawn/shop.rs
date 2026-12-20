@@ -222,7 +222,7 @@ mod tests {
             assert!(!sheet.keys(&browser, false).contains("pin"));
             assert!(!sheet.keys(&browser, true).contains("Pin"));
         }
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             let fitted = scan(bike.model(), Some(bike));
             assert!(fitted.model.is_none());
             assert!(fitted.pin_target(None).is_err()); // A later restore cannot reclassify the old scan.

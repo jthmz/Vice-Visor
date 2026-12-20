@@ -7,7 +7,7 @@ fn session(bike: Bike, mode: Mode) -> Session {
 #[test]
 fn brake_signal_is_short_lived_and_consumed_by_one_pose() {
     let start = Instant::now();
-    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+    for bike in Bike::ALL {
         let mut s = session(bike, Mode::Manual);
         s.pending_brake = Some(start);
         assert_eq!(s.take_brake(3, start), matches!(bike, Bike::Light | Bike::Ultra));
@@ -26,7 +26,7 @@ fn brake_signal_is_short_lived_and_consumed_by_one_pose() {
 #[test]
 fn damaged_chain_is_one_pose_only_never_inherited_by_other_bikes() {
     let t = Instant::now();
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+    for bike in Bike::ALL {
         let mut s = session(bike, Mode::Manual);
         for cmd in [2, 3, 4, 5] {
             s.pending_chain = Some(t);
@@ -67,7 +67,7 @@ fn moving_viewport_selects_only_its_own_adjacent_masked_chassis() {
     };
     // At the boat in ultra-street the bike falls behind the rider for
     // one rendered tick. At 13.3 m/s a 30 ms mismatch is nearly 40 cm.
-    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+    for bike in Bike::ALL {
         let mut s = session(bike, Mode::Manual);
         assert!(s.require_mask_receipts(bike, 7));
         s.fit.trial = true;
@@ -135,7 +135,7 @@ fn repeated_render_uses_measured_camera_travel_only_after_a_confirmed_chase() {
             fov_degrees: sample.fov_deg, near: 0.1, far: 1000., aspect: 16. / 9.,
         }
     };
-    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+    for bike in Bike::ALL {
         let mut s = session(bike, Mode::Manual);
         assert!(s.require_mask_receipts(bike, 7));
         s.fit.trial = true;
@@ -194,7 +194,7 @@ fn repeated_render_uses_measured_camera_travel_only_after_a_confirmed_chase() {
 fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+    for bike in Bike::ALL {
         for mounted in [true, false] {
             let mut s = session(bike, Mode::Manual);
             s.fit.trial = true;
@@ -532,7 +532,7 @@ fn parked_grip_edits_preserve_the_bike_but_require_new_mount_proof() {
 #[test]
 fn grip_reach_is_independent_of_height_and_chassis_on_every_measured_bike() {
     let now = Instant::now();
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+    for bike in Bike::ALL {
         let mut s = Session::new(bike, 7, pack::bundled(bike).unwrap());
         assert!(s.edit(Adjustment::GripReach, 1, now).is_err());
         let initial = s.update(parked(), false, now).unwrap();
@@ -635,7 +635,7 @@ fn a_short_seating_impulse_needs_a_stopped_stand_and_two_grounded_hubs() {
 #[test]
 fn negotiated_suppression_blocks_early_mount_and_preserves_queued_probe_decisions() {
     let now = Instant::now();
-    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+    for bike in Bike::ALL {
         let mut s = session(bike, Mode::Manual);
         let other = if bike == Bike::Light { Bike::Ultra } else { Bike::Light };
         assert!(!s.require_mask_receipts(other, 7));
@@ -678,7 +678,7 @@ fn negotiated_suppression_blocks_early_mount_and_preserves_queued_probe_decision
         assert!(legacy.mount_candidate(now));
     }
     // Only a rideable rig supports this handshake, regardless of model.
-    for bike in [Bike::Light, Bike::Ultra, Bike::Ember, Bike::Volta] {
+    for bike in Bike::ALL {
         assert!(!session(bike, Mode::Parked).require_mask_receipts(bike, 7));
     }
 }
@@ -953,7 +953,7 @@ fn ride_and_parking_each_need_their_own_visible_frame() {
 fn walking_speed_seat_change_only_keeps_the_picture_until_a_new_positive() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+    for bike in Bike::ALL {
         for seated in [false, true] {
             let mut s = session(bike, Mode::Manual);
             s.fit.trial = true;
@@ -1408,7 +1408,7 @@ fn mounted_probe_frames_cannot_double_draw_the_donor_during_handoff() {
         s.guide(at(ms)).unwrap()
     };
     let output = |g: &Guide| select_scene(g.probe_only, Some("bike"), Some("original"));
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+    for bike in Bike::ALL {
         let mut s = session(bike, Mode::Manual);
         s.fit.trial = true;
         let first = sample(&mut s, 0);
@@ -1461,7 +1461,7 @@ fn parked_orbit_never_composites_stock_and_replacement_during_recovery() {
         s.guide(at(ms)).unwrap()
     };
     let scene = |g: &Guide| select_scene(g.probe_only, Some("replacement"), Some("stock"));
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta] {
+    for bike in Bike::ALL {
         for mode in [Mode::Manual, Mode::Aligned] {
             let mut s = session(bike, mode);
             let first = park(&mut s, 0);
@@ -1706,7 +1706,7 @@ fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_filter_without_an
         ground_cm: 0, grip_mm: 0, reach_mm: 0, style: 0,
     };
     assert!(fit.valid());
-    for other in [Bike::Light, Bike::Ultra, Bike::Volta] {
+    for other in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Arctic] {
         assert!(!(profile::Fit { bike: other, ..fit }).valid());
     }
     let now = Instant::now();
@@ -1733,7 +1733,42 @@ fn ember_is_a_separate_slot_with_a_private_19_inch_rear_and_no_filter_without_an
 }
 
 #[test]
-fn axle_queries_follow_only_the_two_reviewed_long_fits() {
+fn arctic_uses_its_own_manually_fitted_wheels_and_saddle() {
+    let bike = Bike::Arctic;
+    assert_eq!(Bike::from_id(5), Some(bike));
+    assert_eq!(bike.model(), Bike::Ultra.model());
+    assert_eq!(bike.label(), "XE Pro R");
+    let asset = pack::bundled(bike).unwrap();
+    assert_eq!(Status::new(Bike::Ultra, &asset).front_in, 0);
+    assert_eq!(Status::new(Bike::Ember, &asset).front_in, 0);
+    let mut s = Session::new(bike, 7, asset);
+    let now = Instant::now();
+    assert_eq!((s.fit.percent, s.fit.height_cm, s.fit.forward_cm), (100, -49, 0));
+    assert_eq!(fitting::axle_offsets(&s), 660 | (640 << 16));
+    let original = s.update(parked(), false, now).unwrap();
+    assert_eq!((original.bike, original.front_in, original.rear_in), (Some(bike), 21, 18));
+    assert!((original.transforms[2][13] - original.transforms[3][13] - 1.300).abs() < 1e-5);
+    assert!((saddle_z(&original) - parked().bike[2] - 0.380).abs() < 1e-5);
+    for (step, expected) in [(1,16), (1,17), (1,18), (-1,17), (-1,16), (-1,18)] {
+        s.edit(Adjustment::RearRim, step, now).unwrap();
+        let frame = s.update(parked(), false, now).unwrap();
+        assert_eq!(frame.rear_in, expected);
+        assert_eq!(frame.transforms, original.transforms);
+    }
+    s.edit(Adjustment::Forward, 1, now).unwrap();
+    assert_eq!(fitting::axle_offsets(&s), 670 | (630 << 16));
+    s.update(parked(), false, now).unwrap();
+    s.edit(Adjustment::Reset, 1, now).unwrap();
+    assert_eq!(fitting::axle_offsets(&s), 660 | (640 << 16));
+    s.fit.stock = true;
+    assert_eq!(fitting::axle_offsets(&s), 0);
+    let custom = session(bike, Mode::Manual);
+    assert_eq!(custom.fit.front_in, 0);
+    assert_eq!(fitting::axle_offsets(&custom), 0);
+}
+
+#[test]
+fn axle_queries_follow_only_the_reviewed_long_fits() {
     let mut stock = ultra_rig();
     let mut s = Session::new(Bike::Ultra, 19, Arc::new(ultra_rig()));
     assert_eq!(fitting::axle_offsets(&s), 0);
@@ -1869,7 +1904,6 @@ fn volta_uses_its_own_saddle_wheel_contact_and_manual_identity() {
         Arc::new(volta_rig())
     };
     assert_eq!(Bike::from_id(3), Some(bike));
-    assert_eq!(Bike::from_id(5), None);
     assert_eq!(Status::new(Bike::Light, &asset).front_in, 0);
     let mut s = Session::new(bike, 3, asset);
     let now = Instant::now();
@@ -1914,7 +1948,7 @@ fn saddle_z(f: &Frame) -> f32 {
 #[test]
 fn bundled_suspension_travels_without_scrubbing_a_turned_tire_or_lifting_a_hub() {
     let start = Instant::now();
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+    for bike in Bike::ALL {
         let asset = pack::bundled(bike).unwrap();
         for steer_rad in [-0.5, 0., 0.5] {
             let mut s = Session::new(bike, 7, Arc::clone(&asset));

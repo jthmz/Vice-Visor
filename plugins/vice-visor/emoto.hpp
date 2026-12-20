@@ -216,7 +216,7 @@ class Tracker {
         float step = 0, distance = 0, yaw = 0, seconds = 0, target = 0;
     } turn_{};
 
-    void motion(const detail::Pose& p, float dt, Sample& out) {
+    void motion(const detail::Pose& p, float dt, Sample& out, uint32_t slot) {
         using namespace detail;
         const auto d = sub(p.pos, last_.pos);
         const auto a = last_.forward, b = p.forward;
@@ -247,8 +247,10 @@ class Tracker {
             turn_.yaw += yaw;
             turn_.seconds += dt;
             if (std::abs(turn_.distance) >= .01f) {
-                // Axle spacing of the supplied Light Bee X and Ultra Bee rigs.
-                const float base = model_ == visor::StreetTires::sanchez ? 1.255f : 1.38f;
+                // Visual steering follows the XE's shorter wheelbase. The
+                // actual chassis still owns steering, collision and traction.
+                const float base = model_ == visor::StreetTires::sanchez ? 1.255f :
+                    slot == 5 ? 1.300f : 1.38f;
                 const float angle = std::atan(base * turn_.yaw / turn_.distance);
                 turn_.target = angle < -.6f ? -.6f : angle > .6f ? .6f : angle;
                 turn_.distance = turn_.yaw = turn_.seconds = 0.f;
@@ -346,7 +348,7 @@ public:
     // generation. Only the caller can register a new spawn or reset it.
     bool sample(Vehicle car, uint64_t expected_model, uint32_t generation, uint64_t now_ms,
                 Sample& out, bool check_occlusion = true, bool owned = false,
-                CameraCheck* check = nullptr) {
+                CameraCheck* check = nullptr, uint32_t slot = 0) {
         using namespace detail;
         out = {};
         motion_dt_ = 0;
@@ -430,7 +432,7 @@ public:
         store(out.up, p.up);
         store_camera(out, view, fov);
         out.speed_mps = speed;
-        if (continuous) motion(p, static_cast<float>(elapsed) * .001f, out);
+        if (continuous) motion(p, static_cast<float>(elapsed) * .001f, out, slot);
         if (handoff && !motion_dt_) {
             reason_ = "discontinuous airborne camera handoff";
             return false;

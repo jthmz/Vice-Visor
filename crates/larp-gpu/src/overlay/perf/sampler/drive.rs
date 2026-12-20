@@ -35,7 +35,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
     let sample = (now << TIME_SHIFT) | (speed << 8);
     // Validate the whole wire value. Non-CVT and legacy bare pulls
     // cannot carry auxiliary data. Only a pulling CVT may send a ratio.
-    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210 | 214..=223) {
+    if matches!(power, 1 | 2 | 5 | 7 | 10 | 100..=210 | 214..=224) {
         return sample | u64::from(power);
     }
     let base = (power >> 16) & 255;
@@ -59,7 +59,7 @@ fn pack(speed_mps: f32, power: u32, now: u64) -> u64 {
 /// virtual bike CVT (211 armed, 212 pulling, optionally OR'd with the
 /// virtual drive ratio in tenths, 45..=100 shifted left by eight).
 /// FAN-E 72V uses 214 armed or 215 pulling, with no additional flags.
-/// Boomazoom flight uses 216 armed, 217 thrust or 218 glide. Ground
+/// Boomazoom flight uses 216 armed, 217 thrust, 218 glide or 224 afterburner. Ground
 /// rockets use 219..=221 (Street) or 222..=223 (Grip), without flags.
 /// CVT may include the base tune in bits 16..23 (zero for stock) and
 /// extended assist in bit 24 and an active Ultra Bee or Ember MX ride in bit 25.
@@ -114,7 +114,7 @@ fn burst_state(sample: u64, now: u64) -> BurstState {
     match fresh_power(sample, now) {
         None => BurstState::NoDriver,
         Some(214 | 215) => BurstState::FanE,
-        Some(216..=223) => BurstState::Jets,
+        Some(216..=224) => BurstState::Jets,
         Some(_) => match sample & 255 {
             tune @ 201..=210 => BurstState::Equipped(tune_label(tune, false)),
             _ => BurstState::Available,
@@ -138,6 +138,7 @@ pub fn rocket_flight_status() -> Option<&'static str> {
         216 => Some("On / Ready"),
         217 => Some("On / Thrust"),
         218 => Some("On / Glide"),
+        224 => Some("On / Afterburner"),
         _ => None,
     }
 }
@@ -312,6 +313,7 @@ fn render(sample: u64, now: u64) -> Option<Row> {
         218 => cvt_ink(PULL),
         221 => cvt_ink([255, 173, 77]),
         223 => cvt_ink([84, 248, 198]),
+        224 => cvt_ink([255, 139, 67]),
         _ => return None,
     };
     let mps = ((sample >> 8) & SPEED_MASK) as f64 / 1_000.0;
@@ -358,6 +360,7 @@ fn tune_label(power: u64, compact: bool) -> String {
         221 => "WHEELSPIN".to_owned(),
         222 => "GRIP IDLE".to_owned(),
         223 => "GRIP JETS".to_owned(),
+        224 => "AFTERBURN".to_owned(),
         _ => format!("Power {power}x"),
     }
 }
@@ -388,7 +391,7 @@ mod tests {
         assert_eq!(at(1), Available);
         assert_eq!(at(211), Available);
         for mode in 214..=215 { assert_eq!(at(mode), FanE); }
-        for mode in 216..=223 { assert_eq!(at(mode), Jets); }
+        for mode in 216..=224 { assert_eq!(at(mode), Jets); }
         for mode in 201..=210 {
             let status = Equipped(tune_label(mode.into(), false));
             assert_eq!(at(mode), status);
@@ -400,7 +403,7 @@ mod tests {
 
     #[test]
     fn rocket_states_show_real_speed_and_expire_without_a_ratio_or_nos_meter() {
-        for (wire, label) in [(216, "JET READY"), (217, "JET POWER"), (218, "JET GLIDE")] {
+        for (wire, label) in [(216, "JET READY"), (217, "JET POWER"), (218, "JET GLIDE"), (224, "AFTERBURN")] {
             let sample = pack(30.0, wire, 100);
             let mut rows = Vec::new();
             append(&mut rows, sample, 200);
@@ -414,7 +417,7 @@ mod tests {
                 assert_eq!(pack(30.0, wire | extra, 100), 0);
             }
         }
-        assert_eq!(pack(30.0, 224, 100), 0);
+        assert_eq!(pack(30.0, 225, 100), 0);
     }
 
     #[test]
@@ -448,7 +451,7 @@ mod tests {
             (201, "NOS READY"), (204, "NOS 5x 3s"), (210, "NOS in 6s"),
             (216, "JET READY"), (217, "JET POWER"), (218, "JET GLIDE"),
             (219, "ROAD IDLE"), (220, "ROAD JETS"), (221, "WHEELSPIN"),
-            (222, "GRIP IDLE"), (223, "GRIP JETS"),
+            (222, "GRIP IDLE"), (223, "GRIP JETS"), (224, "AFTERBURN"),
         ] {
             for (mps, speed) in [
                 (223.52, "500 mph / 805 km/h"),
@@ -461,7 +464,7 @@ mod tests {
                 assert_eq!(row.spans[1].text, label);
                 assert!(speed.len() < usize::from(row.spans[1].column));
                 assert_eq!(cvt_stack(sample, 200), None);
-                assert_eq!(road_grip(sample, 200), (mode >= 219).then_some(mode >= 222));
+                assert_eq!(road_grip(sample, 200), (219..=223).contains(&mode).then_some(mode >= 222));
                 assert!(render(sample, 2_100).is_none());
             }
             assert_eq!(pack(1_000.1, mode, 100), 0);

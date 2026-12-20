@@ -239,7 +239,7 @@ void story() {
         controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p), bikes.ember_session(p), broken_ride);
         deck.tick(fan_deck, controls.fan_ride(), GetTickCount64());
         jets.tick(jets_send, controls.rocket_mount(), controls.rocket_thrust(), GetTickCount64(),
-                  !controls.rocket_ride().valid());
+                  !controls.rocket_ride().valid(), controls.rocket_wings(), controls.rocket_burner());
         vitals.tick(p);
         const auto now = GetTickCount64();
         new_car_checks.tick(p, now);

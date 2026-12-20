@@ -15,7 +15,7 @@ cbuffer Bike : register(b0) {
     float4 normalZ; // road: opacity, grade, gap, -5 sun only/-4 ambient/-3 cast/-2 battery/-1 tire; mesh w = 0 generic, 1-4 Afterglow, 5-8 factory
     float4 eyeAndWhite;
     float4 scaleAndMax;
-    float4 jitterAndReverse; // w = signed grip lift on steering, grounded radius on wheels
+    float4 jitterAndReverse; // w = grip lift, grounded wheel radius or scooter afterburner
     float4 meter; // common display-space center and stride, zero for copy-only targets
     float4 sun; // toward the sun in world space, effective direct strength
     // Mesh draws alias these last three road constants as object-to-mask UV and height.
@@ -127,12 +127,13 @@ void stabilizeControls(inout float3 p, inout float3 n) {
 // Ramp the correction from the crown to the underside of the blade.
 void clearFrontTire(inout float3 p, inout float3 n) {
     bool light = jitterAndReverse.w < 0.0;
-    bool ember = normalZ.w > 20.5;
-    float tread = ember ? .347 : (light ? .3113 : .3213);
-    float drop = ember ? .6478094 : (light ? .5602695 : .62748);
-    float underside = ember ? .11 : (light ? .118 : .139);
+    bool arctic = normalZ.w > 28.5;
+    bool ember = normalZ.w > 20.5 && !arctic;
+    float tread = arctic || ember ? .347 : (light ? .3113 : .3213);
+    float drop = arctic ? .602 : (ember ? .6478094 : (light ? .5602695 : .62748));
+    float underside = arctic ? .115 : (ember ? .11 : (light ? .118 : .139));
     float lift = max(0.0, (tread + .013) * length(normalY.xyz) - (drop - underside));
-    float run = ember ? .105 : .205;
+    float run = arctic ? .165 : (ember ? .105 : .205);
     float t = (p.z - (ember ? .095 : .025)) / run;
     p.y += lift * saturate(t);
     if (t > 0.0 && t < 1.0) n.z -= (lift / run) * n.y;
@@ -140,20 +141,22 @@ void clearFrontTire(inout float3 p, inout float3 n) {
 
 // Reverse the shear about each shell's seat-to-crown line in fitting::place.
 // Follow the sprocket, pinion, arm pivot and lower clevis in source metres.
-void fitShell(inout float3 p, inout float3 n, float joint, bool ember) {
+void fitShell(inout float3 p, inout float3 n, float joint, bool ember, bool arctic) {
     float2 rate = 0.0;
     float follow = joint;
     if (joint == -1.0 || joint == -2.0) {
-        float pivot = ember ? (joint == -1.0 ? -.204 : -.114) : (joint == -1.0 ? -.147 : -.026);
-        rate.y = rcp((ember ? -.742 : -.630) - pivot);
+        float pivot = arctic ? (joint == -1.0 ? -.1553 : -.134) :
+                      ember ? (joint == -1.0 ? -.204 : -.114) : (joint == -1.0 ? -.147 : -.026);
+        rate.y = rcp((arctic ? -.640 : (ember ? -.742 : -.630)) - pivot);
         follow = (p.z - pivot) * rate.y;
     } else if (joint == -3.0) {
-        rate.x = ember ? (.081 / .538) / -.367 : (.102 / .483) / -.316;
-        follow = (p.y - (ember ? .799 : .660)) * rate.x;
+        rate.x = arctic ? (.0767 / .4847) / -.275 : (ember ? (.081 / .538) / -.367 : (.102 / .483) / -.316);
+        follow = (p.y - (arctic ? .779 : (ember ? .799 : .660))) * rate.x;
     }
-    float slope = ember ? .01502710 : .07251016;
-    float intercept = ember ? .98894531 : .82919365;
-    float axle = ember ? -.63779520 : -.49208368;
+    // XE saddle (.870, -.169), crown (.949, .353), axle (.319, -.640).
+    float slope = arctic ? .15134100 : (ember ? .01502710 : .07251016);
+    float intercept = arctic ? .89557663 : (ember ? .98894531 : .82919365);
+    float axle = arctic ? -.47971839 : (ember ? -.63779520 : -.49208368);
     float change = normalX.w;
     float dy = 1.0 + change * (1.0 - axle * rate.x);
     float dz = change * (-slope - axle * rate.y);
@@ -217,17 +220,25 @@ void fitRider(inout float3 p, inout float3 n, bool saddle, float joint) {
 float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
                   inout float3 color, out float4 finish) {
     uint3 id = (uint3)round(color * 255.0);
-    bool signaturePaint = normalZ.w < 4.5;
+    bool signaturePaint = normalZ.w < 4.5 || normalZ.w > 32.5;
     float material = 0.0;
     float position = (p.z - .60 * p.y) / .315;
     float gloss = .056, edge = .37;
     finish = float4(36.0, 0.0, 0.0, 0.0);
     if (part > 2.5) {
+        // XE wheels use the same material IDs but different beads and sidewalls.
+        // Normalize just the tire and rim paint, leaving rotor geometry in metres.
+        float band = radius;
+        if (normalZ.w > 28.5) {
+            float beadRadius = part == 3.0 ? .2667 : .2286;
+            float tireRadius = part == 3.0 ? .347 : .319;
+            band = .2413 + (radius - beadRadius) * .070 / (tireRadius - beadRadius);
+        }
         if (all(id == uint3(17,17,17))) {
             // Slightly polished sidewall, warm scrubbed tread and a dark
             // bead. Work in the source radius so rim changes keep the fit.
-            float tread = smoothstep(.281,.308,radius);
-            float bead = smoothstep(.244,.262,radius);
+            float tread = smoothstep(.281,.308,band);
+            float bead = smoothstep(.244,.262,band);
             // The sidewall bows 35-45 mm out from the wheel centre plane
             // depending on the tire. Let its normal pick out the shoulder
             // instead of painting a narrow line at a fixed radius.
@@ -240,13 +251,13 @@ float4 finishBike(float3 p, float3 n, float radius, float part, float joint,
             gloss = .016 + .044*crown;
             edge = .12 + .14*crown;
             finish.x = 10.0 + 11.0*crown;
-            position = (radius - .25) / .03;
+            position = (band - .25) / .03;
             material = 5.0;
         } else if (all(id == uint3(38,39,49))) {
             // Restrict anodizing to the narrow rim lip, away from the tire.
             float3 lip = part < 3.5 ? float3(.14,.62,.65) : float3(.74,.23,.39);
             if (!signaturePaint) lip = float3(.35,.36,.38);
-            float stripe = smoothstep(.225,.233,radius) * (1.0 - smoothstep(.234,.245,radius));
+            float stripe = smoothstep(.225,.233,band) * (1.0 - smoothstep(.234,.245,band));
             color = lerp(float3(.174,.185,.226), lip, stripe);
             gloss = .12;
             edge = .28;
@@ -465,9 +476,25 @@ float3 surfaceEye(float3 p) {
     return eyeAndWhite.xyz - delta * (invDistance / det);
 }
 
-// The Boomazoom reuses the deck's lamp draw. Only its exhaust has a
-// nonzero normalX.w. The tapered mesh has a smooth radial normal and
-// carries distance from the nozzle in COLOR.r.
+// Twin skid shoes ride on parallel links under the fixed jet cases.
+// These IDs and chassis-space hinge positions match deck/wings.rs.
+// Rotate each link about its own pivot while the shoe stays level.
+void foldSkids(inout float3 p, inout float3 n, uint3 id) {
+    float s = normalX.w, c = normalY.w;
+    bool fore = all(id == uint3(147,158,178));
+    bool aft = all(id == uint3(127,138,158));
+    if (fore || aft) {
+        float2 pivot = float2(.072, fore ? -.224 : -.392);
+        float2 link = p.yz - pivot;
+        p.yz = pivot + float2(c * link.x + s * link.y, c * link.y - s * link.x);
+        n.yz = float2(c * n.y + s * n.z, c * n.z - s * n.y);
+    } else if (all(id == uint3(52,53,66))) {
+        p.yz += .206 * float2(-s, 1.0 - c);
+    }
+}
+
+// The Boomazoom and FAN-E share draw 12. Only the tail plume sets
+// normalX.w on that draw and carries distance down the jet in COLOR.r.
 bool turbineExhaust() {
     return normalZ.w == 12.0 && normalX.w > 0.5;
 }
@@ -503,22 +530,47 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         v.paint = 0.0;
         return v;
     }
-    bool ember = normalZ.w > 20.5;
+    bool arctic = normalZ.w > 28.5;
+    bool ember = normalZ.w > 20.5 && !arctic;
     bool integrated = normalZ.w > 12.5;
-    bool afterDark = normalZ.w > (ember ? 24.5 : 16.5);
-    float part = integrated ? normalZ.w - (ember ? 20.0 : 12.0) - (afterDark ? 4.0 : 0.0)
+    float base = arctic ? 28.0 : (ember ? 20.0 : 12.0);
+    bool afterDark = normalZ.w > base + 4.5;
+    float part = integrated ? normalZ.w - base - (afterDark ? 4.0 : 0.0)
                        : (normalZ.w > 4.5 ? normalZ.w - 4.0 : normalZ.w);
     float r = 0.0;
     bool genericRim = normalZ.w == 0.0 && normalX.w != 0.0 && normalY.w > 0.0;
     if ((integrated || normalZ.w < 8.5) && (part > 2.5 || genericRim)) {
         r = length(objectPos.yz);
-        float2 band = ember ? (part == 3.0 ? float2(.248,.278) : float2(.222,.253))
+        float2 band = arctic ? (part == 3.0 ? float2(.248,.278) : float2(.214,.244))
+                            : ember ? (part == 3.0 ? float2(.248,.278) : float2(.222,.253))
                             : integrated ? (part == 3.0 ? float2(.212,.238) : float2(.190,.216))
                             : float2(.222,.248);
         fitRim(objectPos, n, r, band);
     }
     v.paint = float4(0.0, 0.0, .18, 1.0);
-    if (ember) {
+    if (arctic && part > 2.5) {
+        v.paint = finishBike(objectPos, n, r, part, joint, tint.rgb, v.finish);
+    } else if (arctic) {
+        // Use the actual rubber, graphics and fork IDs. Keep the display and
+        // champagne anodizing independent of the alternate panel colors.
+        uint3 id = (uint3)round(tint.rgb * 255.0);
+        bool flash = all(id == uint3(239,23,54)) || all(id == uint3(229,9,56));
+        bool coil = all(id == uint3(197,22,46));
+        bool panel = all(id == uint3(38,42,50)) || all(id == uint3(51,56,65));
+        bool blade = all(id == uint3(23,26,33)) || all(id == uint3(18,21,27));
+        bool alloy = all(id == uint3(229,169,85)) || all(id == uint3(187,119,56))
+                  || all(id == uint3(119,127,132)) || all(id == uint3(193,198,199))
+                  || all(id == uint3(196,172,147)) || all(id == uint3(36,40,45));
+        bool rubber = all(id == uint3(17,17,17)) || all(id == uint3(27,29,32));
+        bool lcd = part == 2.0 && (all(id == uint3(75,205,103)) || all(id == uint3(190,232,235)));
+        if (afterDark && flash) tint.rgb = float3(.19,.94,.98);
+        if (afterDark && coil) tint.rgb = float3(.65,.33,.96);
+        if (afterDark && panel) tint.rgb *= float3(.92,.71,1.65);
+        bool paint = panel || blade || flash || coil;
+        v.paint.zw = rubber ? float2(.022,.12) : (paint ? float2(.23,.53) : float2(.10,.32));
+        v.finish = alloy ? float4(82.,.79,0.,.28) : (rubber ? float4(13.,0.,0.,.01) :
+            (lcd ? float4(64.,0.,.40,.24) : float4(57.,.11,0.,paint ? .46 : .15)));
+    } else if (ember) {
         // The second palette turns the scarlet body into deep blue with
         // an ice flash. Keep plate numbers and both rotor finishes intact.
         uint3 id = (uint3)round(tint.rgb * 255.0);
@@ -560,6 +612,20 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         v.finish = metal ? float4(73.,.62,0.,.25) :
             (rubber ? float4(15.,0.,0.,.01) :
             (lamp ? float4(72.,0.,.82,.41) : float4(53.,0.,0.,.22)));
+    } else if (normalZ.w == 9.0 && normalY.w > 0.0) {
+        uint3 id = (uint3)round(tint.rgb * 255.0);
+        foldSkids(objectPos, n, id);
+        bool stripLight = all(id == uint3(80,230,228));
+        v.paint.zw = float2(.21,.49);
+        v.finish = stripLight ? float4(70.,0.,.64,.34) : float4(51.,.46,0.,.19);
+    } else if ((normalZ.w == 10.0 || normalZ.w == 11.0) && normalX.w == 1.0) {
+        // Both exposed wing surfaces and their tips share the same finish.
+        uint3 id = (uint3)round(tint.rgb * 255.0);
+        bool lamp = all(id == uint3(80,230,228)) || all(id == uint3(255,55,85));
+        bool lip = all(id == uint3(170,181,195));
+        v.paint.zw = float2(.22,.53);
+        v.finish = lamp ? float4(70.,0.,.83,.45) :
+            (lip ? float4(76.,.72,0.,.32) : float4(52.,.18,0.,.25));
     } else if (normalZ.w > 8.5) {
         // FAN-E: satin alloy, matte traction pad, raised heels and narrow
         // diffusers. Only the diffusers keep their colour at night.
@@ -574,7 +640,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
     // The Volta and Ember wheels share a mould but have different tire
     // dimensions. Keep both witness rings referenced to the original bead
     // through a rim change. Warm only the caps of the exposed blocks.
-    if (integrated && part > 2.5 && r > .19) {
+    if (integrated && !arctic && part > 2.5 && r > .19) {
         uint3 wheelID = (uint3)round(tint.rgb * 255.0);
         bool sidewall = all(wheelID == uint3(40,40,42));
         bool block = all(wheelID == uint3(53,52,55)) || all(wheelID == uint3(49,49,51));
@@ -603,7 +669,7 @@ Varyings projectBike(float3 objectPos : POSITION, float3 n : NORMAL, float4 tint
         v.finish.w *= 1.0 - .60 * shadow;
     }
     if (part == 1.0 && normalY.w < 0.0) {
-        if (integrated) fitShell(objectPos, n, joint, ember);
+        if (integrated) fitShell(objectPos, n, joint, ember, arctic);
         else fitRider(objectPos, n, v.paint.y == 4.0, joint);
     }
     // Grip lift is optional. All matched steering assemblies still need
@@ -987,6 +1053,7 @@ float visibleNeighbor(int2 t, float depth) {
 // straight down the axis in the chase camera.
 float4 shadeExhaust(float4 plume, float3 n, float3 eye) {
     float power = saturate(normalX.w - 1.0);
+    float boost = saturate(jitterAndReverse.w) * power;
     float facing = dot(n,eye);
     if (power <= 0.0 || facing <= 0.0) discard;
     float axial = abs(dot(normalize(normalZ.xyz),eye));
@@ -994,13 +1061,14 @@ float4 shadeExhaust(float4 plume, float3 n, float3 eye) {
     float tail = plume.x;
     float cells = .5 + .5 * sin(21.0 * tail - plume.y + .8 * plume.w);
     float hot = smoothstep(.27,.88,chord + .09 * plume.z)
-              * (1.0 - smoothstep(.08,.70,tail)) * (.74 + .26 * cells);
+              * (1.0 - smoothstep(.08,.70 + .18 * boost,tail)) * (.74 + .26 * cells);
     float fade = 1.0 - smoothstep(.36,1.0,tail + .035 * plume.z);
     float alpha = smoothstep(.015,.59,power) * smoothstep(.0,.65,chord) * fade;
     if (alpha < .008) discard;
     float blue = saturate(1.10 - tail + .18 * plume.z);
     float3 glow = lerp(float3(.36,.038,1.1),float3(.018,.56,1.32),blue);
     float3 rgb = lerp(glow,float3(1.52,1.62,1.48),hot) * (.60 + .40 * power);
+    rgb += boost * (.18 + .58 * cells) * float3(.22,.42,.61);
     float3 encoded = eyeAndWhite.w > 0.0 ? pq(rgb) : pow(saturate(rgb),1.0 / 2.2);
     return float4(encoded * alpha,alpha);
 }
@@ -1089,7 +1157,8 @@ float4 shadeBike(Varyings v) : SV_Target {
             float3 axis = cross(normalZ.xyz, normalX.xyz);
             // -Z/Y of the measured steering axis. Light is the only Bee
             // with a negative grip adjustment. Ember and Volta share 27 degrees.
-            float rake = normalZ.w > 12.5 ? .509525 : (jitterAndReverse.w < 0.0 ? .49858 : .44523);
+            float rake = normalZ.w > 28.5 ? .307/.602 :
+                         normalZ.w > 12.5 ? .509525 : (jitterAndReverse.w < 0.0 ? .49858 : .44523);
             if (steer) axis -= rake * cross(normalX.xyz, normalY.xyz);
             axis *= rsqrt(max(dot(axis,axis),1e-8));
             float3 along = axis - n * dot(n, axis);

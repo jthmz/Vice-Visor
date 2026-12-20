@@ -1,10 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Install four existing manual-fit E-Moto data packs for regular Play and an existing Mandy profile.
+Install manual-fit E-Moto data packs for regular Play and an existing Mandy profile.
 .DESCRIPTION
-No downloads or game files. Only the eight named files are installed. A changed
-pack is backed up under ViceVisor\backups. Re-run after setting up Mandy later.
+Install the four original packs and, when supplied, the Arctic Leopard XE Pro R
+pack. Each pack requires its checksum. No downloads or game files. Changed packs
+are backed up under ViceVisor\backups. Re-run after setting up Mandy later.
 Use only models you trust and have permission to use. A checksum verifies
 integrity, not authorship. The game performs the full geometry checks at launch.
 #>
@@ -39,13 +40,18 @@ $root = Join-Path $env:LOCALAPPDATA 'ViceVisor'
 $profiles = @('runtime')
 if ([IO.File]::Exists("$root\mandy-play\vice-visor-mandy.txt")) { $profiles += 'mandy-play' }
 if (![IO.File]::Exists("$root\runtime\vice-visor-local.txt")) { throw 'Install regular Vice Visor first.' }
-$models = @('light-bee-x','ultra-bee','volta-72','ember-mx')
+$models = @('light-bee-x','ultra-bee','volta-72','ember-mx','xe-pro-r')
 $files = [ordered]@{}
 for ($i = 0; $i -lt $models.Count; $i++) {
     $name = $models[$i] + '.vvbike'
     $path = Join-Path $source $name
     Assert-RidePath $path
     Assert-RidePath "$path.sha256"
+    if ($models[$i] -eq 'xe-pro-r' -and !(Test-Path -LiteralPath $path) -and
+        !(Test-Path -LiteralPath "$path.sha256")) { continue }
+    if (![IO.File]::Exists($path) -or ![IO.File]::Exists("$path.sha256")) {
+        throw "Expected both $name and its checksum."
+    }
     $length = (Get-Item -LiteralPath $path).Length
     if ($length -lt 256 -or $length -gt (256 + 28*65535 + 2*144000) -or
         (Get-Item -LiteralPath "$path.sha256").Length -gt 70) { throw "Invalid size for $name or its checksum." }
@@ -53,6 +59,7 @@ for ($i = 0; $i -lt $models.Count; $i++) {
     if ([Text.Encoding]::ASCII.GetString($bytes, 0, 8) -cne 'VVBK0001' -or
         [BitConverter]::ToUInt32($bytes,8) -ne $length -or
         [BitConverter]::ToUInt32($bytes,12) -ne ($i + 1) -or
+        ($models[$i] -eq 'xe-pro-r' -and [BitConverter]::ToUInt64($bytes,16) -ne 0x502184DCCEADEC47) -or
         [BitConverter]::ToUInt32($bytes,172) -ne 2) { throw "Expected the rideable manual-fit model for $name." }
     $hash = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$path.sha256")).Trim()
     if ($hash -notmatch '^[a-f0-9]{64}$' -or (Get-RideDigest $path) -ne $hash) {
@@ -82,7 +89,7 @@ foreach ($profile in $profiles) {
     }
 }
 if (!$changes.Count) { Write-Output "E-Moto already verified in $($profiles -join ', ')."; return }
-if (!$PSCmdlet.ShouldProcess(($profiles -join ', '), 'Install four local E-Moto packs')) { return }
+if (!$PSCmdlet.ShouldProcess(($profiles -join ', '), "Install $($files.Count / 2) local E-Moto packs")) { return }
 $applied = @()
 try {
     foreach ($change in $changes) {

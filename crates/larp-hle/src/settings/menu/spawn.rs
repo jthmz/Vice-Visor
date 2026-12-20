@@ -272,8 +272,8 @@ const BIKE_CVT: u32 = 700;
 const FAN_E: u32 = 701;
 const ROCKET: u32 = 704;
 const ROAD_ROCKETS: u32 = 705;
-const ROCKET_HELP: &str = "Fly the Boomazoom from Garage > Rocket scooter or Aisle 5 / NOS. Start on level ground. Flight has no set top speed. For ground thrust use Road rockets.";
-const ROCKET_ON: &str = "Close F10. Release gas, then hold RT / R2 or gas past 65% to fly. Release to glide, brake to land. After a hit, wait for all wheels to settle. Release gas again after remounting.";
+const ROCKET_HELP: &str = "Start on level ground with Garage > Rocket scooter or Aisle 5 / NOS. Wings deploy automatically in flight. For speed on the ground choose Road rockets.";
+const ROCKET_ON: &str = "Close F10. Release gas, then hold over 65%. Pull back / Ctrl to climb, push forward / Shift to dive. Center to level. Hold gas + handbrake for afterburner. Brake to land.";
 const ROCKET_OFF: &str = "Land first. Pods stay on this scooter when you get off. Cut jets to remove them and restore your road tune. Cutting in flight stops lift immediately.";
 const CUT_FLIGHT: &str = "Land first. Choose Rocket flight > Off / Cut jets before switching to road power.";
 const CUT_ROAD: &str = "Choose Road rockets > Off / resume tune first. Release the throttle before changing modes.";
@@ -678,8 +678,8 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                         name: "Bike CVT",
                         value: overlay::perf::bike_cvt_assist_mph().map(|mph| format!("On / {mph} mph"))
                             .unwrap_or_else(|| "This ride only".into()),
-                        help: if visor::ember_rideable() {
-                            "Stack CVT with any one power tune. Ultra Bee and Ember MX add 15 mph to both assist ranges. F9 shows the combination. Getting off ends CVT."
+                        help: if visor::extra_manchez_rideable() {
+                            "Stack CVT with any one power tune. Ultra Bee, Ember MX and XE Pro R add 15 mph to both assist ranges. F9 shows the combination. Getting off ends CVT."
                         } else { CVT_HELP },
                         action: Action::Option(BIKE_CVT, &["On / 120 or 135", "Extended / 150 or 165", "Off / reset to 1x", "Off / keep tune"]),
                     });
@@ -1391,8 +1391,8 @@ pub(super) fn show(s: &State) {
         }.into()
     } else if let (Some(Item { action: Action::Option(BIKE_CVT, _), .. }), Some(i)) = (list.get(at), b.choice) {
         match i {
-            0 if visor::ember_rideable() => "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph, or 135 mph on Ultra Bee and Ember MX trials.",
-            1 if visor::ember_rideable() => "Keeps your tune and gearbox. Assist fades by 150 mph, or 165 mph on Ultra Bee and Ember MX trials. Actual speed depends on your ride.",
+            0 if visor::extra_manchez_rideable() => "Roll forward at 75% throttle or more. Braking pauses the pull. Assist fades by 120 mph, or 135 mph on Ultra Bee, Ember MX or XE Pro R trials.",
+            1 if visor::extra_manchez_rideable() => "Keeps your tune and gearbox. Assist fades by 150 mph, or 165 mph on Ultra Bee, Ember MX or XE Pro R trials. Actual speed depends on your ride.",
             0 => CVT_ON,
             1 => CVT_LONG,
             2 => CVT_OFF,

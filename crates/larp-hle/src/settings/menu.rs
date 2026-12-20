@@ -831,7 +831,7 @@ impl Menu {
         let at = self.cursor[self.page];
         let page = PAGE_NAMES[self.page];
         let focus = match (self.page, intro) {
-            (GARAGE, "Light Bee X" | "Ultra Bee" | "Volta 72" | "Ember MX" | "Garage / Movie bikes")
+            (GARAGE, "Light Bee X" | "Ultra Bee" | "Volta 72" | "Ember MX" | "XE Pro R" | "Garage / Movie bikes")
             | (SPAWN, "Spawn / E-Moto")
             | (RIDE, "Vehicle / Live studio") =>
                 format!("{intro} / row {} / {label} / {value}", at + 1),

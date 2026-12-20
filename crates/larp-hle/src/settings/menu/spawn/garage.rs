@@ -286,9 +286,9 @@ impl Special {
             b.toggle_street_tires();
             b.set(5, 2);
         } else if b.model.code == "mobilityscooter" {
-            // Boomazoom has no compatible shop bottle. Use the existing
-            // throttle burst, which leaves the permanent kit flag clear.
-            b.set(5, 5);
+            // Boomazoom has no compatible shop bottle. Store a regular
+            // acceleration tune, including throttle-activated NOS on slot 5.
+            b.set(5, scooter_tune(self)?);
         } else {
             b.set(5, 3);
         }
@@ -503,9 +503,7 @@ impl Garage {
             View::Home if at == 2 => FILMS.first()?.build(),
             View::Home if at == 3 => MOVIE_BIKES.first()?.build(),
             View::Home if at == 6 => recent(),
-            View::Home if at == self.rocket_row() => {
-                CUSTOMS.iter().find(|preset| preset.1 == "mobilityscooter")?.build()
-            }
+            View::Home if at == self.rocket_row() => AISLE_5.build(),
             View::Home if at == self.fan_row() => {
                 let model = *MODELS.iter().find(|m| m.kind == 1 && m.code == "eboost")?;
                 Some(Build { model, style: 0 })
@@ -1344,7 +1342,7 @@ mod tests {
         assert_eq!(stock.spawn_style(), 0);
         assert!(!stock.supports_nitrous());
         assert!(Build::checked(key, NITROUS).is_none());
-        let mut scooter = CUSTOMS.iter().find(|p| p.1 == "mobilityscooter").unwrap().build().unwrap();
+        let mut scooter = AISLE_5.build().unwrap();
         assert_eq!(scooter.model, stock.model);
         assert_eq!(scooter.specs(), ["Burst", "Factory", "On"]);
         assert_eq!(scooter.part(5), "Drive + NOS");

@@ -57,6 +57,7 @@ fn badge(c: &Canvas, accent: Color, large: bool, menu: &Menu<'_>) {
         let radius = match size {
             16 => 18,
             17 => 19,
+            18 => 20,
             19 => 21,
             21 => 23,
             _ if large => 23,
@@ -99,6 +100,7 @@ pub(super) fn colors(bike: crate::emoto::Bike) -> (&'static str, Color, Color) {
         Bike::Ultra => ("SURRON", [255, 184, 85], [255, 80, 121]),
         Bike::Volta => ("VICE VISOR", [73, 228, 209], [255, 99, 30]),
         Bike::Ember => ("VICE VISOR", [255, 134, 96], [255, 204, 88]),
+        Bike::Arctic => ("ARCTIC LEOPARD", [255, 70, 99], [255, 196, 86]),
     }
 }
 
@@ -129,7 +131,8 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
         c.poly(arm, ink);
         c.poly(arm.map(|(x, y)| (width - x, y)), ink);
     }
-    c.text(brand, 0, 6, width, 31, 27, 700, [171; 3], super::CENTER);
+    let size = (18..=27).rev().find(|&n| c.measure(brand, n, 700) <= width - 68).unwrap_or(18);
+    c.text(brand, 0, 6, width, 31, size, 700, [171; 3], super::CENTER);
     c.text(&model, 0, 34, width, 31, 27, 700, [249; 3], super::CENTER);
 }
 
@@ -175,6 +178,7 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
     let (large, accent) = match field(menu.intro,128) {
         "2" => (true, [255,173,80]),
         "4" => (true, [255,134,96]),
+        "5" => (true, colors(crate::emoto::Bike::Arctic).1),
         _ => (false, [90,236,231]),
     };
     c.fill(0,0,428,646,0,p.bg_elevated,p.bg);
@@ -252,7 +256,7 @@ mod tests {
     #[test]
     fn ride_header_centers_both_lines_in_the_native_name_area() {
         use crate::{emoto::Bike, overlay::{nameplate::Plate, visor::ride_plate}};
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             let card = ride_plate(Look::menu(1), Plate { bike }).unwrap();
             assert_eq!((card.width, card.height), (302, 73));
             // Check the ink bounds without depending on exact font smoothing.
@@ -389,6 +393,19 @@ mod tests {
             let badge = y*428+259..y*428+408;
             ultra.pixels[badge.clone()] != ember.pixels[badge]
         }), "Ember keeps its own fitting badge even with the same chassis");
+        panel.rows[1].spans.last_mut().unwrap().text = "5".into();
+        panel.rows[1].spans[0].text = "XE Pro R".into();
+        panel.rows[10].spans[0].text = "Rear rim".into();
+        panel.rows[10].spans[1].text = "18 in".into();
+        let arctic = render(&panel,Look::menu(1)).unwrap();
+        panel.rows[10].spans[1].text = "17 in".into();
+        let small = render(&panel,Look::menu(1)).unwrap();
+        for other in [&ember, &ultra, &small] {
+            assert!((0..88).any(|y| {
+                let badge = y*428+259..y*428+408;
+                arctic.pixels[badge.clone()] != other.pixels[badge]
+            }), "The Arctic badge and its 18-inch wheel should be distinct");
+        }
         panel.rows[1].spans.retain(|v| v.column!=127);
         assert!(dock_size(&panel).is_none());
     }

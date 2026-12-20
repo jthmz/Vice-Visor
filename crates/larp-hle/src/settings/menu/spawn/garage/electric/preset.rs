@@ -17,6 +17,7 @@ fn path(ini: &Path, bike: Bike) -> PathBuf {
         Bike::Ultra => "ultra-bee-fit.txt",
         Bike::Volta => "volta-72-fit.txt",
         Bike::Ember => "ember-mx-fit.txt",
+        Bike::Arctic => "xe-pro-r-fit.txt",
     })
 }
 
@@ -133,10 +134,11 @@ mod tests {
         bike: Bike::Ember, percent: 100, forward_cm: 0, height_cm: 0,
         front_in: 21, rear_in: 19, ground_cm: 0, style: 0, grip_mm: 0, reach_mm: 0,
     };
+    const ARCTIC: Fit = Fit { bike: Bike::Arctic, height_cm: -49, rear_in: 18, ..EMBER };
 
     #[test]
     fn fits_are_bounded_versioned_and_cannot_smuggle_trial_or_sound() {
-        for f in [LIGHT, ULTRA, VOLTA, EMBER] {
+        for f in [LIGHT, ULTRA, VOLTA, EMBER, ARCTIC] {
             let text = encode(f);
             assert_eq!(decode(f.bike, &text), Some(f));
             assert_eq!(decode(f.bike, &text.replace('\n', "\r\n")), Some(f));
@@ -149,6 +151,9 @@ mod tests {
         assert_eq!(decode(Bike::Volta, &encode(LIGHT)), None);
         assert_eq!(decode(Bike::Ember, &encode(ULTRA)), None);
         assert_eq!(decode(Bike::Ultra, &encode(EMBER)), None);
+        assert_eq!(decode(Bike::Arctic, &encode(EMBER)), None);
+        assert_eq!(decode(Bike::Arctic, &encode(Fit { rear_in: 19, ..ARCTIC })), None);
+        assert_eq!(decode(Bike::Ember, &encode(Fit { rear_in: 18, ..EMBER })), None);
         assert_eq!(decode(Bike::Ultra, &encode(Fit { rear_in: 19, ..ULTRA })), None);
         assert_eq!(decode(Bike::Light, &"0".repeat(LIMIT + 1)), None);
         for line in [
@@ -164,7 +169,7 @@ mod tests {
     fn old_fits_keep_the_original_bars_and_new_heights_round_trip() {
         assert_eq!(decode(Bike::Light, "VV-FIT-1 1 80 -60 -100 19 16 -8 0\r\n"), Some(LIGHT));
         assert_eq!(decode(Bike::Light, "VV-FIT-2 1 80 -60 -100 19 16 -8 0 0\n"), Some(LIGHT));
-        for original in [LIGHT, ULTRA, VOLTA, EMBER] {
+        for original in [LIGHT, ULTRA, VOLTA, EMBER, ARCTIC] {
             for grip_mm in (-20..=20).step_by(2) {
                 let fit = Fit { grip_mm, ..original };
                 let text = encode(fit);
@@ -183,7 +188,7 @@ mod tests {
 
     #[test]
     fn reach_round_trips_independently_of_height_and_requires_a_valid_pair() {
-        for original in [LIGHT, ULTRA, VOLTA, EMBER] {
+        for original in [LIGHT, ULTRA, VOLTA, EMBER, ARCTIC] {
             for grip_mm in [-20, 0, 20] {
                 for reach_mm in (-20..=20).step_by(2).filter(|&mm| mm != 0) {
                     let fit = Fit { grip_mm, reach_mm, ..original };
@@ -218,6 +223,8 @@ mod tests {
         save_fit(&ini, VOLTA).unwrap();
         assert!(load_fit(&ini, Bike::Ember).is_err());
         save_fit(&ini, EMBER).unwrap();
+        assert!(load_fit(&ini, Bike::Arctic).is_err());
+        save_fit(&ini, ARCTIC).unwrap();
         let tuned = Fit { style: 1, grip_mm: -6, reach_mm: 8, ..LIGHT };
         save_fit(&ini, tuned).unwrap();
         assert_eq!(save_fit(&ini, Fit { reach_mm: -21, ..tuned }), Err(BAD));
@@ -225,6 +232,7 @@ mod tests {
         assert_eq!(load_fit(&ini, Bike::Ultra), Ok(ULTRA));
         assert_eq!(load_fit(&ini, Bike::Volta), Ok(VOLTA));
         assert_eq!(load_fit(&ini, Bike::Ember), Ok(EMBER));
+        assert_eq!(load_fit(&ini, Bike::Arctic), Ok(ARCTIC));
         let broken = path(&ini, Bike::Light);
         std::fs::write(&broken, "damaged").unwrap();
         assert_eq!(save_fit(&ini, LIGHT), Err(BAD));
@@ -235,6 +243,7 @@ mod tests {
         std::fs::remove_file(path(&ini, Bike::Ultra)).unwrap();
         std::fs::remove_file(path(&ini, Bike::Volta)).unwrap();
         std::fs::remove_file(path(&ini, Bike::Ember)).unwrap();
+        std::fs::remove_file(path(&ini, Bike::Arctic)).unwrap();
         std::fs::remove_dir(broken.parent().unwrap()).unwrap();
         std::fs::remove_dir(base).unwrap();
     }

@@ -227,7 +227,9 @@ namespace ViceVisorMods
         // independently verifies the checksums, geometry and fit before drawing.
         internal static class EMoto
         {
-            private static readonly string[] Models={"light-bee-x","ultra-bee","volta-72","ember-mx"};
+            private static readonly string[] Models={"light-bee-x","ultra-bee","volta-72","ember-mx","xe-pro-r"};
+            private const int ArcticSlot=5;
+            private const ulong Manchez=0x502184DCCEADEC47UL;
             private const int MaxModel=256+28*65535+2*144000;
 
             private static bool Ready(string folder)
@@ -237,6 +239,10 @@ namespace ViceVisorMods
                     string sidecar=model+".sha256";
                     CheckPath(model);
                     CheckPath(sidecar);
+                    // A complete legacy set has neither Arctic file. A single
+                    // file or a directory in its place is a broken override.
+                    if(i+1==ArcticSlot && !File.Exists(model) && !File.Exists(sidecar) &&
+                        !Directory.Exists(model) && !Directory.Exists(sidecar)) continue;
                     string checksum;
                     using(var reader=new BinaryReader(File.OpenRead(sidecar))) {
                         if(reader.BaseStream.Length>70) return false;
@@ -248,6 +254,7 @@ namespace ViceVisorMods
                         if(stream.Length<256 || stream.Length>MaxModel ||
                             System.Text.Encoding.ASCII.GetString(reader.ReadBytes(8))!="VVBK0001" ||
                             reader.ReadUInt32()!=stream.Length || reader.ReadUInt32()!=i+1 ||
+                            (i+1==ArcticSlot && reader.ReadUInt64()!=Manchez) ||
                             !Matches(stream,checksum,MaxModel)) return false;
                     }
                 }

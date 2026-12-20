@@ -69,7 +69,7 @@ try {
     catch { if ($_.Exception.Message -notmatch 'Multiple generations') { throw } }
     Add-Content -LiteralPath $log -Value 'Ride test geometry bike=Light mounted=true speed_mps=99'
     Assert-RideRejected 'Multiple generations'
-    foreach ($bike in 'Light','Ultra','Volta','Ember') {
+    foreach ($bike in 'Light','Ultra','Volta','Ember','Arctic') {
         $spring = "E-Moto suspension bike=$bike generation=7 contact=true supported=true"
         Set-Content -LiteralPath $log -Value @(
             $visible.Replace('bike=Light',"bike=$bike")

@@ -11,10 +11,39 @@ class ScooterRocket {
     bool armed_ = false, released_ = false;
     uint32_t last_ = 0, sample_ = 216, recovery_ = 0;
     uint64_t clock_ = 0;
-    float thrust_ = 0.f, peak_ = 0.f, launch_z_ = 0.f, climb_ = 0.f;
+    float thrust_ = 0.f, burner_ = 0.f, peak_ = 0.f, launch_z_ = 0.f, climb_ = 0.f;
     bool airborne_ = false;
     unsigned launches_ = 0;
     static constexpr uint64_t world_speed = 0x95BE623A0D24F67Eull;
+
+    // The pods carry two hinged wings and auxiliary skids. Leave the
+    // scooter's real tyres, suspension and contact probes entirely stock.
+    // Game-clock milliseconds make reversal continuous across tick rates.
+    static constexpr uint32_t full_stroke = 1200;
+    uint32_t stroke_ = 0;
+    bool opening_ = false;
+    void stow() {
+        stroke_ = 0;
+        opening_ = false;
+    }
+    void hinges(bool air, float clearance, float vz, uint32_t elapsed) {
+        // Use the live probe, never the altitude fallback used for flight.
+        // A bad contact reading must not put the skids through the road.
+        if (!air || !(clearance > 0.f && clearance <= 10000.f) || !std::isfinite(vz))
+            return stow();
+        // Allow a full 400 ms to fold before touchdown. The wider opening
+        // threshold avoids oscillation when coasting close to the surface.
+        const float sink = std::fmax(0.f, -vz);
+        if (clearance <= .55f + .5f * sink) opening_ = false;
+        else if (clearance >= .85f + .65f * sink) opening_ = true;
+        if (opening_) {
+            const auto step = elapsed * 2u; // 600 ms to full extension
+            stroke_ = step < full_stroke - stroke_ ? stroke_ + step : full_stroke;
+        } else {
+            const auto step = elapsed * 3u;
+            stroke_ = step < stroke_ ? stroke_ - step : 0u;
+        }
+    }
 
     static bool live(Ped p, Vehicle v) {
         return !(PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) &&
@@ -26,13 +55,19 @@ class ScooterRocket {
     }
 
     void idle() {
-        thrust_ = 0.f;
+        stow();
+        thrust_ = burner_ = 0.f;
         sample_ = 216;
     }
 
 public:
     bool armed() const { return armed_; }
     float thrust() const { return thrust_; }
+    float burner() const { return burner_; }
+    float wings() const {
+        const float t = float(stroke_) / float(full_stroke);
+        return t * t * (3.f - 2.f * t);
+    }
     uint32_t sample() const { return sample_; }
     void interrupt() {
         flight_.reset();
@@ -120,9 +155,14 @@ public:
         if (!released_) return true;
         in.brake = PAD::GET_CONTROL_NORMAL(0, 0x6E1F639Bu);
         in.steer = PAD::GET_CONTROL_NORMAL(0, 0xF1E2852Cu);
+        // The Boomazoom remains in the driving context. Both controller
+        // and keyboard lean map to left-stick Y (pull back to climb).
+        in.pitch = PAD::GET_CONTROL_NORMAL(0, 0x8A81C00Cu); // INPUT_VEH_MOVE_UD
         in.grounded = ground;
         in.now = clock_;
         const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(car, FALSE);
+        if (air && height >= .85f && height <= 10000.f)
+            in.burner = PAD::GET_CONTROL_NORMAL(0, 0x65D24C98u); // INPUT_VEH_HANDBRAKE
         // Some ground probes return zero over unloaded terrain. Keep the
         // launch datum as a second limit so a stuck probe can't climb forever.
         const float above_start = z - launch_z_;
@@ -145,8 +185,10 @@ public:
             ++launches_;
             logLine("Vice Visor / Boomazoom flight / lift requested");
         }
+        hinges(air, height, v.z, elapsed);
         thrust_ = out.thrust;
-        sample_ = in.brake > .05f || in.throttle < .1f ? 218u : 217u;
+        burner_ = out.burner;
+        sample_ = burner_ > 0.f ? 224u : (in.brake > .05f || in.throttle < .1f ? 218u : 217u);
         if (air) {
             if (!airborne_ && above_start > .5f) {
                 airborne_ = true;
@@ -157,7 +199,7 @@ public:
             if (speed > peak_) peak_ = speed;
             // Rotation order 2, radians. Level both wheels for touchdown.
             const float bank = in.height >= 0.f && in.height < 2.f ? in.height * .5f : 1.f;
-            const Vector3 angle{.012f * out.velocity.z * bank, out.bank * .017453293f * bank,
+            const Vector3 angle{out.nose * bank, out.bank * .017453293f * bank,
                                 std::atan2(-out.direction.x, out.direction.y)};
             ENTITY::SET_ENTITY_ROTATION(car, angle, 2, TRUE);
         }

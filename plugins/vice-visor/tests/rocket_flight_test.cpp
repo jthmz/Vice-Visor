@@ -33,9 +33,10 @@ struct Ride {
         CHECK(std::abs(planar(out.direction) - 1.f) < .001f);
         const float delta = std::hypot(out.velocity.x - in.velocity.x, out.velocity.y - in.velocity.y);
         const float tick = std::fmin(.05f, out.dt);
-        CHECK(delta <= (22.f + 25.f) * tick + .0001f); // max turn plus full brake
+        CHECK(delta <= (22.f + std::fmax(25.f, 15.f + 15.f*out.burner)) * tick + .0001f);
         CHECK(out.velocity.z >= -7.f && out.velocity.z <= 10.f);
         CHECK(out.thrust >= 0.f && out.thrust <= 1.f);
+        CHECK(out.burner >= 0.f && out.burner <= 1.f && std::abs(out.nose) < .26f);
         CHECK(std::abs(out.bank) <= 28.f && std::abs(out.turn) <= 95.f);
         in.forward = out.direction;
         in.velocity = out.velocity;
@@ -77,6 +78,7 @@ void launch_and_touchdown() {
 unsigned climb_and_land(unsigned ms, bool brake, bool probe, float gravity) {
     Ride r;
     r.probe = probe;
+    r.in.pitch = 1.f;
     for (unsigned t = 0; t < 9000; t += ms) {
         r.tick(ms, gravity);
         CHECK(!r.in.grounded);
@@ -85,14 +87,15 @@ unsigned climb_and_land(unsigned ms, bool brake, bool probe, float gravity) {
             CHECK(std::abs(planar(r.in.velocity) - 15.f * (t + ms) * .001f) < .01f);
         }
     }
-    // At ~1/3 throttle, hover. Pitch cannot override a release or braking.
-    r.in.throttle = 1.f / 3.f;
+    // Centered pitch levels the aircraft even when coasting. Brake wins
+    // over a conflicting full climb input.
+    r.in.throttle = r.in.pitch = 0.f;
     const float previous = r.altitude;
     for (unsigned t = 0; t < 1000; t += ms) r.tick(ms, gravity);
     CHECK(std::abs(r.altitude - previous) < .3f);
     r.in.throttle = r.in.brake = brake ? 1.f : 0.f;
-    r.in.pitch = 1.f;
-    for (unsigned t = 0; t < 7000; t += ms) {
+    r.in.pitch = brake ? 1.f : -.55f;
+    for (unsigned t = 0; t < 18000; t += ms) {
         const auto out = r.tick(ms, gravity);
         if (r.in.grounded) {
             CHECK(out.velocity.z < 0.f && out.velocity.z > -2.f);
@@ -101,6 +104,51 @@ unsigned climb_and_land(unsigned ms, bool brake, bool probe, float gravity) {
     }
     CHECK(false);
     return 0;
+}
+
+void pitch_and_boost(unsigned ms) {
+    Ride r;
+    r.in.burner = 1.f;
+    CHECK(!r.tick(ms).burner); // no boost at the launch pad
+    r.in.burner = 0.f;
+    for (unsigned t = 0; t < 4000; t += ms) r.tick(ms);
+    CHECK(std::abs(r.altitude - Flight::departure) < .15f);
+    for (float gas : {0.f, .35f, 1.f}) {
+        const auto level = r.altitude;
+        r.in.pitch = -.08f; // centered stick with slight drift
+        r.in.throttle = gas;
+        for (unsigned t = 0; t < 1000; t += ms) r.tick(ms);
+        CHECK(std::abs(r.altitude - level) < .03f);
+    }
+    r.in.pitch = .55f;
+    for (unsigned t = 0; t < 1200; t += ms) r.tick(ms);
+    CHECK(r.altitude > 8.f && r.in.velocity.z > 4.6f && r.in.velocity.z < 5.1f);
+    r.in.pitch = 0.f;
+    for (unsigned t = 0; t < 500; t += ms) r.tick(ms);
+    const auto level = r.altitude;
+    r.in.burner = 1.f;
+    for (unsigned t = 0; t < 250; t += ms) r.tick(ms);
+    const float speed = r.in.velocity.y;
+    for (unsigned t = 0; t < 1000; t += ms) {
+        const auto out = r.tick(ms);
+        CHECK(out.burner == 1.f && std::abs(out.nose) < .001f);
+    }
+    CHECK(std::abs(r.in.velocity.y - speed - 30.f) < .01f);
+    CHECK(std::abs(r.altitude - level) < .03f);
+    r.in.throttle = .5f;
+    CHECK(!r.tick(ms).burner);
+    r.in.throttle = 1.f;
+    CHECK(r.tick(ms).burner > 0.f);
+    r.in.burner = 0.f;
+    CHECK(!r.tick(ms).burner);
+    r.in.pitch = -1.f;
+    for (unsigned t = 0; t < 700; t += ms) r.tick(ms);
+    CHECK(r.in.velocity.z < -5.f && r.altitude < level - 2.f);
+    r.in.pitch = 0.f;
+    for (unsigned t = 0; t < 600; t += ms) r.tick(ms);
+    const float low = r.altitude;
+    for (unsigned t = 0; t < 500; t += ms) r.tick(ms);
+    CHECK(std::abs(r.altitude - low) < .03f); // no return to the launch target
 }
 
 void measured_flight() {
@@ -167,7 +215,7 @@ void interrupted() {
     CHECK(!r.flight.flying() && !r.flight.step(r.in).apply);
     r.in.now += 20;
     CHECK(!r.flight.step(r.in).apply);
-    for (int i = 0; i < 11; ++i) {
+    for (int i = 0; i < 13; ++i) {
         Ride faulty;
         faulty.tick();
         auto bad = faulty.in;
@@ -184,6 +232,8 @@ void interrupted() {
             case 8: bad.velocity.y = 1e6f; break;
             case 9: bad.height = -2.f; break;
             case 10: bad.height = nan; break;
+            case 11: bad.burner = nan; break;
+            case 12: bad.burner = 1.1f; break;
         }
         bad.now += 20;
         CHECK(!faulty.flight.step(bad).apply && !faulty.flight.flying());
@@ -195,6 +245,7 @@ int main() {
     launch_and_touchdown();
     measured_flight();
     for (unsigned ms : {5u, 10u, 20u, 25u, 50u}) {
+        pitch_and_boost(ms);
         const auto coast = climb_and_land(ms, false, true, 9.81f);
         const auto brake = climb_and_land(ms, true, true, 9.81f);
         CHECK(coast > brake + 500);

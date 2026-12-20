@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][Alias('Path')][string]$LogPath,
-    [Parameter(Mandatory)][ValidateSet('Light','Ultra','Volta','Ember')][string]$Bike,
+    [Parameter(Mandatory)][ValidateSet('Light','Ultra','Volta','Ember','Arctic')][string]$Bike,
     [ValidateRange(1,4294967295)][long]$Generation
 )
 $ErrorActionPreference = 'Stop'

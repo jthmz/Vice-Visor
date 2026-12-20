@@ -58,12 +58,7 @@ pub(super) fn checked(dir: &Path, name: &str) -> Result<(Vec<u8>, String), &'sta
 }
 
 pub(super) fn load(dir: &Path, bike: Bike) -> Result<Arc<Asset>, &'static str> {
-    let name = match bike {
-        Bike::Light => "light-bee-x.vvbike",
-        Bike::Ultra => "ultra-bee.vvbike",
-        Bike::Volta => "volta-72.vvbike",
-        Bike::Ember => "ember-mx.vvbike",
-    };
+    let name = bike.pack_name();
     let (data, sum) = checked(dir, name)?;
     // A launcher upgrade can leave an older official pack on disk. Keep
     // custom conversions and lab comparisons intact. In Play a verified
@@ -94,6 +89,8 @@ pub(super) fn bundled(bike: Bike) -> Result<Arc<Asset>, &'static str> {
             "e694a2a3648555ad43d86dc7a96d465cda4b9d665c21cf550ce716ff9a4f6820"),
         Bike::Ember => (include_bytes!("../../../../e-moto/models/ember-mx.vvbike"),
             "6b62e870ec2e242dccd335c9bfbea3c2d6972f68675bdf9d1d37e3d351eaa4d3"),
+        Bike::Arctic => (include_bytes!("../../../../e-moto/models/xe-pro-r.vvbike"),
+            "3e6b8d140d56d9ef0d791e385872db127dd8e42b966da00bae1841f4ac56e0cd"),
     };
     let sum = crate::dlss::nr::sha256(data).ok_or("Checksum unavailable")?;
     if !sum.eq_ignore_ascii_case(expected) { return Err("Bundled model checksum mismatch"); }

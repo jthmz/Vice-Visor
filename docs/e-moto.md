@@ -12,6 +12,27 @@ The footage comes from earlier test builds. Solstice, the rally body shown in Bl
 
 ## Ride in regular Play or Mandy mode
 
+### XE Pro R and scooter controls · VODKA 0.8.1 test branch
+
+The test build adds **F10 → Spawn → E-Moto → Arctic Leopard / XE Pro R**. The model uses a 1,300 mm wheelbase, a 21-inch front rim and an 18-inch rear rim. The game still supplies the Manchez physics and rider animation. F9 shows your in-game speed. Treat the fit, suspension and speed as experimental.
+
+Joe Martin’s [three-bike review](https://www.youtube.com/watch?v=9mgQXroP1io&t=52s) shows the fork, caliper and cockpit. His [solo ride](https://www.youtube.com/watch?v=7Ql2yrsoeHM&t=32s) shows the drive, red coil and battery rails. Vice Visor’s Blender model uses those angles and [manufacturer dimensions](https://arctic-leopard-usa.com/pages/xe-pro-r). The widths and hidden parts are estimates. Only the converted mesh is included.
+
+**Seated Boomazoom** — Open **F10 → Garage → Rocket scooter** for the Aisle 5 build. Midnight Customs also has Boardwalk, Key Lime, Beach Cab, Night Run and Test Pilot. Each preset shows its paint and power. Choose **Vehicle → Road rockets** for ground thrust or **Vehicle → Arm jets** for flight. The two modes are exclusive.
+
+| Action | Classic controller | Default keyboard |
+| --- | --- | --- |
+| Take off from level ground | Release RT or R2, then hold above 65% | Release W, then hold W |
+| Climb or dive | Pull the left stick back or push it forward | Ctrl or Shift |
+| Level out | Center the left stick | Release both pitch keys |
+| Steer | Left stick left or right | A or D |
+| Afterburner in open air | Hold throttle and handbrake together | Hold W and Space |
+| Descend and land | Brake with LT or L2 | S |
+
+The wings open automatically after lift-off. The auxiliary skids fold under the pods. The original wheels stay visible for ground contact. F9 shows **AFTERBURN** during extra thrust. Land before cutting jets.
+
+**Stand-up FAN-E** — Choose **Garage → FAN-E / 72V**. This uses a graphite deck with yellow rails and rear kick plates inspired by the [INMOTION RS](https://inmotionworld.com/products/inmotion-rs). It retains the original scooter’s steering assembly and wheels. The Volta 72 motorcycle has its own entry under E-Moto.
+
 ### One-press ride · VODKA 0.8.1 test branch
 
 1. Stand on foot in third person, facing open, level pavement. Open **F10 → Spawn → E-Moto** or hold **Menu / Options** for 0.6 seconds to open the menu.

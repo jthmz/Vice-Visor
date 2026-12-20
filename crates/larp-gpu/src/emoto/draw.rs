@@ -315,6 +315,11 @@ struct Region {
 // Conservative frustum check in homogeneous clip coordinates. Behind-camera
 // geometry alone must never acknowledge a replacement or hide the donor.
 fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants, reach: f32) -> bool {
+    if c[6][3] == 9. && c[5][3] > 0. {
+        // Skids fold under the pod. Cover the 206 mm links and their
+        // rounded ends. The forward sweep stays inside the pod's nose.
+        bounds[0][1] -= 0.22 * c[4][3];
+    }
     if c[5][3] < 0. && (c[6][3] == 1. || c[6][3] == 5.) {
         // Include the wheel-mounted hugger even at the smallest frame
         // scale. Its source lies within 0.38 m of the rear axle in Z.
@@ -324,16 +329,16 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants, reach: f32) -> bool {
             corner[2] += side * 0.096;
         }
     }
-    if c[5][3] < 0. && [13., 17., 21., 25.].contains(&c[6][3]) {
-        // Both integrated shells undo Y shear about their seat-to-crown lines.
+    if c[5][3] < 0. && [13., 17., 21., 25., 29., 33.].contains(&c[6][3]) {
+        // Integrated shells undo Y shear about their seat-to-crown lines.
         let pad = 0.68 * c[4][3].abs();
         bounds[0][1] -= pad;
         bounds[1][1] += pad;
     }
     // Only steering uses this lane as grip lift. The wheels reuse it
     // for contact shading, which must never affect a visibility check.
-    if [2., 6., 14., 18., 22., 26.].contains(&c[6][3]) {
-        let grip_axis = if [22., 26.].contains(&c[6][3]) { 2 } else { 1 };
+    if [2., 6., 14., 18., 22., 26., 30., 34.].contains(&c[6][3]) {
+        let grip_axis = if [22., 26., 30., 34.].contains(&c[6][3]) { 2 } else { 1 };
         bounds[0][grip_axis] += c[9][3].min(0.);
         bounds[1][grip_axis] += c[9][3].max(0.);
         // The optional height trim is vertical even on Ember, where
@@ -421,6 +426,20 @@ fn ember_joint([lo, hi, top]: [f32; 3], rgba: [u8; 4]) -> f32 {
     0.
 }
 
+// The XE chain runs from -134 mm to -640 mm. Its upper and lower runs
+// swivel independently of the swingarm. Keep the low pegs fixed to the frame.
+fn arctic_joint([lo, hi, top]: [f32; 3], rgba: [u8; 4]) -> f32 {
+    if top > 0.810 { return 0.; }
+    if matches!(rgba, [196,172,147,_]) {
+        if hi - lo > 0.10 { return -2.; }
+        return ((0.5 * (lo + hi) + 0.134) / -0.506).clamp(0., 1.);
+    }
+    if hi < -0.51 { return 1.; }
+    if lo < -0.35 && top < 0.64 { return -1.; }
+    if (-0.29..-0.17).contains(&lo) && hi < -0.09 && top > 0.49 { return -3.; }
+    0.
+}
+
 // A nonlinear bend inside the long, narrow swingarm faces can reverse
 // triangles. Classify whole connected components once instead, including
 // duplicates at hard normal seams. Only called after index validation.
@@ -457,8 +476,12 @@ fn rear_joints(vertices: &mut [DrawVertex], indices: &[u16], bike: super::Bike) 
     let (drive, rear) = match bike {
         super::Bike::Light => (-0.122, -0.6275),
         super::Bike::Ultra => (-0.166, -0.690),
-        super::Bike::Volta | super::Bike::Ember => {
-            let joint = if bike == super::Bike::Ember { ember_joint } else { volta_joint };
+        super::Bike::Volta | super::Bike::Ember | super::Bike::Arctic => {
+            let joint = match bike {
+                super::Bike::Ember => ember_joint,
+                super::Bike::Arctic => arctic_joint,
+                _ => volta_joint,
+            };
             for (i, v) in vertices.iter_mut().enumerate() {
                 v.travel = joint(bounds[root(&mut parent, i)], v.source.rgba);
             }
@@ -629,7 +652,7 @@ fn reviewed_radius(radius: f32) -> bool {
 // measured about the local X axle. Keep the hub, tire OD and brake rotor
 // fixed, so changing a rim never changes the contact patch or spin rate.
 fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
-    if !matches!(inches, 16 | 17 | 19 | 21) || !reviewed_radius(outer_radius) {
+    if !matches!(inches, 16 | 17 | 18 | 19 | 21) || !reviewed_radius(outer_radius) {
         return [0.; 2];
     }
     // This part's scale can differ from the frame's. Measure a radial
@@ -642,6 +665,7 @@ fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
     let (delta, inner, outer, taper) = match (outer_radius * 1000.).round() as i32 {
         347 => (0.0127 * (size - 21.), 0.248, 0.278, 0.320),
         340 => (0.0127 * (size - 19.), 0.222, 0.253, 0.315),
+        319 => (0.0127 * (size - 18.), 0.214, 0.244, 0.295),
         297 => (0.0127 * size - 0.22543, 0.212, 0.238, 0.280),
         291 => (0.0127 * (size - 16.), 0.190, 0.216, 0.265),
         _ => (0.0127 * (size - 19.), 0.222, 0.248, 0.285),
@@ -651,7 +675,7 @@ fn rim_profile(m: &[f32; 16], inches: u8, outer_radius: f32) -> [f32; 2] {
     // sidewall to taper farther out, stopping short of the outermost tread.
     // Bound the slope of both ramps in draw.hlsl so radii never fold over.
     let end = (outer + delta / 0.8).clamp(taper, outer_radius - 0.0015);
-    let rotor = if matches!((outer_radius * 1000.).round() as i32, 340 | 347) { 0.136 } else { 0.125 };
+    let rotor = if matches!((outer_radius * 1000.).round() as i32, 319 | 340 | 347) { 0.136 } else { 0.125 };
     [delta.clamp(-0.8 * (inner - rotor), 0.8 * (end - outer)), end]
 }
 
@@ -690,6 +714,9 @@ fn rider_fit(bike: super::Bike, m: &[f32; 16]) -> [f32; 2] {
         super::Bike::Volta => [(1.10 * ratio - 1.).clamp(-0.34, 0.12), -scale],
         // Preserve the 378 mm seat while matching the same Manchez peg height.
         super::Bike::Ember => [(1.047 * ratio - 1.).clamp(-0.30, 0.39), -scale],
+        // The XE uses full-size rider contacts. Its rear hub sits 480 mm
+        // below the seat-to-crown line and travels from -200 to +150 mm.
+        super::Bike::Arctic => [change.clamp(-0.32, 0.48), -scale],
     }
 }
 
@@ -700,6 +727,14 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
             c[6][3] = 9. + i as f32;
         }
         if let Some(power) = frame.jet_power {
+            // The fixed case also carries the parallel skid links. Reserve
+            // the 10/11 markers for symmetric wing shading on Jets only.
+            let (sin, cos) = super::deck::skid_angle(frame.jet_wings);
+            parts[0][4][3] = sin;
+            parts[0][5][3] = cos;
+            parts[1][4][3] = 1.;
+            parts[2][4][3] = 1.;
+            parts[3][9][3] = frame.jet_boost;
             // Use the pose timestamp so retries, captures and generated frames
             // see the same flame. Integer harmonics meet at the four-second wrap.
             static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -713,12 +748,14 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
     // four spare W lanes preserve the existing 40-word part constants.
     if frame.front_in != 0 && frame.rear_in != 0 {
         // Shading 1..8 is the two original packs, 9..12 is the FAN-E,
-        // 13..20 Volta and 21..28 Ember. Four parts per palette.
-        let first = if bike == super::Bike::Ember {
-            if frame.style == 1 { 25. } else { 21. }
-        } else if bike == super::Bike::Volta {
-            if frame.style == 1 { 17. } else { 13. }
-        } else if frame.style == 1 { 1. } else { 5. };
+        // 13..20 Volta, 21..28 Ember and 29..36 Arctic. Four parts per palette.
+        let alternate = if frame.style == 1 { 4. } else { 0. };
+        let first = match bike {
+            super::Bike::Light | super::Bike::Ultra => 5. - alternate,
+            super::Bike::Volta => 13. + alternate,
+            super::Bike::Ember => 21. + alternate,
+            super::Bike::Arctic => 29. + alternate,
+        };
         for (i, c) in parts.iter_mut().enumerate() {
             c[6][3] = first + i as f32; // body, steering, front, rear
         }
@@ -737,7 +774,7 @@ fn appearance(parts: &mut [Constants; 4], frame: &super::Frame) {
             // In the front and low side checks the open throttle hand sat
             // about 30 mm above the 45 mm lift at the 92% rider scale.
             super::Bike::Ultra => 0.078,
-            super::Bike::Volta => 0.,
+            super::Bike::Volta | super::Bike::Arctic => 0.,
             // Keep the fitted Ember controls above the same palms as
             // its wheelbase stretches about the saddle.
             super::Bike::Ember => {
@@ -1783,11 +1820,12 @@ mod tests {
     }
 
     #[test]
-    fn ember_preserves_the_rotors_knobbies_and_independent_rear_pivots() {
+    fn full_size_rim_profiles_preserve_rotors_and_knobbies() {
         let m = [1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,1.,0., 0.,0.,0.,1.];
         for (radius, stock, options, outer) in [
             (0.347, 21_u8, &[19_u8, 21][..], 0.278),
             (0.340, 19, &[16, 17, 19][..], 0.253),
+            (0.319, 18, &[16, 17, 18][..], 0.244),
         ] {
             assert!(reviewed_radius(radius));
             for &size in options {
@@ -1797,6 +1835,10 @@ mod tests {
                 else { assert!(end > outer && end < radius - 0.014); }
             }
         }
+    }
+
+    #[test]
+    fn ember_preserves_its_independent_rear_pivots() {
         let steel = [147,150,152,255];
         assert_eq!(ember_joint([-0.778,-0.161,0.491], steel), -1.); // Arm
         assert_eq!(ember_joint([-0.770,-0.665,0.375], steel), 1.); // Axle
@@ -1884,7 +1926,7 @@ mod tests {
         c[1][1] = 1.;
         c[3] = [0., -1.22, 0.5, 1.];
         c[5][3] = 1.25;
-        for slot in [14., 18., 22., 26.] {
+        for slot in [14., 18., 22., 26., 30., 34.] {
             c[6][3] = slot;
             assert!(in_frustum(bounds, &c, 0.));
         }
@@ -1895,7 +1937,7 @@ mod tests {
         // A grounded wheel carries a radius in the steering-lift lane.
         // It must not make an off-screen wheel pass the visibility gate.
         c[9][3] = 0.3273;
-        for slot in [3., 4., 7., 8., 15., 16., 19., 20., 23., 24., 27., 28.] {
+        for slot in [3., 4., 7., 8., 15., 16., 19., 20., 23., 24., 27., 28., 31., 32., 35., 36.] {
             c[6][3] = slot;
             assert!(!in_frustum(bounds, &c, 0.));
         }
@@ -1931,13 +1973,13 @@ mod tests {
         c[5][3] = 1.;
         for (edge, trim) in [(-1.345, 0.020), (1.145, -0.020)] {
             c[3] = [edge, 0., 0.5, 1.];
-            for slot in [2., 6., 14., 18., 22., 26.] {
+            for slot in [2., 6., 14., 18., 22., 26., 30., 34.] {
                 c[6][3] = slot;
                 assert!(!in_frustum(bounds, &c, 0.));
                 assert!(!in_frustum(bounds, &c, -trim));
                 assert!(in_frustum(bounds, &c, trim));
             }
-            for slot in [0., 1., 3., 4., 8., 10., 12., 15., 20., 23., 28.] {
+            for slot in [0., 1., 3., 4., 8., 10., 12., 15., 20., 23., 28., 31., 36.] {
                 c[6][3] = slot;
                 assert!(!in_frustum(bounds, &c, trim));
             }
@@ -1952,14 +1994,14 @@ mod tests {
         c[5][3] = 1.;
         for (edge, trim) in [(-1.215, 0.020), (1.435, -0.020)] {
             c[3] = [0., edge, 0.5, 1.];
-            for slot in [2., 6., 14., 18., 22., 26.] {
+            for slot in [2., 6., 14., 18., 22., 26., 30., 34.] {
                 c[6][3] = slot;
                 c[4][3] = 0.;
                 assert!(!in_frustum(bounds, &c, 0.));
                 c[4][3] = trim;
                 assert!(in_frustum(bounds, &c, 0.));
             }
-            for slot in [0., 3., 4., 8., 10., 12., 15., 20., 23., 28.] {
+            for slot in [0., 3., 4., 8., 10., 12., 15., 20., 23., 28., 31., 36.] {
                 c[6][3] = slot;
                 assert!(!in_frustum(bounds, &c, 0.));
             }
@@ -2008,6 +2050,7 @@ mod tests {
             (Bike::Light, 1.075_f32, -0.4638449, -0.467, -0.28, -1.),
             (Bike::Ultra, 0.980, -0.5443214, -0.482, -0.20, -2.),
             (Bike::Ember, 1.047, -0.6377952, -0.621, -0.20, -1.),
+            (Bike::Arctic, 1., -0.4797184, -0.495, -0.20, -1.),
         ] {
             for scale in [0.8, 0.92, 1., 1.2] {
                 for i in 0..=100 {
@@ -2103,7 +2146,7 @@ mod tests {
                 assert_eq!(lamp_mode(&ride), 1.);
                 ride.studio = false;
             }
-            for other in [None, Some(Bike::Volta), Some(Bike::Ember)] {
+            for other in [None, Some(Bike::Volta), Some(Bike::Ember), Some(Bike::Arctic)] {
                 ride.bike = other;
                 assert_eq!(lamp_mode(&ride), 0.);
             }
@@ -2149,12 +2192,22 @@ mod tests {
         frame.taken = Instant::now();
         let jets = encode(&frame);
         assert_eq!(jets, encode(&frame));
-        assert_eq!(jets[..3], deck[..3]);
+        assert_eq!(jets[0][4][3], 0.);
+        assert_eq!(jets[0][5][3], 1.);
+        assert_eq!(jets[1][4][3], 1.);
+        assert_eq!(jets[2][4][3], 1.);
+        assert_eq!(jets[3][9][3], 0.);
         assert_eq!(jets[3][4][3], 1.75);
         frame.taken += Duration::from_millis(115);
         assert_ne!(jets[3][5][3], encode(&frame)[3][5][3]);
         frame.taken += Duration::from_millis(3885);
         assert_eq!(jets, encode(&frame));
+        frame.jet_wings = 0.4;
+        frame.jet_boost = 0.85;
+        let extended = encode(&frame);
+        assert!(extended[0][4][3] > 0.97 && extended[0][5][3] > 0.20);
+        assert_eq!(extended[3][9][3], 0.85);
+        assert_eq!(extended[3][4][3], jets[3][4][3]);
     }
 
     #[test]

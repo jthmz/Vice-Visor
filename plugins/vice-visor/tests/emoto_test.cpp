@@ -213,12 +213,13 @@ namespace PATHFIND {
 int IS_POINT_ON_ROAD(Vector3 at, Vehicle v) {
     CHECK(!v.valid() && world.missing != 0x03AC94F6EDA40B54ull);
     // During placement no runner has been bound. Check both Ultra footprints
-    // and the full-size Ember independently of any live fitted probes.
+    // and each dedicated footprint independently of any live fitted probes.
     if (world.preview) {
         const float dy = at.y - world.bike.y;
         const auto near = [dy](float position) { return std::abs(dy - position) < .001f; };
         CHECK(at.x == world.bike.x && (near(0.f) ||
             (world.preview_slot == 4 ? near(.772f) || near(-.715f) :
+            world.preview_slot == 5 ? near(.660f) || near(-.640f) :
             near(.63f) || near(-.63f) || (world.preview_slot == 2 && (near(.700f) || near(-.680f))))));
     } else CHECK(at.x == world.bike.x && at.y - world.bike.y <= world.expected_front + .001f &&
           world.bike.y - at.y <= world.expected_rear + .001f);
@@ -238,7 +239,7 @@ int GET_WATER_HEIGHT_NO_WAVES(Vector3 p, Any height) {
 
 // Session-only mocks, deliberately unavailable to the tracker above.
 // Independent of the runtime's selector, so a swapped slot fails the mock.
-constexpr bool expects_manchez(unsigned slot) { return slot == 2 || slot == 4; }
+constexpr bool expects_manchez(unsigned slot) { return slot == 2 || slot == 4 || slot == 5; }
 
 struct Request {
     uint32_t id, op;
@@ -300,8 +301,8 @@ void logLine(const char* s) {
         std::snprintf(lab.last_ground, sizeof(lab.last_ground), "%s", s);
     }
     if (std::strstr(s, "rider moving")) {
-        const char* labels[] = {"", "Light Bee X", "Ultra Bee", "Volta 72", "Ember MX"};
-        CHECK(lab.expected_bike >= 1 && lab.expected_bike <= 4);
+        const char* labels[] = {"", "Light Bee X", "Ultra Bee", "Volta 72", "Ember MX", "XE Pro R"};
+        CHECK(lab.expected_bike >= 1 && lab.expected_bike <= 5);
         CHECK(std::strstr(s, labels[lab.expected_bike]) && std::strstr(s, "spawn 7"));
         ++lab.motion_logs;
     }
@@ -526,7 +527,7 @@ void rocket_pods() {
     lab = {};
     lab.driver = player;
     emoto::ScooterJets jets;
-    static float delivered;
+    static float delivered, wings, burner;
     const auto receive = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
         if (!pose) {
             CHECK(!bytes && power == 0.f);
@@ -536,6 +537,9 @@ void rocket_pods() {
         CHECK(bytes == 112 && pose->bike[2] == 5.f && pose->speed_mps == world.speed);
         CHECK(power >= 0.f && power <= 1.f);
         delivered = power;
+        wings = pose->steer_rad;
+        burner = pose->travel_m;
+        CHECK(wings >= 0.f && wings <= 1.f && burner >= 0.f && burner <= 1.f);
         ++lab.calls[1];
         return lab.answers[1];
     };
@@ -545,10 +549,11 @@ void rocket_pods() {
     world.model = visor::Controls::mobility_scooter;
     jets.tick(nullptr, ride, 1.f, 100);
     jets.tick(receive, ride, 0.f, 150);
-    CHECK(lab.calls[1] == 1 && !lab.calls[2]);
+    CHECK(lab.calls[1] == 1 && !lab.calls[2] && !wings && !burner);
     world.air = 0x101;
     world.speed = 245.f; // Jet telemetry follows F9 beyond the old 220 m/s guard.
-    jets.tick(receive, ride, 1.f, 200);
+    jets.tick(receive, ride, 1.f, 200, false, .625f, .75f);
+    CHECK(wings == .625f && burner == .75f);
     CHECK(lab.calls[1] == 2 && lab.calls[2] == 2 && !world.ground_queries);
     world.speed = 1001.f;
     jets.tick(receive, ride, 1.f, 225);
@@ -571,7 +576,8 @@ void rocket_pods() {
     jets.tick(receive, {}, 0.f, 500);
     world.missing = 0xF206D80B2D261FB3ull;
     lab.answers[1] = 1;
-    jets.tick(receive, ride, .65f, 550);
+    jets.tick(receive, ride, .65f, 550, false, nan_value, nan_value);
+    CHECK(!wings && !burner && delivered > 0.f);
     jets.tick(receive, {}, 0.f, 600);
     CHECK(lab.calls[0] == 2 && lab.calls[1] == 4 && lab.calls[2] == 2);
     CHECK(!lab.hides && !lab.fades);
@@ -609,7 +615,8 @@ void rocket_pods() {
     lab.driver = {};
     world.right = {-1.f, 0.f, 0.f};
     world.up = {0.f, 0.f, -1.f};
-    jets.tick(receive, ride, 1.f, 1516, true);
+    jets.tick(receive, ride, 1.f, 1516, true, 1.f, 1.f);
+    CHECK(!wings && !burner);
     CHECK(jets.visible() && !delivered && lab.calls[1] == 2 && lab.calls[2] == 2);
     world.speed = 0.f;
     jets.tick(receive, ride, 0.f, 1532, true);
@@ -738,7 +745,7 @@ uint32_t publish_v5(uint32_t command, uint32_t bike, uint32_t generation,
         return lab.chain_supported ? 1u : 0u;
     }
     if (command == 10) {
-        CHECK(lab.registration_pending && bike == lab.expected_bike && bike >= 1 && bike <= 4 && generation == 7);
+        CHECK(lab.registration_pending && bike == lab.expected_bike && bike >= 1 && bike <= 5 && generation == 7);
         CHECK(!s && !size && lab.visible && lab.alpha == lab.normal_alpha);
         lab.registration_pending = false;
         ++lab.registrations;
@@ -822,7 +829,7 @@ void daylight_samples() {
 }
 
 void daylight_requires_current_exterior() {
-    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.paired = world.center_probe = true;
@@ -881,7 +888,7 @@ void daylight_requires_current_exterior() {
 }
 
 void bee_road_lights() {
-    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.paired = world.center_probe = true;
@@ -1018,7 +1025,9 @@ void binding() {
     CHECK(session.apply({7, 53, light ^ (1ull << 50), 3, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 4, 0}, player) == 5);
     CHECK(session.apply({7, 53, ultra ^ (1ull << 50), 4, 0}, player) == 5);
-    CHECK(session.apply({7, 53, ultra, 5, 0}, player) == 5);
+    CHECK(session.apply({7, 53, ultra ^ (1ull << 50), 5, 0}, player) == 5);
+    CHECK(session.apply({7, 53, ultra, 6, 0}, player) == 5);
+    CHECK(session.apply({7, 53, light, 6, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 5, 0}, player) == 5);
     CHECK(session.apply({7, 53, light, 0, 0}, player) == 5);
     CHECK(session.apply({0, 53, light, 1, 0}, player) == 5);
@@ -1141,7 +1150,7 @@ void ember_pack_preflight() {
 }
 
 void curb_preflight() {
-    for (const auto id : {1u, 2u, 3u, 4u}) {
+    for (const auto id : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.model = expects_manchez(id) ? ultra : light;
@@ -1171,7 +1180,7 @@ void curb_preflight() {
 }
 
 void calibrated_ground_pair() {
-    for (const auto id : {2u, 4u}) for (bool confirmed : {false, true}) {
+    for (const auto id : {2u, 4u, 5u}) for (bool confirmed : {false, true}) {
         world = {};
         lab = {};
         world.speed = 0.f;
@@ -1179,9 +1188,10 @@ void calibrated_ground_pair() {
         world.paired = world.center_probe = true;
         world.grade = .05f;
         world.normal = {0.f, -.049938f, .998752f};
-        world.expected_front = id == 4 ? .772f : .700f;
-        world.expected_rear = id == 4 ? .715f : .680f;
-        lab.axles = id == 4 ? 772u | (715u << 16) : 700u | (680u << 16);
+        world.expected_front = id == 5 ? .660f : id == 4 ? .772f : .700f;
+        world.expected_rear = id == 5 ? .640f : id == 4 ? .715f : .680f;
+        lab.axles = id == 5 ? 660u | (640u << 16) :
+            id == 4 ? 772u | (715u << 16) : 700u | (680u << 16);
         lab.expected_bike = id;
         emoto::Session session;
         session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
@@ -1210,7 +1220,7 @@ void calibrated_ground_pair() {
 }
 
 void conditional_restore() {
-    for (uint32_t bike : {1u, 2u, 3u, 4u}) {
+    for (uint32_t bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.speed = 0.f;
@@ -1226,11 +1236,11 @@ void conditional_restore() {
         CHECK(!lab.visible && session.before_request(54));
         CHECK(session.apply({8, 54, 0, bike, 0}, player) == 5);
         CHECK(session.apply({8, 54, 7, 0, 0}, player) == 5);
-        CHECK(session.apply({8, 54, 7, 5, 0}, player) == 5);
+        CHECK(session.apply({8, 54, 7, 6, 0}, player) == 5);
         CHECK(session.apply({8, 54, 7, bike, 1}, player) == 5);
         CHECK(session.apply({8, 54, 6, bike, 0}, player) == 64);
         CHECK(session.apply({8, 54, (1ull << 32) | 7, bike, 0}, player) == 64);
-        for (uint32_t other : {1u, 2u, 3u, 4u}) {
+        for (uint32_t other : {1u, 2u, 3u, 4u, 5u}) {
             if (other != bike) CHECK(session.apply({8, 54, 7, other, 0}, player) == 64);
         }
         CHECK(session.apply(release, {}) == 64);
@@ -1292,7 +1302,7 @@ void conditional_restore() {
 }
 
 void exact_mount() {
-    for (uint32_t bike : {1u, 2u, 3u, 4u}) {
+    for (uint32_t bike : {1u, 2u, 3u, 4u, 5u}) {
         for (int test = 0; test < 8; ++test) {
             world = {};
             lab = {};
@@ -1317,8 +1327,8 @@ void exact_mount() {
             CHECK(session.apply(mount, player) == 7 && !lab.seat_calls && !lab.restores);
             lab.entry_pending = false;
             CHECK(session.apply({8, 56, 6, bike, 0}, player) == 64); // prior generation
-            // Neither Sanchez (1/3) nor Manchez (2/4) slots may cross-mount.
-            for (uint32_t other : {1u, 2u, 3u, 4u}) {
+            // Neither Sanchez (1/3) nor Manchez (2/4/5) slots may cross-mount.
+            for (uint32_t other : {1u, 2u, 3u, 4u, 5u}) {
                 if (other != bike) CHECK(session.apply({8, 56, 7, other, 0}, player) == 64);
             }
             CHECK(session.apply({8, 56, 7, bike, 1}, player) == 5);
@@ -1516,7 +1526,7 @@ void rider_visibility() {
 void parked_to_riding() {
     // A driver can move directly from a hidden parked donor into an
     // acknowledged trial. No intermediate stock frame can be assumed.
-    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         lab.script_only = true;
@@ -1567,7 +1577,7 @@ void parked_to_riding() {
 }
 
 void changing_seats() {
-    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         world.speed = 0.f;
         world.rider = {10.6f, 20.f, 5.5f};
@@ -1648,7 +1658,7 @@ void changing_seats() {
 }
 
 void dismount_after_hitch() {
-    for (unsigned bike : {1u, 2u, 3u, 4u}) for (int fault = 0; fault < 16; ++fault) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) for (int fault = 0; fault < 16; ++fault) {
         world = {};
         lab = {};
         world.speed = 0.f;
@@ -2011,7 +2021,7 @@ void lineup_ground() {
 }
 
 void alternate_ride_receipts() {
-    for (unsigned bike : {3u, 4u}) for (int fault = 0; fault < 4; ++fault) {
+    for (unsigned bike : {3u, 4u, 5u}) for (int fault = 0; fault < 4; ++fault) {
         world = {};
         lab = {};
         const bool legacy = fault == 1;
@@ -2044,7 +2054,7 @@ void alternate_ride_receipts() {
         if (fault == 3) lab.owned = false;
         step(session);
         const bool riding = fault < 2;
-        CHECK(session.ultra_trial(player).valid() == (riding && bike == 4));
+        CHECK(session.ultra_trial(player).valid() == (riding && expects_manchez(bike)));
         CHECK(session.light_trial(player).valid() == (riding && bike == 3));
         CHECK(lab.visible && lab.alpha == (riding ? 1 : lab.normal_alpha));
         CHECK(lab.calls[4] == unsigned(!riding) && lab.registrations == 1);
@@ -2214,7 +2224,7 @@ void bee_pickup() {
 }
 
 void negotiated_parked_fade() {
-    for (unsigned bike : {3u, 4u}) for (unsigned fault : {0u, 1u, 2u, 3u}) {
+    for (unsigned bike : {3u, 4u, 5u}) for (unsigned fault : {0u, 1u, 2u, 3u}) {
         world = {};
         lab = {};
         world.speed = 0.f;
@@ -2286,7 +2296,7 @@ void bee_parked_fade() {
 }
 
 void idle_orbit() {
-    for (unsigned bike : {1u, 2u, 3u, 4u}) for (bool mounted : {false, true})
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) for (bool mounted : {false, true})
     for (int fault = 0; fault < (bike <= 2 ? 14 : 16); ++fault) {
         emoto::Session session;
         bind_bike(session, bike, fault != 15);
@@ -2350,7 +2360,7 @@ void idle_orbit() {
 void live_exterior_cinema() {
     // Every model needs a real hide receipt on the preceding pose
     // and each cinema pose.
-    for (unsigned bike : {1u, 2u, 3u, 4u}) for (bool mounted : {false, true}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) for (bool mounted : {false, true}) {
         world = {};
         lab = {};
         world.model = expects_manchez(bike) ? ultra : light;
@@ -2933,7 +2943,7 @@ void restoration() {
 bool close_to(float x, float y) { return std::abs(x - y) < .0001f; }
 
 void park_in_camera_view() {
-    for (unsigned id : {1u, 2u, 3u, 4u}) {
+    for (unsigned id : {1u, 2u, 3u, 4u, 5u}) {
         for (float yaw : {0.f, .1f, half_pi, -half_pi, 2.f * half_pi}) {
             world = {};
             lab = {};
@@ -2987,7 +2997,7 @@ void park_in_camera_view() {
 }
 
 void park_near_ground() {
-    for (unsigned id : {1u, 2u, 3u, 4u}) {
+    for (unsigned id : {1u, 2u, 3u, 4u, 5u}) {
         for (float slope : {-.06f, 0.f, .06f}) {
             world = {};
             lab = {};
@@ -3000,8 +3010,8 @@ void park_near_ground() {
             session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
             const Request request{7, 53, world.model, id, 0};
             CHECK(session.apply(request, player) == 1);
-            const float front = id == 4 ? .772f : id == 2 ? .700f : .630f;
-            const float rear = id == 4 ? .715f : id == 2 ? .680f : .630f;
+            const float front = id == 5 ? .660f : id == 4 ? .772f : id == 2 ? .700f : .630f;
+            const float rear = id == 5 ? .640f : id == 4 ? .715f : id == 2 ? .680f : .630f;
             CHECK(lab.placed.x == world.bike.x && lab.placed.y == world.bike.y);
             CHECK(close_to(lab.placed.z, world.ground + .54f + slope * (slope < 0 ? -rear : front)));
             CHECK(session.apply(stock, player) == 1);
@@ -3013,7 +3023,7 @@ void park_near_ground() {
 }
 
 void parked_handoff_waits_for_support() {
-    for (unsigned id : {1u, 2u, 3u, 4u}) {
+    for (unsigned id : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.speed = 0.f;
@@ -3066,7 +3076,7 @@ void parked_handoff_waits_for_support() {
 }
 
 void fresh_seat_contact() {
-    for (unsigned id : {1u, 2u, 3u, 4u}) {
+    for (unsigned id : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.speed = 0;
@@ -3458,7 +3468,7 @@ void wheel_contact() {
 }
 
 void rolling_contact() {
-    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
         world.paired = true;
@@ -3633,7 +3643,7 @@ void parked_spawn_support() {
         // All later probes still use the original game coordinates.
         CHECK(world.bike.z == 5.f);
     };
-    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+    for (unsigned bike : {1u, 2u, 3u, 4u, 5u}) {
         emoto::Session session;
         start(session, bike);
         step(session);
@@ -4052,7 +4062,7 @@ void motion() {
 
 // Follow a short circular arc in the mock's XY plane. Neither simulation
 // dt nor wheel travel may be accumulated along with fork deflection.
-emoto::Sample arc(emoto::Tracker& t, uint32_t ms, float metres, float yaw) {
+emoto::Sample arc(emoto::Tracker& t, uint32_t ms, float metres, float yaw, uint32_t slot = 0) {
     const float angle = std::atan2(world.forward.x, world.forward.y);
     world.bike.x += metres * std::sin(angle + .5f * yaw);
     world.bike.y += metres * std::cos(angle + .5f * yaw);
@@ -4061,28 +4071,29 @@ emoto::Sample arc(emoto::Tracker& t, uint32_t ms, float metres, float yaw) {
     world.ms += ms;
     world.frame = static_cast<float>(ms) * .001f;
     emoto::Sample s;
-    CHECK(t.sample(ride, world.model, 1, world.ms, s));
+    CHECK(t.sample(ride, world.model, 1, world.ms, s, true, false, nullptr, slot));
     CHECK(std::abs(s.steer_rad) <= .6f);
     return s;
 }
 
 void slow_turns() {
     // A 350 mm/s turn covers 12 mm per tick at 30 Hz, but only 3 mm
-    // at 120 Hz. Both donor rigs should trace the same bend at every rate.
-    for (auto model : {light, ultra}) for (unsigned hz : {30u, 60u, 120u}) {
+    // at 120 Hz. The rendered fork should trace the same bend at every rate.
+    for (unsigned slot : {1u, 2u, 5u}) for (unsigned hz : {30u, 60u, 120u}) {
         world = {};
+        const auto model = expects_manchez(slot) ? ultra : light;
         world.model = model;
         world.speed = .35f;
         emoto::Tracker t;
         emoto::Sample s;
         CHECK(t.sample(ride, model, 1, world.ms, s));
-        const float base = model == light ? 1.255f : 1.38f;
+        const float base = slot == 1 ? 1.255f : slot == 5 ? 1.30f : 1.38f;
         for (float curvature : {.32f, -.32f, 1.f, -1.f}) {
             for (unsigned i = 1; i <= hz; ++i) {
                 const auto dt = i * 1000 / hz - (i - 1) * 1000 / hz;
                 const float seconds = static_cast<float>(dt) * .001f;
                 const float travel = world.speed * seconds;
-                s = arc(t, dt, travel, travel * curvature);
+                s = arc(t, dt, travel, travel * curvature, slot);
                 CHECK(close_to(s.travel_m, travel) && close_to(t.motion_dt(), seconds));
             }
             const float target = std::abs(curvature) < 1.f ? std::atan(base * curvature)

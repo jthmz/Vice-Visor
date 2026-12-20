@@ -17,6 +17,8 @@ internal static class SourceBuildTests
     private static readonly string[] Sidecars={"cbvs","srvs","tsrvs","tuavs","views","interface"};
     private const string Pack=@"crates\larp-gpu\src\emoto\pack.rs";
     private const string Embedded="include_bytes!(\"../../../../e-moto/models/light-bee-x.vvbike\")";
+    private const string EmbeddedArctic="include_bytes!(\"../../../../e-moto/models/xe-pro-r.vvbike\")";
+    private const string Arctic=@"e-moto\models\xe-pro-r.vvbike";
     private static readonly string[] Models={
         @"e-moto\models\light-bee-x.vvbike",@"e-moto\models\ultra-bee.vvbike",
         @"e-moto\models\volta-72.vvbike",@"e-moto\models\ember-mx.vvbike"
@@ -258,6 +260,11 @@ internal static class SourceBuildTests
                             Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(staged),
                                 File.ReadAllBytes(Path.Combine(source,model))),"Unchanged "+model);
                     }
+                    bool arctic=bundled && File.ReadAllText(Path.Combine(source,Pack)).Contains(EmbeddedArctic);
+                    Check(File.Exists(Path.Combine(work,Arctic))==arctic,"Stage Arctic only when embedded");
+                    if(arctic)
+                        Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(Path.Combine(work,Arctic)),
+                            File.ReadAllBytes(Path.Combine(source,Arctic))),"Unchanged Arctic model");
                     Check(!File.Exists(Path.Combine(work,@"e-moto\models\private.vvbike")),"No private models in build");
                     foreach(string header in SharedHeaders)
                     {
@@ -317,6 +324,17 @@ internal static class SourceBuildTests
                 File.ReadAllLines(Path.Combine(b,SourceBuild.BuildStamp))[0]=="0.7.5" &&
                 !File.Exists(Path.Combine(a,"engine-version.txt")),"Separate labeled test builds preserve their own engine versions");
             Check(a!=b && calls==4 && progress>=2,"Unique outputs and progress");
+            File.WriteAllText(Path.Combine(source,Pack),Embedded+"\n"+EmbeddedArctic);
+            Check(Fails(delegate { SourceBuild.Validate(source); }).Contains(Arctic),"Report missing Arctic");
+            File.WriteAllBytes(Path.Combine(source,Arctic),new byte[0]);
+            Check(Fails(delegate { SourceBuild.Validate(source); }).Contains(Arctic),"Reject empty Arctic");
+            File.WriteAllBytes(Path.Combine(source,Arctic),new byte[]{5,255,0,13,10});
+            string five=SourceBuild.Build(source,home,null,fake);
+            Check(File.ReadAllText(Path.Combine(five,"build.log")).Contains("All five E-Moto models"),
+                "Report the current five-bike source snapshot");
+            // A loose fifth file in a four-bike source tree must never enter the snapshot.
+            File.WriteAllText(Path.Combine(source,Pack),Embedded);
+            SourceBuild.Build(source,home,null,fake);
             Check(live.ToString().Contains("fixture runner") && live.ToString().Contains("fixture plugin"),"Live build output");
             foreach(string suffix in Sidecars)
                 Check(File.Exists(Path.Combine(a,@"shader-replace\fixture."+suffix)),"Staged output "+suffix);

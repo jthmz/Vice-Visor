@@ -42,11 +42,11 @@ pub(super) const STORY_CASH: u32 = 58;
 // Seat bit 16 selects Ride + 72V. Without it the same shortcut parks stock.
 pub(super) const FAN_RIDE: u32 = 32;
 
-// Keep the regular help unchanged if this optional pack is missing,
-// rejected or a parked-only study.
-pub(super) fn ember_rideable() -> bool {
+// Keep the regular help unchanged if both optional Manchez models are missing,
+// rejected or parked-only studies.
+pub(super) fn extra_manchez_rideable() -> bool {
     use larp_gpu::emoto::{Bike, Mode, mode};
-    matches!(mode(Bike::Ember), Ok(Mode::Manual | Mode::Aligned))
+    [Bike::Ember, Bike::Arctic].into_iter().any(|b| matches!(mode(b), Ok(Mode::Manual | Mode::Aligned)))
 }
 
 fn same_ride(a: Request, b: Request) -> bool {
@@ -433,10 +433,10 @@ impl Link {
                     43 if fan => "72V already off. Power unchanged.".into(),
                     2 | 5 if fan => "Update ViceVisor.asi to use FAN-E 72V.".into(),
                     1 if p.request.op == 13 && p.request.value == BIKE_CVT_TUNE =>
-                        if ember_rideable() { "Bike CVT armed. Assist to 120 mph or 135 on Ultra Bee and Ember MX." }
+                        if extra_manchez_rideable() { "Bike CVT armed. Assist to 120 mph or 135 on Ultra Bee, Ember MX or XE Pro R." }
                         else { "Bike CVT armed. Assist to 120 mph or 135 on the Ultra Bee." }.into(),
                     1 if p.request.op == 13 && p.request.value == EXTENDED_CVT_TUNE =>
-                        if ember_rideable() { "Extended CVT armed. Assist to 150 mph or 165 on Ultra Bee and Ember MX." }
+                        if extra_manchez_rideable() { "Extended CVT armed. Assist to 150 mph or 165 on Ultra Bee, Ember MX or XE Pro R." }
                         else { "Extended CVT armed. Assist to 150 mph or 165 on the Ultra Bee." }.into(),
                     1 if p.request.op == 13 && p.request.value == RESET_CVT_TUNE =>
                         "Bike CVT off. Engine power reset to 1x.".into(),
@@ -1624,6 +1624,8 @@ mod tests {
         for (selected, other) in [
             (Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light),
             (Bike::Ultra, Bike::Ember), (Bike::Ember, Bike::Ultra),
+            (Bike::Ultra, Bike::Arctic), (Bike::Arctic, Bike::Ultra),
+            (Bike::Ember, Bike::Arctic), (Bike::Arctic, Bike::Ember),
         ] {
             assert_eq!(selected.model(), other.model());
             assert_ne!(selected as u32, other as u32);

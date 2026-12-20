@@ -38,7 +38,7 @@ struct Scene {
     int calls = 0, hour = -1, lights = -1;
     bool fixed = false, washed = false;
     float body = 0, engine = 0, tank = 0, speed = 0;
-    float throttle = 0, brake = 0, handbrake = 0, exit_control = 0, steer = 0;
+    float throttle = 0, brake = 0, handbrake = 0, exit_control = 0, steer = 0, lean = 0;
     bool extended = false, ultra = false;
     bool dismount = false, ragdoll = false, padded_foot_flag = false;
     Vector3 position{}, forward{0, 1, 0};
@@ -106,6 +106,7 @@ float GET_CONTROL_NORMAL(int index, uint32_t key) {
     if (key == 0x65D24C98u) return scene.handbrake;
     if (key == 0xFEFAB9B4u) return scene.exit_control;
     if (key == 0xF1E2852Cu) return scene.steer;
+    if (key == 0x8A81C00Cu) return scene.lean;
     CHECK(key == 0x5B9FD4E2u || key == 0x6E1F639Bu);
     return key == 0x5B9FD4E2u ? scene.throttle : scene.brake;
 }
@@ -984,16 +985,128 @@ void scooter_flight() {
     CHECK(scene.velocity_calls == 2 && scene.attitude_calls == 1);
     CHECK(scene.velocity.x > 0.f && scene.attitude.z < 0.f && scene.attitude.z > -.1f);
     CHECK(scene.attitude.y > 0.f && scene.attitude.y < .5f);
+    CHECK(c.rocket_wings() > 0.f);
     scooter_frame(c, 0.f);
     CHECK(c.power_sample() == 218 && scene.nudges.empty());
     scene.air = false;
     scene.wheels = true;
     scooter_frame(c, 0.f);
     CHECK(c.power_sample() == 216 && c.rocket_thrust() == 0.f);
+    CHECK(!c.rocket_wings());
     CHECK(c.apply(13, off, joe) == 1 && c.power_sample() == 201);
     CHECK(!c.rocket_ride().valid() && !c.rocket_thrust());
     CHECK(c.apply(13, on, joe) == 1);
     CHECK(c.apply(13, Controls::reset_all_power, joe) == 1 && !c.active());
+}
+
+void scooter_wings() {
+    for (const unsigned ms : {10u, 20u, 50u}) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = Controls::mobility_scooter;
+        CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+        const auto frame = [&](float gas) { scooter_frame(c, gas, 0.f, ms); };
+        frame(0.f);
+        frame(1.f);
+        CHECK(!c.rocket_wings() && scene.velocity_calls == 1);
+        scene.air = true;
+        scene.wheels = false;
+        scene.clearance = .65f;
+        frame(1.f);
+        CHECK(!c.rocket_wings());
+        scene.clearance = 10.f;
+        for (unsigned t = 0; t < 600; t += ms) {
+            const float before = c.rocket_wings();
+            frame(1.f);
+            CHECK(c.rocket_wings() > before && c.rocket_wings() <= 1.f);
+            if (t + ms == 300) CHECK(c.rocket_wings() == .5f);
+            const float after = c.rocket_wings();
+            c.tick(joe); // identical game time, no further movement
+            CHECK(c.rocket_wings() == after);
+        }
+        frame(0.f);
+        CHECK(c.rocket_wings() == 1.f && c.power_sample() == 218);
+        // Descending under braking starts retraction with the tyres
+        // still airborne. The skids reach full extension before contact.
+        scene.brake = 1.f;
+        for (unsigned t = 0; t < 400; t += ms) {
+            const float before = c.rocket_wings();
+            scene.clearance = 2.4f - .004f * t;
+            scene.velocity.z = -4.f;
+            frame(0.f);
+            CHECK(c.rocket_wings() < before && c.rocket_wings() >= 0.f);
+            if (t + ms == 200) CHECK(c.rocket_wings() == .5f);
+        }
+        CHECK(!c.rocket_wings() && scene.air && !scene.wheels);
+        scene.brake = 0.f;
+        scene.velocity.z = 0.f;
+        scene.clearance = 3.f;
+        frame(1.f);
+        CHECK(c.rocket_wings() > 0.f);
+        // Height fallback protects flight physics, not wing clearance.
+        scene.position.z = 10.f;
+        scene.clearance = std::numeric_limits<float>::quiet_NaN();
+        frame(1.f);
+        CHECK(!c.rocket_wings() && c.rocket_thrust() > 0.f);
+        scene.clearance = 3.f;
+        frame(1.f);
+        CHECK(c.rocket_wings() > 0.f);
+        scene.collision = true;
+        frame(1.f);
+        CHECK(!c.rocket_wings() && !c.rocket_thrust());
+    }
+}
+
+void scooter_pilot() {
+    // Partial axis for a controller, full deflection for the driving
+    // keyboard layer. The scooter stays a land vehicle in both cases.
+    for (float axis : {.55f, 1.f}) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = Controls::mobility_scooter;
+        CHECK(c.apply(13, Controls::rocket_on, joe) == 1);
+        scene.handbrake = 1.f;
+        scooter_frame(c, 0.f);
+        scooter_frame(c, 1.f);
+        CHECK(c.power_sample() == 217 && !c.rocket_burner());
+        scene.air = true;
+        scene.wheels = false;
+        scene.clearance = .5f;
+        scooter_frame(c, 1.f);
+        CHECK(!c.rocket_burner());
+        scene.handbrake = 0.f;
+        scene.clearance = 9.f;
+        scene.lean = axis; // pull back / Ctrl
+        for (int i = 0; i < 15; ++i) scooter_frame(c, 1.f);
+        CHECK(scene.velocity.z >= 4.95f && scene.attitude.x > .10f);
+        scene.lean = 0.f;
+        for (int i = 0; i < 16; ++i) scooter_frame(c, 1.f);
+        CHECK(std::abs(scene.velocity.z) < .01f && std::abs(scene.attitude.x) < .01f);
+        scene.handbrake = 1.f; // A / Cross / Space
+        for (int i = 0; i < 5; ++i) scooter_frame(c, 1.f);
+        CHECK(c.power_sample() == 224 && c.rocket_burner() == 1.f);
+        const float speed = scene.velocity.y;
+        scooter_frame(c, 1.f);
+        CHECK(std::abs(scene.velocity.y - speed - 1.5f) < .001f);
+        scene.brake = 1.f;
+        scooter_frame(c, 1.f);
+        CHECK(c.power_sample() == 218 && !c.rocket_burner());
+        scene.brake = scene.handbrake = 0.f;
+        scene.lean = -axis; // push forward / Shift
+        scene.steer = axis;
+        for (int i = 0; i < 15; ++i) scooter_frame(c, 1.f);
+        CHECK(scene.velocity.z < -3.4f && scene.attitude.x < -.08f);
+        CHECK(scene.attitude.y > 0.f && scene.velocity.x > 0.f);
+        scene.handbrake = 1.f;
+        scooter_frame(c, 1.f);
+        CHECK(c.rocket_burner() > 0.f);
+        scene.ragdoll = true;
+        scooter_frame(c, 1.f);
+        CHECK(!c.rocket_wings() && !c.rocket_burner() && !c.rocket_thrust());
+        CHECK(c.power_sample() == 216 && scene.parts.empty() && scene.removed.empty());
+    }
 }
 
 void scooter_road() {
@@ -1069,6 +1182,7 @@ void scooter_rough_road() {
             scene.air = i % 2 != 0;
             scooter_frame(c, 1.f, 0.f, 20);
             CHECK(scene.velocity_calls == before && c.rocket_ride() == coupe);
+            CHECK(!c.rocket_wings() && !c.rocket_burner()); // road modes stay folded
             if (scene.air) CHECK(!c.rocket_thrust());
             else {
                 CHECK(c.rocket_thrust() > 0.f && c.rocket_thrust() < 1.f);
@@ -2999,6 +3113,8 @@ int main() {
     nitrous();
     boomazoom();
     scooter_flight();
+    scooter_wings();
+    scooter_pilot();
     scooter_road();
     scooter_rough_road();
     scooter_flight_tune_guard();

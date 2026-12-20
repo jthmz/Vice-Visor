@@ -11,6 +11,7 @@ impl Profile<'_> {
             Bike::Ultra => (703, 851, 35, 821, 194),
             Bike::Volta => (707, 844, 34, 815, 202),
             Bike::Ember => (697, 857, 37, 824, 190),
+            Bike::Arctic => (706, 845, 37, 816, 195),
         };
         let top = tail + 16;
         let axle = 294 - radius;
@@ -82,6 +83,15 @@ impl Profile<'_> {
                 self.shape([(741, 210), (817, 189), (799, 224), (771, 237)], trim);
                 self.shape([(749, 210), (806, 198), (773, 219)], vinyl);
                 self.line(758, 214, 804, 200, 2, flash);
+            }
+            Bike::Arctic => {
+                self.shape([(712, 202), (766, 208), (747, 227), (728, 218)], vinyl);
+                self.shape([(757, 211), (815, 195), (796, 227), (774, 231)], vinyl);
+                for i in 0..3 {
+                    let x = 781 + 9*i;
+                    self.line(x, 206 - i*2, x - 11, 221 - i*2, 3, trim);
+                }
+                self.line(721, 211, 744, 219, 3, trim);
             }
         }
     }

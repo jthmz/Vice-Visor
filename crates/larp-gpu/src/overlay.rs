@@ -1505,6 +1505,8 @@ mod copy {
                 };
                 assert_ne!(make(Bike::Light), make(Bike::Volta));
                 assert_ne!(make(Bike::Ultra), make(Bike::Ember));
+                assert_ne!(make(Bike::Arctic), make(Bike::Ember));
+                assert_ne!(make(Bike::Arctic), make(Bike::Ultra));
             }
         }
 

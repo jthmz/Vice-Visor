@@ -8,7 +8,7 @@ Supply both SHA-256 values from a single independently verified Vice Visor
 bike release. Never use the candidate's own files or adjacent version stamps
 as the trust reference. No files are loaded as code, launched or changed.
 .PARAMETER BundledBikes
-Use only when the trusted reference runner includes all four rideable bikes.
+Use only when the trusted reference runner includes its rideable bikes.
 The switch has no effect on a mismatched pair or an incomplete override.
 .EXAMPLE
 .\scripts\Get-ViceVisorBikeCompatibility.ps1 -RuntimeDirectory "$env:LOCALAPPDATA\ViceVisor\runtime"
@@ -105,12 +105,16 @@ $missing = @(foreach ($name in $runner,$plugin,'mods\ViceHook.dll','SDL3.dll','D
 $matchesPair = $reference -and $hashes[$runner] -eq $TrustedRunnerSha256 -and
     $hashes[$plugin] -eq $TrustedPluginSha256
 
-$models = @('light-bee-x','ultra-bee','volta-72','ember-mx')
+$models = @('light-bee-x','ultra-bee','volta-72','ember-mx','xe-pro-r')
 $present = 0
+$expectedFiles = 0
 $issues = @(for ($i = 0; $i -lt $models.Count; $i++) {
     $name = "e-moto\$($models[$i]).vvbike"
     $pack = Get-BikeFile $name
     $sidecar = Get-BikeFile "$name.sha256"
+    # A four-bike release has no Arctic override. Check both files if either exists.
+    if ($models[$i] -eq 'xe-pro-r' -and !$pack -and !$sidecar) { continue }
+    $expectedFiles += 2
     if ($pack) { $present++ } else { "Missing $name" }
     if ($sidecar) { $present++ } else { "Missing $name.sha256" }
     if ($pack -and $sidecar) {
@@ -118,7 +122,7 @@ $issues = @(for ($i = 0; $i -lt $models.Count; $i++) {
         if ($issue) { "$name - $issue" }
     }
 })
-$override = if ($present -eq 0) { 'Absent' } elseif ($present -lt 8) { 'Incomplete' }
+$override = if ($present -eq 0) { 'Absent' } elseif ($present -lt $expectedFiles) { 'Incomplete' }
     elseif ($issues.Count) { 'Invalid' } else { 'Checked' }
 if (!$present) { $issues = @() }
 $source = if ($override -eq 'Checked') { 'LocalOverride' }

@@ -8,14 +8,16 @@ $leaf = 'vice-emoto-' + [guid]::NewGuid().ToString('N')
 $sandbox = Join-Path $temp $leaf
 $sourceDir = Join-Path $sandbox 'My pack'
 $testRoot = Join-Path $sandbox 'ViceVisor'
-$bikes = @('light-bee-x','ultra-bee','volta-72','ember-mx')
+$bikes = @('light-bee-x','ultra-bee','volta-72','ember-mx','xe-pro-r')
 
-function Write-TestBike([int]$Index, [int]$Slot, [int]$Mode=2, [byte]$Revision=0) {
+function Write-TestBike([int]$Index, [int]$Slot, [int]$Mode=2, [byte]$Revision=0, [switch]$WrongDonor) {
     # Header fixture for the installer, never a renderable model.
     $bytes = New-Object byte[] 256
     [Text.Encoding]::ASCII.GetBytes('VVBK0001').CopyTo($bytes,0)
     [BitConverter]::GetBytes([uint32]$bytes.Length).CopyTo($bytes,8)
     [BitConverter]::GetBytes([uint32]$Slot).CopyTo($bytes,12)
+    $model = if ($Index -in 1,3,4 -and !$WrongDonor) { 0x502184DCCEADEC47 } else { 0x10D323D555AC74DB }
+    [BitConverter]::GetBytes([uint64]$model).CopyTo($bytes,16)
     [BitConverter]::GetBytes([uint32]$Mode).CopyTo($bytes,172)
     $bytes[255] = $Revision
     $file = Join-Path $sourceDir ($bikes[$Index] + '.vvbike')
@@ -97,7 +99,7 @@ try {
     & $installer -BikeDirectory $sourceDir -Confirm:$false | Out-Null
     if ((Get-TestTree) -cne $installed) { throw 'Repeat installation changed the profiles or backups.' }
 
-    # An earlier valid change must remain unapplied if the last model is invalid.
+    # An earlier valid change must remain unapplied if any model is invalid.
     Write-TestBike 0 1 -Revision 2
     Write-TestBike 3 2
     Assert-TestRejection 'manual-fit.*ember-mx'
@@ -107,9 +109,33 @@ try {
     [IO.File]::WriteAllText("$sourceDir\ember-mx.vvbike.sha256",('0' * 64))
     Assert-TestRejection 'checksum.*ember-mx'
     Write-TestBike 3 4
+    $arctic = "$sourceDir\xe-pro-r.vvbike"
+    Write-TestBike 4 4
+    Assert-TestRejection 'manual-fit.*xe-pro-r'
+    Write-TestBike 4 5 -WrongDonor
+    Assert-TestRejection 'manual-fit.*xe-pro-r'
+    Write-TestBike 4 5 -Mode 0
+    Assert-TestRejection 'manual-fit.*xe-pro-r'
+    Write-TestBike 4 5
+    [IO.File]::WriteAllText("$arctic.sha256",('0' * 64))
+    Assert-TestRejection 'checksum.*xe-pro-r'
+    [IO.File]::Delete("$arctic.sha256")
+    Assert-TestRejection 'both xe-pro-r'
+    Write-TestBike 4 5
+    [IO.File]::Delete($arctic)
+    Assert-TestRejection 'both xe-pro-r'
+    Write-TestBike 4 5
     & $installer -BikeDirectory $sourceDir -WhatIf | Out-Null
     if ((Get-TestTree) -cne $installed) { throw 'Dry run changed files.' }
     & $installer -BikeDirectory $sourceDir -Confirm:$false | Out-Null
+    Assert-TestProfile 'runtime'
+    Assert-TestProfile 'mandy-play'
+    # Updating the original four must preserve a fifth pack already installed.
+    [IO.File]::Delete($arctic)
+    [IO.File]::Delete("$arctic.sha256")
+    Write-TestBike 0 1 -Revision 3
+    & $installer -BikeDirectory $sourceDir -Confirm:$false | Out-Null
+    Write-TestBike 4 5
     Assert-TestProfile 'runtime'
     Assert-TestProfile 'mandy-play'
 } finally {

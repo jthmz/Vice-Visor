@@ -1,6 +1,8 @@
 //! Scooter accessories. The stock vehicle, rider and collision
 //! stay in the world. No private pack or bike-lab flag.
 mod jets;
+mod wings;
+pub(super) use wings::skid_angle;
 use super::{Asset, FRESH, Frame, Mode, Part, SampleV2, Vertex, pose};
 use crate::dlssfg::Camera;
 use std::collections::VecDeque;
@@ -10,10 +12,11 @@ use std::time::Instant;
 
 type Point = [f32; 3];
 type Color = [u8; 4];
-const CASE: Color = [66, 64, 91, 255];
-const RUBBER: Color = [33, 34, 40, 255];
-const TREAD: Color = [59, 60, 67, 255];
-const HEEL: Color = [94, 86, 136, 255];
+const CASE: Color = [32, 35, 43, 255];
+const RUBBER: Color = [22, 24, 29, 255];
+const TREAD: Color = [55, 59, 65, 255];
+const HEEL: Color = [255, 190, 32, 255];
+const SLIDER: Color = [102, 108, 115, 255];
 const STRIP: Color = [80, 230, 228, 255];
 const TAIL: Color = [255, 47, 72, 255];
 
@@ -100,6 +103,25 @@ fn geometry() -> [Part; 4] {
         slab(lamps, [122. * side, 137., -5.], [8., 11., 414.], [3., 1., 0.], STRIP);
         slab(lamps, [x, y + 60. * pitch - 11., -375.], [40., 12., 34.],
              [4., 2., pitch], TAIL);
+        // The pack rails stop short of the steering head and leave the
+        // factory wheels, suspension and contact surfaces clear.
+        slab(tray, [121. * side, 122., -5.], [9., 10., 454.], [4., 2., 0.], HEEL);
+        for z in [-193., 181.] {
+            // Inset the slider into the case. Only its exposed cap and
+            // four flanks need geometry at this scale.
+            let ring = |x: f32| {
+                let mut pts = [[116., -13.], [147., -13.], [147., 13.], [116., 13.]]
+                    .map(|[y, dz]| [side*x, y, z+dz].map(|v| v*0.001));
+                if side < 0. { pts.reverse(); }
+                pts
+            };
+            let (base, cap) = (ring(114.), ring(126.));
+            face(tray, &cap, SLIDER);
+            for i in 0..4 {
+                let j = (i+1)%4;
+                face(tray, &[base[i], base[j], cap[j], cap[i]], SLIDER);
+            }
+        }
     }
     parts
 }
@@ -153,6 +175,8 @@ fn transform(sample: &SampleV2, kind: Accessory) -> Option<[f32; 16]> {
     // bolted to the chassis, including when it rolls over or comes to rest.
     let speed_limit = match kind { Accessory::Deck => 220., Accessory::Jets => 1000. };
     if !camera.valid() || !chassis.valid() || (kind == Accessory::Deck && s.up[2] < 0.80)
+        || (kind == Accessory::Jets && (!(0.0..=1.0).contains(&s.steer_rad)
+            || !(0.0..=1.0).contains(&s.travel_m)))
         || !(5.0..=150.).contains(&s.fov_deg) || !(0.0..=speed_limit).contains(&s.speed_mps)
         || !(-1.0..=0.25).contains(&sample.floor_m)
         || s.bike.into_iter().chain(s.camera).any(|x| x.abs() > 100_000.)
@@ -229,6 +253,16 @@ impl Ride {
             self.clear();
             self.kind = kind;
         }
+        // Landing, driver loss and interrupted flight publish a folded pose.
+        // Retire the previous generation so neither a delayed viewport nor
+        // a queued draw can replay a deployed assembly after it is stowed.
+        if kind == Accessory::Jets && self.last.as_ref().is_some_and(|p| {
+            (sample.pose.steer_rad == 0. && p.jet_wings > 0.) ||
+                (sample.pose.travel_m == 0. && p.jet_boost > 0.)
+        })
+        {
+            self.clear();
+        }
         let sequence = match self.fresh(now) {
             Some(previous) => previous.sequence + 1,
             None => {
@@ -240,11 +274,15 @@ impl Ride {
         let s = sample.pose;
         let mut transforms = [matrix; 4];
         if kind == Accessory::Jets {
-            transforms[3] = jets::plume(matrix, thrust);
+            transforms[1] = wings::sweep(matrix, -1., s.steer_rad);
+            transforms[2] = wings::sweep(matrix, 1., s.steer_rad);
+            transforms[3] = jets::plume(matrix, thrust, s.travel_m);
         }
         let next = Frame {
             chain_broken: false, bike: None, generation: self.generation, sequence, taken: now,
             studio: false, grip_mm: 0, reach_mm: 0, jet_power: (kind == Accessory::Jets).then_some(thrust),
+            jet_wings: if kind == Accessory::Jets { s.steer_rad } else { 0. },
+            jet_boost: if kind == Accessory::Jets { s.travel_m } else { 0. },
             asset: asset(kind), transforms,
             sun: None, sun_strength: 0., contact: false, mounted: true,
             front_in: 0, rear_in: 0, style: 0, burnout: false, braking: false,
@@ -289,6 +327,9 @@ pub fn publish(sample: Option<SampleV2>) -> bool {
 
 /// Coordinates are measured relative to the live chassis. The pods stay
 /// attached over ramps and in the air, without sampling a road underneath.
+/// Only on this dedicated V1 call, the formerly unused steer_rad lane is
+/// wing extension and travel_m is afterburner power. Both are normalized
+/// to 0..1. Older plugins leave both lanes zero.
 pub fn publish_jets(pose: Option<super::Sample>, thrust: f32) -> bool {
     let sample = pose.filter(|_| (0.0..=1.0).contains(&thrust)).map(SampleV2::from);
     submit(sample, Accessory::Jets, thrust)
@@ -409,6 +450,52 @@ mod tests {
     }
 
     #[test]
+    fn jets_validate_only_their_own_fold_and_boost_lanes() {
+        let mut sample = SampleV2::from(rider().pose);
+        for bad in [f32::NAN, f32::INFINITY, -0.01, 1.01] {
+            sample.pose.steer_rad = bad;
+            sample.pose.travel_m = 0.;
+            assert!(transform(&sample, Accessory::Jets).is_none());
+            sample.pose.steer_rad = 0.;
+            sample.pose.travel_m = bad;
+            assert!(transform(&sample, Accessory::Jets).is_none());
+        }
+        // A signed distance and steer angle are still valid for FAN-E.
+        sample.pose.travel_m = -0.001;
+        sample.pose.steer_rad = -0.2;
+        assert!(transform(&sample, Accessory::Deck).is_some());
+    }
+
+    #[test]
+    fn stowing_retires_deployed_hardware_and_queued_chase_poses() {
+        let mut ride = Ride::new();
+        let now = Instant::now();
+        let mut s = SampleV2::from(rider().pose);
+        let m = transform(&s, Accessory::Jets).unwrap();
+        for (wings, boost) in [(1., 0.), (0.45, 0.85), (0., 1.)] {
+            s.pose.steer_rad = wings;
+            s.pose.travel_m = boost;
+            ride.update(s, m, now, Accessory::Jets, 1.);
+            let air = ride.last.as_ref().unwrap().clone();
+            assert_eq!(air.transforms[0], m);
+            assert_eq!(air.transforms[1] == m, wings == 0.);
+            assert_eq!(air.transforms[2] == m, wings == 0.);
+            assert_eq!(air.jet_boost, boost);
+            s.pose.steer_rad = 0.;
+            s.pose.travel_m = 0.;
+            ride.update(s, m, now, Accessory::Jets, 1.);
+            let ground = ride.last.as_ref().unwrap();
+            assert_eq!(ground.transforms[..3], [m; 3]);
+            assert_eq!((ground.jet_wings, ground.jet_boost), (0., 0.));
+            assert!(ride.previous_jets.is_empty());
+            assert!(!ride.accepts(&air, now));
+            assert!(ride.accepts(ground, now));
+            ride.clear();
+            assert!(ride.fresh(now).is_none() && !ride.accepts(&air, now));
+        }
+    }
+
+    #[test]
     fn jet_hardware_tracks_tipped_and_stationary_scooters_without_relaxing_the_deck() {
         let mut s = SampleV2::from(rider().pose);
         for (speed, deck, jets) in [
@@ -525,7 +612,12 @@ mod tests {
                 if z < -0.271 { assert!(x.abs() > 0.059); }
             }
         }
-        let [_, pad, _, lamps] = &parts;
+        let [tray, pad, _, lamps] = &parts;
+        for paint in [HEEL, SLIDER] {
+            for side in [-1., 1.] {
+                assert!(tray.vertices.iter().any(|v| v.rgba == paint && v.position[0] * side > 0.12));
+            }
+        }
         for (axis, size) in [(0, 0.238), (2, 0.510)] {
             let coords = pad.vertices.iter().filter(|v| v.rgba == RUBBER && v.position[1] < 0.165)
                 .map(|v| v.position[axis]);

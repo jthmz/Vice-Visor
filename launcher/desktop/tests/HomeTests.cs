@@ -119,7 +119,7 @@ internal static class HomeTests
     {
         string home=Path.Combine(dir,Guid.NewGuid().ToString("N"));
         string regular=Path.Combine(home,"story");
-        string[] models={"light-bee-x","ultra-bee","volta-72","ember-mx"};
+        string[] models={"light-bee-x","ultra-bee","volta-72","ember-mx","xe-pro-r"};
         string[] controls={"VICE_VISOR_BIKE_LAB","VICE_VISOR_EMOTO","VICE_VISOR_ULTRA_1380"};
         string[] testFlags={"VICE_VISOR_STORY_BIKES","VICE_VISOR_RIDE_REPLAY","VICE_VISOR_BIKE_METERS","VICE_VISOR_BIKE_MOTOR_TRIAL",
             "VICE_VISOR_ELECTRIC_SOLO","LARP_INPUT_SCRIPT"};
@@ -152,7 +152,8 @@ internal static class HomeTests
                     writer.Write(System.Text.Encoding.ASCII.GetBytes("VVBK0001"));
                     writer.Write(616);
                     writer.Write(i+1);
-                    writer.Write(new byte[600]);
+                    writer.Write(i==0 || i==2 ? 0x10D323D555AC74DBUL : 0x502184DCCEADEC47UL);
+                    writer.Write(new byte[592]);
                 }
                 File.WriteAllText(file+".sha256",Digest(file).ToLowerInvariant()+"\n");
             }
@@ -162,6 +163,26 @@ internal static class HomeTests
             if(!lucia && !mandy) continue;
             string light=Path.Combine(folder,models[0]+".vvbike");
             string ultra=Path.Combine(folder,models[1]+".vvbike");
+            string arctic=Path.Combine(folder,models[4]+".vvbike");
+            byte[] arcticBytes=File.ReadAllBytes(arctic);
+            File.Delete(arctic);
+            verify(false); // Sidecar alone.
+            File.Delete(arctic+".sha256");
+            verify(true); // The original four still work together.
+            File.WriteAllBytes(arctic,arcticBytes);
+            verify(false); // Model alone.
+            File.WriteAllText(arctic+".sha256",Digest(ultra));
+            verify(false);
+            File.Copy(ultra,arctic,true);
+            verify(false); // Correct digest, wrong Manchez slot.
+            byte[] wrongDonor=(byte[])arcticBytes.Clone();
+            Array.Copy(File.ReadAllBytes(light),16,wrongDonor,16,8);
+            File.WriteAllBytes(arctic,wrongDonor);
+            File.WriteAllText(arctic+".sha256",Digest(arctic));
+            verify(false);
+            File.WriteAllBytes(arctic,arcticBytes);
+            File.WriteAllText(arctic+".sha256",Digest(arctic));
+            verify(true);
             string pin=light+".sha256";
             string valid=Digest(light);
             File.Delete(pin);

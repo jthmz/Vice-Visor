@@ -167,6 +167,12 @@ struct Controls {
     // throttle session. The renderer has one accessory slot, shared with FAN-E.
     Vehicle rocket_mount() const { return fan_.armed() ? Vehicle{} : mount_.car; }
     float rocket_thrust() const { return road_.armed() ? road_.thrust() : rocket_.thrust(); }
+    float rocket_wings() const {
+        return rocket_.armed() && ride_ == mount_.car ? rocket_.wings() : 0.f;
+    }
+    float rocket_burner() const {
+        return rocket_.armed() && ride_ == mount_.car ? rocket_.burner() : 0.f;
+    }
     // Called once, straight after spawn/entry. Never remember a request
     // for the next seat, even on a different FAN-E with the same model key.
     int arm_spawned_fan(Ped player, Vehicle spawned) {

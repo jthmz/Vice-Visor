@@ -11,13 +11,17 @@ fn only_the_verified_older_story_ember_defers_to_the_bundled_rig() {
 }
 
 #[test]
-fn signed_story_has_four_rideable_rigs_without_external_files() {
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+fn signed_story_has_five_rideable_rigs_without_external_files() {
+    assert_eq!(Bike::from_id(0), None);
+    assert_eq!(Bike::from_id(6), None);
+    assert_eq!(Bike::from_id(u32::MAX), None);
+    for bike in Bike::ALL {
         let asset = bundled(bike).unwrap();
+        assert_eq!(Bike::from_id(bike as u32), Some(bike));
         assert_eq!(asset.mode, Mode::Manual);
         assert_eq!(asset.ultra_1380, bike == Bike::Ultra);
         let setup = super::super::Status::new(bike, &asset);
-        if matches!(bike, Bike::Volta | Bike::Ember) {
+        if matches!(bike, Bike::Volta | Bike::Ember | Bike::Arctic) {
             assert_eq!(setup.motor_sound, super::super::MotorMix::Strong);
         }
         assert!(asset.parts.iter().all(|p| !p.indices.is_empty() && !p.vertices.is_empty()));
@@ -72,6 +76,7 @@ fn binary(bike: Bike, mode: Mode) -> Vec<u8> {
         Bike::Ultra => (2, 0x5021_84DC_CEAD_EC47),
         Bike::Volta => (3, 0x10D3_23D5_55AC_74DB),
         Bike::Ember => (4, 0x5021_84DC_CEAD_EC47),
+        Bike::Arctic => (5, 0x5021_84DC_CEAD_EC47),
     };
     let mut data = vec![0; BODY];
     data[..8].copy_from_slice(b"VVBK0001");
@@ -135,6 +140,8 @@ fn same_donor_cannot_swap_model_packs() {
     for (bike, other) in [
         (Bike::Light, Bike::Volta), (Bike::Volta, Bike::Light),
         (Bike::Ultra, Bike::Ember), (Bike::Ember, Bike::Ultra),
+        (Bike::Ultra, Bike::Arctic), (Bike::Arctic, Bike::Ultra),
+        (Bike::Ember, Bike::Arctic), (Bike::Arctic, Bike::Ember),
     ] {
         assert_eq!(bike.model(), other.model());
         assert!(parse(&binary(bike, Mode::Manual), other).is_none());
@@ -143,7 +150,7 @@ fn same_donor_cannot_swap_model_packs() {
 
 #[test]
 fn all_bikes_decode_with_odd_triangle_offsets_and_local_indices() {
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+    for bike in Bike::ALL {
         for mode in [Mode::Parked, Mode::Manual, Mode::Aligned] {
             let asset = fixture(bike, mode);
             assert_eq!(asset.mode, mode);

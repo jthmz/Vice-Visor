@@ -219,8 +219,28 @@ mod tests {
     }
 
     #[test]
+    fn scooter_builds_open_in_the_studio_and_return_to_the_selected_preset() {
+        let mut s = menu(GARAGE);
+        act(&mut s, CONFIRM);
+        for (at, preset) in CUSTOMS.iter().enumerate().rev().take_while(|(_, p)| p.1 == "mobilityscooter") {
+            act(&mut s, UP);
+            assert_eq!(s.menu.cursor[GARAGE], at);
+            let bike = preset.build().unwrap();
+            assert_eq!(s.menu.spawn.garage.preview(at), Some(bike));
+            act(&mut s, CONFIRM);
+            assert!(matches!(s.menu.spawn.garage.view, View::Studio(ride, None) if ride == bike));
+            assert_eq!(selected(&s, bike.specs()[0]), [1, 1, 4]);
+            act(&mut s, BACK);
+            assert!(matches!(s.menu.spawn.garage.view, View::Customs));
+            assert_eq!(s.menu.cursor[GARAGE], at);
+        }
+        assert!(s.menu.spawn.garage.data.cars.is_empty());
+        assert_eq!(s.menu.spawn.parking, None);
+    }
+
+    #[test]
     fn rocket_shortcut_reuses_aisle_5_without_changing_saved_builds_or_seat_preferences() {
-        let preset = CUSTOMS.iter().find(|p| p.1 == "mobilityscooter").unwrap().build().unwrap();
+        let preset = AISLE_5.build().unwrap();
         for count in [0, MAX] {
             let mut s = menu(GARAGE);
             let old = vec![stock("mobilityscooter"); count];
@@ -337,7 +357,7 @@ mod tests {
                 let car = preset.build().unwrap();
                 let street = class_guide(car.model).unwrap().0 == "Dirt bike";
                 let boost = match car.model.code {
-                    "mobilityscooter" => "Burst",
+                    "mobilityscooter" => car.specs()[0],
                     _ if street => "2x",
                     _ => "5x",
                 };

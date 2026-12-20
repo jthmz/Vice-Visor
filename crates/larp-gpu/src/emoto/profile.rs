@@ -27,8 +27,7 @@ impl Fit {
             && super::fitting::valid_grip(self.reach_mm)
             && self.style <= 1
             && match (self.front_in, self.rear_in) {
-                (19 | 21, 16 | 17) => true,
-                (19 | 21, 19) => self.bike == Bike::Ember,
+                (19 | 21, rear) => self.bike.rear_rims().contains(&rear),
                 (0, 0) => self.ground_cm == 0 && self.grip_mm == 0 && self.reach_mm == 0 && self.style == 0,
                 _ => false,
             }
@@ -171,7 +170,7 @@ mod tests {
     #[test]
     fn fresh_parked_manual_only_and_reversible_without_sound_or_trial_edits() {
         let now = Instant::now();
-        for bike in [Bike::Light, Bike::Ultra] {
+        for bike in Bike::ALL {
             let new = |mode| Session::new(bike, 7, Arc::new(pack::tests::fixture(bike, mode)));
             for mode in [Mode::Aligned, Mode::Parked] {
                 let mut s = new(mode);

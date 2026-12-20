@@ -64,8 +64,8 @@ struct Session {
 
     // The short chassis-only fade while changing seats is visual. Controls
     // checks the exact handle, seat and donor again before either curve.
-    // Assistance follows the donor. Volta 72 and Ember MX each
-    // keep a separate asset ID, spawn generation and seat approval.
+    // Assistance follows the donor. Each bike keeps its own
+    // asset ID, spawn generation and seat approval.
     Vehicle light_trial(Ped player) const {
         return sanchez_slot(bike_) ? mounted_trial(player, bike_) : Vehicle{};
     }
@@ -109,8 +109,8 @@ struct Session {
         if (active()) return 40;
         if (!publish || !available()) return 38;
         if (!p.valid() || ::local_player() != p || !focused()) return 7;
-        // Request the exact external pack before creating anything. A
-        // missing slot 4 must never fall back to slot 2 or a stock spawn.
+        // Request the exact pack before creating anything. A missing
+        // model must never fall back to another slot with the same donor.
         if (publish(0, r.flags, r.id, nullptr, 0) != 1) return 38;
 
         detail::ParkingView view{};
@@ -313,7 +313,7 @@ struct Session {
         const bool check_occlusion = !parked_handoff && !hidden_ && !faded_;
         const bool owned_image = lighting_ && !suspended_ && (hidden_ || faded_);
         if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image,
-                             &camera)) {
+                             &camera, bike_)) {
             if (++missed_ == 30) {
                 char msg[120]{};
                 std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / no pose: %s", tracker_.reason());
@@ -621,9 +621,9 @@ private:
         suspend();
         return false;
     }
-    // Preserve legacy Bee support. The Volta and Ember must have negotiated
+    // Preserve legacy Bee support. Other bikes must have negotiated
     // the per-pose visibility contract before carrying opacity across seats.
-    bool seat_fade() const { return bee() || (receipts_ && (bike_ == 3 || bike_ == 4)); }
+    bool seat_fade() const { return bee() || (receipts_ && (bike_ == 3 || bike_ == 4 || bike_ == 5)); }
     bool still_suppressed(bool mounted) const {
         if (!mounted && hidden_) return !visible(car_);
         if (!mounted && !seat_fade()) return false;
@@ -706,9 +706,10 @@ private:
     // The slot travels unchanged through package preflight, binding, exact
     // mount, poses and release. Only the in-game chassis and tune are shared.
     static bool sanchez_slot(uint32_t id) { return id == 1 || id == 3; }
-    static bool manchez_slot(uint32_t id) { return id == 2 || id == 4; }
+    static bool manchez_slot(uint32_t id) { return id == 2 || id == 4 || id == 5; }
     const char* bike_name() const {
-        return bike_ == 1 ? "Light Bee X" : bike_ == 2 ? "Ultra Bee" : bike_ == 3 ? "Volta 72" : "Ember MX";
+        return bike_ == 1 ? "Light Bee X" : bike_ == 2 ? "Ultra Bee" :
+            bike_ == 3 ? "Volta 72" : bike_ == 4 ? "Ember MX" : "XE Pro R";
     }
     // A successful mount alone produced a 1.22 m/s speed spike on the
     // Ultra Bee. Require sustained forward travel on consecutive, confirmed
@@ -1109,6 +1110,7 @@ private:
             return true;
         };
         const bool clear_fit = slot == 4 ? clear(772, 715) :
+            slot == 5 ? clear(660, 640) :
             clear(630, 630) && (slot != 2 || clear(700, 680));
         if (!clear_fit) return false;
         if (correction < 0.f) at.z += correction;

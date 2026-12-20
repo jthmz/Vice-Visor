@@ -6,7 +6,7 @@ $temp = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
 $leaf = 'vice-compat-' + [guid]::NewGuid().ToString('N')
 $sandbox = Join-Path $temp $leaf
 $runtime = Join-Path $sandbox 'Unknown wrapper [test]'
-$models = @('light-bee-x','ultra-bee','volta-72','ember-mx')
+$models = @('light-bee-x','ultra-bee','volta-72','ember-mx','xe-pro-r')
 
 function Get-FixtureTree {
     $rows = foreach ($entry in Get-ChildItem -LiteralPath $sandbox -Force -Recurse | Sort-Object FullName) {
@@ -34,13 +34,13 @@ function Assert-Refused([hashtable]$Parameters) {
     if (!$rejected -or (Get-FixtureTree) -cne $before) { throw 'Unsafe input accepted or fixture changed.' }
 }
 
-function Write-FixtureBike([int]$Index, [int]$Mode=2, [int]$Slot=($Index+1)) {
+function Write-FixtureBike([int]$Index, [int]$Mode=2, [int]$Slot=($Index+1), [switch]$WrongDonor) {
     # Minimum envelope only. This deliberately does not contain a rideable mesh.
     $bytes = [byte[]]::new(256 + 28*12 + 2*12)
     [Text.Encoding]::ASCII.GetBytes('VVBK0001').CopyTo($bytes,0)
     [BitConverter]::GetBytes([uint32]$bytes.Length).CopyTo($bytes,8)
     [BitConverter]::GetBytes([uint32]$Slot).CopyTo($bytes,12)
-    $model = if ($Index % 2) { 0x502184DCCEADEC47 } else { 0x10D323D555AC74DB }
+    $model = if ($Index -in 1,3,4 -and !$WrongDonor) { 0x502184DCCEADEC47 } else { 0x10D323D555AC74DB }
     [BitConverter]::GetBytes([uint64]$model).CopyTo($bytes,16)
     [BitConverter]::GetBytes([uint32]12).CopyTo($bytes,24)
     [BitConverter]::GetBytes([uint32]12).CopyTo($bytes,28)
@@ -96,6 +96,22 @@ try {
     foreach ($i in 1,2,3) { Write-FixtureBike $i }
     Assert-Preflight Unverified @{} Checked LocalOverride | Out-Null
     Assert-Preflight Candidate $trusted Checked LocalOverride | Out-Null
+    $arctic = "$runtime\e-moto\xe-pro-r.vvbike"
+    Write-FixtureBike 4
+    Assert-Preflight Candidate $trusted Checked LocalOverride | Out-Null
+    [IO.File]::Delete($arctic)
+    Assert-Preflight InvalidOverride $bundled Incomplete | Out-Null
+    Write-FixtureBike 4
+    [IO.File]::Delete("$arctic.sha256")
+    Assert-Preflight InvalidOverride $bundled Incomplete | Out-Null
+    Write-FixtureBike 4 -Slot 4
+    Assert-Preflight InvalidOverride $trusted Invalid | Out-Null
+    Write-FixtureBike 4 -WrongDonor
+    Assert-Preflight InvalidOverride $trusted Invalid | Out-Null
+    Write-FixtureBike 4
+    [IO.File]::WriteAllText("$arctic.sha256",('0' * 64))
+    Assert-Preflight InvalidOverride $trusted Invalid | Out-Null
+    Write-FixtureBike 4
     Write-FixtureBike 3 -Mode 0
     Assert-Preflight InvalidOverride $bundled Invalid | Out-Null
     Write-FixtureBike 3 -Slot 1

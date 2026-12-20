@@ -218,9 +218,10 @@ namespace ViceVisorMods
         private static readonly string[] Folders={
             "apps","crates","shaders","third-party",@"plugins\vice-visor"
         };
+        private const string ArcticModel=@"e-moto\models\xe-pro-r.vvbike";
         private static readonly string[] BikeModels={
             @"e-moto\models\light-bee-x.vvbike",@"e-moto\models\ultra-bee.vvbike",
-            @"e-moto\models\volta-72.vvbike",@"e-moto\models\ember-mx.vvbike"
+            @"e-moto\models\volta-72.vvbike",@"e-moto\models\ember-mx.vvbike",ArcticModel
         };
 
         internal static string Local(string path)
@@ -259,9 +260,8 @@ namespace ViceVisorMods
             CheckPath(file);
         }
 
-        // Earlier runners load packs at runtime. Only the bundled renderer
-        // needs these four files in the Cargo snapshot. Never copy a player's
-        // other models or derive filesystem paths from Rust source text.
+        // Early runners read models at runtime. Published four-bike sources
+        // predate the Arctic include. Only stage allowlisted embedded models.
         private static IEnumerable<string> BuildFiles(string root)
         {
             foreach(string name in Files) yield return name;
@@ -270,20 +270,25 @@ namespace ViceVisorMods
             CheckPath(pack);
             if(new FileInfo(pack).Length>32*1024*1024)
                 throw new InvalidDataException("Unexpected size for the E-Moto source file.");
+            bool bundled=false,arctic=false;
+            string include=ArcticModel.Replace('\\','/')+"\"";
             foreach(string line in File.ReadLines(pack))
             {
                 if(!line.Contains("e-moto/models/")) continue;
-                foreach(string name in BikeModels)
-                {
-                    string path=Path.Combine(root,name);
-                    CheckPath(path);
-                    var model=new FileInfo(path);
-                    if(!model.Exists || model.Length==0)
-                        throw new InvalidDataException("Missing or empty E-Moto model: "+name+
-                            ". Choose Update source to download a complete copy, then Build again.");
-                    yield return name;
-                }
-                yield break;
+                bundled=true;
+                if(line.Contains(include)) { arctic=true; break; }
+            }
+            if(!bundled) yield break;
+            foreach(string name in BikeModels)
+            {
+                if(name==ArcticModel && !arctic) continue;
+                string path=Path.Combine(root,name);
+                CheckPath(path);
+                var model=new FileInfo(path);
+                if(!model.Exists || model.Length==0)
+                    throw new InvalidDataException("Missing or empty E-Moto model: "+name+
+                        ". Choose Update source to download a complete copy, then Build again.");
+                yield return name;
             }
         }
 
@@ -622,7 +627,8 @@ namespace ViceVisorMods
                             Validate(work);
                             if(File.Exists(Path.Combine(work,BikeModels[0])))
                             {
-                                const string message="All four E-Moto models are in the build folder.";
+                                string count=File.Exists(Path.Combine(work,ArcticModel)) ? "five" : "four";
+                                string message="All "+count+" E-Moto models are in the build folder.";
                                 log.WriteLine(message);
                                 if(progress!=null) progress(message);
                             }

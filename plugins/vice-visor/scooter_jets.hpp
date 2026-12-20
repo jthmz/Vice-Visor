@@ -2,7 +2,7 @@
 #include <cmath>
 
 // Include after emoto.hpp. Only Controls' fitted Boomazoom supplies a ride.
-// The renderer receives axes and scalar thrust, never an entity reference.
+// The renderer receives pose, thrust and hinge position, never an entity reference.
 namespace emoto {
 class ScooterJets {
     Vehicle owner_{};
@@ -75,7 +75,8 @@ class ScooterJets {
 public:
     using Send = uint32_t (*)(const Sample*, uint32_t, float);
     bool visible() const { return sent_; }
-    void tick(Send send, Vehicle car, float thrust, uint64_t now, bool parked = false) {
+    void tick(Send send, Vehicle car, float thrust, uint64_t now, bool parked = false,
+              float wings = 0.f, float burner = 0.f) {
         if (!send) return;
         if (car != owner_) {
             if (sent_) send(nullptr, 0, 0.f);
@@ -93,6 +94,13 @@ public:
             // scooter. Still submit the rigid attachment during an ejection.
             if (parked) { heat_ = 0.f; sampled_ = now; }
             const float power = parked ? 0.f : spool(thrust, now);
+            // ScooterJetsV1 alone has no steering mesh. Its unused steering
+            // cell carries the eased hinge travel, preserving the 112-byte
+            // contract and compatibility with older, pod-only renderers.
+            pose.steer_rad = !parked && wings >= 0.f && wings <= 1.f ? wings : 0.f;
+            // No rolling meshes in this accessory. Reuse its unused travel
+            // cell for the afterburner plume only while applying flight thrust.
+            pose.travel_m = !parked && thrust > 0.f && burner >= 0.f && burner <= 1.f ? burner : 0.f;
             sent_ = send(&pose, sizeof(pose), power) == 1;
             if (sent_ && glow_ && power > .05f) glow(pose, power, now);
         } else if (sent_) {

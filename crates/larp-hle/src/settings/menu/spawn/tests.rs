@@ -253,6 +253,8 @@ fn rocket_flight_points_to_the_seated_scooter_and_stays_out_of_saved_tunes() {
     assert_eq!(rocket.name, "Arm jets");
     assert!(matches!(rocket.action, Action::Option(ROCKET, _)));
     assert!(rocket.help.contains("Aisle 5 / NOS"));
+    assert!(ROCKET_ON.contains("climb") && ROCKET_ON.contains("dive"));
+    assert!(ROCKET_ON.contains("handbrake") && ROCKET_ON.contains("afterburner"));
     assert!(matches!(rows[2].name, "NOS Burst" | "Add NOS"));
     assert_eq!(rows[3].name, "Road rockets");
     assert_eq!(rows[3].value, "Off / Choose grip");

@@ -96,7 +96,7 @@ fn frame(asset: Arc<Asset>) -> Frame {
     Frame {
         asset, bike: Some(Bike::Ember), studio: false, chain_broken: false,
         generation: 1, sequence: 10, taken: Instant::now(), mounted: true,
-        grip_mm: 0, reach_mm: 0, jet_power: None, sun: None, sun_strength: 0.,
+        grip_mm: 0, reach_mm: 0, jet_power: None, jet_wings: 0., jet_boost: 0., sun: None, sun_strength: 0.,
         contact: true, front_in: 21, rear_in: 19, style: 0, burnout: false, braking: false,
         speed_mps: 0., travel_m: 0., transforms: [[0.; 16]; 4], camera: [0.; 3],
         camera_right: [1., 0., 0.], camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],

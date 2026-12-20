@@ -325,7 +325,7 @@ internal static class ViceVisor
                     if(plan.EnvironmentVariables["VICE_VISOR_STORY_EDITOR"]=="1")
                         Console.WriteLine("Regular saves / Life > Change clothes");
                     if(plan.EnvironmentVariables["VICE_VISOR_EMOTO"]=="1")
-                        Console.WriteLine("E-Moto / all four local models verified");
+                        Console.WriteLine("E-Moto / local model set verified");
                     else if(!preview && File.Exists(Path.Combine(plan.WorkingDirectory,"mods","ViceVisor.asi")))
                         Console.WriteLine("E-Moto / use included story models with Vice Visor 0.4.4 or later");
                     Console.WriteLine(preview ? "Local preview" : Updates.ForDesktop(Runner,DesktopHome,IsPlaying).InstalledState());

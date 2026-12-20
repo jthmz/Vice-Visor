@@ -20,22 +20,44 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
-pub enum Bike { Light = 1, Ultra = 2, Volta = 3, Ember = 4 }
+pub enum Bike { Light = 1, Ultra = 2, Volta = 3, Ember = 4, Arctic = 5 }
 
 impl Bike {
+    /// Stable VVBK and plugin slot order, independent of which packs are installed.
+    pub const ALL: [Self; 5] = [Self::Light, Self::Ultra, Self::Volta, Self::Ember, Self::Arctic];
+
     pub fn from_id(id: u32) -> Option<Self> {
-        match id {
-            1 => Some(Self::Light),
-            2 => Some(Self::Ultra),
-            3 => Some(Self::Volta),
-            4 => Some(Self::Ember),
-            _ => None,
-        }
+        Self::ALL.get(id.checked_sub(1)? as usize).copied()
     }
     pub fn model(self) -> u64 {
         match self {
             Self::Light | Self::Volta => 0x10D3_23D5_55AC_74DB,
-            Self::Ultra | Self::Ember => 0x5021_84DC_CEAD_EC47,
+            Self::Ultra | Self::Ember | Self::Arctic => 0x5021_84DC_CEAD_EC47,
+        }
+    }
+    fn rear_rims(self) -> &'static [u8] {
+        match self {
+            Self::Ember => &[16, 17, 19],
+            Self::Arctic => &[16, 17, 18],
+            _ => &[16, 17],
+        }
+    }
+    pub fn pack_name(self) -> &'static str {
+        match self {
+            Self::Light => "light-bee-x.vvbike",
+            Self::Ultra => "ultra-bee.vvbike",
+            Self::Volta => "volta-72.vvbike",
+            Self::Ember => "ember-mx.vvbike",
+            Self::Arctic => "xe-pro-r.vvbike",
+        }
+    }
+    pub fn menu_title(self) -> &'static str {
+        match self {
+            Self::Light => "Surron / Light Bee X",
+            Self::Ultra => "Surron / Ultra Bee",
+            Self::Volta => "E-Moto / Volta 72",
+            Self::Ember => "E-Moto / Ember MX",
+            Self::Arctic => "Arctic Leopard / XE Pro R",
         }
     }
     pub fn label(self) -> &'static str {
@@ -44,6 +66,7 @@ impl Bike {
             Self::Ultra => "Ultra Bee",
             Self::Volta => "Volta 72",
             Self::Ember => "Ember MX",
+            Self::Arctic => "XE Pro R",
         }
     }
 }
@@ -75,7 +98,7 @@ pub(crate) struct Asset {
 }
 
 type Pack = Result<Arc<Asset>, &'static str>;
-static PACKS: OnceLock<[Pack; 4]> = OnceLock::new();
+static PACKS: OnceLock<[Pack; Bike::ALL.len()]> = OnceLock::new();
 static STORY: AtomicBool = AtomicBool::new(false);
 static LIVE: Mutex<Option<Session>> = Mutex::new(None);
 // Keep GPU resources resident when a bound bike is paused. Only an
@@ -132,7 +155,7 @@ pub fn load_lab() {
     if let Err(error) = crate::overlay::ride_shader() {
         tracing::warn!(?error, "E-Moto vehicle header preparation deferred");
     }
-    PACKS.get_or_init(|| [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember].map(|bike| {
+    PACKS.get_or_init(|| Bike::ALL.map(|bike| {
         let result = if external {
             pack::load(&root, bike).or_else(|error| {
                 if !story { return Err(error); }
@@ -248,6 +271,9 @@ pub(crate) struct Frame {
     pub bike: Option<Bike>,
     // Only the Boomazoom has a thrust envelope. No change to the sample ABI.
     jet_power: Option<f32>,
+    // Independent of thrust: the scooter can glide with the wings open.
+    jet_wings: f32,
+    jet_boost: f32,
     pub sun: Option<[f32; 3]>,
     pub sun_strength: f32,
     pub contact: bool,
@@ -409,11 +435,17 @@ impl Status {
             && mm(parts.front.pivot) == [0, 347, 745]
             && mm(parts.rear.pivot) == [0, 340, -742]
             && mm(parts.steering.pivot) == [0, 995, 390];
+        let arctic = bike == Bike::Arctic && mode == Mode::Manual
+            && mm(parts.front.pivot) == [0, 347, 660]
+            && mm(parts.rear.pivot) == [0, 319, -640]
+            && mm(parts.steering.pivot) == [0, 949, 353];
         // Leave other rigs and fixed packages untouched.
         let (front_in, rear_in) = if tested_ultra {
             (21, 17)
         } else if ember {
             (21, 19)
+        } else if arctic {
+            (21, 18)
         } else if tested_light || volta {
             (19, 16)
         } else {
@@ -425,6 +457,7 @@ impl Status {
             // Full 1,487 mm wheelbase. The compact rider datum is independent
             // of longitudinal fit between 86% and 100% (see fitting::place).
             Mode::Manual if ember => (100, -47),
+            Mode::Manual if arctic => (100, -49),
             _ => (100, -32),
         };
         // Keep both wheel radii and the production preset independent of
@@ -443,11 +476,11 @@ impl Status {
             ground_cm: 0,
             grip_mm: 0,
             reach_mm: 0,
-            motor_sound: if !available && (volta || ember) {
+            motor_sound: if !available && (volta || ember || arctic) {
                 // Preserve the winding layer in runners without a source filter.
                 MotorMix::Strong
             } else {
-                MotorMix::initial(tested_ultra || tested_light || volta || ember, available, solo)
+                MotorMix::initial(tested_ultra || tested_light || volta || ember || arctic, available, solo)
             },
             style: 0,
             forward_cm,
@@ -880,7 +913,7 @@ impl Session {
             match what {
                 Adjustment::FrontRim => self.fit.front_in = fitting::cycle(current.front_in, &[19, 21], d),
                 Adjustment::RearRim => {
-                    let sizes: &[u8] = if self.bike == Bike::Ember { &[16, 17, 19] } else { &[16, 17] };
+                    let sizes = self.bike.rear_rims();
                     self.fit.rear_in = fitting::cycle(current.rear_in, sizes, d);
                 }
                 Adjustment::Ground => self.fit.ground_cm = (current.ground_cm + d).clamp(-8, 8),
@@ -1091,7 +1124,7 @@ impl Session {
         self.sequence = self.sequence.checked_add(1)?;
         Some(Frame {
             studio: false, chain_broken: false, grip_mm: shift.grip_mm, reach_mm: shift.reach_mm,
-            jet_power: None, sun: None, sun_strength: 0.,
+            jet_power: None, jet_wings: 0., jet_boost: 0., sun: None, sun_strength: 0.,
             bike: Some(self.bike), front_in: shift.front_in, rear_in: shift.rear_in, style: shift.style, burnout, contact,
             mounted, braking: false, speed_mps: s.speed_mps, travel_m: s.travel_m,
             generation: self.generation, sequence: self.sequence, taken: now,
@@ -2159,7 +2192,7 @@ fn ride_title_needs_a_confirmed_replacement_and_rearms_only_after_dismount() {
         camera_right: [1., 0., 0.], camera_forward: [0., 1., 0.], camera_up: [0., 0., 1.],
         fov_deg: 65., steer_rad: 0., travel_m: 0., speed_mps: 0.,
     };
-    for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+    for bike in Bike::ALL {
         let asset = Arc::new(pack::tests::fixture(bike, Mode::Manual));
         let mut s = Session::new(bike, 9, asset);
         let parked = s.update(pose, false, now).unwrap();

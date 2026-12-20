@@ -19,8 +19,36 @@ pub(super) const CUSTOMS: &[Special] = &[
     Special("Blue Note", "fcr", [5,3,0,0,0], "Midnight blue and gold on a cafe bike with factory rims."),
     Special("Manchez / Supermoto", "manchez", [5,3,0,0,0], "Navy and gold, Streamlines graphics and Sport 2x. Experimental road-bike tread may leave tires stock."),
     Special("Sanchez / Supermoto", "sanchez", [6,1,0,0,0], "Blue and silver, Signature graphics and Sport 2x. Experimental road-tire cross-fit may leave tires stock."),
-    Special("Aisle 5 / NOS", "mobilityscooter", [7,3,0,0,0], "Tap, release, then hold gas for NOS. In Vehicle, choose Road rockets for ground speed or Arm jets for flight."),
+    // Append only. Shoot presets, saved finish choices and the Garage shortcut
+    // retain the original fourteen paint entries and Aisle 5 at index 14.
+    AISLE_5, BOARDWALK, KEY_LIME, BEACH_CAB, NIGHT_RUN, TEST_PILOT,
 ];
+
+pub(super) const AISLE_5: Special = Special("Aisle 5 / NOS", "mobilityscooter", [7,3,0,0,0],
+    "Tap, release, then hold gas for NOS. In Vehicle, choose Road rockets for ground speed or Arm jets for flight.");
+const BOARDWALK: Special = Special("Boardwalk / 1x", "mobilityscooter", [1,9,0,0,0],
+    "Harbor Grey over Met Blue. Normal 1x power for slow passes and close camera work.");
+const KEY_LIME: Special = Special("Key Lime / Smooth", "mobilityscooter", [4,5,0,0,0],
+    "Pistachio Green with navy trim. Smooth gives you a 2x launch and eases back to 1x as speed builds.");
+const BEACH_CAB: Special = Special("Beach Cab / 2x", "mobilityscooter", [3,2,0,0,0],
+    "Yellow Bird with mahogany trim. Sport 2x for city runs. For ground thrust, board and choose Vehicle > Road rockets > Grip.");
+const NIGHT_RUN: Special = Special("Night Run / 5x", "mobilityscooter", [9,3,0,0,0],
+    "Met Blue and gold with the Quick 5x tune. Ease onto the gas. F9 shows your actual speed.");
+const TEST_PILOT: Special = Special("Test Pilot / NOS", "mobilityscooter", [8,1,0,0,0],
+    "Pink and silver with Drive + NOS. For flight, board on level ground and choose Vehicle > Arm jets. Wings open in flight.");
+
+// Only acceleration is saved with the paint. Rocket controls require a
+// separate request from the driver, even on the flight-themed build.
+pub(super) fn scooter_tune(preset: &Special) -> Option<usize> {
+    match *preset {
+        BOARDWALK => Some(1),
+        BEACH_CAB => Some(2),
+        NIGHT_RUN => Some(3),
+        KEY_LIME => Some(4),
+        AISLE_5 | TEST_PILOT => Some(5),
+        _ => None,
+    }
+}
 
 // (Skyline and the other movie cars are available through individual bays.)
 const SHOWS: &[(&str, [usize; 3])] = &[
@@ -295,6 +323,32 @@ impl Garage {
                 _ => "Return to the Garage. The display remains in place.".into(),
             },
         }
+    }
+}
+
+#[test]
+fn scooter_presets_round_trip_paint_and_tune_without_live_rocket_modes() {
+    // Explicit expectations protect the ABI and pre-existing catalog indices.
+    assert_eq!(CUSTOMS[12].0, "Manchez / Supermoto");
+    assert_eq!(CUSTOMS[13].0, "Sanchez / Supermoto");
+    assert_eq!(CUSTOMS[14].0, "Aisle 5 / NOS");
+    for (i, style, label) in [
+        (14, 0x3250_0007, "Burst"), (15, 0x9210_0001, "1x"), (16, 0x5240_0004, "Smooth"),
+        (17, 0x2220_0003, "2x"), (18, 0x3230_0009, "5x"), (19, 0x1250_0008, "Burst"),
+    ] {
+        let ride = CUSTOMS[i].build().unwrap();
+        assert_eq!(ride.model.code, "mobilityscooter");
+        assert_eq!(ride.spawn_style(), style);
+        assert_eq!(ride.specs(), [label, "Factory", "On"]);
+        assert_eq!(ride.scooter_nos(), label == "Burst");
+        assert_eq!(ride.style & OPTIONS, 0);
+        assert!(!ride.displayable());
+        let save = Collection { theme: 0, cars: vec![ride] }.encode();
+        assert_eq!(Collection::decode(&save).unwrap().cars, [ride]);
+        // A finish-only preview must never copy power or activate a mode.
+        let painted = finish(BOARDWALK.build().unwrap(), i);
+        assert_eq!(painted.finish(), ride.finish());
+        assert_eq!(painted.specs(), ["1x", "Factory", "On"]);
     }
 }
 

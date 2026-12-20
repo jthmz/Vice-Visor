@@ -31,7 +31,8 @@ const SOLO: u64 = 1 << 19;
 const VOLTA: u64 = 1 << 20;
 const STREET: u64 = 1 << 21;
 const EMBER: u64 = 1 << 22;
-const STAMP: u32 = 23;
+const ARCTIC: u64 = 1 << 23;
+const STAMP: u32 = 24;
 static RIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 static FILTERED: AtomicU64 = AtomicU64::new(0);
 static BLOCKS: AtomicU64 = AtomicU64::new(0);
@@ -53,7 +54,7 @@ fn live_solo(command: u64, submitted: u64, now: u64) -> bool {
 fn live_street(command: u64, submitted: u64, now: u64) -> bool {
     // Light Bee uses the zero ID. Each other bike sets exactly one identity bit.
     command & (STREET | SOLO) == STREET
-        && (command & (ULTRA | VOLTA | EMBER)).count_ones() <= 1
+        && (command & (ULTRA | VOLTA | EMBER | ARCTIC)).count_ones() <= 1
         && stream_alive(command, submitted, now)
 }
 
@@ -131,6 +132,7 @@ fn note_bits((bike, speed, spin): Input, mix: MotorMix) -> Option<u64> {
         | (u64::from(matches!(mix, MotorMix::Strong | MotorMix::Street | MotorMix::Solo)) << 18)
         | (u64::from(bike == Bike::Volta) * VOLTA)
         | (u64::from(bike == Bike::Ember) * EMBER)
+        | (u64::from(bike == Bike::Arctic) * ARCTIC)
         | (u64::from(bike == Bike::Ultra) * ULTRA) | (u64::from(spin) << 16)
         | (speed * 100.).round() as u64)
 }
@@ -176,7 +178,8 @@ fn unpack(value: u64, ms: u64) -> Option<(Input, bool, u32)> {
     if value == 0 { return None; }
     let age = (ms + 1).saturating_sub(value >> STAMP);
     let remaining = FRESH.as_millis().saturating_sub(age as u128) as u32 * (RATE / 1000);
-    let bike = if value & EMBER != 0 { Bike::Ember }
+    let bike = if value & ARCTIC != 0 { Bike::Arctic }
+        else if value & EMBER != 0 { Bike::Ember }
         else if value & VOLTA != 0 { Bike::Volta }
         else if value & ULTRA != 0 { Bike::Ultra } else { Bike::Light };
     let input = (bike, (value & 0xffff) as f32 * 0.01, value & (1 << 16) != 0);
@@ -365,6 +368,7 @@ impl Voice {
             Bike::Light => 1.92,
             Bike::Ultra | Bike::Ember => 2.14,
             Bike::Volta => 1.85,
+            Bike::Arctic => 2.004, // 319 mm rolling radius
         };
         // Match the plugin's visual rear-wheel speed during a burnout.
         let rear_mps = if burnout { speed.max(14.) } else { speed };
@@ -412,6 +416,7 @@ impl Voice {
                 Bike::Ultra => (3.96, 1.),
                 Bike::Volta => (4.12, 0.45),
                 Bike::Ember => (3.78, 0.80),
+                Bike::Arctic => (4.04, 0.60),
             };
             let turns = (speed * ratio).max(if burnout { 72. } else { 0. });
             let rolling = speed + bridge * (self.crest_mps - speed).min(0.45);
@@ -544,7 +549,7 @@ impl Voice {
             let mesh = self.mesh + (0.11 + 0.18 * thrust) * spin + (0.08 + 0.14 * thrust) * grit;
             // A brighter winding on pickup distinguishes the bikes. The
             // orders are artistic: Light 18, Ultra 14, Volta 16.2, Ember
-            // 14.8. Integrate separately to preserve fractional orders.
+            // 14.8, Arctic 15.6. Integrate separately to preserve fractional orders.
             self.coil_phase += fixed_step * (18. - 4. * self.deep);
             if self.coil_phase >= TAU { self.coil_phase -= TAU; }
             // Compare the smoothed pull with ~139 ms of memory. Unload in
@@ -653,7 +658,7 @@ mod tests {
     #[test]
     fn motor_notes_keep_their_mix_and_expire_together() {
         let ms = 8192;
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             assert!(note_bits((bike, 29., false), MotorMix::Off).is_none());
             for speed in [f32::NAN, -1., 0., 0.15, 221.] {
                 assert!(note_bits((bike, speed, false), MotorMix::Strong).is_none());
@@ -687,7 +692,7 @@ mod tests {
     #[test]
     fn street_never_enables_output_mute_even_at_idle_or_when_lost() {
         let now = 200;
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             for speed in [0., 30., 120.] {
                 let command = (now << STAMP) | note_bits((bike,speed,false), MotorMix::Street).unwrap();
                 assert!(live_street(command, now, now));
@@ -710,13 +715,14 @@ mod tests {
             assert!(!live_street(overlay, now, now));
             assert_eq!(unpack(overlay, now).unwrap().0, (bike, 3., false));
             assert!(!live_street(overlay | STREET | VOLTA | EMBER, now, now));
+            assert!(!live_street(overlay | STREET | ARCTIC | ULTRA, now, now));
         }
     }
 
     #[test]
     fn only_a_fresh_solo_ride_with_a_working_stream_can_quiet_the_game() {
         let now = 5000;
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             for speed in [0., 0.15, 25., 100.] {
                 for mix in [MotorMix::Off, MotorMix::Soft, MotorMix::Strong, MotorMix::Street, MotorMix::Solo] {
                     let bits = note_bits((bike, speed, false), mix).unwrap_or(0);
@@ -767,7 +773,7 @@ mod tests {
 
     #[test]
     fn highway_pull_keeps_motor_orders_clear_above_the_rasp() {
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             let mut voice = Voice { strong: true, cvt: true, cvt_ratio: Some(4.5), ..Default::default() };
             let input = Some((bike, 60., false));
             for _ in 0..RATE { voice.tick(input); }
@@ -796,7 +802,7 @@ mod tests {
 
     #[test]
     fn load_survives_high_speed_pitch_compression_then_releases() {
-        for bike in [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember] {
+        for bike in Bike::ALL {
             let pull = |start: f32| {
                 let mut v = Voice { strong: true, ..Voice::default() };
                 // Sample a 6 m/s² pull at 60 Hz, then hold speed for one second.
@@ -817,7 +823,7 @@ mod tests {
 
     #[test]
     fn winding_bites_on_pickup_then_settles_at_the_same_road_speed() {
-        for (bike, order) in [(Bike::Light, 18.), (Bike::Ultra, 14.), (Bike::Volta, 16.2), (Bike::Ember, 14.8)] {
+        for (bike, order) in [(Bike::Light, 18.), (Bike::Ultra, 14.), (Bike::Volta, 16.2), (Bike::Ember, 14.8), (Bike::Arctic, 15.6)] {
             let mut voice = Voice { strong: true, cvt: true, ..Default::default() };
             let rolling = Some((bike, 24., false));
             // Measure this winding in the actual stereo output. The CVT
