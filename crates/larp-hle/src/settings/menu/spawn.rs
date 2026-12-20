@@ -504,6 +504,7 @@ fn beachwear(now: Option<lead::Lead>) -> Item {
 fn lead_rows() -> Vec<Item> {
     let file = lead_file();
     let now = file.as_ref().map(|(_, text)| lead::parse(text));
+    let active = file.as_ref().is_some_and(|(_, text)| lead::active(text));
     [
         ("Play Lucia as", lead::PLAY, "Needs the separate Mandy Love mod, enabled under Mods. Mandy takes Lucia's place in play, missions and cutscenes. Jason stays Jason. Voices do not change."),
         ("Mandy's outfit", lead::LOOKS, "Changes Mandy only, even while playing Jason. For Jason, choose Jason's clothes below or open Life > Change clothes."),
@@ -514,7 +515,7 @@ fn lead_rows() -> Vec<Item> {
     .map(|(row, (name, options, help))| {
         let mut item = choice(name, LEAD + row as u32, options, help);
         item.value = now.map_or("Not installed", |lead| options[lead.picks[row]]).into();
-        if row == 2 && let Some((_, text)) = &file && !lead::active(text) {
+        if row == 2 && now.is_some() && !active {
             item.value = if now.is_some_and(|lead| lead.picks[0] == 0) {
                 "Select Mandy first"
             } else {
@@ -531,7 +532,7 @@ fn lead_rows() -> Vec<Item> {
         action: Action::Option(LEAD + 3, lead::LOOKS),
     }])
     .chain([beachwear(now)])
-    .chain(file.is_some_and(|(_, text)| lead::active(&text)).then(|| Item {
+    .chain(active.then(|| Item {
         name: "Jason's clothes",
         value: "12 outfits / 48 items".into(),
         help: "Open Life > Change clothes. Pick a complete outfit or individual pieces as Jason on foot. Mandy's look stays the same.",
