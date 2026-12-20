@@ -234,6 +234,34 @@ pub(crate) fn show_at_top(panel: Panel) {
     put(Place::Top, panel);
 }
 
+/// Present the engine's progress notice in the same grid as the F9 monitor.
+pub(crate) fn show_progress(notice: larp_overlay::Notice) {
+    let larp_overlay::Notice::Progress { headline, detail, done, warning } = notice else { return };
+    let count = done.map(|(made, of)| format!("{made} / {of}")).unwrap_or_default();
+    let columns = (headline.len() + 2 + count.len())
+        .max(detail.as_ref().map_or(0, String::len))
+        .max(warning.as_ref().map_or(0, String::len))
+        .clamp(44, 100) as u16;
+    let mut spans = vec![Span { column: 0, text: headline, tone: Tone::Text }];
+    if !count.is_empty() {
+        spans.push(Span { column: columns.saturating_sub(count.len() as u16), text: count, tone: Tone::Value });
+    }
+    let mut rows = vec![Row { band: Band::Plain, spans }];
+    if let Some((made, of)) = done.filter(|&(_, of)| of != 0) {
+        let filled = (u128::from(made.min(of)) * u128::from(u16::MAX) / u128::from(of)) as u16;
+        rows.push(Row {
+            band: Band::Meter { parts: vec![(filled, accent_rgb())], mark: None, thick: 4 },
+            spans: Vec::new(),
+        });
+    }
+    for (line, tone) in [(detail, Tone::Dim), (warning, Tone::Value)] {
+        if let Some(text) = line {
+            rows.push(Row { band: Band::Plain, spans: vec![Span { column: 0, text, tone }] });
+        }
+    }
+    show_at_top(Panel { columns, rows });
+}
+
 /// Shows no panel at the top from the next present on.
 pub(crate) fn hide_top() {
     take_away(Place::Top);

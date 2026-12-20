@@ -45,6 +45,12 @@ use std::time::{Duration, Instant};
 use super::{Band, Panel, Row, Span, Tone};
 use crate::console::Console;
 
+// Embed the same upstream model in the runner's source tree. Standalone
+// source builds do not require the separate web launcher checkout.
+const VRAM_MODEL: &str = include_str!("../vram-model.json");
+#[path = "../vram.rs"]
+pub(crate) mod vram;
+
 /// The key that dismisses an alert, as its text says. F8 is taken by the
 /// vehicle auto-center cycle (`larp_hle` mnk) and, in diagnostics builds,
 /// by the pass recorder; F5, F6, F7, F9 and F10 are VODKA's too.
@@ -170,6 +176,20 @@ pub struct Usage {
 }
 
 impl Usage {
+    fn from_group([budget, used]: [u64; 2]) -> Option<Self> {
+        (budget != 0).then_some(Self { budget, used })
+    }
+
+    fn observed_fit(self) -> &'static str {
+        if self.used >= self.budget {
+            "over"
+        } else if self.budget - self.used <= (vram::model().margin((self.budget >> 20) as i64) as u64) << 20 {
+            "tight"
+        } else {
+            "fits"
+        }
+    }
+
     fn share_at_least(self, share: f64) -> bool {
         self.used as f64 >= self.budget as f64 * share
     }
@@ -372,6 +392,24 @@ fn architecture(adapter: &str) -> &'static str {
     "unknown"
 }
 
+// Keep both classifications and the logged numbers on a single sample.
+#[derive(Debug, PartialEq)]
+struct FitFields {
+    config_fit: &'static str,
+    observed_fit: &'static str,
+    budget_gb: f64,
+    used_gb: f64,
+}
+
+fn fit_fields(config: Option<&Config>, usage: Usage, arch: &str) -> FitFields {
+    FitFields {
+        config_fit: config.map_or("unknown", |c| c.fit(usage.budget, arch)),
+        observed_fit: usage.observed_fit(),
+        budget_gb: gb(usage.budget),
+        used_gb: gb(usage.used),
+    }
+}
+
 /// Approximate working set for log triage only. The alert itself still
 /// depends on sustained, measured pressure.
 #[derive(Default)]
@@ -383,62 +421,73 @@ struct Config {
     fg: u32,
     warp: bool,
     preset: Option<String>,
+    settings: vram::Settings,
 }
 
 impl Config {
     fn current() -> Option<Self> {
         let output = crate::dlss::output_size()?;
         let preset = crate::dlss::active_preset();
+        let mut settings = crate::cardmem::vram_settings(output).unwrap_or_default();
+        let fg = if let Some((_, each)) = crate::xefg::status() {
+            settings.frame_generator = "xess".into();
+            each
+        } else {
+            if let Some(generator) = crate::dlssfg::running() {
+                settings.frame_generator = generator.name().to_ascii_lowercase();
+            }
+            crate::dlssfg::generated_each() + 1
+        };
         Some(Self {
             console: crate::console::current(),
             output,
             // Switching to SR would be a change only if RR last succeeded.
             rr: preset.is_some() && crate::rr::ready() && crate::rr::switching(false),
             neural: crate::dlss::nr::epoch() != 0,
-            fg: crate::xefg::status().map_or_else(|| crate::dlssfg::generated_each() + 1, |(_, each)| each),
+            fg,
             warp: crate::framewarp::active(),
+            settings,
             preset,
         })
     }
 
-    fn estimate_gb(&self) -> f64 {
-        // RTX 3070 anchors in hundredths of a GiB. The 6.80 Series X
-        // measurement already includes the 1.10 cost of 4K output.
-        let base = match self.console {
-            Console::SeriesS => 540,
-            Console::SeriesX => 570,
+    fn estimate_mib(&self, budget: u64, arch: &str) -> i64 {
+        let mut s = self.settings.clone();
+        s.console = if self.console == Console::SeriesX { "series-x" } else { "series-s" }.into();
+        s.resolution = format!("{}x{}", self.output.0, self.output.1);
+        if s.upscaler.is_empty() { s.upscaler = "default".into(); }
+        if s.dlss_int8.is_empty() { s.dlss_int8 = "off".into(); }
+        // Use live feature state for log triage. The last-run record keeps
+        // the running settings so the launcher can compare like with like.
+        s.ray_reconstruction = if self.rr { "on" } else { "off" }.into();
+        s.neural_rendering = if self.neural { "on" } else { "off" }.into();
+        s.frame_generation = format!("{}x", self.fg);
+        s.frame_warp = if self.warp { "on" } else { "off" }.into();
+        let uncompacted = crate::vendor::vram_model_uncompacted_pool(arch, crate::cardmem::observed_vendor());
+        let model = vram::model();
+        let budget = model.budget(0, (budget >> 20) as i64, s.card_budget);
+        let adapter = vram::Adapter {
+            dedicated_bytes: if s.stream_budget > 0 {
+                crate::host::host().map_or(0, |host| host.adapter_memory())
+            } else {
+                0
+            },
+            nvidia: !uncompacted,
+            amd: uncompacted,
+            nvidia_wine: crate::vendor::policy().limit_pager_budget,
         };
-        let pixels = u64::from(self.output.0) * u64::from(self.output.1);
-        let resolution = if pixels >= 3840 * 2160 { 110 } else if pixels >= 2560 * 1440 { 50 } else { 0 };
-        let fg = match self.fg {
-            0 | 1 => 0,
-            2 => 45,
-            3 => 60,
-            _ => 75,
-        };
-        let extras = 90 * i32::from(self.rr) + 80 * i32::from(self.neural) + 25 * i32::from(self.warp);
-        f64::from(base + resolution + fg + extras) / 100.0
+        model.costs(&s, budget, adapter).total()
     }
 
     fn fit(&self, budget: u64, arch: &str) -> &'static str {
-        // DXGI already discounts physical VRAM. Allow another 0.55 GiB
-        // for streaming peaks, matching the launcher's headroom threshold.
-        let budget_gb = gb(budget);
-        let est_gb = self.estimate_gb();
-        if est_gb >= budget_gb {
-            "over"
-        } else if est_gb >= (budget_gb - 0.55).max(0.0) || self.heavy_preset(arch) {
-            "tight"
-        } else {
-            "fits"
-        }
+        vram::model().verdict(self.estimate_mib(budget, arch), (budget >> 20) as i64, self.heavy_preset(arch))
     }
 
     fn heavy_preset(&self, arch: &str) -> bool {
         !self.rr && matches!(arch, "turing" | "ampere") && matches!(self.preset.as_deref(), Some("M" | "L"))
     }
 
-    fn log(&self, budget: u64, arch: &str) {
+    fn log(&self, usage: Usage, arch: &str) {
         let console = if self.console == Console::SeriesX { "series_x" } else { "series_s" };
         let (w, h) = self.output;
         let mut features = vec![console.to_owned(), format!("{w}x{h}")];
@@ -460,24 +509,29 @@ impl Config {
         if self.heavy_preset(arch) {
             features.push("heavy_compute".into());
         }
+        let FitFields { config_fit, observed_fit, budget_gb, used_gb } = fit_fields(Some(self), usage, arch);
         tracing::info!(
-            config_fit = %self.fit(budget, arch), est_gb = format_args!("{:.2}", self.estimate_gb()),
-            budget_gb = format_args!("{:.2}", gb(budget)), %arch,
+            %config_fit, est_gb = format_args!("{:.2}", self.estimate_mib(usage.budget, arch) as f64 / 1024.0),
+            budget_gb = format_args!("{budget_gb:.2}"), %arch,
+            observed_fit, used_gb = format_args!("{used_gb:.2}"),
             features = format_args!("[{}]", features.join(",")), "performance advisor: configuration estimate"
         );
     }
 }
 
-fn current_fit() -> Option<(Config, u64, &'static str)> {
+fn current_fit() -> Option<(Config, Usage, &'static str)> {
     let config = Config::current()?;
-    let budget = crate::cardmem::fresh_figures()?.budget;
+    let crate::cardmem::Figures { used, budget, .. } = crate::cardmem::fresh_figures()?;
     if budget == 0 {
         return None;
     }
-    let arch = crate::host::host()
+    Some((config, Usage { used, budget }, current_arch()))
+}
+
+fn current_arch() -> &'static str {
+    crate::host::host()
         .and_then(|h| h.nr_adapter())
-        .map_or("unknown", |desc| architecture(&String::from_utf16_lossy(&desc.Description)));
-    Some((config, budget, arch))
+        .map_or("unknown", |desc| architecture(&String::from_utf16_lossy(&desc.Description)))
 }
 
 // Let frame generation, neural rendering and the in-world budget settle.
@@ -950,9 +1004,9 @@ fn run() {
                 if stamped.get().is_none()
                     && !crate::pipeline::startup_active()
                     && ready_to_stamp(crate::world_drawn_for())
-                    && let Some((config, budget, arch)) = current_fit()
+                    && let Some((config, usage, arch)) = current_fit()
                 {
-                    stamped.get_or_init(|| config.log(budget, arch));
+                    stamped.get_or_init(|| config.log(usage, arch));
                 }
                 tick(now, (seconds > 0.0).then(|| presented as f32 / seconds));
             }
@@ -993,11 +1047,23 @@ fn tick(now: Instant, fps: Option<f32>) {
     state.drawn = banner;
     drop(state);
     if let Some(kind) = shown && shown != previous {
+        let summary = diagnosis.summary();
         if kind == AlertKind::Vram {
-            let config_fit = current_fit().map_or("unknown", |(config, budget, arch)| config.fit(budget, arch));
-            tracing::info!(?kind, %config_fit, summary = %diagnosis.summary(), "performance advisor: alert shown");
+            // Apply the same launch cap as startup without resampling the card
+            // or changing the alert threshold and shared-memory accounting.
+            if let Some(mut usage) = sample.vram {
+                usage.budget = crate::cardmem::effective_budget(usage.budget);
+                let FitFields { config_fit, observed_fit, budget_gb, used_gb } =
+                    fit_fields(Config::current().as_ref(), usage, current_arch());
+                tracing::info!(?kind, %config_fit, %observed_fit,
+                    budget_gb = format_args!("{budget_gb:.2}"), used_gb = format_args!("{used_gb:.2}"),
+                    %summary, "performance advisor: alert shown");
+            } else {
+                tracing::info!(?kind, config_fit = "unknown", observed_fit = "unknown",
+                    %summary, "performance advisor: alert shown");
+            }
         } else {
-            tracing::info!(?kind, summary = %diagnosis.summary(), "performance advisor: alert shown");
+            tracing::info!(?kind, %summary, "performance advisor: alert shown");
         }
     }
 }
@@ -1007,7 +1073,7 @@ fn tick(now: Instant, fps: Option<f32>) {
 fn gather(fps: Option<f32>) -> AdvisorSample {
     let groups = crate::host::host().and_then(|h| h.video_memory_groups());
     let usage = |group: usize| {
-        groups.map(|g| Usage { used: g[group][1], budget: g[group][0] }).filter(|u| u.budget > 0)
+        groups.and_then(|g| Usage::from_group([g[group][0], g[group][1]]))
     };
     let [_, _, _, waiting] = crate::pipeline::host_counts();
     AdvisorSample {
@@ -1040,6 +1106,43 @@ mod tests {
     }
 
     #[test]
+    fn observed_fit_distinguishes_rx6600_pressure_from_the_estimate() {
+        let config = Config { console: Console::SeriesS, output: (1664, 936), ..Default::default() };
+        let entry = Usage { used: 6867 << 20, budget: 6983 << 20 };
+        assert_eq!(config.fit(entry.budget, "rdna2"), "fits");
+        assert_eq!(entry.observed_fit(), "tight");
+        assert_eq!(Usage { used: 8973 << 20, budget: 6981 << 20 }.observed_fit(), "over");
+        assert_eq!(Usage { used: entry.budget, ..entry }.observed_fit(), "over");
+        assert_eq!(Usage { used: 5 * GB, ..entry }.observed_fit(), "fits");
+    }
+
+    #[test]
+    fn observed_fit_uses_the_streaming_margin_and_skips_unknown_budgets() {
+        assert_eq!(Usage::from_group([0, GB]), None);
+        let budget = 8 * GB;
+        let margin = GB / 2;
+        let usage = Usage::from_group([budget, budget - margin]).unwrap();
+        assert_eq!(usage.observed_fit(), "tight");
+        assert_eq!(Usage { used: usage.used - 1, ..usage }.observed_fit(), "fits");
+    }
+
+    #[test]
+    fn fit_log_fields_use_one_sample_even_without_configuration() {
+        let config = Config { console: Console::SeriesS, output: (1664, 936), ..Default::default() };
+        let usage = Usage { used: 7 * GB, budget: 6 * GB };
+        assert_eq!(fit_fields(Some(&config), usage, "rdna2"), FitFields {
+            config_fit: config.fit(6 * GB, "rdna2"),
+            observed_fit: "over",
+            used_gb: 7.0,
+            budget_gb: 6.0,
+        });
+        let uncapped = fit_fields(None, Usage { budget: 8 * GB, ..usage }, "unknown");
+        assert_eq!(uncapped.config_fit, "unknown");
+        assert_eq!(uncapped.observed_fit, "fits");
+        assert_eq!(uncapped.budget_gb, 8.0);
+    }
+
+    #[test]
     fn config_fit_accounts_for_streaming_headroom_and_output() {
         let mut cfg = Config {
             console: Console::SeriesS,
@@ -1047,34 +1150,21 @@ mod tests {
             preset: Some("K".into()),
             ..Default::default()
         };
-        assert_eq!(cfg.estimate_gb(), 5.4);
-        for budget in [68 * GB / 10, 7 * GB, 72 * GB / 10] {
-            assert_eq!(cfg.fit(budget, "ampere"), "fits");
-        }
+        let budget = 6900 << 20;
+        assert_eq!(cfg.estimate_mib(budget, "ampere"), 5650);
         cfg.rr = true;
-        assert_eq!(cfg.fit(7 * GB, "ampere"), "fits");
-        assert_eq!(cfg.fit(68 * GB / 10, "ampere"), "tight");
         cfg.fg = 2;
-        assert_eq!(cfg.fit(7 * GB, "ampere"), "tight");
-        assert_eq!(cfg.fit(145 * GB / 10, "ada"), "fits");
-        cfg.warp = true;
-        assert_eq!(cfg.estimate_gb(), 7.0);
-        assert_eq!(cfg.fit(7 * GB, "ampere"), "over");
-        assert_eq!(cfg.fit(7 * GB + 1, "ampere"), "tight");
-        assert_eq!(cfg.fit(101 * GB / 10, "ampere"), "fits");
-        assert_eq!(cfg.fit(145 * GB / 10, "ada"), "fits");
-
-        let mut x = Config { console: Console::SeriesX, output: (2560, 1440), ..Default::default() };
-        assert_eq!(x.estimate_gb(), 6.2);
-        assert_eq!(x.fit(7 * GB, "ampere"), "fits");
-        x.output = (3840, 2160);
-        assert_eq!(x.estimate_gb(), 6.8);
-        assert_eq!(x.fit(7 * GB, "ampere"), "tight");
-        x.neural = true;
-        for (fg, estimate) in [(1, 7.6), (2, 8.05), (3, 8.2), (4, 8.35)] {
-            x.fg = fg;
-            assert_eq!(x.estimate_gb(), estimate);
-        }
+        cfg.settings.dlss_int8 = "m-perf".into();
+        assert_eq!(cfg.estimate_mib(budget, "ampere"), 6220);
+        assert_eq!(cfg.fit(budget, "ampere"), "fits");
+        cfg.output = (2560, 1440);
+        cfg.settings.upscaler_mode = "performance".into();
+        assert_eq!(cfg.fit(budget, "ampere"), "tight");
+        cfg.console = Console::SeriesX;
+        cfg.settings.upscaler_mode = "quality".into();
+        assert_eq!(cfg.fit(budget, "ampere"), "over");
+        cfg.settings.pro_detail = true;
+        assert_eq!(cfg.fit(10814 << 20, "ada"), "fits");
     }
 
     #[test]
@@ -1103,14 +1193,14 @@ mod tests {
         ] {
             assert_eq!(architecture(name), arch, "{name}");
             let mut cfg = Config::default();
-            let base = cfg.estimate_gb();
+            let base = cfg.estimate_mib(101 * GB / 10, arch);
             for preset in ["K", "L", "M"] {
                 cfg.preset = Some(preset.into());
                 let heavy = preset != "K" && matches!(arch, "turing" | "ampere");
                 assert_eq!(cfg.heavy_preset(arch), heavy);
                 assert_eq!(cfg.fit(101 * GB / 10, arch), if heavy { "tight" } else { "fits" });
                 assert_eq!(cfg.fit(5 * GB, arch), "over");
-                assert_eq!(cfg.estimate_gb(), base);
+                assert_eq!(cfg.estimate_mib(101 * GB / 10, arch), base);
                 cfg.rr = true;
                 assert!(!cfg.heavy_preset(arch));
                 assert_eq!(cfg.fit(101 * GB / 10, arch), "fits");

@@ -42,7 +42,7 @@ fn game_poll_captures_controller_only_until_release() {
             back.held = crate::settings::PAD_BACK;
             back.ids[0] = 1;
         }
-        menu_input(pad, Vec::new(), c, true, false, back).0
+        menu_input(pad, Vec::new(), c, true, false, back).0.unwrap_or_default()
     };
     let rest = pressed(0);
     assert_eq!(poll(&mut c, pressed(MENU)), rest);
@@ -92,7 +92,7 @@ fn game_poll_captures_controller_only_until_release() {
         dead_key: false,
     };
     let (p, k) = menu_input(pressed(MENU), vec![f10], &mut c, true, false, Default::default());
-    assert!(k.is_empty() && p == rest && f10_open());
+    assert!(k.is_empty() && p.is_none() && f10_open());
     assert_eq!(poll(&mut c, rest), rest);
     assert_eq!(poll(&mut c, pressed(MENU)), rest);
     assert_eq!(poll(&mut c, rest), rest);

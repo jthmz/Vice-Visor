@@ -122,11 +122,7 @@ fn controller_shortcuts_preserve_edits_and_return_normal_input() {
         let mut g = state();
         let m = &mut g.as_mut().unwrap().menu;
         m.page = CONTROLS_PAGE;
-        m.rebind = Some(Rebind {
-            control_idx: 0,
-            wait_release: true,
-            ignored: Vec::new(),
-        });
+        m.rebind = Some(Rebind { wait_release: true, ..Default::default() });
     };
     rebind();
     tap(BACK, false);

@@ -427,6 +427,15 @@ pub(crate) static RIDE_PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::n
         && std::env::var("VICE_VISOR_RIDE_REPLAY").as_deref() == Ok("1")
 });
 
+// Both Play profiles can feed Measure-ViceVisorBikeRide.ps1 through their
+// existing local log. This switch only enables log entries, never lab controls.
+fn ride_telemetry() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        std::env::var("VODKA_RIDE_TELEMETRY").as_deref() == Ok("1")
+    });
+    *RIDE_PROBE || (story_bikes() && *ENABLED)
+}
+
 #[derive(Clone, Copy)]
 struct Visibility {
     sequence: u64,
@@ -590,12 +599,12 @@ impl Session {
         self.seat_view = None;
         self.stand_since = None;
         // The handoff state matters even with the optional probe disabled.
-        if !std::mem::take(&mut self.confirmed) || !*RIDE_PROBE { return; }
+        if !std::mem::take(&mut self.confirmed) || !ride_telemetry() { return; }
         let count = self.interruptions[reason].saturating_add(1);
         self.interruptions[reason] = count;
         // Preserve evidence of recurring faults, without logging each frame.
         if count.is_power_of_two() {
-            tracing::info!(bike=?self.bike, count, hint, "E-Moto drawing interrupted");
+            tracing::info!(bike=?self.bike, generation=self.generation, count, hint, "E-Moto drawing interrupted");
         }
     }
     fn invalidate(&mut self) {
@@ -815,13 +824,13 @@ impl Session {
         if !contact || !resting || self.stand_since.is_some_and(|t| now.saturating_duration_since(t) > STAND_CAMERA) {
             self.stand_since = None;
         }
-        if *RIDE_PROBE {
+        if ride_telemetry() {
             static CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
             if let Ok(mut last) = CHECK.try_lock()
                 && last.is_none_or(|t| now.saturating_duration_since(t) >= std::time::Duration::from_millis(200))
             {
                 *last = Some(now);
-                tracing::info!(bike=?self.bike, mounted, contact, plane=self.road.is_some(),
+                tracing::info!(bike=?self.bike, generation=self.generation, mounted, contact, plane=self.road.is_some(),
                     solo=solo_active(), solo_blocks=SOLO_BLOCKS.load(Ordering::Relaxed),
                     street=street_filtered(), street_blocks=motor::street_blocks(),
                     street_phase=?street_filter(),
@@ -863,7 +872,7 @@ impl Session {
         } else { 0. };
         let (transforms, applied) = fitting::place(self, base, roll, -s.steer_rad, contact, extension)?;
         if supported { self.preload.applied(applied); }
-        if *RIDE_PROBE && shift.front_in != 0 && self.preload.should_report(applied, mounted) {
+        if ride_telemetry() && shift.front_in != 0 && self.preload.should_report(applied, mounted) {
             let (seat_y, seat_z) = fitting::saddle(self.bike);
             let body = &transforms[0];
             let seat_z = body[14] + seat_y * body[6] + seat_z * body[10];
@@ -1300,7 +1309,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
             if command == 3 && session.fit.trial && let Some(f) = &session.frame {
                 let before = session.sprint.result().and_then(|r| r.1);
                 session.sprint.record(now, f.speed_mps, f.travel_m, f.burnout);
-                if *RIDE_PROBE && let Some((_, Some(seconds))) = session.sprint.result()
+                if ride_telemetry() && let Some((_, Some(seconds))) = session.sprint.result()
                     && before != Some(seconds)
                 {
                     tracing::info!(?bike, seconds, "E-Moto best 0-60 mph this ride");

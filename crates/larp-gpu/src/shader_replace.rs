@@ -365,31 +365,6 @@ fn structured_shadow(bytes: &[u8]) -> bool {
     bytes.len() == 40_636 && bytes[4..20] == STRUCTURED_SHADOW
 }
 
-/// Called with the selected DXGI adapter, before preparation or gameplay workers start.
-pub(crate) fn needs_shadow_od(vendor: u32, wine: bool, name: &str, umd: impl FnOnce() -> Option<u64>) -> bool {
-    if vendor != 0x10de || wine {
-        return false;
-    }
-    let name = name.to_ascii_uppercase();
-    let mut words = name.split_ascii_whitespace();
-    let blackwell = words.clone().any(|word| word == "BLACKWELL")
-        || (!words.clone().any(|word| matches!(word, "ADA" | "QUADRO"))
-            && words.any(|word| word == "RTX")
-            && words.next().is_some_and(|model| {
-                let digits = model.strip_suffix("TI").or_else(|| model.strip_suffix('D')).unwrap_or(model);
-                matches!(digits.as_bytes(), [b'5', b'0', b'1'..=b'9', b'0'..=b'9'])
-            }));
-    if !blackwell {
-        return false;
-    }
-    // DXGI 32.0.16.1692 corresponds to NVIDIA 616.92.
-    umd().is_some_and(|version| {
-        let build = ((version >> 16) & 0xffff) as u32;
-        let revision = (version & 0xffff) as u32;
-        revision < 10_000 && (61600..62100).contains(&((build % 10) * 10_000 + revision))
-    })
-}
-
 struct Replacements {
     files: HashMap<ReplacementKey, File>,
     // The folder opens before adapter selection. Only the affected host reads this file.
@@ -438,19 +413,22 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
 /// `translate`, before any program is translated; each stops on the error,
 /// which names the folders looked for.
 pub fn open() -> Result<(), String> {
-    open_for_play(&[])
+    open_for_play(&[], &[])
 }
 
 /// Older signed installs update the runner and plugin as a pair. Supply the
-/// changed shaders from that same runner when the bundled folder predates
-/// promoted bindings. Leave custom packs and the installed files untouched.
-pub fn open_for_play(upgrade: &[(&str, &[u8])]) -> Result<(), String> {
+/// matching changes from that same runner. Keep custom packs and the files
+/// on disk untouched, including when rolling back to the previous runner.
+pub fn open_for_play(legacy: &[(&str, &[u8])], from_076: &[(&str, &[u8])]) -> Result<(), String> {
     FOLDER.get_or_init(|| {
         let dir = folder()?;
         let bundled = bundled_dir(&dir);
-        if needs_upgrade(&dir, bundled) && !upgrade.is_empty() {
+        if !legacy.is_empty() && needs_upgrade(&dir, bundled) {
             tracing::info!("using embedded shader updates for a legacy installation");
-            read_pack(&dir, true, upgrade)
+            read_pack(&dir, true, legacy)
+        } else if !from_076.is_empty() && bundled && stock_076(&dir) {
+            tracing::info!("using embedded shader updates for the stock 0.7.6 pack");
+            read_pack(&dir, true, from_076)
         } else {
             read(&dir, bundled)
         }
@@ -639,6 +617,58 @@ fn needs_upgrade(dir: &Path, bundled: bool) -> bool {
     bundled && dir.join("2dc364df5d3278b8.compute.dxil").is_file()
         && !dir.join("2dc364df5d3278b8.compute.cbvs").exists()
         && !dir.join("0aa7934094794dbf.compute.dxil").exists()
+}
+
+// The 0.7.6 installer and both registered stories use the same 195 files.
+// Match their contents as well as their names. A modified shader, extra file
+// or another compiler's output must never be overwritten by our overlay.
+fn stock_076(dir: &Path) -> bool {
+    const PIN: &str = "1D906D98C5E5C026DAAC001D42027C5BAF51ED9ADAD7E6CE566C36F13A25FC62";
+    dir.join("6697dff15287e544.compute.dxil").is_file()
+        && !dir.join("6f225b641c5b0708.compute.dxil").exists()
+        && pack_076_digest(dir).as_deref() == Some(PIN)
+}
+
+// Sorted top-level UTF-8 filenames, each followed by NUL, little-endian
+// u64 length and file contents. The optional nvidia-od sidecar stays local.
+fn pack_076_digest(dir: &Path) -> Option<String> {
+    use std::io::Read;
+    const LENGTH: usize = 6_671_589;
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let kind = entry.file_type().ok()?;
+        if kind.is_dir() && entry.file_name() == "nvidia-od" {
+            continue;
+        }
+        if !kind.is_file() || names.len() == 195 {
+            return None;
+        }
+        names.push(entry.file_name().into_string().ok()?);
+    }
+    if names.len() != 195 {
+        return None;
+    }
+    names.sort_unstable();
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(LENGTH).ok()?;
+    for name in names {
+        let mut file = std::fs::File::open(dir.join(&name)).ok()?;
+        let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+        if bytes.len() + name.len() + 9 > LENGTH || len > LENGTH - bytes.len() - name.len() - 9 {
+            return None;
+        }
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&(len as u64).to_le_bytes());
+        let start = bytes.len();
+        bytes.resize(start + len, 0);
+        file.read_exact(&mut bytes[start..]).ok()?;
+    }
+    if bytes.len() != LENGTH {
+        return None;
+    }
+    crate::dlss::nr::sha256(bytes.as_slice())
 }
 
 fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
@@ -1772,7 +1802,7 @@ pub(crate) fn report() {
 
 #[cfg(test)]
 mod tests {
-    use super::{File, ReplacementHash, Replacements, SHADOW, key, needs_shadow_od, retired};
+    use super::{File, ReplacementHash, Replacements, SHADOW, key, retired};
     use std::sync::OnceLock;
 
     #[test]
@@ -1792,29 +1822,34 @@ mod tests {
         }
     }
 
-    #[test]
-    fn shadow_guard_requires_native_blackwell_and_an_affected_driver() {
-        let name = "NVIDIA GeForce RTX 5070 Ti";
-        let umd = |revision: u64| (32u64 << 48) | (16u64 << 16) | revision;
-        for (revision, expected) in [(1599, false), (1600, true), (1692, true), (2099, true), (2100, false)] {
-            assert_eq!(needs_shadow_od(0x10de, false, name, || Some(umd(revision))), expected);
-        }
-        assert!(!needs_shadow_od(0x10de, false, name, || None));
-        assert!(!needs_shadow_od(0x10de, false, name, || Some((15 << 16) | 9144)));
-        assert!(!needs_shadow_od(0x10de, true, name, || panic!("Wine")));
-        assert!(!needs_shadow_od(0x1002, false, name, || panic!("AMD")));
-        for other in ["RTX 4090", "Quadro RTX 5000", "RTX 5000 Ada Generation", "RTX 500", "RTX 50000"] {
-            assert!(!needs_shadow_od(0x10de, false, other, || panic!("{other}")));
-        }
-        for model in ["RTX 5060 Ti", "RTX 5070TI", "RTX 5090 Laptop GPU", "RTX PRO 6000 Blackwell"] {
-            assert!(needs_shadow_od(0x10de, false, model, || Some(umd(1692))));
-        }
-    }
-
     fn packaged_dir() -> std::path::PathBuf {
         std::env::var_os("LARP_SHADER_REPLACE").map(std::path::PathBuf::from).unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/vodka-win64/shader-replace")
         })
+    }
+
+    #[test]
+    #[ignore = "requires VICE_VISOR_076_SHADERS and the compiled 0.8.1 replacements"]
+    fn packaged_upgrade_recognizes_only_stock_076() {
+        let old = std::path::PathBuf::from(std::env::var_os("VICE_VISOR_076_SHADERS").unwrap());
+        assert!(super::stock_076(&old));
+        assert!(!super::stock_076(&packaged_dir()));
+        let dir = std::env::temp_dir().join(format!("vv-shaders-076-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for item in std::fs::read_dir(old).unwrap() {
+            let item = item.unwrap();
+            if item.file_type().unwrap().is_file() {
+                std::fs::copy(item.path(), dir.join(item.file_name())).unwrap();
+            }
+        }
+        assert!(super::stock_076(&dir));
+        let path = dir.join("e4a9f58e3acfcf7b.compute.interface");
+        let mut data = std::fs::read(&path).unwrap();
+        data[0] ^= 1;
+        std::fs::write(&path, &data).unwrap();
+        assert!(!super::stock_076(&dir));
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1874,7 +1909,9 @@ mod tests {
         let replacements = super::read(&dir, true).expect("read packaged shader replacements");
         let selected = |revision| {
             let umd = (32u64 << 48) | (16u64 << 16) | revision;
-            needs_shadow_od(0x10de, false, "NVIDIA GeForce RTX 5060 Ti", || Some(umd))
+            crate::vendor::HostPolicy::defaults(
+                crate::vendor::Vendor::Nvidia, 0, "NVIDIA GeForce RTX 5060 Ti", false, || Some(umd),
+            ).shadow_od
         };
         let name = "191ecaed66eea3b1.compute.dxil";
         let guarded = replacements.active(SHADOW, selected(1692));

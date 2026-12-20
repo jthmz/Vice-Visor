@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use larp_game::settings::{Page, Target, When};
 use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone, advisor};
 
-use crate::modules::gameinput::mnk;
+use crate::modules::gameinput::{is_alt, mnk};
 use crate::vehicle::AutoCenterMode;
 
 use super::{Pick, QUEUED, State, file, save_choice, state};
@@ -155,20 +155,36 @@ fn nearest_idx(steps: &[f32], cur: f32) -> usize {
         .map_or(0, |(i, _)| i)
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Rebind {
     control_idx: usize,
     /// Wait for the Enter/A press that started rebinding to be released first.
     wait_release: bool,
     /// A key already down when capture starts is not the player's next press.
     ignored: Vec<u8>,
+    /// Bind a standalone Alt on release, once we know it wasn't Alt+Enter.
+    pending_alt: Option<u8>,
 }
 
 impl Rebind {
     fn next_key(&mut self, raw_vks: &[u8]) -> Option<u8> {
         self.ignored.retain(|key| raw_vks.contains(key));
+        if raw_vks.contains(&0x0D) && raw_vks.iter().copied().any(is_alt) {
+            // Ignore both halves of the fullscreen shortcut until each lifts.
+            self.pending_alt = None;
+            for &vk in raw_vks {
+                if (vk == 0x0D || is_alt(vk)) && !self.ignored.contains(&vk) {
+                    self.ignored.push(vk);
+                }
+            }
+        }
         let mut fresh = raw_vks.iter().copied().filter(|vk| *vk != 0 && !self.ignored.contains(vk));
-        fresh.clone().find(|&vk| !matches!(vk, 0x10..=0x12 | 0xA0..=0xA5)).or_else(|| fresh.next())
+        let key = fresh.clone().find(|&vk| !matches!(vk, 0x10..=0x12 | 0xA0..=0xA5)).or_else(|| fresh.next());
+        if key.is_some_and(is_alt) {
+            self.pending_alt = key;
+            return None;
+        }
+        key.or_else(|| self.pending_alt.take())
     }
 }
 
@@ -314,6 +330,26 @@ pub(crate) fn input_with_pad_ids(
         overlay::perf::toggle();
     }
     (taken, closing)
+}
+
+/// A background window can still hear controllers. Keep the menu and any
+/// outfit preview open, without taking a binding or repeating a direction.
+pub(crate) fn suspend() -> bool {
+    let mut guard = state();
+    let Some(s) = guard.as_mut().filter(|s| s.menu.open) else { return false };
+    suspend_menu(s);
+    true
+}
+
+fn suspend_menu(s: &mut State) {
+    // A button held on return needs a real release before its next edge.
+    s.menu.held = !0;
+    s.menu.repeat = None;
+    if s.menu.rebind.take().is_some() {
+        mnk::set_capturing_rebind(false);
+        s.menu.note = Some("Rebind cancelled.".to_owned());
+        show(s);
+    }
 }
 
 fn poll_devices(
@@ -730,7 +766,7 @@ fn act_on_controls(s: &mut State, act: u32) {
         }
         match row {
             ControlRow::Bind(i) => {
-                s.menu.rebind = Some(Rebind { control_idx: i, wait_release: true, ignored: Vec::new() });
+                s.menu.rebind = Some(Rebind { control_idx: i, wait_release: true, ..Default::default() });
                 return;
             }
             ControlRow::ResetDefaults => {
@@ -1862,7 +1898,7 @@ mod tests {
     fn escape_cancels_even_when_confirm_releases_in_the_same_poll() {
         for confirm in [0, CONFIRM] {
             let mut s = open_menu();
-            s.menu.rebind = Some(Rebind { control_idx: 0, wait_release: true, ignored: Vec::new() });
+            s.menu.rebind = Some(Rebind { wait_release: true, ..Default::default() });
             assert!(poll(&mut s, CONFIRM, true, &[0x0d]));
             assert!(poll(&mut s, confirm | BACK, true, &[0x1b]));
             assert!(s.menu.open && s.menu.rebind.is_none());
@@ -1952,9 +1988,42 @@ mod tests {
     }
 
     #[test]
+    fn rebind_skips_fullscreen_in_either_release_order_but_accepts_standalone_keys() {
+        for alt in [0x12, 0xA4, 0xA5] {
+            for last in [alt, 0x0D] {
+                let mut rb = Rebind::default();
+                assert_eq!(rb.next_key(&[alt]), None);
+                assert_eq!(rb.next_key(&[alt, 0x0D]), None);
+                assert_eq!(rb.next_key(&[last]), None);
+                assert_eq!(rb.next_key(&[]), None);
+                assert_eq!(rb.next_key(&[0x0D]), Some(0x0D));
+            }
+            let mut rb = Rebind::default();
+            assert_eq!(rb.next_key(&[alt]), None);
+            assert_eq!(rb.next_key(&[]), Some(alt));
+        }
+    }
+
+    #[test]
+    fn losing_focus_ends_a_rebind_and_ignores_what_is_still_held_on_return() {
+        let mut s = menu_with_options();
+        s.menu.page = CONTROLS_PAGE;
+        s.menu.rebind = Some(Rebind { pending_alt: Some(0xA4), ..Default::default() });
+        s.menu.repeat = Some((DOWN, Instant::now()));
+        suspend_menu(&mut s);
+        assert!(s.menu.open && s.menu.rebind.is_none() && s.menu.repeat.is_none());
+        assert_eq!(s.menu.note.as_deref(), Some("Rebind cancelled."));
+        assert!(poll(&mut s, NEXT_PAGE | TOGGLE | PAD_BACK | DOWN, true, b"W"));
+        assert!(s.menu.open && s.menu.page == CONTROLS_PAGE && s.menu.repeat.is_none());
+        assert!(poll(&mut s, 0, false, &[]));
+        assert!(poll(&mut s, NEXT_PAGE, true, &[]));
+        assert_ne!(s.menu.page, CONTROLS_PAGE);
+    }
+
+    #[test]
     fn rebind_ignores_preexisting_keys_and_f10_can_always_close() {
         let mut s = open_menu();
-        s.menu.rebind = Some(Rebind { control_idx: 0, wait_release: true, ignored: Vec::new() });
+        s.menu.rebind = Some(Rebind { wait_release: true, ..Default::default() });
         assert!(poll(&mut s, CONFIRM, true, &[0x0d, b'W']));
         assert!(poll(&mut s, 0, true, b"W"));
         let rb = s.menu.rebind.as_mut().unwrap();
@@ -1972,7 +2041,7 @@ mod tests {
         assert!(!s.menu.open);
         for wait_release in [false, true] {
             let mut s = open_menu();
-            s.menu.rebind = Some(Rebind { control_idx: 0, wait_release, ignored: Vec::new() });
+            s.menu.rebind = Some(Rebind { wait_release, ..Default::default() });
             assert!(poll(&mut s, CONFIRM | TOGGLE, true, &[0x0d, 0x79]));
             assert!(!s.menu.open && s.menu.rebind.is_none());
             s.menu.swallow.as_mut().unwrap().deadline = Instant::now();

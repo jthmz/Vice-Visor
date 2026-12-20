@@ -49,6 +49,32 @@ fn shader_upgrades() -> &'static [(&'static str, &'static [u8])] {
     PATCHES
 }
 
+// A 0.7.6 installation already has the promoted groups. Carry only the
+// changed 0.8.1 programs, plus the shader paired with the revised interface.
+// Retired programs are filtered by shader_replace for both disk and memory.
+fn shader_upgrades_076() -> &'static [(&'static str, &'static [u8])] {
+    const PATCHES: &[(&str, &[u8])] = upgrades![
+        "02737aba304c298a.compute.dxil",
+        "306e8053bb5c7b83.compute.dxil",
+        "3592426e3e9142d8.compute.dxil",
+        "36f04a4ed0ad1d9b.compute.dxil",
+        "3adb6fc86da11a5b.compute.dxil",
+        "3d121c93c7f9a057.compute.dxil",
+        "6f225b641c5b0708.compute.dxil",
+        "926c46bab3b86bd6.compute.dxil",
+        "9ac4b1d124bf5473.compute.dxil",
+        "a1b20bc47e3c9597.compute.dxil",
+        "a74a0746279f960d.compute.dxil",
+        "aeb93e0888250bd3.compute.dxil",
+        "b58eb3ca6ee46427.compute.dxil",
+        "be59cd593738e557.compute.dxil",
+        "e4a9f58e3acfcf7b.compute.dxil",
+        "e4a9f58e3acfcf7b.compute.interface",
+        "f22a76fcb967ee59.compute.dxil",
+    ];
+    PATCHES
+}
+
 #[test]
 fn shader_upgrade_carries_matched_promoted_groups() {
     let files = shader_upgrades();
@@ -65,6 +91,35 @@ fn shader_upgrade_carries_matched_promoted_groups() {
     }
 }
 
+#[test]
+fn shader_upgrade_from_076_pairs_the_revised_interface() {
+    let files = shader_upgrades_076();
+    assert_eq!(files.len(), 17);
+    for (name, bytes) in files {
+        assert!(!bytes.is_empty());
+        assert_eq!(files.iter().filter(|(n, _)| n == name).count(), 1);
+        let stem = name.rsplit_once('.').unwrap().0;
+        assert!(files.iter().any(|(n, _)| *n == format!("{stem}.dxil")));
+    }
+    assert!(files.iter().any(|(name, _)| *name == "6f225b641c5b0708.compute.dxil"));
+    assert!(files.iter().any(|(name, _)| *name == "e4a9f58e3acfcf7b.compute.interface"));
+}
+
+#[cfg(feature = "pgo-flush")]
+fn start_pgo_flusher() {
+    unsafe extern "C" {
+        fn __llvm_profile_write_file() -> i32;
+    }
+    let _ = std::thread::Builder::new().name("pgo-flush".into()).spawn(|| {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            // SAFETY: libclang_rt.profile is linked when built with -Cprofile-generate.
+            let rc = unsafe { __llvm_profile_write_file() };
+            tracing::info!(rc, "pgo: flushed llvm profile data");
+        }
+    });
+}
+
 pub fn run(
     exe: &Path,
     unimplemented: Unimplemented,
@@ -75,6 +130,8 @@ pub fn run(
     card_budget: Option<u64>,
     title_args: &[String],
 ) -> Result<()> {
+    #[cfg(feature = "pgo-flush")]
+    start_pgo_flusher();
     use std::sync::Arc;
     use larp_hle::{HleResolver, HostPolicy};
     use larp_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
@@ -103,9 +160,12 @@ pub fn run(
         }
     }
     let images = cfg.cache_subdir("images")?;
-    larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
+    let shaders = cfg.cache_subdir("shaders")?;
+    larp_hle::modules::d3d12x::use_shader_cache(shaders.clone());
+    crate::translate::install_startup_journal(shaders, crate::BUILD_ID);
     // Our replacement shaders, before the title starts.
-    larp_hle::modules::d3d12x::shader_replace::open_for_play(shader_upgrades()).map_err(anyhow::Error::msg)?;
+    larp_hle::modules::d3d12x::shader_replace::open_for_play(shader_upgrades(), shader_upgrades_076())
+        .map_err(anyhow::Error::msg)?;
     // DirectStorage's decoded results, beside the translations.
     larp_hle::modules::dstorage::use_cache(cfg.cache_subdir("dstorage")?);
     let image = larp_loader::load(&prepared, &images)?;
@@ -192,6 +252,7 @@ pub fn run(
         println!("not executing (pass --execute to start the title)");
         return Ok(());
     }
+    larp_gpu::dlss::nr::begin_run(temp.with_file_name("nr-session.lock"), crate::BUILD_ID);
     // Host device creation (including upscaler setup) can map driver caches
     // before the title has a chance to reserve its 32-bit graphics heap.
     larp_hle::modules::xmem::reserve_low4g_cushion();
@@ -229,25 +290,16 @@ pub fn run(
     {
         use larp_game::prompts::Style;
         use larp_hle::modules::gameinput::mnk::{self, PromptMode};
-        let env_style = std::env::var("LARP_PROMPTS")
-            .ok()
-            .map(|s| s.trim().to_ascii_lowercase());
         enum SelectedPrompts {
             Auto,
             Fixed(Style),
             Off,
         }
-        let selected = match env_style.as_deref() {
-            Some("0" | "off" | "xbox" | "none") => SelectedPrompts::Off,
-            Some("playstation" | "ps" | "dualsense") => SelectedPrompts::Fixed(Style::PlayStation),
-            Some("keys" | "keycaps" | "keyboard" | "kb") => SelectedPrompts::Fixed(Style::KeyCaps),
-            Some("auto") => SelectedPrompts::Auto,
-            _ => match mnk::prompt_mode() {
-                PromptMode::Auto => SelectedPrompts::Auto,
-                PromptMode::Keys => SelectedPrompts::Fixed(Style::KeyCaps),
-                PromptMode::PlayStation => SelectedPrompts::Fixed(Style::PlayStation),
-                PromptMode::Xbox => SelectedPrompts::Off,
-            },
+        let selected = match PromptMode::from_env().unwrap_or_else(mnk::prompt_mode) {
+            PromptMode::Auto => SelectedPrompts::Auto,
+            PromptMode::Keys => SelectedPrompts::Fixed(Style::KeyCaps),
+            PromptMode::PlayStation => SelectedPrompts::Fixed(Style::PlayStation),
+            PromptMode::Xbox => SelectedPrompts::Off,
         };
         if mnk::enabled() {
             larp_game::prompts::use_bound_keys(mnk::bound_keys());
@@ -318,7 +370,9 @@ pub fn run(
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.
-    larp_hle::settings::load(larp_hle::runtime::title().settings_file());
+    let settings = larp_hle::runtime::title().settings_file();
+    let evidence = crate::evidence::begin(&settings, false)?;
+    larp_hle::settings::load(settings);
     larp_loader::report_crashes();
     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
         if larp_loader::enable_parachute_guard(&hash, image.base()) {
@@ -364,6 +418,10 @@ pub fn run(
     // textures, including the first water readback. Stop before spawn_main
     // with the original initialization error instead of aborting there.
     larp_gpu::require_gameplay_device().map_err(anyhow::Error::msg)?;
+    if let Some(launch) = evidence {
+        launch.device_ready()?;
+    }
+    crate::translate::activate_startup_journal(temp.with_file_name("crashes.log"))?;
     apply_denoiser_patches(&hash, image.base(), rr_at_start);
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
@@ -373,6 +431,8 @@ pub fn run(
     crate::hooks::population(&hash, image.base());
     crate::hooks::aim_vignette(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
+    crate::hooks::install_instance_list_guard(&hash, image.base(), image.info().size_of_image as usize);
+    crate::record_room::install(&hash, image.base());
     crate::weather::install(&hash, image.base());
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
@@ -400,6 +460,10 @@ pub fn run(
     // A direct entry-point return bypasses the CRT exit hook. Drain before
     // the loader's atexit handler ends the other threads.
     larp_hle::modules::lifecycle::drain_saves();
+    larp_gpu::dlss::nr::clean_exit(code);
+    if code == 0 {
+        crate::evidence::end();
+    }
     println!("title exited with {code}");
     Ok(())
 }
