@@ -35,7 +35,7 @@ struct Session {
         if (!r.id || r.reserved) return 5;
         if (r.op == 56) return mount(r, p);
         if (r.op == 54) {
-            if (r.flags || r.value) return 5;
+            if (r.flags || r.value) return release_for_switch(r, p);
             // An explicit restore remains available during a player change.
             if (restore_attempts_ == max_restore_attempts) restore_attempts_ = 0;
             return stop() ? 1 : 39;
@@ -442,6 +442,23 @@ private:
         if (!active() || bike_ != id || player != owner_ || !faded_ ||
             ending_ || suspended_ || in_studio_ || seat_.active || restore_attempts_ || !focused()) return {};
         return car_;
+    }
+
+    // Only relinquish the specific parked bike selected for replacement.
+    // A failed switch must not consume an explicit Restore original retry.
+    int release_for_switch(const Request& r, Ped p) {
+        if (!r.value || (!sanchez_slot(r.flags) && !manchez_slot(r.flags))) return 5;
+        if (!active() || r.value != generation_ || r.flags != bike_ ||
+            ending_ || restore_attempts_ || in_studio_ || !focused() ||
+            !p.valid() || p != owner_ || ::local_player() != p ||
+            (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) || !matches(car_, model_) ||
+            (ENTITY::IS_ENTITY_DEAD(car_) & 0xff)) return 64;
+        if ((PED::IS_PED_ON_FOOT(p) & 0xff) != 1 || PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid())
+            return 4;
+        if (seat_.active || seat_.riding || seat_.retry || faded_ ||
+            !nativeExists(0xA8DDB87144F9D4D4ull) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ||
+            !::same_spawn(p, car_, model_, false)) return 64;
+        return stop() ? 1 : 39;
     }
 
     // The caller confirmed this spawn generation, never a nearby model.

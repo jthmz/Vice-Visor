@@ -38,9 +38,13 @@ During the [interactive market run](https://jthmz.github.io/Vice-Visor/street-te
 
 ### Electric Division
 
-**First ride** · Start on foot facing an open, level stretch of pavement. In **Spawn → E-Moto**, pick a bike and select **Spawn parked**. Stay close and keep the bike in view. Select **Ride this bike → Confirm & mount**. Press **F9** to see your speed.
+**One-press ride · VODKA 0.8.1 test branch**
 
-**Switch bikes** · Dismount and choose **Restore original**. The stock bike stays parked. You can now [fit another electric model](docs/e-moto.md#ride-in-regular-play-or-mandy-mode) in the same session.
+Stand on foot facing clear, level pavement. Open **F10 → Spawn → E-Moto**, highlight a bike and press **A / Cross / Enter** once. Keep it in view while Vice Visor checks the model and seat. The menu closes when you’re aboard. Press **F9** for speed.
+
+**Switch or tune** · Dismount before picking another bike. **Switch & ride** restores the previous bike to stock. For [optional tuning](docs/e-moto.md#wheels-paint-and-motor-sound), highlight the bike and press **RT / R2 / V**.
+
+**Public release 0.4.4** · If the row says **Ride & tune**, choose **Spawn parked → Ride this bike → Confirm & mount**. Dismount and choose **Restore original** before switching. [Full ride guide](docs/e-moto.md#ride-in-regular-play-or-mandy-mode)
 
 <p align="center">
   <a href="https://jthmz.github.io/Vice-Visor/street-test/#ember"><img width="38%" src="docs/art/emoto-lineup.jpg" alt="Watch the electric lineup · 24 seconds"></a>

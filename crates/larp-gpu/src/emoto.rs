@@ -1490,6 +1490,12 @@ pub fn status(bike: Bike) -> Option<Status> {
     let guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_ref().filter(|s| s.bike == bike).map(|s| s.status(Instant::now()))
 }
+/// An opaque ID can request release of this exact session on the story
+/// thread. It cannot authorize a seat change or suppress any model.
+pub fn bound_bike() -> Option<(Bike, u32)> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        .map(|s| (s.bike, s.generation))
+}
 /// Opaque spawn ID for a fresh visible parked model. No entity crosses the bridge.
 pub fn mount_generation(bike: Bike) -> Option<u32> {
     draw::poll_bike();

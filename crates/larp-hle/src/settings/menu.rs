@@ -342,6 +342,11 @@ pub(crate) fn suspend() -> bool {
 }
 
 fn suspend_menu(s: &mut State) {
+    if spawn::garage::riding_from_spawn(s) {
+        s.menu.spawn.cancel();
+        s.menu.note = Some("Ride cancelled while the game was out of focus.".into());
+        show(s);
+    }
     // A button held on return needs a real release before its next edge.
     s.menu.held = !0;
     s.menu.repeat = None;
@@ -516,7 +521,7 @@ fn poll_devices(
         if s.menu.open {
             show(s);
         }
-    } else if captured || pressed & pad != 0 {
+    } else if spawn::garage::poll_ride(s) || captured || pressed & pad != 0 {
         show(s);
     } else if let Some(start) = s.menu.sweep
         && let frame = (now.saturating_duration_since(start).as_millis()/45).min(4) as u8
@@ -553,7 +558,8 @@ fn close_with(s: &mut State, sources: u32) {
     // Hand the player straight back to the street for a walk-up or ride.
     // GameInput masks just the confirming press until release. A neutral
     // poll is not required before moving the stick or pressing Y.
-    let boarding = s.menu.page == GARAGE && sources == CONFIRM;
+    let boarding = sources == CONFIRM && (s.menu.page == GARAGE ||
+        (s.menu.page == SPAWN && s.menu.spawn.on_electric_shelf()));
     if let Some(last) = &mut s.menu.replay_focus {
         last.get_mut().clear();
         tracing::info!("Vice Visor / F10 replay / closed");

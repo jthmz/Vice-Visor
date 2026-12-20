@@ -909,6 +909,88 @@ void calibrated_ground_pair() {
     }
 }
 
+void conditional_restore() {
+    for (uint32_t bike : {1u, 2u, 3u, 4u}) {
+        world = {};
+        lab = {};
+        world.speed = 0.f;
+        world.model = expects_manchez(bike) ? ultra : light;
+        lab.expected_bike = bike;
+        lab.answers[2] = 2;
+        emoto::Session session;
+        session.publish = publish;
+        const Request release{8, 54, 7, bike, 0};
+        CHECK(session.apply(release, player) == 64); // nothing bound
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        step(session);
+        CHECK(!lab.visible && session.before_request(54));
+        CHECK(session.apply({8, 54, 0, bike, 0}, player) == 5);
+        CHECK(session.apply({8, 54, 7, 0, 0}, player) == 5);
+        CHECK(session.apply({8, 54, 7, 5, 0}, player) == 5);
+        CHECK(session.apply({8, 54, 7, bike, 1}, player) == 5);
+        CHECK(session.apply({8, 54, 6, bike, 0}, player) == 64);
+        CHECK(session.apply({8, 54, (1ull << 32) | 7, bike, 0}, player) == 64);
+        for (uint32_t other : {1u, 2u, 3u, 4u}) {
+            if (other != bike) CHECK(session.apply({8, 54, 7, other, 0}, player) == 64);
+        }
+        CHECK(session.apply(release, {}) == 64);
+        CHECK(session.apply(release, stranger) == 64);
+        lab.actor = stranger;
+        CHECK(session.apply(release, player) == 64);
+        lab.actor = player;
+        lab.focused = false;
+        CHECK(session.apply(release, player) == 64);
+        lab.focused = true;
+        lab.dying = true;
+        CHECK(session.apply(release, player) == 64);
+        lab.dying = false;
+        world.dead = 0x101;
+        CHECK(session.apply(release, player) == 64);
+        world.dead = 0x100;
+        world.model ^= 1ull << 48;
+        CHECK(session.apply(release, player) == 64);
+        world.model ^= 1ull << 48;
+        lab.owned = false;
+        CHECK(session.apply(release, player) == 64);
+        lab.owned = true;
+        lab.driver = stranger;
+        CHECK(session.apply(release, player) == 64);
+        lab.driver = {};
+        lab.passengers = 1;
+        CHECK(session.apply(release, player) == 64);
+        lab.passengers = 0;
+        lab.seat_free = false;
+        CHECK(session.apply(release, player) == 64);
+        lab.seat_free = true;
+        lab.entry_pending = true;
+        CHECK(session.apply(release, player) == 64);
+        lab.entry_pending = false;
+        world.missing = 0xA8DDB87144F9D4D4ull;
+        CHECK(session.apply(release, player) == 64);
+        world.missing = 0;
+        lab.mounted = different;
+        CHECK(session.apply(release, player) == 4);
+        lab.mounted = {};
+        CHECK(session.active() && !lab.visible && !lab.restores && !lab.calls[4] && !lab.calls[5]);
+        CHECK(session.apply(release, player) == 1);
+        CHECK(!session.active() && lab.visible && lab.restores == 1 && lab.calls[5] == 1);
+        CHECK(session.apply(release, player) == 64 && !lab.seat_calls && lab.creates == 1);
+    }
+    world = {};
+    lab = {};
+    lab.answers[2] = 2;
+    emoto::Session session;
+    session.publish = publish;
+    CHECK(session.apply(spawn, player) == 1);
+    step(session);
+    lab.allow_restore = false;
+    CHECK(session.apply({8, 54, 7, 1, 0}, player) == 39);
+    CHECK(session.active() && !lab.visible && !lab.calls[5]);
+    lab.allow_restore = true;
+    CHECK(session.apply({9, 54, 7, 1, 0}, player) == 64); // cleanup belongs to manual restore
+    CHECK(session.apply(stock, {}) == 1 && !session.active() && lab.visible);
+}
+
 void exact_mount() {
     for (uint32_t bike : {1u, 2u, 3u, 4u}) {
         for (int test = 0; test < 8; ++test) {
@@ -1208,6 +1290,7 @@ void changing_seats() {
         lab.mounted = ride;
         step(session);
         CHECK(lab.calls[3] == 1 && lab.fades == 1 && !lab.resets && lab.rider_visible);
+        CHECK(session.apply({8, 54, 7, bike, 0}, player) == 4);
         CHECK((expects_manchez(bike) ? session.ultra_trial(player) : session.light_trial(player)) == ride);
 
         lab.driver = lab.mounted = {}; // Exit. No handle, still in the animation.
@@ -1216,6 +1299,9 @@ void changing_seats() {
         CHECK(lab.alpha == 1 && lab.visible && lab.rider_visible && lab.hides == 1 &&
               !lab.calls[4] && !lab.resets && lab.calls[3] == 1);
         lab.foot = true;
+        // The game cleared both handles but the previous seat transfer
+        // has not observed a fully parked pose yet.
+        CHECK(session.apply({8, 54, 7, bike, 0}, player) == 64 && !lab.resets);
         step(session);
         CHECK(lab.resets == 1 && lab.hides == 2 && !lab.visible);
         CHECK(session.apply(stock, player) == 1 && lab.visible && lab.rider_visible);
@@ -2742,6 +2828,7 @@ int main() {
     ember_pack_preflight();
     curb_preflight();
     calibrated_ground_pair();
+    conditional_restore();
     exact_mount();
     visibility_methods();
     session_ride();

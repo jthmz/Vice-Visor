@@ -107,6 +107,8 @@ impl Browser {
         b
     }
 
+    pub(super) fn on_electric_shelf(&self) -> bool { self.shelf == Shelf::Electric }
+
     pub(super) fn busy(&self) -> bool {
         self.confirm.is_some() || self.choice.is_some() || self.garage.editing() || self.inspection.is_some()
     }
@@ -952,6 +954,15 @@ pub(super) fn act(s: &mut State, a: u32) {
         garage::act(s, a);
         return;
     }
+    if garage::riding_from_spawn(s) {
+        s.menu.repeat = None;
+        if a & (BACK | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0 {
+            s.menu.spawn.cancel();
+            s.menu.note = Some("Ride cancelled. A bike may remain parked.".into());
+            if a & BACK == 0 { navigate(s, a, 0); }
+        }
+        return;
+    }
     let b = &mut s.menu.spawn;
     let at = s.menu.cursor[page];
     let list = items(b, page);
@@ -1081,6 +1092,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         return;
     }
+    if a & STUDIO_KEY != 0 && let Action::Electric(bike, _) = row.action {
+        garage::spawn_electric(s, bike);
+        return;
+    }
     if a & STUDIO_KEY != 0
         && let Action::Model(m) = row.action
         && m.kind == 1
@@ -1175,7 +1190,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         Action::Movies => garage::movies(s),
         Action::MovieBikes => garage::movie_bikes(s),
-        Action::Electric(bike, _) => garage::spawn_electric(s, bike),
+        Action::Electric(bike, mode) => garage::ride_electric(s, bike, mode),
         Action::Life => { s.menu.page = LIFE; scroll(s); }
         Action::JasonClothes => life::open_jason_clothes(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
@@ -1241,6 +1256,10 @@ pub(super) fn act(s: &mut State, a: u32) {
 
 pub(super) fn pad_keys(s: &State) -> &'static str {
     let b = &s.menu.spawn;
+    if s.menu.page == SPAWN && b.shelf == Shelf::Electric {
+        return if garage::riding_from_spawn(s) { "B Cancel" }
+        else { "Up/Down Move   A Select   RT Tune   B Back   LB/RB Tabs" };
+    }
     if s.menu.page == RIDE && b.inspection.is_some() {
         return "Up/Down Inspect   A Refresh   B Back";
     }
@@ -1272,7 +1291,10 @@ pub(super) fn keys(b: &Browser) -> &'static str {
         "Enter/A spawn     Esc/B cancel     F10 close"
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
-    } else if matches!(b.shelf, Shelf::Storm | Shelf::Electric) {
+    } else if b.shelf == Shelf::Electric {
+        if b.garage.editing() { "Esc/B cancel" }
+        else { "Up/Down move   Enter/A select   V tune   Esc/B back" }
+    } else if b.shelf == Shelf::Storm {
         "Up/Down move   Enter/A select   Esc/B back   G Garage   S/X Spawn   R RAM"
     } else {
         "Enter/A select   F/Y pin   Esc/B back   G Garage   Q Recall   S/X Spawn   R RAM"

@@ -1,7 +1,8 @@
-//! The two private models have permanent lab slots. Optional conversions
-//! appear only after validation. Stock and saved spawns stay unchanged.
+//! Spawn offers one-press rides on measured bikes. Garage keeps manual
+//! fitting and parked previews. Stock and saved spawns stay unchanged.
 use super::*;
 use larp_gpu::emoto::{self, Adjustment, Bike, Mode, MotorMix, Status};
+use std::time::{Duration, Instant};
 mod preset;
 
 const BIKES: [Bike; 4] = [Bike::Light, Bike::Ultra, Bike::Volta, Bike::Ember];
@@ -59,25 +60,35 @@ impl Garage {
         Some(Item {
             name: "E-Moto",
             value: if count == 1 { "1 bike".into() } else { format!("{count} bikes") },
-            help: "Browse your installed electric bikes. Stand on level ground and choose Spawn parked. Use Restore original before switching bikes.",
+            help: "Stand on foot facing a clear, level road. Pick a bike to spawn and ride. Use {studio} on a bike for optional tuning.",
             action: Action::Open(Shelf::Electric),
         })
     }
 
     pub(in crate::settings::menu::spawn) fn electric_rows(&self) -> Vec<Item> {
-        self.electric.iter().map(|&(bike, mode)| Item {
-            name: title(bike),
-            value: match mode {
-                Mode::Manual => "Ride & tune".into(),
-                Mode::Aligned => "Fixed fit".into(),
-                Mode::Parked => "Preview only".into(),
-            },
-            help: match mode {
-                Mode::Manual => "Select Spawn parked and keep the bike in view. Choose Ride this bike to mount instantly or walk up yourself. Adjust rims, paint and motor sound here.",
-                Mode::Aligned => "Choose Spawn parked, wait for the fitted model, then close the menu and get on normally.",
-                Mode::Parked => "Parked preview only. Mounting shows the original motorcycle. Install a rideable pack to use this model on the road.",
-            },
-            action: Action::Electric(bike, mode),
+        let active = emoto::bound_bike().map(|(bike, _)| bike);
+        self.electric.iter().map(|&(bike, mode)| {
+            let (value, help) = match (mode, self.edit) {
+                (Mode::Manual, Some(Edit::SwitchRide(_, _, id))) if id == bike =>
+                    ("Switching…", "Switching bikes. Stay on foot and keep the road clear. {back} cancels the ride."),
+                (Mode::Manual, Some(Edit::QuickRide(_, _, id))) if id == bike =>
+                    ("Spawning…", "Stay on foot and face the road. {back} cancels the ride. The bike may still appear."),
+                (Mode::Manual, Some(Edit::QuickFit(_, _, id))) if id == bike =>
+                    ("Getting on…", "Keep the bike in view. Waiting for the parked model before checking the seat. {back} cancels."),
+                (Mode::Manual, Some(Edit::Boarding(_))) if active == Some(bike) =>
+                    ("Checking seat…", "Wait for the driver seat. F10 closes when you’re on the bike."),
+                (Mode::Manual, _) if active == Some(bike) =>
+                    ("Ride parked bike", "Face the empty bike from within 6 m. {select} gets on this bike. {studio} opens tuning."),
+                (Mode::Manual, _) if active.is_some() =>
+                    ("Switch & ride", "Get off first. {select} restores the previous bike to stock and puts you on this one. {studio} opens tuning."),
+                (Mode::Manual, _) =>
+                    ("Spawn & ride", "Stand on foot on a clear, level road. {select} spawns and seats you or remounts your parked bike. {studio} opens tuning."),
+                (Mode::Aligned, _) =>
+                    ("Fixed fit", "Choose Spawn parked, wait for the fitted model, then close the menu and get on normally."),
+                (Mode::Parked, _) =>
+                    ("Preview only", "Parked preview only. Mounting shows the original motorcycle. Install a rideable pack to use this model on the road."),
+            };
+            Item { name: title(bike), value: value.into(), help, action: Action::Electric(bike, mode) }
         }).collect()
     }
 }
@@ -238,12 +249,100 @@ fn offer_ride(mode: Result<Mode, &'static str>, live: Option<Status>) -> bool {
     mode == Ok(Mode::Manual) && live.is_some_and(|v| !v.stock && (!v.trial || v.stationary || !v.observed))
 }
 
+// The spawn ticket is also the renderer's generation. The seat request
+// gets its own ticket only after both independent checks have passed.
+const PARK_LIMIT: Duration = Duration::from_secs(20);
+const FIT_LIMIT: Duration = Duration::from_secs(6);
+
+fn selected_ride(s: &State, bike: Bike) -> bool {
+    s.menu.open && s.menu.page == SPAWN && s.menu.spawn.shelf == Shelf::Electric &&
+        s.menu.spawn.garage.electric.get(s.menu.cursor[SPAWN]) == Some(&(bike, Mode::Manual))
+}
+
+fn set_ride_step(s: &mut State, step: Result<Edit, &'static str>) {
+    s.menu.repeat = None;
+    s.menu.spawn.garage.edit = step.ok();
+    s.menu.note = step.err().map(String::from);
+}
+
+pub(super) fn start_ride(s: &mut State, bike: Bike, mode: Mode) {
+    if mode != Mode::Manual {
+        // Fixed and parked-only packs have no verified driver-seat path.
+        return super::spawn_electric(s, bike);
+    }
+    if !selected_ride(s, bike) || s.menu.spawn.garage.editing() { return; }
+    let step = begin_ride(bike, emoto::bound_bike(), Instant::now(),
+        visor::request_bike, emoto::mount_generation, visor::request_mount);
+    set_ride_step(s, step);
+}
+
+fn begin_ride(
+    bike: Bike, existing: Option<(Bike, u32)>, now: Instant,
+    spawn: impl FnOnce(Bike) -> Result<u32, &'static str>,
+    generation: impl FnOnce(Bike) -> Option<u32>,
+    seat: impl FnOnce(Bike, u32) -> Result<u32, &'static str>,
+) -> Result<Edit, &'static str> {
+    if let Some((previous, id)) = existing {
+        // Never adopt a newer spawn of the same model, even on a remount.
+        if previous != bike { return Err("Another bike is active. Choose your bike again."); }
+        if generation(bike) != Some(id) { return Err(WAIT_TO_MOUNT); }
+        seat(bike, id).map(Edit::Boarding)
+    } else {
+        spawn(bike).map(|id| Edit::QuickRide(id, now, bike))
+    }
+}
+
+pub(super) fn poll_ride(s: &mut State) -> bool {
+    advance_ride(s, Instant::now(), visor::bike_result, emoto::mount_generation, visor::request_mount)
+}
+
+fn advance_ride(
+    s: &mut State, now: Instant,
+    parked: impl FnOnce(u32) -> Option<Result<(), &'static str>>,
+    generation: impl FnOnce(Bike) -> Option<u32>,
+    seat: impl FnOnce(Bike, u32) -> Result<u32, &'static str>,
+) -> bool {
+    let (id, since, bike, fitting) = match s.menu.spawn.garage.edit {
+        Some(Edit::QuickRide(id, since, bike)) => (id, since, bike, false),
+        Some(Edit::QuickFit(id, since, bike)) => (id, since, bike, true),
+        _ => return false,
+    };
+    if !selected_ride(s, bike) {
+        s.menu.spawn.garage.cancel();
+        return false;
+    }
+    let limit = if fitting { FIT_LIMIT } else { PARK_LIMIT };
+    if now.saturating_duration_since(since) >= limit {
+        s.menu.spawn.garage.cancel();
+        s.menu.note = Some(if fitting {
+            "No clear bike view. Face the parked bike and select it again."
+        } else {
+            "No parking confirmation. Check for the bike before retrying."
+        }.into());
+        return true;
+    }
+    let step = if !fitting {
+        let Some(result) = parked(id) else { return false };
+        result.map(|()| Edit::QuickFit(id, now, bike))
+    } else {
+        let Some(actual) = generation(bike) else { return false };
+        if actual != id {
+            Err("The bike changed. Select it again to ride.")
+        } else {
+            seat(bike, id).map(Edit::Boarding)
+        }
+    };
+    set_ride_step(s, step);
+    true
+}
+
 pub(super) fn finish_mount(s: &mut State, ticket: u32, result: Result<(), &'static str>) -> bool {
     if !matches!(s.menu.spawn.garage.edit, Some(Edit::Boarding(id)) if id == ticket) {
         return false;
     }
     s.menu.spawn.garage.edit = None;
-    if !s.menu.open || s.menu.page != GARAGE { return false; }
+    let from_spawn = s.menu.page == SPAWN && s.menu.spawn.shelf == Shelf::Electric;
+    if !s.menu.open || !(s.menu.page == GARAGE || from_spawn) { return false; }
     match result {
         Ok(()) => close_with(s, CONFIRM),
         Err(why) => s.menu.note = Some(why.into()),
@@ -718,7 +817,8 @@ mod tests {
             for (item, &(bike, mode)) in models.iter().zip(&browser.garage.electric) {
                 assert_eq!(item.name, title(bike));
                 assert!(matches!(item.action, Action::Electric(id, m) if id == bike && m == mode));
-                assert_eq!(item.value, "Ride & tune");
+                assert_eq!(item.value, "Spawn & ride");
+                assert!(item.help.contains("{select}") && item.help.contains("{studio}"));
                 assert!(item.name.ends_with(bike.label()));
                 assert!(item.value.len() <= 25 && item.name.len() <= 31);
                 assert!(wrap(item.help, 74).len() <= 3);
@@ -732,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn spawn_electric_selection_and_mount_cancel_return_to_the_same_bike() {
+    fn optional_studio_shortcut_and_mount_cancel_return_to_the_same_bike() {
         let mut s = State {
             path: Default::default(), file: crate::settings::file::File::parse(""),
             opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
@@ -755,7 +855,7 @@ mod tests {
             for _ in 0..row { tap(&mut s, DOWN, ps); }
             #[cfg(debug_assertions)]
             overlay::preview_menu(&format!("spawn-emoto-{}", bike as u32));
-            tap(&mut s, CONFIRM, ps);
+            tap(&mut s, STUDIO_KEY, ps);
             assert_eq!((s.menu.page, s.menu.cursor[GARAGE]), (GARAGE, 0));
             assert!(matches!(s.menu.spawn.garage.view, View::Electric(id, BikeSource::Spawn { .. }) if id == bike));
             let mut spans = Vec::new();
@@ -793,6 +893,124 @@ mod tests {
             assert!(matches!(s.menu.spawn.garage.view, View::MovieBikes));
             assert_eq!(s.menu.cursor[GARAGE], expected);
             assert_eq!(shown[expected - MOVIE_BIKES.len()], bike);
+        }
+    }
+
+    fn ride_shelf(bike: Bike) -> State {
+        let mut s = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        s.menu.open = true;
+        s.menu.page = SPAWN;
+        s.menu.spawn.shelf = Shelf::Electric;
+        // The selected row is deliberately independent of the bike ID.
+        s.menu.spawn.garage.electric = vec![(bike, Mode::Manual)];
+        s.menu.cursor[SPAWN] = 0;
+        s
+    }
+
+    fn no_park_reply(_: u32) -> Option<Result<(), &'static str>> { panic!("unexpected spawn poll") }
+    fn no_view(_: Bike) -> Option<u32> { panic!("unexpected fit check") }
+    fn no_mount(_: Bike, _: u32) -> Result<u32, &'static str> { panic!("unexpected mount request") }
+
+    #[test]
+    fn one_press_parks_then_waits_for_the_matching_fit_and_driver_seat() {
+        let now = Instant::now();
+        for bike in BIKES {
+            let mut s = ride_shelf(bike);
+            s.menu.held = CONFIRM;
+            s.menu.repeat = Some((DOWN, now));
+            let pending = begin_ride(bike, None, now, |selected| {
+                assert_eq!(selected, bike);
+                Ok(72)
+            }, no_view, no_mount);
+            set_ride_step(&mut s, pending);
+            assert!(s.menu.repeat.is_none());
+            assert_eq!(items(&s.menu.spawn, SPAWN)[0].value, "Spawning…");
+            assert!(!advance_ride(&mut s, now, |_| None, no_view, no_mount));
+            assert!(advance_ride(&mut s, now, |ticket| {
+                assert_eq!(ticket, 72);
+                Some(Ok(()))
+            }, no_view, no_mount));
+            assert_eq!(items(&s.menu.spawn, SPAWN)[0].value, "Getting on…");
+            assert!(!advance_ride(&mut s, now, no_park_reply, |_| None, no_mount));
+            assert!(advance_ride(&mut s, now, no_park_reply, |_| Some(72), |selected, id| {
+                assert_eq!((selected, id), (bike, 72));
+                Ok(73)
+            }));
+            assert!(!advance_ride(&mut s, now, no_park_reply, no_view, no_mount));
+            assert!(!finish_mount(&mut s, 72, Ok(())));
+            assert!(s.menu.open && selected_ride(&s, bike));
+            assert!(finish_mount(&mut s, 73, Ok(())));
+            assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
+            assert_eq!(s.menu.swallow.as_ref().unwrap().sources & CONFIRM, CONFIRM);
+        }
+    }
+
+    #[test]
+    fn parked_remount_never_spawns_again_or_waits_for_a_different_bike() {
+        let now = Instant::now();
+        let bike = Bike::Ultra;
+        let mut s = ride_shelf(bike);
+        fn no_spawn(_: Bike) -> Result<u32, &'static str> { panic!("duplicate spawn") }
+        assert!(begin_ride(bike, Some((Bike::Light, 9)), now, no_spawn, no_view, no_mount).is_err());
+        let parked = Some((bike, 9));
+        for view in [None, Some(10)] {
+            let failed = begin_ride(bike, parked, now, no_spawn, |_| view, no_mount);
+            assert_eq!(failed.err(), Some(WAIT_TO_MOUNT));
+        }
+        let pending = begin_ride(bike, parked, now, no_spawn, |_| Some(9), |selected, id| {
+            assert_eq!((selected, id), (bike, 9));
+            Ok(10)
+        });
+        set_ride_step(&mut s, pending);
+        assert!(finish_mount(&mut s, 10, Err("Seat unavailable")));
+        assert_eq!(s.menu.note.as_deref(), Some("Seat unavailable"));
+        assert!(selected_ride(&s, bike) && s.menu.spawn.garage.edit.is_none());
+    }
+
+    #[test]
+    fn fixed_and_preview_packs_keep_their_manual_flow() {
+        for mode in [Mode::Aligned, Mode::Parked] {
+            let mut s = ride_shelf(Bike::Volta);
+            s.menu.spawn.garage.electric[0].1 = mode;
+            start_ride(&mut s, Bike::Volta, mode);
+            assert!(s.menu.open && s.menu.page == GARAGE);
+            assert!(matches!(s.menu.spawn.garage.view, View::Electric(Bike::Volta, BikeSource::Spawn { row: 0, .. })));
+            assert!(s.menu.spawn.garage.edit.is_none());
+        }
+    }
+
+    #[test]
+    fn failed_or_cancelled_spawns_never_grant_a_future_mount() {
+        let bike = Bike::Ember;
+        let now = Instant::now();
+        let mut s = ride_shelf(bike);
+        s.menu.spawn.garage.edit = Some(Edit::QuickRide(41, now, bike));
+        assert!(advance_ride(&mut s, now, |_| Some(Err("Road blocked")), no_view, no_mount));
+        assert_eq!(s.menu.note.as_deref(), Some("Road blocked"));
+        assert!(s.menu.spawn.garage.edit.is_none());
+        s.menu.spawn.garage.edit = Some(Edit::QuickFit(41, now, bike));
+        assert!(advance_ride(&mut s, now, no_park_reply, |_| Some(42), no_mount));
+        assert!(s.menu.spawn.garage.edit.is_none());
+        s.menu.spawn.garage.edit = Some(Edit::QuickFit(41, now, bike));
+        assert!(advance_ride(&mut s, now, no_park_reply, |_| Some(41), |_, _| Err("View lost")));
+        assert_eq!(s.menu.note.as_deref(), Some("View lost"));
+        assert!(s.menu.spawn.garage.edit.is_none());
+        for (state, limit) in [
+            (Edit::QuickRide(u32::MAX, now, bike), PARK_LIMIT),
+            (Edit::QuickFit(u32::MAX, now, bike), FIT_LIMIT),
+        ] {
+            s.menu.spawn.garage.edit = Some(state);
+            assert!(advance_ride(&mut s, now + limit, no_park_reply, no_view, no_mount));
+            assert!(s.menu.open && s.menu.spawn.garage.edit.is_none());
+            s.menu.spawn.garage.edit = Some(state);
+            s.menu.cursor[SPAWN] = 1;
+            assert!(!advance_ride(&mut s, now, no_park_reply, no_view, no_mount));
+            assert!(s.menu.spawn.garage.edit.is_none());
+            s.menu.cursor[SPAWN] = 0;
+            assert!(!advance_ride(&mut s, now, no_park_reply, no_view, no_mount));
         }
     }
 

@@ -386,6 +386,9 @@ enum Edit {
     RideTrial(u32),
     MountBike(u32),
     MountOnFoot(u32),
+    SwitchRide(u32, std::time::Instant, larp_gpu::emoto::Bike),
+    QuickRide(u32, std::time::Instant, larp_gpu::emoto::Bike),
+    QuickFit(u32, std::time::Instant, larp_gpu::emoto::Bike),
     Boarding(u32), // separate one-shot request ID
     Delete,
     Finish(usize),
@@ -473,8 +476,10 @@ impl Garage {
         self.edit.is_some()
     }
     pub(super) fn cancel(&mut self) {
-        if let Some(Edit::Boarding(ticket)) = self.edit {
-            visor::cancel_mount(ticket);
+        match self.edit {
+            Some(Edit::Boarding(ticket)) => visor::cancel_mount(ticket),
+            Some(Edit::SwitchRide(ticket, ..) | Edit::QuickRide(ticket, ..)) => visor::cancel_bike(ticket),
+            _ => {}
         }
         self.edit = None;
     }
@@ -552,6 +557,53 @@ pub(super) fn movie_bikes(s: &mut State) {
 pub(super) fn spawn_electric(s: &mut State, bike: larp_gpu::emoto::Bike) {
     let source = BikeSource::Spawn { category: s.menu.spawn.root, row: s.menu.cursor[SPAWN] };
     enter(s, View::Electric(bike, source), 0);
+}
+
+pub(super) fn ride_electric(s: &mut State, bike: larp_gpu::emoto::Bike, mode: larp_gpu::emoto::Mode) {
+    use larp_gpu::emoto;
+    if s.menu.spawn.garage.editing() { return; }
+    if mode == emoto::Mode::Manual && let Some((previous, generation)) = emoto::bound_bike()
+        && previous != bike
+    {
+        // The plugin rechecks the original ID and the empty seat. A switch
+        // never evicts a driver and cannot release a newer spawn by mistake.
+        s.menu.repeat = None;
+        match visor::release_bike(previous, generation) {
+            Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::SwitchRide(ticket, std::time::Instant::now(), bike)),
+            Err(why) => s.menu.note = Some(why.into()),
+        }
+        return;
+    }
+    electric::start_ride(s, bike, mode);
+}
+
+pub(in crate::settings::menu) fn riding_from_spawn(s: &State) -> bool {
+    s.menu.page == SPAWN && s.menu.spawn.shelf == Shelf::Electric &&
+        matches!(s.menu.spawn.garage.edit, Some(Edit::QuickRide(..) | Edit::QuickFit(..)
+            | Edit::SwitchRide(..) | Edit::Boarding(_)))
+}
+
+pub(in crate::settings::menu) fn poll_ride(s: &mut State) -> bool {
+    if let Some(Edit::SwitchRide(ticket, start, bike)) = s.menu.spawn.garage.edit {
+        let mode = larp_gpu::emoto::Mode::Manual;
+        if !s.menu.open || !riding_from_spawn(s) ||
+            s.menu.spawn.garage.electric.get(s.menu.cursor[SPAWN]) != Some(&(bike, mode)) ||
+            start.elapsed() > std::time::Duration::from_secs(3)
+        {
+            s.menu.spawn.garage.cancel();
+            s.menu.note = Some("Bike switch cancelled. Choose your bike again.".into());
+            return true;
+        }
+        let Some(result) = visor::bike_result(ticket) else { return false; };
+        s.menu.spawn.garage.edit = None;
+        match result {
+            Ok(()) if larp_gpu::emoto::bound_bike().is_none() => electric::start_ride(s, bike, mode),
+            Ok(()) => s.menu.note = Some("Bike changed. Select your ride again.".into()),
+            Err(why) => s.menu.note = Some(why.into()),
+        }
+        return true;
+    }
+    electric::poll_ride(s)
 }
 pub(super) fn movie_bike_count() -> usize {
     MOVIE_BIKES.len() + electric::count()

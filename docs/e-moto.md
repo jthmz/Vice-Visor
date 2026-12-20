@@ -12,6 +12,18 @@ The footage comes from earlier test builds. Solstice, the rally body shown in Bl
 
 ## Ride in regular Play or Mandy mode
 
+### One-press ride · VODKA 0.8.1 test branch
+
+1. Stand on foot in third person, facing open, level pavement. Open **F10 → Spawn → E-Moto** or hold **Menu / Options** for 0.6 seconds to open the menu.
+2. Highlight a bike marked **Spawn & ride**. Press **A** on Xbox, **Cross** on PlayStation or **Enter** on keyboard once. Keep the bike in view. Vice Visor waits for the model to appear and the driver seat to be confirmed before closing the menu. **F9** shows speed.
+3. To switch, **dismount first**. Highlight the next bike and press **A / Cross / Enter**. **Switch & ride** returns the previous bike to stock. **Ride parked bike** gets you back on your current bike without spawning a duplicate.
+
+**Still on foot?** Stand within six meters of the empty bike, face it and select it again. If you cancel during spawning, the bike may still appear parked.
+
+**Optional tuning** · Highlight the bike and press **RT / R2 / V** to open the fitting bay. Choose **Spawn parked** here if you want to [adjust or load a saved fit](#wheels-paint-and-motor-sound) before boarding. **Preview only** and **Fixed fit** packs keep their own setup steps.
+
+### Public release 0.4.4
+
 1. Start **Play Vice Visor** with your usual character. Stand on foot in third person, facing a clear stretch of level pavement.
 2. Press **F10** or hold **Menu / Options** for about 0.6 seconds and release. From another page, **S / Xbox X / PlayStation Square** opens **Spawn**.
 3. Choose **E-Moto**, then **Light Bee X**, **Ultra Bee**, **Volta 72** or **Ember MX**. Look for **Ride & tune**. Select **Spawn parked**. Stay within six meters and keep the bike in view while it appears.
@@ -20,7 +32,7 @@ The footage comes from earlier test builds. Solstice, the rally body shown in Bl
 
 **Seeing a Sanchez or Manchez?** Those motorcycles provide handling, collision and rider movement. Wait for the custom model to appear in third person. The smaller stock name can remain on screen. The **E-Moto** card and **F9** identify the fitted ride. [If the original is still showing](#if-the-original-is-still-showing), check the camera and the road surface first.
 
-**Ride test build** · At **Ride this bike**, use Left or Right to choose **Mount on foot**. Confirm, walk up to the bike and use the normal enter button (**Y / Triangle**). This keeps the game's boarding animation and gives Auto Equip Helmet a chance to run. Instant mounting is still the default. Older builds have **Ride trial → Confirm fit** for manual boarding. See [Helmets with Mandy](spawn.md#helmets-with-mandy).
+**Prefer the boarding animation?** On the test branch, open the fitting bay with **RT / R2 / V**. At **Ride this bike**, use Left or Right to choose **Mount on foot**. Confirm, walk up and press **Y / Triangle**. This gives Auto Equip Helmet a chance to run. Older builds have **Ride trial → Confirm fit** for manual boarding. See [Helmets with Mandy](spawn.md#helmets-with-mandy).
 
 **Upcoming changes** · The next matching runner and plugin add [Ember MX v3](#ember-mx-and-full-length-ultra-tests), [smoother power delivery](#try-a-continuous-pull) and an experimental [Photo Studio view](#photo-studio). The clips above show earlier builds. The 0.8.1 test runner kept all four bikes visible in individual Photo Studio captures. Check again after changing the camera, location or rider.
 
@@ -173,7 +185,7 @@ With **CVT off**, a confirmed ride can add up to **0.14×** to the Light Bee X o
 
 ## Wheels, paint and motor sound
 
-Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. Adjustments last for that spawn unless you save a personal fit.
+On the test branch, highlight the bike in **F10 → Spawn → E-Moto** and press **RT / R2 / V**. In **0.4.4**, select **Ride & tune**. Scroll past **Ride trial** to see the extra rows. You can change **Motor sound** while riding. For fit and paint, get off and choose **Ride trial → End trial** first. Adjustments last for that spawn unless you save a personal fit.
 
 | Control | What to try |
 | --- | --- |
@@ -186,7 +198,7 @@ Scroll past **Ride trial** to see the extra rows. You can change **Motor sound**
 
 ### Save your fit
 
-Stand beside the parked custom bike with the model in view. Reopen **F10 → Spawn → E-Moto** and select the same model. If you have ridden it, get off and choose **Ride trial → End trial** first.
+Stand beside the parked custom bike with the model in view. Reopen its fitting bay. If you have ridden it, choose **Ride trial → End trial** first. Inside the bay, **RT / R2 / V** now applies or undoes a saved fit.
 
 **If the seat fits but the hands miss the bars**, start with a side view and straight steering. Use **Grip height** for a gap above or below the rubber. Use **Grip reach** for a gap in front of or behind the hand. Mount, let the suspension settle, then turn left and right. The rider animation still comes from the base motorcycle, so these adjustments cannot follow an idle hand that leaves the grip.
 
@@ -204,7 +216,7 @@ On the next spawn, choose **Apply my fit**. Keep the parked bike in view until t
 
 [See the two bikes and the matched throttle test](https://jthmz.github.io/Vice-Visor/street-test/#street-sound). The horn and nearby voices remained audible with **Electric + street**. You may still hear the starter.
 
-Return to your active bike under **F10 → Spawn → E-Moto** or **Garage → Movie bikes** in the separate lab. Scroll to **Motor sound**. The same controls work on the D-pad. You can compare sounds mid-ride without restarting the trial.
+Open the fitting bay for your active bike under **F10 → Spawn → E-Moto** (**RT / R2 / V** on the test branch) or **Garage → Movie bikes** in the separate lab. Scroll to **Motor sound**. The same controls work on the D-pad. You can compare sounds mid-ride without restarting the trial.
 
 | Setting | What you hear |
 | --- | --- |

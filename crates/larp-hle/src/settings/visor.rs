@@ -111,6 +111,7 @@ pub(super) struct Inspection {
 struct Link {
     last: Option<Instant>,
     last_bike: Option<Instant>,
+    bike_done: Option<(u32, i32)>,
     mount_done: Option<(u32, i32)>,
     state: u32,
     next: u32,
@@ -234,6 +235,9 @@ impl Link {
             return Err("Waiting for the matching story plugin to report the scene.");
         }
         self.next = self.next.wrapping_add(1).max(1);
+        if matches!(r.op, 53 | 54) {
+            self.bike_done = None;
+        }
         if r.op == 56 {
             self.mount_done = None;
         }
@@ -283,6 +287,9 @@ impl Link {
                 p.since = now;
                 p.sent = false;
             } else {
+                if matches!(p.request.op, 53 | 54) {
+                    self.bike_done = Some((p.request.id, if state == 1 { result } else { 7 }));
+                }
                 if p.request.op == 53 {
                     self.last_bike = Some(now);
                 }
@@ -379,7 +386,8 @@ impl Link {
                     60 if p.request.op == 55 => "That marker is already last in your queue.".into(),
                     61 if p.request.op == 55 => "Map tracking unavailable. Use Map waypoint to jump manually.".into(),
                     62 if p.request.op == 55 => "Stop auto jump before adding your own stops.".into(),
-                    1 if p.request.op == 53 => format!("{} parked. Check the fit before riding.", p.label),
+                    1 if p.request.op == 53 => format!("{} ready.", p.label),
+                    64 if p.request.op == 54 => "Bike changed or occupied. Step off and try again.".into(),
                     1 if p.request.op == 54 => "Original bike restored. Session fit cleared.".into(),
                     38 if p.request.op == 53 => "Model or rendering support unavailable.".into(),
                     39 if matches!(p.request.op, 53 | 54) =>
@@ -531,6 +539,37 @@ fn mount_message(code: i32) -> &'static str {
 }
 
 impl Link {
+    fn bike_result(&mut self, ticket: u32, now: Instant) -> Option<Result<(), &'static str>> {
+        self.expire(now);
+        if self.work.as_ref().is_some_and(|p| matches!(p.request.op, 53 | 54) && p.request.id == ticket) {
+            return None;
+        }
+        let Some((id, code)) = self.bike_done.filter(|(id, _)| *id == ticket) else {
+            return Some(Err("Bike request expired. Check the road before retrying."));
+        };
+        self.bike_done = None;
+        debug_assert_eq!(ticket, id);
+        Some(match code {
+            1 => self.unavailable(now).map_or(Ok(()), Err),
+            4 => Err("Get off your current ride first."),
+            7 => Err("Player changed or game paused. Pick your bike again."),
+            30 | 68 => Err("Face clear, level pavement away from traffic and try again."),
+            38 => Err("This model or its renderer is unavailable."),
+            39 | 40 | 64 => Err("The last bike is busy. Get off and keep its seat clear."),
+            2 | 5 | 26 => Err("Check the matching Vice Visor runner and plugin."),
+            _ => Err("Bike unavailable. Move to open ground and try again."),
+        })
+    }
+
+    fn cancel_bike(&mut self, ticket: u32) {
+        // Once delivered a spawn may still park. Never chain a mount from
+        // that completion if the player has left the menu.
+        if self.work.as_ref().is_some_and(|p| !p.sent && matches!(p.request.op, 53 | 54) && p.request.id == ticket) {
+            self.work = None;
+        }
+        if self.bike_done.is_some_and(|(id, _)| id == ticket) { self.bike_done = None; }
+    }
+
     fn mount_result(&mut self, ticket: u32, now: Instant) -> Option<Result<(), &'static str>> {
         self.expire(now);
         if self.work.as_ref().is_some_and(|p| p.request.op == 56 && p.request.id == ticket) {
@@ -556,6 +595,31 @@ impl Link {
             self.message = mount_message(64).into();
         }
     }
+}
+
+pub(super) fn request_bike(bike: larp_gpu::emoto::Bike) -> Result<u32, &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    let request = Request { op: 53, value: bike.model(), flags: bike as u32, ..Request::default() };
+    link.submit(request, None, bike.label(), Instant::now())?;
+    Ok(link.next)
+}
+
+pub(super) fn release_bike(bike: larp_gpu::emoto::Bike, generation: u32) -> Result<u32, &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    if generation == 0 { return Err("No bike to switch."); }
+    if let Some(why) = link.unavailable(now) { return Err(why); }
+    let request = Request { op: 54, value: u64::from(generation), flags: bike as u32, ..Request::default() };
+    link.submit(request, None, bike.label(), now)?;
+    Ok(link.next)
+}
+
+pub(super) fn bike_result(ticket: u32) -> Option<Result<(), &'static str>> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).bike_result(ticket, Instant::now())
+}
+
+pub(super) fn cancel_bike(ticket: u32) {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).cancel_bike(ticket);
 }
 
 pub(super) fn request_mount(bike: larp_gpu::emoto::Bike, generation: u32) -> Result<u32, &'static str> {
@@ -1519,6 +1583,32 @@ mod tests {
             assert_eq!(link.message, expected);
             assert!(link.work.is_none());
             assert_eq!(link.exchange(1, 0, 0, later).id, 0);
+        }
+    }
+
+    #[test]
+    fn direct_ride_needs_the_exact_success_once_and_cancels_queued_work() {
+        let now = Instant::now();
+        for op in [53,54] {
+            for code in [1,4,7,38,39,40,64,68] {
+                let mut l = Link::default();
+                l.exchange(1, 0, 0, now);
+                let r = Request { op, value: 71, flags: 2, ..Request::default() };
+                l.submit(r, None, "Ultra Bee", now).unwrap();
+                let ticket = l.next;
+                l.cancel_bike(ticket);
+                assert_eq!(l.exchange(1, 0, 0, now).id, 0);
+                l.submit(r, None, "Ultra Bee", now).unwrap();
+                let current = l.exchange(1, 0, 0, now).id;
+                assert!(l.bike_result(current, now).is_none());
+                assert_ne!(current, ticket);
+                l.exchange(1, ticket, 1, now);
+                assert!(l.bike_result(current, now).is_none());
+                l.exchange(1, current, code, now);
+                assert!(l.bike_result(ticket, now).unwrap().is_err());
+                assert_eq!(l.bike_result(current, now).unwrap().is_ok(), code == 1);
+                assert!(l.bike_result(current, now).unwrap().is_err());
+            }
         }
     }
 
