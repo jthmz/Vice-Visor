@@ -64,11 +64,11 @@ namespace ViceVisorMods
         {
             string local = localPath;
             Home = Path.Combine(local, "ViceVisor");
-            gameConfig = Path.Combine(local, @"AmericasLauncher\config.json");
             string preview = Path.Combine(Home, "runtime");
             SeparateAmericas = separateAmericas;
             Runner = !SeparateAmericas && File.Exists(Path.Combine(preview, "vice-visor-local.txt")) ? preview :
                 Path.Combine(local, @"AmericasLauncher\sources\vodka\target\release");
+            gameConfig = GameConfigPath(local, Runner == preview);
             Mods = Path.Combine(Runner, "mods");
             Saves = Path.Combine(local, @"larp\data\7952987A\saves");
             Backups = Path.Combine(Home, @"backups\Mandy");
@@ -160,6 +160,32 @@ namespace ViceVisorMods
             public string GameFolder { get; set; }
         }
 
+        // Both front ends select the config once, alongside the marked runtime.
+        // A broken or subsequently removed private config must fail in place.
+        internal static string GameConfigPath(string local, bool privateRuntime)
+        {
+            string own = Path.Combine(local, @"ViceVisor\game.json");
+            return privateRuntime && File.Exists(own) ? own : Path.Combine(local, @"AmericasLauncher\config.json");
+        }
+
+        internal static string GamePath(string config)
+        {
+            bool own = Path.GetFileName(config) == "game.json";
+            if (own) CheckPath(config);
+            var cfg = new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(config));
+            string game = cfg == null ? null : cfg.GameExe;
+            // Path.IsPathRooted also accepts drive-relative C:file and \file.
+            if (own && (String.IsNullOrWhiteSpace(game) || !Regex.IsMatch(game, @"\A[A-Za-z]:[\\/]")))
+                throw new InvalidDataException("Set GameExe to the full local path of game_scarlett_master.exe in " + config);
+            if (String.IsNullOrWhiteSpace(game))
+                throw new IOException("Set the game path in Americas Launcher.");
+            if (!Path.IsPathRooted(game)) game = Path.Combine(cfg.GameFolder, game);
+            game = Path.GetFullPath(game);
+            if (!String.Equals(Path.GetFileName(game), "game_scarlett_master.exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Please check the game path in " + (own ? config : "Americas Launcher") + ".");
+            return game;
+        }
+
         // Match the header fields tested by the pinned plugin. Xbox builds can
         // have empty FileVersion and ProductVersion resources on Windows.
         internal static bool MatchesGame(string path)
@@ -183,13 +209,8 @@ namespace ViceVisorMods
 
         private void CheckConfiguration()
         {
-            var cfg = new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(gameConfig));
-            if (cfg == null || String.IsNullOrWhiteSpace(cfg.GameExe))
-                throw new IOException("Set the game path in Americas Launcher.");
-            string game = cfg.GameExe;
-            if (!Path.IsPathRooted(game)) game = Path.Combine(cfg.GameFolder, game);
-            if (!MatchesGame(game))
-                throw new InvalidDataException("Mandy Love needs Xbox build 1.0.2.1. Check the game in Americas Launcher.");
+            if (!MatchesGame(GamePath(gameConfig)))
+                throw new InvalidDataException("Mandy Love needs Xbox build 1.0.2.1. Check the game in " + gameConfig + ".");
         }
 
         private void CheckFolder(string folder, bool primary)

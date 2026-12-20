@@ -301,11 +301,17 @@ internal static class SourceBuildTests
             {
                 Check(Fails(delegate { SourceBuild.Validate(source); }).Contains(model),"Report missing "+model);
                 Put(source,model);
+                File.WriteAllBytes(Path.Combine(source,model),new byte[0]);
+                string empty=Fails(delegate { SourceBuild.Build(source,home,null,fake); });
+                Check(empty.Contains(model) && empty.Contains("Update source"),"Actionable empty model warning");
                 File.WriteAllBytes(Path.Combine(source,model),new byte[]{0,255,(byte)model.Length,13,10});
             }
             File.WriteAllText(manifest,"[package]\nversion = \"0.7.5\"\n");
             Environment.SetEnvironmentVariable("CARGO_BUILD_JOBS","1");
             string b=SourceBuild.Build(source,home,null,fake);
+            Check(File.ReadAllText(Path.Combine(b,"build.log")).Contains("All four E-Moto models") &&
+                !File.ReadAllText(Path.Combine(a,"build.log")).Contains("All four E-Moto models"),
+                "Only report bundled bikes after checking the staged copy");
             string[] stamp=File.ReadAllLines(Path.Combine(a,SourceBuild.BuildStamp));
             Check(stamp.Length==3 && stamp[0]=="0.7.3" && stamp[1].Length==64 && stamp[2].Length==64 &&
                 File.ReadAllLines(Path.Combine(b,SourceBuild.BuildStamp))[0]=="0.7.5" &&

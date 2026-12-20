@@ -273,7 +273,16 @@ namespace ViceVisorMods
             foreach(string line in File.ReadLines(pack))
             {
                 if(!line.Contains("e-moto/models/")) continue;
-                foreach(string name in BikeModels) yield return name;
+                foreach(string name in BikeModels)
+                {
+                    string path=Path.Combine(root,name);
+                    CheckPath(path);
+                    var model=new FileInfo(path);
+                    if(!model.Exists || model.Length==0)
+                        throw new InvalidDataException("Missing or empty E-Moto model: "+name+
+                            ". Choose Update source to download a complete copy, then Build again.");
+                    yield return name;
+                }
                 yield break;
             }
         }
@@ -608,6 +617,15 @@ namespace ViceVisorMods
                             }
                             foreach(string folder in Folders)
                                 CopyTree(Path.Combine(source,folder),Path.Combine(work,folder));
+                            // Validate what Cargo will actually read. A complete download
+                            // alone does not prove that the scratch copy is complete.
+                            Validate(work);
+                            if(File.Exists(Path.Combine(work,BikeModels[0])))
+                            {
+                                const string message="All four E-Moto models are in the build folder.";
+                                log.WriteLine(message);
+                                if(progress!=null) progress(message);
+                            }
                             Version engine=SourceEngine(work);
                             string args="build --locked --release -p larp --bin vodka";
                             if(progress!=null) progress("Building the Windows runner. See "+logPath);

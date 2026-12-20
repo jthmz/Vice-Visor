@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Threading;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Vice Visor")]
@@ -22,13 +21,8 @@ internal static class ViceVisor
     private static readonly string PrivateRuntime = Path.Combine(DesktopHome,"runtime");
     private static readonly string Runner = File.Exists(Path.Combine(PrivateRuntime,"vice-visor-local.txt"))
         ? PrivateRuntime : Path.Combine(Home, @"sources\vodka\target\release");
+    private static readonly string GameConfig = ViceVisorMods.ModStore.GameConfigPath(Local, Runner == PrivateRuntime);
     private static readonly string Logs = Path.Combine(DesktopHome,"logs");
-
-    public sealed class Preferences
-    {
-        public string GameExe { get; set; }
-        public string GameFolder { get; set; }
-    }
 
     private static void Require(string path)
     {
@@ -37,7 +31,6 @@ internal static class ViceVisor
 
     private static ProcessStartInfo Plan(bool preview=false,bool studio=false,bool life=false,bool mandy=false)
     {
-        string config = Path.Combine(Home,"config.json");
         string dir=studio ? Path.Combine(DesktopHome,life ? "studio-life" : "studio") :
             preview ? Path.Combine(DesktopHome,"preview") : Runner;
         if(mandy) {
@@ -48,14 +41,13 @@ internal static class ViceVisor
         if(studio) ViceVisorMods.StudioRuntime.Validate(dir);
         if(preview && ViceVisorMods.SourceChoice.ActiveEngine(dir,exe)==null)
             throw new InvalidDataException("The local preview has changed. Rebuild the preview before starting it.");
-        Require(config);
         Require(exe);
         Require(Path.Combine(dir,@"mods\ViceHook.dll"));
         Require(Path.Combine(dir,@"mods\ViceVisor.asi"));
         string game=GamePath();
-        // The Americas path or the title may have changed since selection.
+        // The configured path or the title may have changed since selection.
         if(mandy && !ViceVisorMods.ModStore.MatchesGame(game))
-            throw new InvalidDataException("Mandy needs Xbox build 1.0.2.1. Check the game in Americas Launcher or switch back to Lucia.");
+            throw new InvalidDataException("Mandy needs Xbox build 1.0.2.1. Check " + GameConfig + " or switch back to Lucia.");
         var plan = new ProcessStartInfo(exe, "run \"" + game + "\" --execute");
         plan.WorkingDirectory = dir;
         plan.UseShellExecute = false;
@@ -75,16 +67,8 @@ internal static class ViceVisor
 
     private static string GamePath()
     {
-        string config=Path.Combine(Home,"config.json");
-        Require(config);
-        Preferences settings = new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(config));
-        if (settings==null || string.IsNullOrWhiteSpace(settings.GameExe))
-            throw new InvalidDataException("Please set the game path in Americas Launcher.");
-        string game = settings.GameExe;
-        if (!Path.IsPathRooted(game)) game = Path.Combine(settings.GameFolder, game);
-        game = Path.GetFullPath(game);
-        if (!String.Equals(Path.GetFileName(game), "game_scarlett_master.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Please check the game path in Americas Launcher.");
+        Require(GameConfig);
+        string game = ViceVisorMods.ModStore.GamePath(GameConfig);
         Require(game);
         return game;
     }

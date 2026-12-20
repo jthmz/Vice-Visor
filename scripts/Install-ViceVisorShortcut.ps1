@@ -82,7 +82,8 @@ if ($BuildOnly) {
                 throw "Install $file under $release before installing this shortcut."
             }
         }
-        if (-not [IO.File]::Exists((Join-Path $homeDir 'config.json'))) {
+        $privateGame = $release -eq $privateRuntime -and [IO.File]::Exists((Join-Path $destination 'game.json'))
+        if (-not $privateGame -and -not [IO.File]::Exists((Join-Path $homeDir 'config.json'))) {
             throw 'Configure your game path in Americas Launcher first.'
         }
     }
@@ -233,6 +234,7 @@ try {
             # Let the launcher's own path resolver handle relative GameExe paths.
             $check = Start-Process -FilePath $stagedExe -ArgumentList '--check' -WorkingDirectory $release -WindowStyle Hidden -Wait -PassThru
             if ($check.ExitCode -ne 0) {
+                if ($privateGame) { throw 'Launcher check failed. Check the full GameExe path in ViceVisor\game.json.' }
                 throw 'Launcher check failed. Verify GameFolder and GameExe in Americas Launcher.'
             }
             $stagedLink = Join-Path $desktop "Vice Visor-$id.lnk"

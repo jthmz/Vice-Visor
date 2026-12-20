@@ -2,11 +2,33 @@
 
 **Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update**. You can leave **Advanced** closed. No source build is needed for regular Play.
 
-**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. Vice Visor **0.4.4** pairs dashboard **1.2.6** with VODKA **0.7.6**. Americas Launcher manages its own VODKA build separately.
+**First time?** For regular Play, get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. Vice Visor **0.4.4** pairs dashboard **1.2.6** with VODKA **0.7.6**. Americas Launcher manages its own VODKA build separately.
 
 > **Check the game version on the Story mode card.** Vice Life and the controller shortcut arrived in 0.4.0. On 0.3.1, press **F10** and update the game through the dashboard to get both features.
 
-**Here for the bikes?** The 0.4.4 runner includes all four [electric models](e-moto.md). Reopen the shortcut once the launcher update finishes. Choose **Play Vice Visor**, stand on foot and open **F10 → Spawn → E-Moto**. The same list appears in [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy) if you already use it.
+## Here for the bikes?
+
+- **Regular Play** keeps your current story and checks for signed updates. Follow [First time](#first-time) below, then open **Vice Visor → Play Vice Visor**. Already on 0.4.4? All four [electric models](e-moto.md) are included, even in [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy).
+- **Standalone E-Moto** starts a fresh offline story with its own settings. Updates are manual. In the separate Vice-Visor-EMoto source folder, run `.\Install-Bikes.cmd -Check` to check an existing runtime. If it passes, run **Install-Bikes.cmd** once, then **Play-Bikes.cmd**.
+
+**Testing the new E-Moto setup ZIP?** Extract it, open **Start Here.cmd** and choose **Bikes only** or **Vice Visor + VODKA**. Select your own offline `game_scarlett_master.exe` when prompted. The complete ZIP can install either option without Americas Launcher. Its dashboard option uses regular saves, creates a private runtime and records your game location in `%LOCALAPPDATA%\ViceVisor\game.json`. Back up your regular saves before playing. Launch it with **Play Vice Visor.cmd** from the extracted folder. Existing Vice Visor installations stay intact. This is a separate test package from the published installer below.
+
+In either setup, find open space on foot. Open **F10 → Spawn → E-Moto**, pick a bike and choose **Spawn parked**, then **Ride this bike → Confirm & mount**.
+
+The Vice Visor runner draws the bikes and the matching F10 plugin spawns them. Copying models or the plugin alone into another launcher won't add that support. Treat untested wrappers, forks and versions as unsupported. You can keep those launchers installed alongside Vice Visor.
+
+<details>
+<summary>Optional read-only check for an existing installation</summary>
+
+From the main Vice-Visor source folder, point PowerShell at the folder containing `vodka.exe`.
+
+```powershell
+.\scripts\Get-ViceVisorBikeCompatibility.ps1 -RuntimeDirectory "$env:LOCALAPPDATA\ViceVisor\runtime"
+```
+
+This inventories files only. To compare a pair, supply `-TrustedRunnerSha256` and `-TrustedPluginSha256` from one independently verified E-Moto release. Add `-BundledBikes` only if that release embeds all four models. Even a `Candidate` result leaves runtime authenticity and in-game behavior unverified.
+
+</details>
 
 ## First time
 

@@ -111,6 +111,11 @@ internal static class SwapFixture
 }
 namespace ViceVisorMods {
     internal static class ModStore {
+        internal static string GameConfigPath(string local,bool privateRuntime) {
+            if (local!=SwapFixture.Root) throw new InvalidOperationException("Unexpected config root");
+            return Path.Combine(local,privateRuntime ? @"ViceVisor\game.json" : @"AmericasLauncher\config.json");
+        }
+        internal static string GamePath(string config) { throw new InvalidOperationException("Unexpected game path check"); }
         internal static bool MatchesGame(string game) { throw new InvalidOperationException("Unexpected character check"); }
     }
     internal static class App {

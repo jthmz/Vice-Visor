@@ -251,6 +251,54 @@ namespace ViceVisorMods
             Check(f.Requests == 0 && missing.Requests == 0, "incompatible scans must stay offline");
         }
 
+        private static void PrivateGameConfig(string root)
+        {
+            var f = new Fixture(root);
+            var json = new JavaScriptSerializer();
+            string americas = File.ReadAllText(f.Config);
+            string own = Path.Combine(f.Store.Home, "game.json");
+            string folder = Directory.CreateDirectory(Path.Combine(f.Local, "Game files")).FullName;
+            string game = Path.Combine(folder, Path.GetFileName(f.Game));
+            File.WriteAllBytes(game, Fixture.Header());
+            string settings = json.Serialize(new { GameExe = game });
+            Check(ModStore.GameConfigPath(f.Local, true) == f.Config && f.Store.Scan().Ready,
+                "marked runtime without game.json still accepts relative Americas paths");
+            File.WriteAllText(own, settings);
+            File.Delete(f.Config);
+            f.Store = new ModStore(f.Local, () => false, () => { f.Requests++; return Current; },
+                ModStore.Hash(Current), ModStore.Hash(Older), f.MutexName);
+            Check(ModStore.GameConfigPath(f.Local, true) == own && ModStore.GamePath(own) == game &&
+                f.Store.Scan().Ready && !File.Exists(f.Config), "private setup works without Americas config");
+            Check(f.Store.Saves == Path.Combine(f.Local, @"larp\data\7952987A\saves"), "game path never redirects saves");
+            File.WriteAllText(f.Config, americas);
+            f.AddAmericasMod();
+            File.WriteAllBytes(f.Game, new byte[8]);
+            Check(f.Store.Scan().Ready && !f.Store.ExistingAmericas().Scan().Compatible,
+                "private title takes precedence and separate Americas checks its own title");
+            File.WriteAllBytes(f.Game, Fixture.Header());
+            foreach (string bad in new[] {
+                "{", "{}", json.Serialize(new { GameFolder = f.Local, GameExe = Path.GetFileName(f.Game) }),
+                json.Serialize(new { GameExe = f.Game.Substring(2) }),
+                json.Serialize(new { GameExe = Path.GetPathRoot(f.Game).Substring(0, 2) + Path.GetFileName(f.Game) }),
+                json.Serialize(new { GameExe = Path.Combine(folder, "other.exe") }),
+                json.Serialize(new { GameExe = Path.Combine(folder, "missing", Path.GetFileName(f.Game)) })
+            }) {
+                File.WriteAllText(own, bad);
+                f.Blocked("invalid private path cannot fall back to valid Americas settings");
+                Check(File.ReadAllText(own) == bad, "invalid private config is read-only");
+            }
+            Check(f.Store.ExistingAmericas().Scan().Active, "separate Americas ignores invalid private config");
+            File.Delete(own);
+            f.Blocked("removing a selected private config cannot redirect an open manager");
+            Check(File.ReadAllText(f.Config) == americas && f.Requests == 0, "no external writes or downloads");
+
+            var legacy = new Fixture(root, false);
+            Directory.CreateDirectory(legacy.Store.Home);
+            File.WriteAllText(Path.Combine(legacy.Store.Home, "game.json"), "{");
+            Check(new ModStore(legacy.Local, () => false).Scan().Ready,
+                "game.json without the private runtime marker is ignored");
+        }
+
         private static void Conflicts(string root)
         {
             var f = new Fixture(root);
@@ -604,6 +652,7 @@ namespace ViceVisorMods
                 PlayChoice(root);
                 PlayChoiceFailures(root);
                 Compatibility(root);
+                PrivateGameConfig(root);
                 Conflicts(root);
                 FailureCases(root);
                 Races(root);
