@@ -209,7 +209,8 @@ struct Session {
             return;
         }
         missed_ = 0;
-        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr);
+        bool exterior = false;
+        if (extended_) extend(sample, mounted, now_ms, contact_ ? &road : nullptr, exterior);
         if (waiting_for_target && !road.grounded) {
             suspend();
             return;
@@ -230,7 +231,9 @@ struct Session {
             logLine("Vice Visor / E-Moto / first valid camera and bike pose");
         }
         suspended_ = false;
-        if (lighting_) daylight(lit, now_ms);
+        // Only the clock and weather are cached. A blocked or unknown
+        // surface keeps this packet's defaults (-1, 0) immediately.
+        if (lighting_ && exterior) daylight(lit, now_ms);
         const auto response = publish(mounted ? 3u : 2u, bike_, generation_, &sample.pose,
                                       lighting_ ? sizeof(lit) : contact_ ? sizeof(road) :
                                       extended_ ? sizeof(sample) : sizeof(sample.pose));
@@ -528,8 +531,7 @@ private:
             clock_seconds_ = -1.f;
             direct_light_ = 0.f;
             if (nativeExists(0x3D4E6E6637D30DF7ull) && nativeExists(0x47DC2440B1E9DDCEull) &&
-                nativeExists(0x9D4A0F7F49EFE541ull) && nativeExists(0xA89B909E4BE89767ull) &&
-                !INTERIOR::GET_INTERIOR_FROM_ENTITY(car_)) {
+                nativeExists(0x9D4A0F7F49EFE541ull)) {
                 const int h = CLOCK::GET_CLOCK_HOURS();
                 const int m = CLOCK::GET_CLOCK_MINUTES();
                 const int s = CLOCK::GET_CLOCK_SECONDS();
@@ -857,7 +859,7 @@ private:
     }
 
     bool was_mounted_ = false;
-    void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road) {
+    void extend(SampleV2& out, bool mounted, uint64_t now_ms, SampleV3* road, bool& exterior) {
         const Sample& s = out.pose;
         if (!mounted) ground_trace_.reason = nullptr;
         // Frame and shadow support cannot borrow the other seat's plane.
@@ -898,6 +900,9 @@ private:
             support_ = {};
             return;
         }
+        // A lift may lose tire contact and still cast an exterior shadow.
+        // Reuse this tick's native checks even when the clock is cached.
+        exterior = true;
         const bool parked = road && moving_contact_ && !mounted && s.speed_mps <= .10f &&
                             std::abs(s.travel_m) <= .01f;
         const bool air = (ENTITY::IS_ENTITY_IN_AIR(car_) & 0xff) != 0;

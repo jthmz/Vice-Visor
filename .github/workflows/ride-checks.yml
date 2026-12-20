@@ -36,6 +36,8 @@ on:
       - 'crates/larp-hle/src/settings/menu/spawn/garage/electric/**'
       - 'e-moto/models/**'
       - 'scripts/Test-ViceVisorRideMocks.ps1'
+      - 'scripts/Measure-ViceVisorBikeRide.ps1'
+      - 'scripts/tests/vice-visor-bike-ride.ps1'
       - '.github/workflows/ride-checks.yml'
   pull_request:
     paths:
@@ -55,6 +57,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify per-spawn ride reports
+        shell: pwsh
+        run: ./scripts/tests/vice-visor-bike-ride.ps1
       - name: Check the native ride plugin without game files
         shell: pwsh
         run: |
@@ -95,7 +100,8 @@ jobs:
           VICE_VISOR_PREVIEW: ${{ runner.temp }}\ride-panels
         run: |
           New-Item -ItemType Directory -Force -Path $env:VICE_VISOR_PREVIEW | Out-Null
-          cargo test --locked -p larp-gpu --lib -- 'life_fitting_room_clears_the_center' 'mandy' 'ultra_bee_grip_reach_preview'
+          # Reuse the Windows binaries and Cargo feature set from the checks above.
+          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'life_fitting_room_clears_the_center' 'mandy' 'ultra_bee_grip_reach_preview'
           if ($LASTEXITCODE) { throw "F10 preview failed" }
           foreach ($name in 'f10-player-mandy.bmp','f10-life-fitting-xbox.bmp','f10-ultra-grips.bmp') {
             if (!(Test-Path -LiteralPath (Join-Path $env:VICE_VISOR_PREVIEW $name))) { throw "Missing $name" }

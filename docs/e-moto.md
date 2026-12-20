@@ -167,7 +167,7 @@ Once mounted, open **F10 → Vehicle → Bike CVT**. Choose **On** or **Extended
 
 With **CVT off**, a confirmed ride can add up to **0.14×** to the Light Bee X or Volta 72 power tune, or **0.30×** to the Ultra Bee or Ember MX tune, up to **10×** total. Hold at least 75% throttle while moving straight with both wheels on the ground.
 
-**Upcoming shift assistance on all four bikes.** When a steady pull suddenly flattens out, Vice Visor can briefly increase forward speed to smooth the shift. The push tapers out within a quarter second. Braking interrupts it. It can happen at **Normal 1x** with CVT off. For a stock comparison, choose **Restore original** and return acceleration to **Normal 1x** with CVT off.
+**Upcoming shift assistance on all four bikes.** When a steady pull suddenly flattens out for two consecutive samples, Vice Visor can briefly increase forward speed to smooth the shift. A single low reading gets no push. The assist tapers out within a quarter second of the first low reading. Braking interrupts it. It can happen at **Normal 1x** with CVT off. For a stock comparison, choose **Restore original** and return acceleration to **Normal 1x** with CVT off.
 
 **Turning takes priority.** Both trials ease off the extra power as you steer. Below 40 mph, moving the stick about 30% to either side cuts the assist. Around 100 mph it takes only 16%. A quick left-to-right correction gets a brief pause through center before assistance returns. Your selected tune stays in place.
 
@@ -180,12 +180,15 @@ Scroll past **Ride trial** to see the extra rows. You can change **Motor sound**
 | Front rim / Rear rim | The Surrons take a 19 or 21 inch front and a 16 or 17 inch rear. **Reset fit** restores **19/16** on the Light Bee X and **19/17** on the full-length Ultra Bee (**21/17** on the original lab fit). Ember MX also offers a 19 inch rear. The spokes and sidewalls change shape around the original hubs. Tire tread, handling and collision stay the same. |
 | Ground | Start at 0 cm on pavement. Left lowers both tires and Right raises them, up to 8 cm either way. Wheel height adjusts separately from the saddle. |
 | Grip height · upcoming | Park any of the four included bikes and end the ride trial. Left lowers the grips and Right raises them in 2 mm steps, up to 20 mm either way. Mount and steer both ways to check your hands. |
+| Grip reach · upcoming | Left brings the bars toward the rider. Right moves them forward. The seat, footrests and tires stay put. Try one 2 mm step at a time, up to 20 mm either way. |
 | Motor sound | Select or press Right to cycle **Off → Soft → Strong → Electric + street → Whine only → Off** on a supported Bee. Press Left to go back. |
 | Livery | Choose **Signature** for the Afterglow finish with a violet body, sunset stripes and contrasting rim accents. Choose **Original** to restore the base paint. |
 
 ### Save your fit
 
-Stand beside the parked custom bike with the model in view. Open its fitting panel and end any ride trial first.
+Stand beside the parked custom bike with the model in view. Reopen **F10 → Spawn → E-Moto** and select the same model. If you have ridden it, get off and choose **Ride trial → End trial** first.
+
+**If the seat fits but the hands miss the bars**, start with a side view and straight steering. Use **Grip height** for a gap above or below the rubber. Use **Grip reach** for a gap in front of or behind the hand. Mount, let the suspension settle, then turn left and right. The rider animation still comes from the base motorcycle, so these adjustments cannot follow an idle hand that leaves the grip.
 
 | Action | Keyboard | Xbox | PlayStation on PC |
 | --- | --- | --- | --- |
@@ -193,7 +196,7 @@ Stand beside the parked custom bike with the model in view. Open its fitting pan
 | Apply my fit | V | RT | R2 |
 | Undo fit once the bike redraws | V | RT | R2 |
 
-Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt`, `volta-72-fit.txt` or `ember-mx-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. The next build also saves grip height. Earlier presets load at **0 mm**. Ride confirmation, power and sound stay separate.
+Save replaces one local preset per model in the active profile's `ram-assist` folder (`light-bee-x-fit.txt`, `ultra-bee-fit.txt`, `volta-72-fit.txt` or `ember-mx-fit.txt`). It stores wheelbase, forward offset, height, rims, ground adjustment and livery. The next build also saves grip height and reach. Earlier presets keep their settings and default any missing adjustment to **0 mm**. Only a nonzero reach requires the new `VV-FIT-3` format. Keep a copy before switching back to an older runner. Ride confirmation, power and sound stay separate.
 
 On the next spawn, choose **Apply my fit**. Keep the parked bike in view until the custom model redraws. **Undo fit** restores the previous settings on that same spawn while the applied fit is unchanged. Neither undo nor **Reset fit** erases the saved preset.
 
@@ -263,6 +266,8 @@ Vice Visor draws the electric bike separately before the HUD. The graphics card 
 
 ### Photo Studio
 
+**VODKA 0.8.1 check, December 19.** Four short Mandy rides produced four Photo Studio shots and no logged rendering interruptions. The Light Bee X settled 107.4 mm under the rider and reported ground contact in 132 of 132 mounted samples. The Ultra Bee settled 108.6 mm and reported contact in 155 of 158. The readings measure seat movement relative to the wheel hubs. A missing ground report can mean wheel lift, banking or an unavailable reading. The pictures and logs cover these rides only. The newer steering, reach, shadow and startup audio changes still need their own ride check.
+
 **Upcoming experiment.** Stop on level ground with the fitted bike visible in third person. Open the game's Photo Studio and orbit the bike. The renderer tries to hold the same model, wheel positions and suspension while the camera moves. Turning the lens away briefly should leave the fit intact. A photo view cannot approve a mount or count toward a timed run.
 
 The game provides no direct Photo Studio indicator. A moving bike, a cinematic, lost focus or missing camera and depth data can interrupt the view. If the original returns, exit Photo Studio and frame the bike again in third person. Use **Restore original** to end the session.
@@ -321,7 +326,9 @@ Check the final output and listen for the horn, other traffic and dialogue. A ch
 
 ### Reading the ride log
 
-Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. The launcher handles regular Play automatically and leaves replay off. Choose `Light`, `Ultra`, `Volta` or `Ember`. For a suspension test, let the parked bike settle, mount it, wait a second, ride, stop on level pavement and dismount. Keep it in view for at least two seconds before restoring. `SeatDropMm` and `SeatReturnMm` compare the saddle height to the mean height of the two hubs through the first load cycle. Missing measurements remain blank. Check side-view footage alongside the numbers. Add `-Generation 1` to check that the selected bike was the expected spawn. The report rejects multiple confirmed generations of the same model because the geometry and interruption records lack spawn IDs.
+Use one original runner log per test. The lab records detailed samples every 200 ms at most when both `VICE_VISOR_BIKE_LAB=1` and `VICE_VISOR_RIDE_REPLAY=1` are set for the test process. The launcher handles regular Play automatically and leaves replay off. Choose `Light`, `Ultra`, `Volta` or `Ember`. For a suspension test, let the parked bike settle, mount it, wait a second, ride, stop on level pavement and dismount. Keep it in view for at least two seconds before restoring. `SeatDropMm` and `SeatReturnMm` compare the saddle height to the mean height of the two hubs through the first load cycle. Missing measurements remain blank. Check side-view footage alongside the numbers. Use `-Generation 1` to select spawn 1. The updated report can separate repeat spawns when all samples have IDs. Older logs that mix spawns still need separate recordings.
+
+**Interpreting the next ride.** `FreshFloorSamples` counts new ground readings. `OldestPlaneMs` shows the age of the oldest retained plane at a sample. `ShadowModes` counts sampled renderer decisions while mounted. A sun-only frame can cast on nearby pavement without claiming that the wheels touched it. `StreetFilterSamples` tells you when the audio filter was active. Only a recording can show whether another sound leaked through.
 
 ```powershell
 .\scripts\Measure-ViceVisorBikeRide.ps1 -LogPath .\ride.log -Bike Light | ConvertTo-Json

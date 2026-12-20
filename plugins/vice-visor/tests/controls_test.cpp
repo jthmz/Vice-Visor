@@ -1810,12 +1810,24 @@ void trial_shift_fill() {
         scene.ultra = ultra;
         scene.model = ultra ? visor::StreetTires::manchez : visor::StreetTires::sanchez;
         scene.throttle = 1.f;
-        for (float speed : {10.f, 10.3f, 10.6f, 10.9f, 11.2f, 11.5f}) {
-            scene.speed = speed;
-            trial_frame(ride);
+        scene.speed = 9.7f;
+        const auto pending_shift = [&] {
+            for (int i = 0; i < 6; ++i) {
+                scene.speed += .3f;
+                trial_frame(ride);
+                CHECK(!scene.velocity_calls);
+            }
+            trial_frame(ride); // one flat sample after a measured pull
             CHECK(!scene.velocity_calls);
-        }
-        trial_frame(ride); // flat spot after a measured pull, with no explicit CVT tune
+        };
+        pending_shift();
+        scene.brake = 1.f;
+        trial_frame(ride); // braking between samples cancels the pending shift
+        scene.brake = 0.f;
+        for (int i = 0; i < 5; ++i) trial_frame(ride);
+        CHECK(!scene.velocity_calls);
+        pending_shift();
+        trial_frame(ride); // sustained gap with no explicit CVT tune
         CHECK(ride.power_sample() == 1 && !ride.armed_count() && scene.velocity_calls == 1);
         CHECK(scene.velocity.y > scene.speed && scene.velocity.y <= scene.speed + .31f);
         scene.speed = scene.velocity.y;

@@ -101,7 +101,7 @@ impl Pass {
             NumStaticSamplers: 1, pStaticSamplers: &sampler,
             Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
         };
-        // SAFETY: the two parameters, their range and the blob live through use.
+        // SAFETY: the root parameters, their range and the blob live through use.
         let root: ID3D12RootSignature = unsafe {
             let mut blob: Option<ID3DBlob> = None;
             D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &mut blob, None)?;
@@ -329,8 +329,18 @@ fn in_frustum(mut bounds: [[f32; 3]; 2], c: &Constants, reach: f32) -> bool {
         bounds[1][1] += c[4][3].max(0.);
         bounds[0][2] += reach.min(0.);
         bounds[1][2] += reach.max(0.);
-        // A compressed fork can raise the grips even without a static lift.
-        bounds[1][1] += bounds[1][1].max(0.) * (c[5][3] - 1.).max(0.);
+        // Match stabilizeControls on a turned fork. Its blend only moves
+        // positive heights, in the direction of the shear. Omitting this
+        // can cull the last visible grip at the edge of a close camera.
+        let height = bounds[1][1].max(0.);
+        let dot_y = |row: usize| (0..3).map(|i| c[row][i] * c[5][i]).sum::<f32>();
+        let factor = height * c[5][3] / dot_y(5).max(1e-8);
+        for axis in [0, 2] {
+            let shift = dot_y(4 + axis) * factor;
+            bounds[0][axis] += shift.min(0.);
+            bounds[1][axis] += shift.max(0.);
+        }
+        bounds[1][1] += height * (c[5][3] - 1.).max(0.);
     }
     let mut inside = [false; 6];
     for corner in 0..8 {
@@ -1697,6 +1707,28 @@ mod tests {
     }
 
     #[test]
+    fn turned_fork_keeps_the_last_grip_visible_on_both_camera_edges() {
+        let bounds = [[-0.25,-0.35,-0.25],[0.25,0.2,0.25]];
+        for axis in [0,2] {
+            for sign in [-1.,1.] {
+                let mut c = [[0.;4];10];
+                c[axis][0] = 1.;
+                c[3] = [1.27*sign, 0., 0.5, 1.];
+                c[5] = [0.,1.,0.,1.1];
+                c[6][3] = 6.;
+                assert!(!in_frustum(bounds, &c, 0.));
+                c[4 + axis][1] = -0.11*sign;
+                assert!(in_frustum(bounds, &c, 0.));
+                c[4 + axis][1] = 0.11*sign;
+                assert!(!in_frustum(bounds, &c, 0.));
+                c[4 + axis][1] = -0.11*sign;
+                c[6][3] = 7.;
+                assert!(!in_frustum(bounds, &c, 0.));
+            }
+        }
+    }
+
+    #[test]
     fn grip_reach_extends_only_the_steering_bounds_and_only_in_the_trim_direction() {
         let bounds = [[-0.39, -0.42, -0.13], [0.39, 0.2, 0.33]];
         let mut c = [[0.;4];10];
@@ -1963,6 +1995,27 @@ mod tests {
         for blob in code {
             assert!(blob.starts_with(b"DXBC"));
         }
+    }
+
+    #[test]
+    fn real_d3d12_bike_and_shadow_pipelines_accept_the_same_bar_fit() -> Result<()> {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory2, IDXGIAdapter, IDXGIFactory4, DXGI_CREATE_FACTORY_FLAGS,
+        };
+        // Shader compilation alone cannot detect a mismatched root binding.
+        // SAFETY: create an isolated software device without a swap chain.
+        let device = unsafe {
+            let factory = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            let adapter: IDXGIAdapter = factory.EnumWarpAdapter()?;
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
+            device.expect("D3D12 device on WARP")
+        };
+        for format in [DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM] {
+            let _pass = Pass::new(&device, format)?;
+        }
+        Ok(())
     }
 
     #[test]

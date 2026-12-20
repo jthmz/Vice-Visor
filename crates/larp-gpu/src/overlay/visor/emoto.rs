@@ -274,10 +274,10 @@ mod tests {
         let span = |column, text: &str| Span { column, text: text.into(), tone: Tone::Dim };
         panel.rows[1].spans[0].text = "Ultra Bee".into();
         panel.rows[1].spans[1].text = "11/15".into();
-        panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2")]);
+        panel.rows[1].spans.extend([span(127,"e-moto"),span(128,"2"),span(129,"Apply my fit")]);
         for (i,(label,value)) in [
-            ("Ride trial","Off"), ("Front rim","21 in"), ("Rear rim","17 in"),
-            ("Ground","0 cm"), ("Grip height","+4 mm"), ("Grip reach","-6 mm"),
+            ("Ride trial","Check fit"), ("Front rim","21 in"), ("Rear rim","17 in"),
+            ("Ground","+0 cm"), ("Grip height","+4 mm"), ("Grip reach","-6 mm"),
             ("Motor sound","Electric + street"), ("Livery","Signature"),
         ].into_iter().enumerate() {
             panel.rows[3+i] = Row {

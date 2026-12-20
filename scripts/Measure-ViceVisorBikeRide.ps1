@@ -14,9 +14,14 @@ $phases = @{}
 $mounted = $probes = $interruptions = $starts = 0
 $peak = $null
 $counts = @{}
+$shadows = @{}
+$oldestPlane = $null
 $reasons = @{}
 $suspension = @{}
-$pattern = 'vodka: vodka build|E-Moto visible samples confirmed|E-Moto drawing interrupted|Ride test geometry|E-Moto suspension'
+$visibleIds = @{}
+$rideIds = @{}
+$legacy = $false
+$pattern = 'vodka: vodka build|E-Moto visible samples confirmed|E-Moto drawing interrupted|Ride test geometry|E-Moto suspension|E-Moto road shadow'
 foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
     $event = $hit.Matches[0].Value
     if ($event -eq 'vodka: vodka build') {
@@ -28,6 +33,21 @@ foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
         $row[$field.Groups[1].Value] = $field.Groups[2].Value.Trim('"')
     }
     if ($row.bike -ne $Bike) { continue }
+    # Older shadow messages do not identify the rider or the spawn.
+    if ($event -eq 'E-Moto road shadow' -and $row.mounted -ne 'true') { continue }
+    if ($event -ne 'E-Moto suspension') {
+        if ($row.generation -match '^[1-9]\d{0,9}$' -and [long]$row.generation -le 4294967295) {
+            $rideIds[$row.generation] = $true
+            if ($event -eq 'E-Moto visible samples confirmed') {
+                $visibleIds[$row.generation] = $true
+            }
+            if ($Generation -and [long]$row.generation -ne $Generation) { continue }
+        } elseif ($event -eq 'E-Moto visible samples confirmed' -or $row.ContainsKey('generation')) {
+            throw 'Missing confirmation generation or invalid spawn ID.'
+        } else {
+            $legacy = $true
+        }
+    }
     switch ($event) {
         'E-Moto suspension' {
             # Measure the first full load cycle relative to the axles. Absolute
@@ -54,12 +74,6 @@ foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
             }
         }
         'E-Moto visible samples confirmed' {
-            if ($row.generation -notmatch '^[1-9]\d*$') { throw 'Missing confirmation generation.' }
-            # Probe and interruption lines lack a generation. Even an explicit
-            # selection cannot separate them across two spawns of the same bike.
-            if ($confirmed -and $confirmed -ne $row.generation) {
-                throw 'Multiple generations for this bike. Use a separate run for each spawn.'
-            }
             $confirmed = $row.generation
             if ($row.mounted -eq 'true') {
                 foreach ($phase in 'moving','burnout') {
@@ -73,12 +87,20 @@ foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
             $probes++
             if ($row.mounted -ne 'true') { continue }
             $mounted++
-            foreach ($key in 'contact','plane','solo') {
+            foreach ($key in 'contact','plane','solo','measured_floor','street') {
                 if ($row[$key] -in 'true','false') { $counts[$key] = [int]$counts[$key] + [int]($row[$key] -eq 'true') }
+            }
+            if ($row.plane -eq 'true' -and $row.plane_age_ms -match '^\d{1,9}$') {
+                $oldestPlane = [math]::Max([int]$oldestPlane,[int]$row.plane_age_ms)
             }
             if ($row.speed_mps -match '^\d+(\.\d+)?([eE][+-]?\d+)?$') {
                 $speed = [double]$row.speed_mps
                 if ($speed -gt $peak) { $peak = $speed }
+            }
+        }
+        'E-Moto road shadow' {
+            if ($row.mode -in 'off','projected','sun only','ambient/no meter','ambient/no sun','ambient/no plane','ambient/angle or bounds') {
+                $shadows[$row.mode]++
             }
         }
         'E-Moto drawing interrupted' {
@@ -89,8 +111,11 @@ foreach ($hit in Select-String -LiteralPath $LogPath -Pattern $pattern) {
         }
     }
 }
+if ($rideIds.Count -gt 1 -and (!$Generation -or $legacy)) {
+    throw 'Multiple generations for this bike. Specify -Generation on a tagged log or use a separate ride for legacy data.'
+}
+if (!$confirmed -and $Generation -and $visibleIds.Count) { throw 'The requested generation was not confirmed for this bike.' }
 if (!$confirmed) { throw 'No confirmed visible sample for this bike.' }
-if ($Generation -and $Generation -ne $confirmed) { throw 'The requested generation was not confirmed for this bike.' }
 $cycle = $suspension[$confirmed]
 [pscustomobject]@{
     Bike = $Bike
@@ -106,6 +131,10 @@ $cycle = $suspension[$confirmed]
     MountedSamples = $(if ($probes) { $mounted })
     ContactSamples = $counts.contact
     PlaneSamples = $counts.plane
+    FreshFloorSamples = $counts.measured_floor
+    OldestPlaneMs = $oldestPlane
+    ShadowModes = $(if ($shadows.Count) { $shadows })
+    StreetFilterSamples = $counts.street
     SoloSamples = $counts.solo
     PeakSampledMph = $(if ($null -ne $peak) { [math]::Round($peak * 3600 / 1609.344, 1) })
     InterruptionLogEntries = $(if ($probes -or $interruptions) { $interruptions })

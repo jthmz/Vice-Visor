@@ -84,14 +84,16 @@ public:
             gap_ = 0.f;
             return 0.f;
         }
-        // Require a sustained pull and a real hole in it. A single noisy
-        // tick, a speed ceiling or a prolonged slowdown cannot keep giving
-        // power. Blend out by 250 ms even if the donor hasn't recovered.
+        // One slow sample can be measurement noise. Confirm it on the
+        // next sample, but count both toward the original 250 ms window.
+        // Never repay the skipped frame as a larger velocity request.
+        const bool confirmed = gap_ > 0.f;
         gap_ += dt;
         if (history_ < .07999f || gap_ >= .25f) {
             reset();
             return 0.f;
         }
+        if (!confirmed) return 0.f;
         const float blend = std::fmin(1.f, std::fmin(gap_ / .04f, (.25f - gap_) / .08f));
         const float limit = .85f * acceleration(speed, ultra);
         return blend * std::fmin(limit, std::fmax(0.f, pull_ - measured));

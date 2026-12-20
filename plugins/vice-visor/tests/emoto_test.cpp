@@ -40,7 +40,7 @@ struct World {
     int cinematic = 0x100, idle = 0x100, cockpit = 0x100, aiming = 0x100;
     int occlusion_queries = 0, model_queries = 0;
     int burnout = 0x100, water = 0x100, air = 0x100, wheels = 0x101, interior = 0;
-    int hit = 0x101, ground_queries = 0, spin_queries = 0;
+    int hit = 0x101, ground_queries = 0, spin_queries = 0, interior_queries = 0;
     float ground = 4.52f;
     float expected_front = .63f, expected_rear = .63f;
     bool paired = false, miss_front = false;
@@ -145,7 +145,7 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 p, Any height, Any normal) {
 }
 }
 namespace INTERIOR {
-int GET_INTERIOR_FROM_ENTITY(Vehicle v) { CHECK(v == ride); return world.interior; }
+int GET_INTERIOR_FROM_ENTITY(Vehicle v) { CHECK(v == ride); ++world.interior_queries; return world.interior; }
 int GET_INTERIOR_AT_COORDS(Vector3 p) {
     if (p.y == world.bike.y && world.center_room) return world.center_room;
     if (world.rear_only && p.y >= world.bike.y) return 0;
@@ -645,6 +645,65 @@ void daylight_samples() {
     step(session);
     CHECK(!lab.lit.direct_light && lab.lit.clock_seconds == -1);
     CHECK(session.apply(stock, player) == 1);
+}
+
+void daylight_requires_current_exterior() {
+    for (unsigned bike : {1u, 2u, 3u, 4u}) {
+        world = {};
+        lab = {};
+        world.paired = world.center_probe = true;
+        world.model = expects_manchez(bike) ? ultra : light;
+        lab.expected_bike = bike;
+        emoto::Session session;
+        session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
+        CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
+        lab.driver = player;
+        lab.mounted = ride;
+        lab.foot = false;
+        lab.answers[3] = 2;
+        const int before = world.interior_queries;
+        step(session);
+        CHECK(lab.lit.direct_light == 1.f && lab.road.grounded && world.clock_reads == 1);
+        CHECK(world.interior_queries == before + 1 && world.ground_queries == 2);
+        auto blocked = [&] {
+            const auto sent = lab.calls[3];
+            step(session);
+            CHECK(lab.calls[3] == sent + 1 && !lab.road.grounded);
+            CHECK(lab.lit.clock_seconds == -1.f && lab.lit.direct_light == 0.f);
+            CHECK(world.clock_reads == 1 && world.ground_queries == 2);
+        };
+        // Every exclusion takes effect inside the 200 ms clock cache.
+        world.interior = 4;
+        blocked();
+        world.interior = 0;
+        world.water = 0x101;
+        blocked();
+        world.water = 0x100;
+        for (auto id : {0x9CE61954D5D63565ull, 0x53BB98DC221A3EDAull, 0xB68DFF497791C813ull,
+                        0xD69AB11FF2A2EE6Aull, 0xA89B909E4BE89767ull}) {
+            world.missing = id;
+            blocked();
+        }
+        world.missing = 0;
+        CHECK(world.interior_queries == before + 2);
+        // Genuine lifts retain exterior sunlight without inventing contact.
+        world.air = 0x101;
+        step(session);
+        CHECK(!lab.road.grounded && lab.lit.direct_light == 1.f);
+        world.air = 0x100;
+        world.wheels = 0x100;
+        step(session);
+        CHECK(!lab.road.grounded && lab.lit.direct_light == 1.f && world.clock_reads == 1);
+        world.ms += 200;
+        world.water = 0x101;
+        blocked();
+        world.water = 0x100;
+        world.wheels = 0x101;
+        world.rain = .3f;
+        step(session);
+        CHECK(lab.road.grounded && lab.lit.direct_light == .5f && world.clock_reads == 2);
+        CHECK(session.apply(stock, player) == 1);
+    }
 }
 
 void binding() {
@@ -2672,6 +2731,7 @@ int main() {
     fan_deck_calibration();
     rocket_pods();
     daylight_samples();
+    daylight_requires_current_exterior();
     identity();
     orientation();
     visibility();
