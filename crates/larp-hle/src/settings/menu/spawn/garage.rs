@@ -12,6 +12,8 @@ pub(super) fn custom(index: usize) -> Option<(Model, u32)> {
 }
 
 const MAX: usize = 32;
+const SAVE_CURRENT: usize = 5;
+const SAVE_HELP: &str = "{select} saves your ride. {studio} checks fitted parts and Garage support. Garage can keep paint, tint, glow, rims, lights and acceleration. It skips damage, plates, inventory and individual shop upgrades.";
 const THEMES: &[&str] = &[
     "Coast",
     "Sunset",
@@ -141,6 +143,14 @@ struct Build {
     model: Model,
     style: u32,
 }
+
+// Inspection is advisory. Capture checks the actual fit on the driver's
+// vehicle again before either option is written to the build.
+pub(super) fn capture_options(model: Model) -> (bool, bool) {
+    let ride = Build { model, style: 0 };
+    (ride.supports_nitrous(), ride.supports_street_tires())
+}
+
 impl Build {
     fn scooter_nos(self) -> bool {
         self.model.code == "mobilityscooter" && self.slot(5) == 5
@@ -908,6 +918,10 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         return;
     }
+    // A simultaneous select must never turn an inspection into a save.
+    if matches!(view, View::Home) && at == SAVE_CURRENT && a & STUDIO_KEY != 0 {
+        return shop::open(s);
+    }
     if navigate(s, a, len) || !yes {
         return;
     }
@@ -915,7 +929,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     match view {
         View::Home if at == 0 => enter(s, View::Customs, 0),
         View::Home if at == 1 => enter(s, View::Dream, 0),
-        View::Home if at == 5 => {
+        View::Home if at == SAVE_CURRENT => {
             s.menu.note = visor::submit(40, 0, 0, "Read vehicle")
                 .err()
                 .map(String::from)
@@ -1091,7 +1105,7 @@ pub(super) fn show(s: &State) {
                 2=>"Choose a movie-inspired build. Change its finish and spawn or save it.",
                 3=>"Manchez, Sanchez and Enduro supermotos with experimental street tires, plus the Carbon RS sport bike.",
                 4=>"Preview seven palettes with Left or Right. Try Contrast for brighter text. Confirm to save.",
-                5=>"Save the vehicle you are driving and its supported parts. Press {studio} on a vehicle in Spawn to start a different design.",
+                SAVE_CURRENT=>SAVE_HELP,
                 6=>"Edit your last successful spawn. Open the build to review it before placing another copy.",
                 n if n == g.rocket_row() => "Aisle 5 with NOS. Choose Ride now, then open Vehicle. Pick Road rockets for ground speed or Arm jets for flight.",
                 n if n == g.fan_row() => "Stand on foot in the open. Choose Ride + 72V or Park stock. Assist targets 68 mph. F9 shows actual speed.",
@@ -1334,6 +1348,25 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn garage_save_explains_inspection_and_limits_on_every_device() {
+        use prompts::Device;
+        for (device, save, inspect) in [
+            (Device::Keyboard, "Enter", "V"),
+            (Device::Xbox, "A", "RT"),
+            (Device::PlayStation, "Cross", "R2"),
+        ] {
+            let help = device.help(SAVE_HELP);
+            assert!(help.starts_with(&format!("{save} saves")));
+            assert!(help.contains(&format!("{inspect} checks fitted parts")));
+            for limit in ["damage", "plates", "inventory", "individual shop upgrades"] {
+                assert!(help.contains(limit));
+            }
+            assert!(wrap(&help, usize::from(COLUMNS - 2)).len() <= 3);
+        }
+    }
+
     #[test]
     fn boomazoom_burst_is_a_reversible_tune_and_factory_stays_stock() {
         let key = 0x3CBD_42C5_0F14_6E14;

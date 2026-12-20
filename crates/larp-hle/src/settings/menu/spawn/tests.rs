@@ -1180,7 +1180,7 @@ fn offline_menu_to_plugin_and_back() {
         "[picture]\n; unchanged\n"
     );
     press(TOGGLE);
-    fs::remove_file(favorite).unwrap();
+    fs::remove_file(&favorite).unwrap();
     garage::test_midnight(&ini, &press);
     // Read the driver's current car. An out-of-order reply, duplicate
     // callback or unknown model must not save or replace anything.
@@ -1198,6 +1198,46 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[TOGGLE, GARAGE_KEY, DOWN, DOWN, DOWN, DOWN, DOWN]);
     assert_eq!(page(), GARAGE);
     poll();
+    // The shortcut on Save current vehicle borrows the inspection page.
+    // It can refresh, but neither the shortcut nor Enter there can save.
+    let prior = {
+        let guard = state();
+        let menu = &guard.as_ref().unwrap().menu;
+        (menu.cursor[RIDE], menu.top[RIDE])
+    };
+    for key in [STUDIO_KEY | CONFIRM, CONFIRM] {
+        press(key);
+        assert_eq!(page(), RIDE);
+        let inspection = poll();
+        assert_eq!(inspection.op, 23);
+        assert!(!visor::snapshot(inspection.id, elegy, 0));
+        assert!(visor::inspect(inspection.id, elegy, 1, 0, 0));
+        assert!(visor::inspect(inspection.id, elegy, 1, 0x1324_C9DA, 0xD4AA_3C37));
+        ack(inspection, 23);
+        input(0, false);
+        assert_eq!(state().as_ref().unwrap().menu.spawn.inspection.as_ref().unwrap().count, 1);
+    }
+    keys(&[DOWN, BACK]);
+    {
+        let guard = state();
+        let menu = &guard.as_ref().unwrap().menu;
+        assert_eq!((menu.page, menu.cursor[GARAGE]), (GARAGE, 5));
+        assert_eq!((menu.cursor[RIDE], menu.top[RIDE]), prior);
+        assert!(menu.spawn.inspection.is_none());
+    }
+    // Controller shortcut, then Back while a reply is still pending.
+    assert!(input_devices(0, STUDIO_KEY, true, true, &[]));
+    input_devices(0, 0, true, false, &[]);
+    let inspection = poll();
+    assert_eq!(inspection.op, 23);
+    press(BACK);
+    assert!(visor::inspect(inspection.id, elegy, 1, 0, 0));
+    ack(inspection, 23);
+    input(0, false);
+    assert_eq!(page(), GARAGE);
+    assert!(state().as_ref().unwrap().menu.spawn.inspection.is_none());
+    assert!(!garage_path.exists());
+    assert!(!favorite.exists());
     capture(0xABCD, 0);
     assert!(!garage_path.exists());
     capture(MODELS[0].key, 0x60007121);

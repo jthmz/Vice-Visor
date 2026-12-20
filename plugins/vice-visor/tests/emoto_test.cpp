@@ -2491,11 +2491,13 @@ void airborne_camera_handoff() {
     enum Case {
         Complete, Expired, NoCinema, GroundedCinema, Landed, Idle, Aiming,
         Cockpit, OffScreen, Loading, Stale, Teleport, LostOwner, NewPlayer, LostSeat,
-        LostPose, LostMask, FailedSeed, ReturnedToGameplay
+        LostPose, LostMask, FailedSeed, ReturnedToGameplay, Orbit, CutAway, BadLens,
+        FocusLost, OtherVehicle, Passenger, FadeOut
     };
     for (Case test : {Complete, Expired, NoCinema, GroundedCinema, Landed, Idle, Aiming,
                       Cockpit, OffScreen, Loading, Stale, Teleport, LostOwner, NewPlayer, LostSeat,
-                      LostPose, LostMask, FailedSeed, ReturnedToGameplay}) {
+                      LostPose, LostMask, FailedSeed, ReturnedToGameplay, Orbit, CutAway, BadLens,
+                      FocusLost, OtherVehicle, Passenger, FadeOut}) {
         emoto::Session session;
         bind_bike(session, 4);
         lab.foot = false;
@@ -2513,13 +2515,22 @@ void airborne_camera_handoff() {
         world.gameplay = 0x100;
         // Keep the attitude continuous in rejection cases so a torn pose
         // cannot stand in for the individual guard each one exercises.
-        const bool flip = test == Complete || test == ReturnedToGameplay;
+        const bool flip = test == Complete || test == ReturnedToGameplay || test == Orbit;
         const float initial = flip ? 4.05f : 0.f;
         const auto advance = [&](unsigned ms, float angle) {
             wall += ms;
             world.ms += 12;
             world.bike.y += world.speed * .012f;
             world.camera.y = world.bike.y - 5.f;
+            if (test == Orbit) {
+                // Synthetic orbit during the observed 530 ms gap. Keep the lens
+                // centred on this bike while yaw, roll and FOV change each tick.
+                const float turn = angle - initial;
+                world.rot = {-std::atan(.2f), .12f * turn, turn};
+                world.camera.x = world.bike.x + 5.f * std::sin(turn);
+                world.camera.y = world.bike.y - 5.f * std::cos(turn);
+                world.fov = 62.f - 8.f * turn;
+            }
             world.forward = {0.f, std::cos(angle), std::sin(angle)};
             world.up = {0.f, -std::sin(angle), std::cos(angle)};
             session.tick(lab.actor, wall);
@@ -2535,6 +2546,12 @@ void airborne_camera_handoff() {
             CHECK(pose.bike[1] == world.bike.y && pose.camera[1] == world.camera.y);
             CHECK(std::abs(pose.up[2] - world.up.z) < .00001f && pose.speed_mps == world.speed);
             CHECK(!(world.air & 0xff) || lab.lit.road.grounded == 0.f);
+            if (test == Orbit) {
+                CHECK(pose.camera[0] == world.camera.x && pose.fov_deg == world.fov);
+                const float level = std::cos(world.rot.x);
+                CHECK(std::abs(pose.camera_forward[0] + std::sin(world.rot.z) * level) < .00001f);
+                CHECK(std::abs(pose.camera_right[2] + std::sin(world.rot.y) * level) < .00001f);
+            }
         };
         if (test != NoCinema) {
             world.cinematic = 0x101;
@@ -2560,7 +2577,7 @@ void airborne_camera_handoff() {
             CHECK(wall - started == 530);
             world.gameplay = 0x101;
             accepted(29, 5.10f);
-            if (test == Complete) {
+            if (test == Complete || test == Orbit) {
                 CHECK(session.ultra_trial(player) == ride);
                 CHECK(session.apply(stock, player) == 1 && lab.alpha == lab.normal_alpha);
                 continue;
@@ -2572,7 +2589,18 @@ void airborne_camera_handoff() {
             // Each pose is recent. Only the explicit cinema seed is old.
             for (unsigned i = 0; i < 25; ++i) accepted(30, initial);
         }
+        // A receipt inside the transition is no authority to cross a later
+        // camera cut, focus loss or vehicle change, even on the very next tick.
+        if (test == CutAway || test == BadLens || test == FocusLost ||
+            test == OtherVehicle || test == Passenger || test == FadeOut)
+            accepted(29, initial);
         switch (test) {
+        case CutAway: world.rot.z = 2.f * half_pi; break; // same position, bike behind camera
+        case BadLens: world.fov = nan_value; break;
+        case FocusLost: lab.focused = false; break;
+        case OtherVehicle: lab.mounted = different; break;
+        case Passenger: lab.passengers = 1; break;
+        case FadeOut: world.fading_out = 0x101; break;
         case Landed: world.air = 0x100; world.wheels = 0x101; break;
         case Idle: world.idle = 0x101; break;
         case Aiming: world.aiming = 0x101; break;

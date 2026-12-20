@@ -50,9 +50,9 @@ pub(super) fn slot(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Resolve only an item reported on this vehicle. Never infer an upgrade
-/// from slot presence, model compatibility or a saved Garage request.
-pub(super) fn name(id: u32) -> Option<&'static str> {
+/// As in Controls::capture, only a matching item ID identifies a Garage
+/// finish. Its field name is available even when the slot is unknown.
+pub(super) fn garage_field(id: u32) -> Option<(&'static str, &'static str)> {
     // Known paint, tint, glow and rim items from ViceHook 0.9.0.
     // Keep display names in the same place as the Garage picker.
     for (field, ids) in [
@@ -63,11 +63,28 @@ pub(super) fn name(id: u32) -> Option<&'static str> {
         (3, &[0x4C414588, 0x57FC5D06, 0x59CD60A8, 0x7CFC26FD, 0x43B5481D, 0xB2A8A80F, 0x568675D0, 0x7A98FF1A][..]),
     ] {
         if let Some(i) = ids.iter().position(|&part| part == id) {
-            return super::garage::FIELDS[field].2.get(i).copied();
+            let (label, _, choices) = super::garage::FIELDS[field];
+            return choices.get(i).map(|&name| (label, name));
         }
     }
+    None
+}
+
+pub(super) const NITROUS: u32 = 0x587B_20F4;
+// StreetTires::installed requires both of these on a supported bike.
+pub(super) const ROAD: u32 = 0x33BC_8B03;
+pub(super) const TREAD: u32 = 0x4F35_8237;
+
+/// Resolve only an item reported on this vehicle. Never infer an upgrade
+/// from slot presence, model compatibility or a saved Garage request.
+pub(super) fn name(id: u32) -> Option<&'static str> {
+    if let Some((_, name)) = garage_field(id) {
+        return Some(name);
+    }
     Some(match id {
-        0x587B_20F4 => "Nitrous boost",
+        NITROUS => "Nitrous boost",
+        ROAD => "Street tire",
+        TREAD => "Street tread",
         0x1B6F_6504 => "KERS boost",
         0x03B0_DBD7 => "Turbo upgrade",
         0xA543_027C => "Supercharger upgrade",

@@ -26,7 +26,9 @@ The **Class Guide** covers all 206 base vehicles in 0.4.4. Five segments compare
 
 ## Power, nitrous and shop parts
 
-These controls arrived in 0.4.0 and need a matching runner and plugin. **F10 → Vehicle → Inspect this ride** reads the vehicle in the driver's seat. Use it before and after visiting a mod shop. Select any row and press **Enter**, **A** or **Cross** to refresh the whole snapshot. **Esc**, **B** or **Circle** returns to Vehicle. Scanning makes no changes to the vehicle or your Garage.
+These controls arrived in 0.4.0 and need a matching runner and plugin. **F10 → Vehicle → Inspect this ride** reads the vehicle in the driver's seat. Use it before and after visiting a mod shop. Select any row and press **Enter**, **A** or **Cross** to refresh the whole snapshot. **Esc**, **B** or **Circle** returns to the menu you came from. Scanning makes no changes to the vehicle or your Garage.
+
+In the development build, highlight **Garage → Save current vehicle** and press **V** on keyboard, **RT** on Xbox or **R2** on PlayStation controllers. The inspection identifies recognized Garage fields and marks individual shop upgrades that a save skips. **Check** means the plugin must confirm the fit when saving. **Unknown** means there was no matching part name. A scan of a shared E-Moto chassis cannot identify the fitted bike. Back returns to the save row. Confirm there when you want to save.
 
 The first number to check is **Vice Visor power**. It shows the selected acceleration tune. A **1×** car can still have a turbo, racing brakes and a shop transmission. **5×** can get you to the next gear sooner, but it doesn’t make a 100 mph car reach 500 mph. Tires can spin, and the gearbox can still run out of gears. **F9** gives your actual road speed in mph and km/h. The five-segment bars in F10 compare broad vehicle classes.
 
@@ -171,7 +173,7 @@ Choose a part and press **Enter / A**. Use the arrows to preview a choice and pr
 | **Garage** | Preview a design without touching a live car. **Factory** leaves a part to the game. Confirm a spawn to try it, or save it for later. |
 | **Vehicle** | Change the vehicle you are driving. The game may keep changes to a vehicle you own. |
 | **Spawn → Vehicles** | Highlight any vehicle, including one of the 17 motorcycles, and press **V** to open it in the studio. **F / Y** pins just the base model. |
-| **Garage → Save current vehicle** | From the driver's seat, capture a catalog vehicle and the parts Vice Visor recognizes. |
+| **Garage → Save current vehicle** | From the driver's seat, press **V / RT / R2** to inspect fitted parts. Use **Esc / B / Circle** to return to this row. **Enter / A / Cross** here captures the current vehicle. |
 | **Garage → Last ride** | Edit your last confirmed vehicle spawn. **Q** while browsing F10 spawns another copy with a single press. Get out and check the space first. |
 
 You can choose two paint surfaces, six tints, four underglow colors, eight rim styles, acceleration and headlights. Some vehicles reject parts or hide the second paint color. The preview stripe represents an accent color. Damage, inventory, license plates and individually selected shop parts are outside the saved build. The capture can miss parts the game reports as several components.
