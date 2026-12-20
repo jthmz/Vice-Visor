@@ -1,5 +1,7 @@
 # E-Moto in Vice Visor
 
+[Spin the rebuilt Light Bee X and Ultra Bee](https://jthmz.github.io/Vice-Visor/bee-showroom/) in the studio preview. Drag to turn a bike, then switch models to compare the same angle. These renders show work in progress beyond the current release.
+
 **F10 → Spawn → E-Moto** is just below **Movie bikes**. Vice Visor **0.4.4** includes the **Surron Light Bee X**, **Ultra Bee**, **Volta 72** and **Ember MX** in the signed game runner. All four work from the same menu in regular Play and [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy).
 
 **Upgrading from 0.4.3?** Close the game, choose [Updates → Check for updates](desktop-updates.md) and install the offered update. Reopen the shortcut after dashboard **1.2.6** downloads. Check the Story mode card for **0.4.4**, then choose **Play Vice Visor**. VODKA stays at **0.7.6**. Skip the separate bike lab, pack installer and source build.

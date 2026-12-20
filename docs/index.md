@@ -73,6 +73,8 @@ The regular Life tab includes a resident portrait. Install Studio separately for
 
 ## Pick your first electric bike
 
+[Spin the rebuilt Light Bee X and Ultra Bee](https://jthmz.github.io/Vice-Visor/bee-showroom/) in the studio preview. Drag to turn a bike, then switch models to compare the same angle. These renders show work in progress beyond the current release.
+
 Take the **Light Bee X** through a tight turn or open up the longer **Ultra Bee** on a straight. Try the **Volta 72** to see its suspension settle under the rider. The **Ember MX** has the longest wheelbase of the four.
 
 In Vice Visor 0.4.4, open **F10 → Spawn → E-Moto** in regular Play or Mandy mode. Choose **Spawn parked**, stay close, then select **Ride this bike → Confirm & mount**. To swap bikes, dismount and choose **Restore original**.
