@@ -82,6 +82,11 @@ const SUSPENDED: u8 = 2;
 static SOURCE: AtomicU8 = AtomicU8::new(UNBOUND);
 static MENU_PAUSED: OnceLock<fn() -> bool> = OnceLock::new();
 pub fn set_pause_source(read: fn() -> bool) { let _ = MENU_PAUSED.set(read); }
+type StoryStamp = (u32, usize);
+static STORY_CLOCK: OnceLock<fn() -> Option<StoryStamp>> = OnceLock::new();
+pub fn set_story_clock(read: fn() -> Option<StoryStamp>) { let _ = STORY_CLOCK.set(read); }
+fn story_stamp() -> Option<StoryStamp> { STORY_CLOCK.get().and_then(|read| read()) }
+fn story_paused() -> bool { MENU_PAUSED.get().is_some_and(|read| read()) }
 fn bike_view() -> bool { SOURCE.load(Ordering::Acquire) == BIKE_VIEW }
 const FRESH: Duration = Duration::from_millis(120);
 // Bounds the automatic camera pull-in only, never the age of a proof.
@@ -545,6 +550,33 @@ impl Visibility {
     }
 }
 
+// The pause menu has Presents but no world dispatches or script ticks.
+// Remember only a confirmed hide at that boundary. Never retain a depth
+// buffer or issue a new riding, editing, timing or audio approval here.
+#[derive(Clone, Copy)]
+struct PausedWorld {
+    sequence: u64,
+    player: usize,
+    tick: u32,
+    since: Instant,
+    seen: Instant,
+    signalled: bool,
+    gap: bool,
+}
+impl PausedWorld {
+    fn matches(self, seq: u64, player: usize, now: Instant) -> bool {
+        self.sequence == seq && player != 0 && self.player == player &&
+            now >= self.seen && now.duration_since(self.seen) <= Duration::from_secs(1)
+    }
+    fn held(self, tick: u32, paused: bool, now: Instant) -> bool {
+        // Some photo cameras drop the pause flag when the sidebar goes
+        // away. A continuous pause gap and a stopped simulation clock
+        // must corroborate that handoff. A dropped render alone cannot.
+        paused || (self.gap && tick == self.tick &&
+            (self.signalled || now.saturating_duration_since(self.since) >= GUIDE_WINDOW))
+    }
+}
+
 struct Session {
     sprint: sprint::Sprint,
     preload: preload::RiderLoad,
@@ -560,6 +592,7 @@ struct Session {
     // One already-dispatched visible image can straddle a lens cut.
     // Keep only its sequence and the original pass time, never its camera.
     ending_lens: Option<(u64, Instant)>,
+    paused_world: Option<PausedWorld>,
     resume_card: bool,
     announced: bool,
     bike: Bike,
@@ -597,6 +630,7 @@ impl Session {
             interruptions: [0; 5], confirmed: false, masked: None, last_pass: None, resume_card: false, announced: false,
             frame: None, last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
             ending_lens: None,
+            paused_world: None,
         }
     }
     // A mounted pose counts only once the renderer confirms the rider's
@@ -625,6 +659,7 @@ impl Session {
     }
 
     fn report_interruption(&mut self, reason: usize, hint: &'static str) {
+        self.paused_world = None;
         self.ending_lens = None;
         self.masked = None;
         self.last_pass = None;
@@ -641,6 +676,7 @@ impl Session {
         }
     }
     fn invalidate(&mut self) {
+        self.paused_world = None;
         self.ending_lens = None;
         self.prior_fit = 0;
         self.masked = None;
@@ -657,6 +693,7 @@ impl Session {
         self.revision = self.sequence;
     }
     fn refit(&mut self, now: Instant) {
+        self.paused_world = None;
         self.ending_lens = None;
         if self.owns_image(now) && self.fit.stationary &&
             self.frame.as_ref().is_some_and(|f| !f.mounted && !f.studio && SeatView::slow(f)) {
@@ -1000,7 +1037,11 @@ impl Session {
         self.revision = sequence;
     }
     fn orbit_lens(&mut self, camera: pose::Placement, fov: f32, now: Instant) -> bool {
-        if !self.owns_image(now) || !(5.0..=150.).contains(&fov) || !camera.valid()
+        if !self.owns_image(now) { return false; }
+        self.move_lens(camera, fov, now)
+    }
+    fn move_lens(&mut self, camera: pose::Placement, fov: f32, now: Instant) -> bool {
+        if !(5.0..=150.).contains(&fov) || !camera.valid()
             || camera.origin.into_iter().any(|v| v.abs() > 100_000.)
         { return false; }
         let Some(next) = self.sequence.checked_add(1) else { return false };
@@ -1027,6 +1068,56 @@ impl Session {
         f.camera_up = camera.up;
         f.camera_forward = camera.forward;
         f.fov_deg = fov;
+        true
+    }
+    fn same_mask(&self) -> bool {
+        self.confirmed && !self.fit.stock && self.asset.mode == Mode::Manual &&
+            self.last_pass.is_some() && self.masked == Some(self.sequence) &&
+            self.frame.as_ref().is_some_and(|f| f.sequence == self.sequence &&
+                f.bike == Some(self.bike) && f.generation == self.generation &&
+                Arc::ptr_eq(&f.asset, &self.asset))
+    }
+    fn observe_menu(&mut self, stamp: Option<StoryStamp>, paused: bool, gap: bool, now: Instant) {
+        let prev = self.paused_world.take();
+        let Some((tick, player)) = stamp else { return };
+        if player == 0 || !self.same_mask() { return; }
+        if let Some(mut p) = prev {
+            if !p.matches(self.sequence, player, now) { return; }
+            if paused || (gap && (p.signalled || tick == p.tick)) || p.held(tick, paused, now) {
+                p.gap |= gap;
+                p.signalled |= paused;
+                p.seen = now;
+                if p.tick != tick {
+                    p.since = now;
+                    p.tick = tick;
+                }
+                self.paused_world = Some(p);
+            }
+            return;
+        }
+        if !(paused || gap) || !self.owns_image(now) { return; }
+        self.paused_world = Some(PausedWorld {
+            sequence: self.sequence, player, tick, since: now, seen: now, signalled: paused, gap,
+        });
+        if *RIDE_PROBE {
+            tracing::info!(bike=?self.bike, generation=self.generation, tick, paused, gap,
+                "E-Moto paused scene latched");
+        }
+    }
+    fn paused_lens(&mut self, stamp: Option<StoryStamp>, paused: bool,
+                   camera: pose::Placement, fov: f32, now: Instant) -> bool {
+        let Some((tick, player)) = stamp else { self.paused_world = None; return false; };
+        if player == 0 || self.paused_world.is_some_and(|p| !p.matches(self.sequence, player, now)) {
+            return false;
+        }
+        let held = self.paused_world.is_some_and(|p|
+            p.matches(self.sequence, player, now) && p.held(tick, paused, now));
+        if !self.same_mask() || !(held || (paused && self.owns_image(now))) { return false; }
+        if !self.move_lens(camera, fov, now) { return false; }
+        self.masked = Some(self.sequence);
+        if let Some(p) = &mut self.paused_world {
+            p.sequence = self.sequence;
+        }
         true
     }
     fn studio_pass(&mut self, f: &Frame, now: Instant) {
@@ -1275,24 +1366,36 @@ pub fn photo_camera(bike: Bike, generation: u32, camera: Sample) -> u32 {
     2
 }
 
+/// Called for every presentation, including the 2D-only pause menu. There
+/// is no world upscaler dispatch on which to observe this transition.
+pub(crate) fn observe_pause(no_dispatch: bool) {
+    if !bike_view() { return; }
+    let paused = story_paused();
+    let stamp = story_stamp();
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = guard.as_mut() {
+        s.observe_menu(stamp, paused, no_dispatch, Instant::now());
+    }
+}
+
 /// When the title pauses the script fiber, the only allowed source of
 /// camera-only updates is a positively paused world and its actual viewport.
 /// The same frame still has to pass View::of and the scene depth test.
 pub(crate) fn dispatch_guide(camera: impl FnOnce() -> Option<crate::dlssfg::Camera>) -> Option<Guide> {
-    if !bike_view() || !MENU_PAUSED.get().is_some_and(|read| read()) { return guide(); }
-    let Some(camera) = camera() else { return guide() };
+    if !bike_view() { return guide(); }
+    let paused = story_paused();
+    let stamp = story_stamp();
+    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let s = guard.as_mut()?;
+    if !paused && s.paused_world.is_none() { return s.guide(Instant::now()); }
+    let Some(camera) = camera() else { return s.guide(Instant::now()); };
     let axis = |i: usize| [camera.matrix[i][0], camera.matrix[i][1], camera.matrix[i][2]];
     let placement = pose::Placement {
         origin: axis(3), right: axis(0), up: axis(1), forward: axis(2).map(|v| -v), scale: 1.,
     };
-    let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let s = guard.as_mut()?;
     let now = Instant::now();
     let entering = s.frame.as_ref().is_some_and(|f| !f.studio);
-    if s.orbit_lens(placement, camera.fov_degrees, now) {
-        // The chassis did not advance. Carry only the already verified
-        // suppression into this lens revision, never create new ownership.
-        s.masked = Some(s.sequence);
+    if s.paused_lens(stamp, paused, placement, camera.fov_degrees, now) {
         if entering {
             motor::stop();
             nameplate::suspend();
@@ -1472,6 +1575,8 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     let Some(session) = guard.as_mut().filter(|s| s.bike == bike && s.generation == generation) else {
         return 0;
     };
+    // This is a real script sample, never a paused camera update.
+    session.paused_world = None;
     if command == 5 {
         motor::stop();
         nameplate::clear();

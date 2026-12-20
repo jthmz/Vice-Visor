@@ -790,6 +790,13 @@ fn guide_transitions(
     Some(())
 }
 
+// One sample of each outcome per lab run. Do not stream camera data to
+// the log, or claim the bike was visible before the GPU readback.
+fn studio_probe_once(bit: u32) -> bool {
+    static SEEN: AtomicU32 = AtomicU32::new(0);
+    *crate::emoto::RIDE_PROBE && SEEN.load(Relaxed) & bit == 0 && SEEN.fetch_or(bit, Relaxed) & bit == 0
+}
+
 /// The title's upscaler dispatch was answered on `list`, the host side of
 /// `title_list`: the frame's depth and motion vectors are copied where the
 /// dispatch stands, and its camera is read.
@@ -802,9 +809,14 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         // A zoom can leave the previous viewport in the table for one
         // dispatch. Do not overwrite a verified script lens with it. The
         // compositor still validates either camera against these inputs.
-        crate::emoto::dispatch_guide(|| camera.filter(|c|
-            View::matches_studio(c, d.planes, d.fov, d.depth_inverted, d.upscale)
-        )).map(|guide| (guide, d.upscale))
+        crate::emoto::dispatch_guide(|| {
+            let lens = camera.filter(|c| View::matches_studio(c, d.planes, d.fov, d.depth_inverted, d.upscale));
+            if studio_probe_once(if lens.is_some() { 1 } else if camera.is_none() { 2 } else { 4 }) {
+                tracing::info!(matched=lens.is_some(), viewport_fov=?camera.map(|c| c.fov_degrees),
+                    dispatch_fov=d.fov.to_degrees(), output=?d.upscale, "E-Moto photo viewport");
+            }
+            lens
+        }).map(|guide| (guide, d.upscale))
     } else {
         None
     };
@@ -1024,6 +1036,12 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
     if !crate::emoto::draw::accepting() {
         return None;
     }
+    // The pause menu can present for seconds with no upscaler dispatch
+    // before Photo Studio's first frame. Observe that gap before draw
+    // reports a skipped guide. An explicit failed copy (Some(None)) is
+    // NOT a gap. Release SUBMITTED before observing the bike session.
+    let no_dispatch = held(&SUBMITTED).is_none();
+    crate::emoto::observe_pause(no_dispatch);
     let shared = wants_guides() || wanted().1 != 0 || crate::framewarp::active();
     let mut submitted = held(&SUBMITTED);
     // When only the bike needs depth, release the dispatch as a generator
@@ -1044,6 +1062,10 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
         || i.render.contains(&0) || size.contains(&0)
         || !i.jitter.iter().all(|v| v.is_finite() && v.abs() <= 2.0)
     {
+        if frame.studio && studio_probe_once(8) {
+            tracing::info!(age_ms=frame.taken.elapsed().as_millis() as u64, reset=i.reset, probe_only,
+                render=?i.render, ?output, ?size, jitter=?i.jitter, "E-Moto photo inputs rejected");
+        }
         return None;
     }
     // Prefer the actual viewport record. A build without a viewport hook
@@ -1072,7 +1094,12 @@ pub(crate) fn take_bike(size: [u32; 2]) -> Option<BikeInputs> {
     let view = match i.camera {
         Some(camera) => view_for(&camera).or_else(|| if frame.studio { view_for(&final_lens()) } else { None }),
         None => view_for(&final_lens()),
-    }?;
+    };
+    if frame.studio && studio_probe_once(if view.is_some() { 16 } else { 32 }) {
+        tracing::info!(matched=view.is_some(), reset=i.reset, probe_only, render=?i.render, ?size,
+            lens_fov=frame.fov_deg, dispatch_fov=i.fov.to_degrees(), "E-Moto photo depth handoff");
+    }
+    let view = view?;
     Some(BikeInputs {
         frame,
         probe_only,
@@ -1280,7 +1307,9 @@ impl View {
         }
         // The dispatch's planes and field of view come from this record.
         let (least, most) = (f64::from(planes[0].min(planes[1])), f64::from(planes[0].max(planes[1])));
-        let close = |a: f64, b: f64| (a - b).abs() <= 1e-3 * a.abs().max(b.abs());
+        // inf <= inf is true. A broken dispatch must not qualify a
+        // perfectly valid older camera for this frame's depth.
+        let close = |a: f64, b: f64| b.is_finite() && (a - b).abs() <= 1e-3 * a.abs().max(b.abs());
         if !(close(near, least) && close(far, most) && close(fov, f64::from(projection_fov))) {
             return None;
         }
@@ -3039,6 +3068,10 @@ mod tests {
         assert!(!current(&camera));
         camera.fov_degrees = 38.;
         assert!(current(&camera));
+        assert!(!super::View::matches_studio(
+            &camera, [f32::INFINITY, 0.1], 38.0_f32.to_radians(), true, [2560, 1440]));
+        assert!(!super::View::matches_studio(
+            &camera, [2000., 0.1], f32::INFINITY, true, [2560, 1440]));
         camera.near = 0.3;
         assert!(!current(&camera));
         camera.near = 0.1;

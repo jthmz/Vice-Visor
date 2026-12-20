@@ -964,16 +964,61 @@ pub(crate) fn pad_screens_supported() -> bool {
     SCREENS.load(Ordering::Acquire) != 0
 }
 
-/// The story fiber can sleep in the pause menu while the photo viewport
-/// continues rendering. Consult only the existing mapped flags, never the
-/// mutable UI object graph from the graphics recording thread.
+/// The existing per-tick camera clock, available independently of native
+/// mouse support. It can wrap and can repeat across several presents.
+/// A repeated tick by itself is not evidence that a menu opened.
+/// The second value is an opaque local-player identity, for comparison
+/// only. Discard held poses on change and never follow or log this value.
+pub fn story_clock_ms() -> Option<(u32, usize)> {
+    story_clock_at(SCREENS.load(Ordering::Acquire))
+}
+
+fn story_clock_at(base: usize) -> Option<(u32, usize)> {
+    if base == 0 || base & 7 != 0 { return None; }
+    // SAFETY: SCREENS is published only for BUILD. Both image globals are
+    // naturally aligned. Never follow the player pointer on a render thread.
+    unsafe {
+        let player = ((base + LOCAL_PLAYER) as *const u64).read_volatile();
+        if !ptr_ok(player) { return None; }
+        let game_ms = ((base + ENGINE_TIME_MS) as *const u32).read_volatile();
+        Some((game_ms, player as usize))
+    }
+}
+
+/// Photo Studio can inherit a paused story while rendering its own UI.
+/// Read only fixed image globals, not the mutable HUD graph. A frontend
+/// or system overlay alone must never claim a pause in a loaded world.
 pub fn story_menu_paused() -> bool {
-    let base = SCREENS.load(Ordering::Acquire);
-    if base == 0 { return false; }
-    // SAFETY: install_for publishes this base only for the supported image.
-    // These are fixed byte offsets, shared with screen_shown below.
+    story_pause_at(SCREENS.load(Ordering::Acquire))
+}
+
+fn story_pause_at(base: usize) -> bool {
+    let Some((game_ms, _)) = story_clock_at(base) else { return false; };
+    // SAFETY: story_clock_at checked the mapped image and alignment.
+    // EXTRA_PAUSE is the full 32-bit value read by screen_shown below.
     let flag = |offset: usize| unsafe { ((base + offset) as *const u8).read_volatile() != 0 };
-    !flag(UI_FRONTEND_ACTIVE) && !flag(SYS_PAUSE) && (flag(USER_PAUSE) || flag(MENU_PAUSE))
+    let user = flag(USER_PAUSE);
+    let menu = flag(MENU_PAUSE);
+    let extra = unsafe { ((base + EXTRA_PAUSE) as *const u32).read_volatile() != 0 };
+    let paused = user || menu || extra;
+
+    // Log flag transitions and a clock sample per second only on diagnostic
+    // rides. This runs before the renderer's camera and freshness checks.
+    static PROBE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let enabled = |key| std::env::var(key).as_deref() == Ok("1");
+        enabled("VODKA_RIDE_TELEMETRY") || (enabled("VICE_VISOR_BIKE_LAB") && enabled("VICE_VISOR_RIDE_REPLAY"))
+    });
+    if *PROBE {
+        static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+        let frontend = flag(UI_FRONTEND_ACTIVE);
+        let system = flag(SYS_PAUSE);
+        let sample = [frontend, system, user, menu, extra].into_iter()
+            .fold(now_us() / 1_000_000, |bits, flag| bits << 1 | u64::from(flag));
+        if LAST.load(Ordering::Relaxed) != sample && LAST.swap(sample, Ordering::Relaxed) != sample {
+            tracing::info!(game_ms, frontend, system, user, menu, extra, paused, "E-Moto story pause flags");
+        }
+    }
+    paused
 }
 
 /// Require positive evidence of gameplay. The map hook is optional, so
@@ -1899,7 +1944,8 @@ mod tests {
         use std::cell::Cell;
         // Only the span of image globals the screen check reads. The HUD
         // table, vtable and components are local to this test.
-        let data = vec![Cell::new(0u8); MENU_PAUSE + 1 - SYS_PAUSE];
+        let data = vec![Cell::new(0u8); ENGINE_TIME_MS + 8 - SYS_PAUSE + 7];
+        let data = &data[data.as_ptr().align_offset(8)..];
         let base = data.as_ptr() as usize - SYS_PAUSE;
         let mut vtable = [0u64; 6];
         vtable[5] = (base + HUD_STD_STATE_VFN) as u64;
@@ -1921,7 +1967,34 @@ mod tests {
         };
         let play = || screen_shown(base, true).is_none();
         assert!(!play());
+        assert_eq!(story_clock_at(0), None);
+        assert!(!story_pause_at(0));
+        data[MENU_PAUSE - SYS_PAUSE].set(1);
+        assert!(!story_pause_at(base)); // no player yet
+        assert_eq!(story_clock_at(base), None);
         set(LOCAL_PLAYER, base as u64);
+        set(ENGINE_TIME_MS, u32::MAX as u64);
+        assert_eq!(story_clock_at(base), Some((u32::MAX, base)));
+        assert!(story_pause_at(base));
+        data[UI_FRONTEND_ACTIVE - SYS_PAUSE].set(1);
+        data[0].set(1); // SYS_PAUSE is the start of the fixture
+        assert!(story_pause_at(base)); // overlay on top of a paused world
+        data[MENU_PAUSE - SYS_PAUSE].set(0);
+        assert!(!story_pause_at(base));
+        data[USER_PAUSE - SYS_PAUSE].set(1);
+        assert!(story_pause_at(base));
+        data[USER_PAUSE - SYS_PAUSE].set(0);
+        set(EXTRA_PAUSE, 1 << 16);
+        assert!(story_pause_at(base));
+        set(EXTRA_PAUSE, 0);
+        data[UI_FRONTEND_ACTIVE - SYS_PAUSE].set(0);
+        data[0].set(0);
+        set(ENGINE_TIME_MS, 0);
+        assert_eq!(story_clock_at(base), Some((0, base)));
+        set(LOCAL_PLAYER, (base + 8) as u64);
+        assert_eq!(story_clock_at(base), Some((0, base + 8)));
+        set(LOCAL_PLAYER, base as u64);
+        assert!(!story_pause_at(base));
         assert!(!play());
         set(UI_HUD_MGR, hud.as_ptr() as u64);
         assert!(!play());

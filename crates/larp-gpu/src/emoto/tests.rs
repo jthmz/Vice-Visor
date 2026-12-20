@@ -63,6 +63,105 @@ fn camera_orbit_preserves_an_owned_mesh_without_reviving_movement_or_mount_proof
     }
 }
 
+fn menu_ember(start: Instant, mounted: bool) -> Session {
+    let mut s = session(Bike::Ember, Mode::Manual);
+    s.fit.trial = true;
+    s.announced = mounted;
+    let live = s.update(parked(), mounted, start).unwrap();
+    s.frame = Some(live.clone());
+    s.acknowledge(&live, start);
+    s.confirmed = true;
+    assert!(s.mark_masked(start));
+    s
+}
+
+fn photo_lens() -> pose::Placement {
+    pose::Placement {
+        origin: [1.,10.,1.5], right: [0.,-1.,0.],
+        forward: [1.,0.,0.], up: [0.,0.,1.], scale: 1.,
+    }
+}
+
+#[test]
+fn eight_seconds_of_pause_without_scene_inputs_can_reopen_only_the_masked_picture() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let stamp = Some((32_500, 0x1234_0000));
+    for (mounted, sidebar) in [(true, true), (true, false), (false, false)] {
+        let mut s = menu_ember(start, mounted);
+        let live = s.frame.clone().unwrap();
+        s.observe_menu(stamp, false, false, start);
+        // The 2D pause menu still presents, but there is no scene, script
+        // tick, camera update or GPU proof until the player opens Photo.
+        for ms in (50..=8000).step_by(50) {
+            s.observe_menu(stamp, true, true, at(ms));
+        }
+        assert!(!s.owns_image(at(8000)));
+        assert!(!s.orbit(parked(), at(8000)));
+        assert!(!s.mount_candidate(at(8000)));
+
+        let camera = photo_lens();
+        let now = at(8010);
+        // Hiding the sidebar can drop the pause bit while the clock stays frozen.
+        assert!(s.paused_lens(stamp, sidebar, camera, 39., now));
+        let shot = s.guide(now).unwrap();
+        assert!(shot.frame.studio && !shot.probe_only);
+        assert_eq!(shot.frame.transforms, live.transforms);
+        assert_eq!(shot.frame.mounted, mounted);
+        assert_eq!(shot.frame.camera, camera.origin);
+        assert_eq!(shot.frame.fov_deg, 39.);
+        s.acknowledge(&shot.frame, now);
+        s.acknowledge(&live, now);
+        assert!(!s.status(now).drawing && !s.status(now).observed);
+        assert!(!s.mount_candidate(now));
+        assert!(!s.continuing_motor(now, 3));
+    }
+}
+
+#[test]
+fn a_pause_cannot_adopt_another_player_or_an_unverified_hide() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let stamp = Some((32_500, 0x1234_0000));
+    for case in 0..7 {
+        let mut s = menu_ember(start, true);
+        if case == 0 { s.confirmed = false; }
+        if case == 1 { s.masked = None; }
+        s.observe_menu(stamp, false, false, start);
+        for ms in (50..=8000).step_by(50) {
+            s.observe_menu(stamp, true, true, at(ms));
+        }
+        let next = match case {
+            2 => None,
+            3 => Some((32_500, 0x1234_1000)),
+            4 => Some((40_500, 0x1234_0000)),
+            5 => Some((32_500, 0)),
+            _ => stamp,
+        };
+        // A resumed clock with the pause flag down or a lost presentation
+        // heartbeat must not reactivate a long-expired live view.
+        let paused = case != 4;
+        let now = if case == 6 { at(9010) } else { at(8010) };
+        assert!(!s.paused_lens(next, paused, photo_lens(), 39., now), "case {case}");
+        assert!(s.guide(now).is_none());
+    }
+}
+
+#[test]
+fn an_unpaused_scene_gap_cannot_extend_live_pose_authority() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut s = menu_ember(start, true);
+    for ms in (0..=8000).step_by(50) {
+        let stamp = Some((32_500 + ms as u32, 0x1234_0000));
+        s.observe_menu(stamp, false, true, at(ms));
+    }
+    let now = at(8010);
+    assert!(!s.paused_lens(Some((40_510, 0x1234_0000)), false, photo_lens(), 39., now));
+    assert!(!s.owns_image(now) && !s.continuing_motor(now, 3));
+    assert!(s.guide(now).is_none());
+}
+
 #[test]
 fn only_the_dispatched_visible_frame_can_finish_a_lens_cut_in_either_direction() {
     let start = Instant::now();

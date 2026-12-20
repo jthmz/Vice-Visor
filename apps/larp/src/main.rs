@@ -674,6 +674,7 @@ fn main() -> Result<()> {
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
                 larp_gpu::emoto::set_pause_source(larp_hle::mouselook::story_menu_paused);
+                larp_gpu::emoto::set_story_clock(larp_hle::mouselook::story_clock_ms);
                 larp_gpu::emoto::load_lab();
                 mods::start_ultrawide(exe.parent());
                 mods::load_mods();
