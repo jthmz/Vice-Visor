@@ -109,6 +109,10 @@ pub(super) fn colors(bike: crate::emoto::Bike) -> (&'static str, Color, Color) {
 pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     let (brand, accent, _) = colors(plate.bike);
     let model = plate.bike.label().to_ascii_uppercase();
+    header(c, brand, &model, accent);
+}
+
+pub(super) fn header(c: &mut Canvas, brand: &str, model: &str, accent: Color) {
     let width = super::RIDE_SIZE.0 as i32;
     {
         let bits = c.bits();
@@ -133,7 +137,7 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     }
     let size = (18..=27).rev().find(|&n| c.measure(brand, n, 700) <= width - 68).unwrap_or(18);
     c.text(brand, 0, 6, width, 31, size, 700, [171; 3], super::CENTER);
-    c.text(&model, 0, 34, width, 31, 27, 700, [249; 3], super::CENTER);
+    c.text(model, 0, 34, width, 31, 27, 700, [249; 3], super::CENTER);
 }
 
 // This six-key legend appears only beside a visible, parked, adjustable bike.

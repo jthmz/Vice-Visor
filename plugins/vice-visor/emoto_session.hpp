@@ -2,7 +2,7 @@
 #include "emoto_drivetrain.hpp"
 
 // Include after spawn.hpp, emoto.hpp and the SDK in plugin.cpp. Session is
-// owned by the story fiber. Only the spawn and its visibility wait can yield.
+// owned by the story fiber. Spawn, switch and mount may yield for confirmation.
 #if defined(_MSC_VER)
 #pragma comment(lib, "user32.lib")
 #endif
@@ -764,17 +764,45 @@ private:
     // A failed switch must not consume an explicit Restore original retry.
     int release_for_switch(const Request& r, Ped p) {
         if (!r.value || (!sanchez_slot(r.flags) && !manchez_slot(r.flags))) return 5;
-        if (!active() || r.value != generation_ || r.flags != bike_ ||
-            ending_ || restore_attempts_ || in_studio_ || !focused() ||
-            !p.valid() || p != owner_ || ::local_player() != p ||
-            (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) || !matches(car_, model_) ||
-            (ENTITY::IS_ENTITY_DEAD(car_) & 0xff)) return 64;
-        if ((PED::IS_PED_ON_FOOT(p) & 0xff) != 1 || PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid())
-            return 4;
-        if (seat_.active || seat_.riding || seat_.retry || (faded_ && !still_suppressed(false)) ||
-            !nativeExists(0xA8DDB87144F9D4D4ull) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ||
-            !::same_spawn(p, car_, model_, false)) return 64;
-        return stop() ? 1 : 39;
+        if (ending_ || restore_attempts_ || r.id == r.value) return 64;
+        const auto original = car_;
+        const auto model = model_;
+        const auto ready = [&] {
+            if (r.value != generation_ || r.flags != bike_ || car_ != original || model_ != model ||
+                in_studio_ || !focused() || !detail::live_exterior_world() ||
+                !p.valid() || p != owner_ || ::local_player() != p ||
+                (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) || !matches(original, model) ||
+                (ENTITY::IS_ENTITY_DEAD(original) & 0xff)) return 64;
+            if ((PED::IS_PED_ON_FOOT(p) & 0xff) != 1 || PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid())
+                return 4;
+            if (seat_.active || seat_.riding || seat_.retry ||
+                !nativeExists(0xA8DDB87144F9D4D4ull) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ||
+                !::same_spawn(p, original, model, false)) return 64;
+            return 1;
+        };
+        if (const int status = ready(); status != 1) return status;
+        if (faded_ && !still_suppressed(false)) return 64;
+
+        // Opacity can settle several ticks after dismount. Hold this one
+        // reply while the usual capped restoration runs. On failure tick()
+        // still owns cleanup, never a second release or an automatic spawn.
+        const bool check_alpha = faded_;
+        const auto start = GetTickCount64();
+        ending_ = true;
+        if (!pause_renderer()) return 64;
+        for (unsigned waits = 0; !restore(); ++waits) {
+            if (waits == 8 || GetTickCount64() - start >= 250) return 39;
+            scriptWait(0);
+            if (GetTickCount64() - start >= 250) return 39;
+            if (const int status = ready(); status != 1) return status;
+        }
+        if (const int status = ready(); status != 1) return status;
+        if (!visible(original)) return 39;
+        if (check_alpha) {
+            const int alpha = ENTITY::GET_ENTITY_ALPHA(original);
+            if (alpha != original_alpha_ && alpha != 255) return 39;
+        }
+        return release_binding() ? 1 : 64;
     }
 
     // The caller confirmed this spawn generation, never a nearby model.
@@ -1585,7 +1613,13 @@ private:
         pause_renderer();
         ending_ = true;
         if (!restore() && matches(car_, model_)) return false;
-        if (publish) publish(5, bike_, generation_, nullptr, 0);
+        release_binding();
+        return true;
+    }
+    bool release_binding() {
+        // Only Switch & ride needs a matching unbind receipt before it can
+        // continue. Ordinary Restore keeps its previous cleanup semantics.
+        const bool released = publish && publish(5, bike_, generation_, nullptr, 0) == 1;
         const auto callback = publish;
         const auto lineup_callback = lineup;
         const bool extended = extended_;
@@ -1599,7 +1633,7 @@ private:
         contact_ = contact;
         moving_contact_ = moving;
         lighting_ = lighting;
-        return true;
+        return released;
     }
 };
 // Optional additive FAN-E deck. No replacement session, private pack,

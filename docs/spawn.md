@@ -24,6 +24,8 @@ In this test build the **Find in F10** panel searches the current catalog, insta
 
 Try **helmet**, **money**, **Light Bee**, **teleport** or **scene**. You can also type a model code. Finish or cancel any active edit, confirmation or ride request first. World now has [six saved weather and time slots](world-scenes.md).
 
+**Recent models** · Open Find and press **Left** once from **All**. Recent lists up to ten different models confirmed by the Spawn catalog this session, newest first. A repeat moves to the top. Canceled or failed placements, Garage builds and E-Moto trials stay out. Type to narrow the list. **Locate** highlights the original row, where you can pin the model or review another placement. Restarting clears Recent.
+
 ## How to spawn a car in GTA 6 story mode
 
 Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.

@@ -538,6 +538,7 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[PIN, CONFIRM, BACK]);
     assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
     assert_eq!(poll().id, 0);
+    assert_eq!(visor::recent_models(), [(0, 0); 10]);
     keys(&[CONFIRM, TOGGLE, TOGGLE, CONFIRM]); // Close disarms a spawn.
     assert_eq!(poll().id, 0);
     for _ in 0..10 {
@@ -546,12 +547,33 @@ fn offline_menu_to_plugin_and_back() {
     input(0, false);
     let r = poll();
     assert_eq!((r.value, r.flags), (MODELS[0].key, 0));
+    assert_eq!(visor::recent_models(), [(0, 0); 10]);
     ack(r, 1);
     assert_eq!(visor::status(), "Spawned Banshee");
+    assert_eq!(visor::recent_models()[0], (1, r.value));
+    // Back out to Spawn, then open Find on the pad. Left from All reaches
+    // Recent. Locate only highlights the original catalog row.
+    keys(&[BACK, BACK]);
+    assert!(input_devices(0, SPAWN_KEY, false, true, &[]));
+    input(0, false);
+    keys(&[LEFT, CONFIRM]);
+    {
+        let guard = state();
+        let m = &guard.as_ref().unwrap().menu;
+        assert!(m.finder.is_none() && !m.spawn.busy());
+        assert!(m.spawn.shelf == Shelf::Models(1, MODELS[0].group));
+        assert_eq!(m.cursor[SPAWN], 0);
+    }
+    assert_eq!(poll().id, 0);
+    keys(&[DOWN, CONFIRM, BACK, UP]); // Cancel a different model.
+    assert_eq!(visor::recent_models()[0], (1, r.value));
     keys(&[BACK, BACK, DOWN, CONFIRM, CONFIRM, CONFIRM, CONFIRM]);
-    ack(poll(), 2);
+    let civilian = poll();
+    ack(civilian, 2);
     keys(&[BACK, BACK, DOWN, CONFIRM, CONFIRM, CONFIRM, CONFIRM]);
-    ack(poll(), 3);
+    let prop = poll();
+    ack(prop, 3);
+    assert_eq!(&visor::recent_models()[..4], &[(3, prop.value), (2, civilian.value), (1, r.value), (0, 0)]);
     keys(&[
         BACK, BACK, DOWN, DOWN, DOWN, DOWN, DOWN, CONFIRM, RIGHT, CONFIRM, DOWN, CONFIRM, RIGHT, CONFIRM,
         DOWN, CONFIRM, RIGHT, CONFIRM, UP, UP, UP, CONFIRM, CONFIRM, CONFIRM,

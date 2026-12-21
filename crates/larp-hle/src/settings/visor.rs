@@ -16,6 +16,7 @@ pub struct Request {
 }
 
 const FRESH: Duration = Duration::from_secs(2);
+pub(super) const SWITCH_TO_JASON: &str = "Switch to Jason in the partner menu first.";
 const LIMIT: Duration = Duration::from_secs(20);
 // A second tap can arrive just after a fast model is acknowledged.
 // Keep deliberate changes (paint, position, model) responsive.
@@ -90,6 +91,8 @@ pub(super) type LifeSite = ([f32; 3], u32, Option<bool>);
 
 struct Pending {
     request: Request,
+    // Private menu metadata. Wildlife and civilians both use plugin op 2.
+    catalog_kind: Option<u32>,
     label: &'static str,
     since: Instant,
     sent: bool,
@@ -120,6 +123,8 @@ struct Link {
     work: Option<Pending>,
     message: String,
     recent: Option<(Request, Instant)>,
+    // Session only. Zero is never a valid catalog kind or model key.
+    recent_models: [(u32, u64); 10],
     captured: Option<(u64, u32)>,
     inspected: Option<Inspection>,
     protection: Option<(Instant, bool)>,
@@ -205,6 +210,34 @@ impl Link {
         label: &'static str,
         now: Instant,
     ) -> Result<(), &'static str> {
+        self.enqueue(r, then, label, None, now)
+    }
+
+    fn submit_model(
+        &mut self,
+        kind: u32,
+        value: u64,
+        flags: u32,
+        label: &'static str,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        let op = match kind {
+            1..=3 => kind,
+            4 => 2,
+            _ => return Err("Unknown model category."),
+        };
+        let r = Request { op, value, flags, ..Request::default() };
+        self.enqueue(r, None, label, Some(kind), now)
+    }
+
+    fn enqueue(
+        &mut self,
+        r: Request,
+        then: Option<Request>,
+        label: &'static str,
+        catalog_kind: Option<u32>,
+        now: Instant,
+    ) -> Result<(), &'static str> {
         self.expire(now);
         // A quick switch (54 with an ID) must not release the previous
         // bike if the immediately following spawn would still be blocked.
@@ -250,6 +283,7 @@ impl Link {
         }
         self.work = Some(Pending {
             request: Request { id: self.next, ..r },
+            catalog_kind,
             label,
             since: now,
             sent: false,
@@ -291,6 +325,15 @@ impl Link {
                 p.since = now;
                 p.sent = false;
             } else {
+                // Only an exact, successful reply to a Spawn confirmation.
+                // Keep Garage warnings, Life guests and chained scene actions out.
+                if state == 1 && result == 1 && let Some(kind) = p.catalog_kind {
+                    let model = (kind, p.request.value);
+                    let index = self.recent_models.iter().position(|&m| m == model)
+                        .unwrap_or(self.recent_models.len() - 1);
+                    self.recent_models[..=index].rotate_right(1);
+                    self.recent_models[0] = model;
+                }
                 if matches!(p.request.op, 53 | 54) {
                     self.bike_done = Some((p.request.id, if state == 1 { result } else { 7 }));
                 }
@@ -350,7 +393,7 @@ impl Link {
                         5 => "Mix check unavailable. Update ViceVisor.asi to check without wearing.".into(),
                         7 => "Player unavailable. Return to free play.".into(),
                         39 => "Finish the bike trial before checking your mix.".into(),
-                        71 => "Switch to Jason in the game to check your mix.".into(),
+                        71 => SWITCH_TO_JASON.into(),
                         72 => "Stand on foot as Jason to check your mix.".into(),
                         75 => "Could not copy Jason's outfit. Try again in free play.".into(),
                         78 => "Last check rejected the top. Pick another under Tops.".into(),
@@ -363,7 +406,7 @@ impl Link {
                         2 => "Jason's wardrobe is unavailable on this game or plugin build.".into(),
                         5 => "Invalid clothing choice. Check the Vice Visor plugin version.".into(),
                         7 => "Player unavailable. Return to free play.".into(),
-                        71 => "Switch to Jason in the game to change his clothes.".into(),
+                        71 => SWITCH_TO_JASON.into(),
                         72 => "Get out of the vehicle and stand on foot as Jason.".into(),
                         73 => "No starting outfit saved for this Jason. Try an item first.".into(),
                         74 => "The game refused the clothing change. Check Jason's outfit.".into(),
@@ -923,6 +966,20 @@ pub(super) fn recent() -> Option<(u64, u32)> {
     LINK.lock().unwrap_or_else(|e| e.into_inner()).recent.map(|(r, _)| (r.value, r.reserved))
 }
 
+pub(super) fn recent_models() -> [(u32, u64); 10] {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).recent_models
+}
+
+pub(super) fn submit_model(
+    kind: u32,
+    value: u64,
+    flags: u32,
+    label: &'static str,
+) -> Result<(), &'static str> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner())
+        .submit_model(kind, value, flags, label, Instant::now())
+}
+
 pub(super) fn vehicle(
     value: u64,
     flags: u32,
@@ -1031,6 +1088,58 @@ fn vehicle_progress(p: &Pending, now: Instant) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_models_require_a_matching_live_spawn_success() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        // Regular requests (Garage, Life, etc.) may use the same operation
+        // and key. A duplicate Spawn press must not relabel a pending ride.
+        let car = Request { op: 1, value: 42, ..Request::default() };
+        link.submit(car, None, "Garage", now).unwrap();
+        link.submit_model(1, 42, 0, "Car", now).unwrap();
+        let sent = link.exchange(1, 0, 0, now);
+        link.exchange(1, sent.id, 1, now);
+        assert_eq!(link.recent.unwrap().0.value, 42);
+        assert_eq!(link.recent_models, [(0, 0); 10]);
+        for (kind, state, result) in [(1, 1, 30), (1, 1, 8), (2, 1, 11), (3, 3, 1)] {
+            link.submit_model(kind, 50, 0, "Model", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_ne!(sent.id, 0);
+            link.exchange(state, sent.id, result, now);
+            link.exchange(1, 0, 0, now);
+            assert_eq!(link.recent_models, [(0, 0); 10]);
+        }
+        link.submit_model(4, 84, 0, "Wildlife", now).unwrap();
+        let sent = link.exchange(1, 0, 0, now);
+        assert_eq!(sent.op, 2);
+        link.exchange(1, sent.id + 1, 1, now);
+        assert_eq!(link.recent_models, [(0, 0); 10]);
+        link.exchange(1, sent.id, 1, now + LIMIT + Duration::from_millis(1));
+        assert_eq!(link.recent_models, [(0, 0); 10]);
+    }
+
+    #[test]
+    fn recent_models_keep_ten_unique_picks_newest_first() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        let spawn = |link: &mut Link, kind, key| {
+            link.submit_model(kind, key, 0, "Model", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_ne!(sent.id, 0);
+            assert_eq!(sent.op, if kind == 4 { 2 } else { kind });
+            link.exchange(1, sent.id, 1, now);
+        };
+        for key in 1..=11 {
+            spawn(&mut link, 1 + (key as u32 % 4), key);
+        }
+        assert_eq!(link.recent_models.map(|m| m.1), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+        spawn(&mut link, 4, 7);
+        assert_eq!(link.recent_models[0], (4, 7));
+        assert_eq!(link.recent_models.map(|m| m.1), [7, 11, 10, 9, 8, 6, 5, 4, 3, 2]);
+    }
 
     #[test]
     fn power_changes_expire_before_a_delayed_driver_poll() {

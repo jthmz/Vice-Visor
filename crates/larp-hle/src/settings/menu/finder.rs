@@ -14,9 +14,10 @@ pub(super) enum Section {
     Rides,
     Models,
     Setup,
+    Recent,
 }
 use Section::*;
-const FILTERS: [(Section, &str); 7] = [
+const FILTERS: [(Section, &str); 8] = [
     (All, "All"),
     (People, "Character"),
     (World, "Travel & sky"),
@@ -24,6 +25,7 @@ const FILTERS: [(Section, &str); 7] = [
     (Rides, "Rides"),
     (Models, "Catalog"),
     (Setup, "Settings"),
+    (Recent, "Recent"),
 ];
 const PICKS: &[&str] = &[
     "Change clothes",
@@ -373,7 +375,15 @@ impl Finder {
     fn filter(&mut self) {
         let section = FILTERS[self.filter].0;
         let words: Vec<_> = self.query.split_whitespace().map(normalized).collect();
+        self.at = 0;
+        self.repeat = None;
         self.matches.clear();
+        // Snapshot when entering Recent or editing its query. A late reply
+        // cannot move the selection under a player's confirmation.
+        if section == Recent {
+            self.filter_recent(&crate::settings::visor::recent_models(), &words);
+            return;
+        }
         for (i, entry) in self.entries.iter().enumerate() {
             if (section == All || section == entry.section)
                 && words.iter().all(|word| entry.contains(word))
@@ -385,8 +395,19 @@ impl Finder {
             let query = words.concat();
             self.matches.sort_by_key(|&i| self.entries[i].rank(&query));
         }
-        self.at = 0;
-        self.repeat = None;
+    }
+
+    fn filter_recent(&mut self, models: &[(u32, u64)], words: &[String]) {
+        // Keep newest first, even during a search. Always reuse a live catalog
+        // row and its normal Back path, never a stored action or placement.
+        for &model in models.iter().take_while(|&&(kind, _)| kind != 0) {
+            if let Some(i) = self.entries.iter().position(|entry| {
+                matches!(entry.destination, TargetRow::Browser(path) if path.model == Some(model))
+                    && words.iter().all(|word| entry.contains(word))
+            }) {
+                self.matches.push(i);
+            }
+        }
     }
 
     fn selected(&self) -> Option<&Entry> {
@@ -475,10 +496,12 @@ impl Finder {
                 tab
             })
             .collect();
-        let heading = if self.query.is_empty() {
-            "Find in F10    /    Type a name or browse".into()
-        } else {
-            format!("Find in F10    /    {}_", self.query)
+        let recent = FILTERS[self.filter].0 == Recent;
+        let heading = match (recent, self.query.is_empty()) {
+            (true, true) => "Recent    /    Last 10 confirmed spawns this session".into(),
+            (true, false) => format!("Recent    /    {}_", self.query),
+            (false, true) => "Find in F10    /    Type a name or browse".into(),
+            (false, false) => format!("Find in F10    /    {}_", self.query),
         };
         let n = self.matches.len();
         let count = if n == 0 {
@@ -524,15 +547,30 @@ impl Finder {
                     ],
                 ));
             } else if i == 0 {
+                let empty = if recent && self.query.is_empty() {
+                    "No recent models"
+                } else {
+                    "No matches"
+                };
                 rows.push(row(
                     Band::Selected,
-                    vec![span(LABEL_AT, "No matches", Tone::Heading)],
+                    vec![span(LABEL_AT, empty, Tone::Heading)],
                 ));
             } else {
                 rows.push(row(Band::Plain, vec![]));
             }
         }
-        let (hint, effect) = if let Some(item) = self.selected() {
+        let (hint, effect) = if recent && self.selected().is_some() {
+            (
+                "Locate this model in Spawn. You can review its placement or pin it to favorites there.".into(),
+                "Locating a model leaves the world unchanged.",
+            )
+        } else if recent && self.query.is_empty() {
+            (
+                "Spawn a vehicle, civilian, prop or animal from the catalog. Confirmed models appear here, newest first.".into(),
+                "Use Right to return to All.",
+            )
+        } else if let Some(item) = self.selected() {
             (
                 item.hint().to_owned(),
                 "Locate highlights the row. You choose what happens next.",
@@ -553,6 +591,8 @@ impl Finder {
             (
                 if self.keypad.is_some() {
                     "Move with the D-pad. When you see your result, return to the list to select it."
+                } else if FILTERS[self.filter].0 == All && self.query.is_empty() {
+                    "Left for Recent. Right to filter. Use the shoulders or Page Up / Down to skip a screen."
                 } else {
                     "Press left or right to filter. Use the shoulders or Page Up / Down to skip a screen."
                 },

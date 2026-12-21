@@ -21,6 +21,53 @@ fn search(f: &mut Finder, query: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn recent_reuses_available_catalog_rows_and_preserves_order_during_search() {
+    let mut s = state_for_search();
+    let mut f = Finder::open(&s, &[]);
+    let model = |name| {
+        f.entries
+            .iter()
+            .find_map(|e| match e.destination {
+                TargetRow::Browser(path) if e.label == name => path.model,
+                _ => None,
+            })
+            .unwrap()
+    };
+    let sanchez = model("Sanchez");
+    let bear = model("Polar bear");
+    let manchez = model("Manchez");
+    assert_eq!(bear.0, 4);
+    let history = [
+        (2, bear.1),   // Same plugin op, wrong catalog category.
+        (1, u64::MAX), // No current model with this key.
+        sanchez,
+        bear,
+        manchez,
+    ];
+    f.matches.clear();
+    f.filter_recent(&history, &[]);
+    let names = |f: &Finder| {
+        f.matches
+            .iter()
+            .map(|&i| f.entries[i].label)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&f), ["Sanchez", "Polar bear", "Manchez"]);
+    f.matches.clear();
+    f.filter_recent(&history, &["bike".into()]);
+    assert_eq!(names(&f), ["Sanchez", "Manchez"]);
+    let entry = f.selected().unwrap();
+    let TargetRow::Browser(mut path) = entry.destination else {
+        panic!()
+    };
+    path.model = Some(manchez);
+    assert!(!path.focus(&mut s, entry.label));
+    assert!(entry.focus(&mut s));
+    assert_eq!(s.menu.page, SPAWN);
+    assert!(!s.menu.spawn.busy());
+}
+
+#[test]
 fn short_names_find_only_the_available_bikes_and_keep_section_filters() {
     use larp_gpu::emoto::Bike;
     let light = Bike::Light.menu_title();

@@ -396,7 +396,10 @@ enum Edit {
     RideTrial(u32),
     MountBike(u32),
     MountOnFoot(u32),
-    SwitchRide(u32, std::time::Instant, larp_gpu::emoto::Bike),
+    SwitchRide {
+        ticket: u32, since: std::time::Instant, bike: larp_gpu::emoto::Bike,
+        previous: (larp_gpu::emoto::Bike, u32),
+    },
     QuickRide(u32, std::time::Instant, larp_gpu::emoto::Bike),
     QuickFit(u32, std::time::Instant, larp_gpu::emoto::Bike),
     QuickSeat(u32, larp_gpu::emoto::Bike, u32), // seat ticket, bike, spawn generation
@@ -493,7 +496,7 @@ impl Garage {
     pub(super) fn cancel(&mut self) {
         match self.edit {
             Some(Edit::Boarding(ticket) | Edit::QuickSeat(ticket, ..)) => visor::cancel_mount(ticket),
-            Some(Edit::SwitchRide(ticket, ..) | Edit::QuickRide(ticket, ..)) => visor::cancel_bike(ticket),
+            Some(Edit::SwitchRide { ticket, .. } | Edit::QuickRide(ticket, ..)) => visor::cancel_bike(ticket),
             _ => {}
         }
         self.edit = None;
@@ -582,7 +585,9 @@ pub(super) fn ride_electric(s: &mut State, bike: larp_gpu::emoto::Bike, mode: la
         // never evicts a driver and cannot release a newer spawn by mistake.
         s.menu.repeat = None;
         match visor::release_bike(previous, generation) {
-            Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::SwitchRide(ticket, std::time::Instant::now(), bike)),
+            Ok(ticket) => s.menu.spawn.garage.edit = Some(Edit::SwitchRide {
+                ticket, since: std::time::Instant::now(), bike, previous: (previous, generation),
+            }),
             Err(why) => s.menu.note = Some(why.into()),
         }
         return;
@@ -593,29 +598,19 @@ pub(super) fn ride_electric(s: &mut State, bike: larp_gpu::emoto::Bike, mode: la
 pub(in crate::settings::menu) fn riding_from_spawn(s: &State) -> bool {
     s.menu.page == SPAWN && s.menu.spawn.shelf == Shelf::Electric &&
         matches!(s.menu.spawn.garage.edit, Some(Edit::QuickRide(..) | Edit::QuickFit(..)
-            | Edit::SwitchRide(..) | Edit::QuickSeat(..) | Edit::Seated { .. }))
+            | Edit::SwitchRide { .. } | Edit::QuickSeat(..) | Edit::Seated { .. }))
+}
+
+// Only a successful reply for the selected F10 spawn reaches Seated.
+// The pending request, failed replies and the Garage studio have no card.
+pub(in crate::settings::menu) fn checking_view(s: &State) -> Option<(larp_gpu::emoto::Bike, u32, std::time::Instant)> {
+    let Edit::Seated { bike, generation, since, drawn: None } = s.menu.spawn.garage.edit? else { return None };
+    let selected = s.menu.spawn.garage.electric.get(s.menu.cursor[SPAWN]);
+    (s.menu.open && riding_from_spawn(s) && generation != 0 &&
+        selected == Some(&(bike, larp_gpu::emoto::Mode::Manual))).then_some((bike, generation, since))
 }
 
 pub(in crate::settings::menu) fn poll_ride(s: &mut State) -> bool {
-    if let Some(Edit::SwitchRide(ticket, start, bike)) = s.menu.spawn.garage.edit {
-        let mode = larp_gpu::emoto::Mode::Manual;
-        if !s.menu.open || !riding_from_spawn(s) ||
-            s.menu.spawn.garage.electric.get(s.menu.cursor[SPAWN]) != Some(&(bike, mode)) ||
-            start.elapsed() > std::time::Duration::from_secs(3)
-        {
-            s.menu.spawn.garage.cancel();
-            s.menu.note = Some("Bike switch cancelled. Choose your bike again.".into());
-            return true;
-        }
-        let Some(result) = visor::bike_result(ticket) else { return false; };
-        s.menu.spawn.garage.edit = None;
-        match result {
-            Ok(()) if larp_gpu::emoto::bound_bike().is_none() => electric::start_ride(s, bike, mode),
-            Ok(()) => s.menu.note = Some("Bike changed. Select your ride again.".into()),
-            Err(why) => s.menu.note = Some(why.into()),
-        }
-        return true;
-    }
     electric::poll_ride(s)
 }
 pub(super) fn movie_bike_count() -> usize {
@@ -1348,6 +1343,43 @@ pub(super) fn test_midnight(ini: &Path, press: &impl Fn(u32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checking_view_requires_the_selected_successful_f10_seat() {
+        use larp_gpu::emoto::{Bike, Mode};
+        let mut s = State {
+            path: Default::default(), file: crate::settings::file::File::parse(""),
+            opts: vec![], menu: Default::default(), manager: None, live: false, applied: false,
+        };
+        s.menu.open = true;
+        s.menu.page = SPAWN;
+        s.menu.spawn.shelf = Shelf::Electric;
+        s.menu.spawn.garage.electric = vec![(Bike::Ultra, Mode::Manual), (Bike::Light, Mode::Manual)];
+        s.menu.cursor[SPAWN] = 1;
+        for reply in [Err("busy"), Err("rejected"), Ok(())] {
+            s.menu.spawn.garage.edit = Some(Edit::QuickSeat(18, Bike::Light, 17));
+            assert!(checking_view(&s).is_none());
+            assert!(!electric::finish_mount(&mut s, 19, Ok(())));
+            assert!(checking_view(&s).is_none());
+            assert!(electric::finish_mount(&mut s, 18, reply));
+            assert_eq!(checking_view(&s).is_some(), reply.is_ok());
+        }
+        let (bike, generation, since) = checking_view(&s).unwrap();
+        assert_eq!((bike, generation), (Bike::Light, 17));
+        s.menu.cursor[SPAWN] = 0;
+        assert!(checking_view(&s).is_none());
+        s.menu.cursor[SPAWN] = 1;
+        s.menu.open = false;
+        assert!(checking_view(&s).is_none());
+        s.menu.open = true;
+        s.menu.page = GARAGE;
+        assert!(checking_view(&s).is_none());
+        s.menu.page = SPAWN;
+        assert!(!electric::reveal_mount(&mut s, since, |_, _, _| true));
+        assert!(checking_view(&s).is_none());
+        s.menu.spawn.garage.cancel();
+        assert!(checking_view(&s).is_none());
+    }
 
     #[test]
     fn garage_save_explains_inspection_and_limits_on_every_device() {

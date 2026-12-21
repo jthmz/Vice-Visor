@@ -555,7 +555,7 @@ fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
     .chain(active.then(|| Item {
         name: "Jason's clothes",
         value: "12 outfits / 48 items".into(),
-        help: "Open Life > Change clothes. Pick a complete outfit or individual pieces as Jason on foot. Mandy's look stays the same.",
+        help: "Playing as Mandy? Close F10, then {partner} to switch to Jason. On foot, open Life > Change clothes. Mandy's look stays the same.",
         action: Action::JasonClothes,
     }))
     .chain([lead::undo_item(undo, file.as_ref())])
@@ -1031,14 +1031,8 @@ pub(super) fn act(s: &mut State, a: u32) {
         }
         b.confirm = None;
         if a & BACK == 0 && a & CONFIRM != 0 {
-            s.menu.note = visor::submit(
-                if m.kind == 4 { 2 } else { m.kind },
-                m.key,
-                b.flags(m),
-                m.name,
-            )
-            .err()
-            .map(String::from);
+            s.menu.note = visor::submit_model(m.kind, m.key, b.flags(m), m.name)
+                .err().map(String::from);
         }
         b.parking = None;
         return;

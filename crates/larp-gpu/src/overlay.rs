@@ -162,6 +162,12 @@ fn take_away(place: Place) {
 /// Shows `panel` in the middle from the next present on, in place of the
 /// one shown there.
 pub fn show(panel: Panel) {
+    show_with_seat_check(panel, None);
+}
+
+/// Replace F10 and its optional, generation-bound seat progress together.
+pub fn show_with_seat_check(panel: Panel, check: Option<(crate::emoto::Bike, u32, std::time::Instant)>) {
+    nameplate::set_check(check);
     // The story link polls even when idle. Reuse an identical upload.
     let slot = &SLOTS[Place::Middle as usize];
     if slot.shown.load(Ordering::Acquire)
@@ -174,6 +180,7 @@ pub fn show(panel: Panel) {
 
 /// Shows no panel in the middle from the next present on.
 pub fn hide() {
+    nameplate::set_check(None);
     take_away(Place::Middle);
 }
 
@@ -1247,7 +1254,8 @@ mod copy {
         let menu = shown(Place::Middle);
         // If a mount arrives halfway through this present, wait for the
         // next one so every earlier panel has been checked for overlap.
-        let ride = shown(Place::Ride);
+        let check = if menu { super::nameplate::checking() } else { None };
+        let ride = shown(Place::Ride) || check.is_some();
         let mut room = Room { reserve_alert: !menu && shown(Place::Alert), ..Room::default() };
         let mut blocked = false;
         let mut buffers = Vec::new();
@@ -1266,7 +1274,7 @@ mod copy {
             }
             let output = Output::new(place, width, height, format, hdr_white);
             if place == Place::Ride {
-                if let Some((ready, notice)) = prepare_ride(host, output, texel, blocked)
+                if let Some((ready, notice)) = prepare_ride(host, output, texel, blocked, check)
                     && let Anchor::Ride { x, y } = ready.anchor
                     && let Some(probe) = super::ride_slot::guard_copy(
                         host, list, back, path, [x, y], ready.footprint, texel, output.pq_white.is_some(), notice,
@@ -1333,23 +1341,36 @@ mod copy {
         x < left + look.px(rw) && x + w > left && y < top + look.px(rh) && y + h > top
     }
 
-    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, blocked: bool)
-        -> Option<(Prepared, super::nameplate::Notice)>
+    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, blocked: bool,
+                    check: Option<super::nameplate::Check>)
+        -> Option<(Prepared, super::nameplate::Header)>
     {
+        use super::nameplate::Header;
         let layout = ride_layout(output);
-        let notice = super::nameplate::current(blocked || layout.is_none())?;
-        let plate = notice.plate;
+        let mounted = super::nameplate::current(blocked || layout.is_none());
         let (look, anchor) = layout?;
+        let (notice, plate) = if let Some(n) = mounted {
+            (Header::Mounted(n), Some(n.plate))
+        } else {
+            if blocked || output.width < 1920 || output.height < 1080 ||
+                !matches!(texel, Texel::Rgba8 | Texel::Bgra8) { return None; }
+            let pending = Header::Checking(check?);
+            if !pending.valid() { return None; }
+            (pending, None)
+        };
         // Ride plates are already laid out. Keep their cache separate from
         // source panels which must reflow around the performance advisor.
-        static RIDE: Mutex<Option<(Output, super::nameplate::Plate, Prepared)>> = Mutex::new(None);
+        static RIDE: Mutex<Option<(Output, Option<super::nameplate::Plate>, Prepared)>> = Mutex::new(None);
         let mut drawn = RIDE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((last, key, cached)) = &*drawn
             && *last == output && *key == plate
         {
             return Some((cached.clone(), notice));
         }
-        let picture = super::visor::ride_plate(look, plate)?;
+        let picture = match plate {
+            Some(p) => super::visor::ride_plate(look, p)?,
+            None => super::visor::checking_plate(look)?,
+        };
         let ready = prepare(host, &picture, output, texel, anchor)?;
         *drawn = Some((output, plate, ready.clone()));
         Some((ready, notice))

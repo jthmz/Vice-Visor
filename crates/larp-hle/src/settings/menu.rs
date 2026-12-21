@@ -982,7 +982,8 @@ fn extra_panel(
     let mut lines = wrap(&s.menu.prompts.help(help), usize::from(COLUMNS-2));
     lines.resize(3, String::new());
     for line in lines { rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)])); }
-    rows.push(row(Band::Plain, vec![span(1, status, Tone::Dim)]));
+    let status = s.menu.prompts.status(status);
+    rows.push(row(Band::Plain, vec![span(1, status.as_ref(), Tone::Dim)]));
     rows.push(row(Band::Plain, vec![span(1, s.menu.note.as_deref().unwrap_or(""), Tone::Later)]));
     rows.push(rule());
     let keys = if page == LIFE {life::keys(s, false)} else if page == GARAGE {spawn::garage::keys(&s.menu.spawn)} else if (SPAWN..=PLAYER).contains(&page) {
@@ -995,7 +996,7 @@ fn extra_panel(
     rows.push(prompts::footer(s, keys));
     spawn::garage::decorate(s, &mut rows[1].spans);
     if page == LIFE { life::decorate(s, &mut rows[1].spans); }
-    overlay::show(Panel { columns: COLUMNS, rows });
+    overlay::show_with_seat_check(Panel { columns: COLUMNS, rows }, spawn::garage::checking_view(s));
 }
 
 fn act_on(s: &mut State, act: u32) {

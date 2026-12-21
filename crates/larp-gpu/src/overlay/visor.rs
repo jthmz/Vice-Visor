@@ -34,6 +34,12 @@ pub(super) fn ride_plate(look: Look, plate: super::nameplate::Plate) -> Option<P
     Some(c.finish())
 }
 
+pub(super) fn checking_plate(look: Look) -> Option<Picture> {
+    let mut c = Canvas::condensed(look, RIDE_SIZE.0, RIDE_SIZE.1)?;
+    emoto::header(&mut c, "VICE VISOR", "CHECKING VIEW", [91, 240, 221]);
+    Some(c.finish())
+}
+
 pub(super) fn render(panel: &Panel, look: Look) -> Option<Picture> {
     let menu = Menu::from_panel(panel);
     if menu.is_none() && !panel.rows.first().is_some_and(|r| r.band == Band::Head) {

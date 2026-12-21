@@ -5,6 +5,7 @@ use crate::settings::menu::finder::{Entry, Section::*, TargetRow};
 
 #[derive(Clone, Copy)]
 pub(in crate::settings::menu) struct PathToRow {
+    pub(in crate::settings::menu) model: Option<(u32, u64)>,
     page: usize,
     shelf: Shelf,
     world: Option<(usize, WorldView)>,
@@ -16,6 +17,7 @@ pub(in crate::settings::menu) struct PathToRow {
 impl PathToRow {
     fn root(page: usize) -> Self {
         Self {
+            model: None,
             page,
             shelf: Shelf::Main,
             world: None,
@@ -28,7 +30,14 @@ impl PathToRow {
     pub(in crate::settings::menu) fn focus(self, s: &mut State, name: &str) -> bool {
         let list = items_in(&s.menu.spawn, self.page, self.shelf, self.world);
         // Live choices (e.g. Arm jets) may have changed since opening.
-        if !list.get(self.at).is_some_and(|r| r.name == name) {
+        let Some(row) = list.get(self.at) else {
+            return false;
+        };
+        if row.name != name
+            || self.model.is_some_and(
+                |key| !matches!(row.action, Action::Model(m) if (m.kind, m.key) == key),
+            )
+        {
             return false;
         }
         s.menu.page = self.page;
@@ -121,6 +130,7 @@ pub(in crate::settings::menu) fn collect(b: &Browser, out: &mut Vec<Entry>) {
                             for (at, r) in models.iter().enumerate() {
                                 if let Action::Model(m) = r.action {
                                     let target = PathToRow {
+                                        model: Some((m.kind, m.key)),
                                         shelf,
                                         group,
                                         at,

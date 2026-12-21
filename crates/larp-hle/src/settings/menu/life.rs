@@ -846,7 +846,7 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
                     Do(Wardrobe)));
             } else if l.mandy {
                 v.push(Line("Change clothes", "Jason & Mandy".into(), "open",
-                    "Play as Jason on foot to change his clothes or restore his outfit. For Mandy, open her outfit settings in Player.".into(),
+                    "Playing as Mandy? Close F10, then {partner} to switch to Jason. On foot, return here to dress him. Mandy's outfits are in Player.".into(),
                     Go(Clothes)));
             }
             if l.has_editor() {

@@ -255,6 +255,7 @@ struct Lab {
     int alpha_at_seat = -1, alpha_at_wait = -1;
     bool reset_at_seat = false, reset_at_wait = false;
     bool delay_seat = false, lose_owner = false, stall_seat = false;
+    void (*during_wait)() = nullptr;
     bool foot = true, dying = false, seat_free = true, focused = true;
     bool entry_pending = false;
     Vector3 placed{};
@@ -310,6 +311,7 @@ void logLine(const char* s) {
 uint64_t GetTickCount64() { return world.ms; }
 void scriptWait(int ms) {
     CHECK(ms == 0 && ++wait_count <= 12);
+    if (lab.during_wait) lab.during_wait();
     if (lab.seat_calls) {
         lab.alpha_at_wait = lab.alpha;
         if (lab.reset_at_wait) lab.alpha = lab.normal_alpha;
@@ -1381,6 +1383,8 @@ void calibrated_ground_pair() {
 }
 
 void conditional_restore() {
+    wait_count = 0;
+    driver_after = visible_after = -1;
     for (uint32_t bike : {1u, 2u, 3u, 4u, 5u}) {
         world = {};
         lab = {};
@@ -1456,10 +1460,12 @@ void conditional_restore() {
     step(session);
     lab.allow_restore = false;
     CHECK(session.apply({8, 54, 7, 1, 0}, player) == 39);
-    CHECK(session.active() && !lab.visible && !lab.calls[5]);
+    CHECK(wait_count == 8 && lab.restores == 4 && session.active() && !lab.visible && !lab.calls[5]);
     lab.allow_restore = true;
     CHECK(session.apply({9, 54, 7, 1, 0}, player) == 64); // cleanup belongs to manual restore
     CHECK(session.apply(stock, {}) == 1 && !session.active() && lab.visible);
+    CHECK(wait_count == 8 && lab.restores == 5);
+    wait_count = 0;
 }
 
 void exact_mount() {
@@ -2110,6 +2116,63 @@ void bind_bike(emoto::Session& session, unsigned bike, bool receipts = true) {
     session.bind(publish, publish_v2, publish_v3, publish_v3, publish_v5);
     CHECK(session.apply({7, 53, world.model, bike, 0}, player) == 1);
     CHECK(lab.registrations == 1 && !lab.suppressed && !lab.calls[2] && !lab.calls[3]);
+}
+
+void deferred_switch_release() {
+    // A parked Bee can still be suppressed by opacity after dismount.
+    // Reproduce the two 27 ms frames between the reset and its receipt.
+    for (unsigned bike : {1u, 2u}) {
+        emoto::Session session;
+        bind_bike(session, bike);
+        lab.alpha = lab.normal_alpha = 255;
+        lab.driver = player;
+        lab.mounted = ride;
+        lab.foot = false;
+        step(session);
+        lab.driver = lab.mounted = {};
+        lab.foot = true;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.visible && lab.fades == 1 && !lab.resets);
+        lab.allow_restore = false;
+        lab.during_wait = [] {
+            world.ms += 27;
+            if (wait_count == 2) lab.alpha = lab.normal_alpha;
+        };
+        const auto start = world.ms;
+        const Request release{8, 54, 7, bike, 0};
+        CHECK(session.before_request(54) && session.apply(release, player) == 1);
+        CHECK(!session.active() && wait_count == 2 && world.ms == start + 54);
+        CHECK(lab.resets == 2 && !lab.full_opacity && lab.alpha == 255);
+        CHECK(lab.calls[4] == 1 && lab.calls[5] == 1 && lab.creates == 1 && !lab.seat_calls);
+        CHECK(session.apply(release, player) == 64 && lab.calls[5] == 1);
+    }
+    for (int fault = 0; fault <= 10; ++fault) {
+        emoto::Session session;
+        bind_bike(session, 1);
+        step(session);
+        CHECK(!lab.visible);
+        lab.allow_restore = false;
+        visible_after = 1;
+        int expected = 64;
+        switch (fault) {
+        case 0: expected = 1; break;
+        case 1: lab.during_wait = [] { lab.actor = stranger; }; break;
+        case 2: lab.during_wait = [] { world.model = ultra; }; break;
+        case 3: lab.during_wait = [] { lab.owned = false; }; break;
+        case 4: driver_after = 1; break;
+        case 5: lab.during_wait = [] { lab.focused = false; }; break;
+        case 6: lab.during_wait = [] { lab.entry_pending = true; }; break;
+        case 7: lab.during_wait = [] { lab.mounted = different; }; expected = 4; break;
+        case 8: lab.during_wait = [] { world.switching = 0x101; }; break;
+        case 9: lab.during_wait = [] { world.ms += 250; }; expected = 39; break;
+        case 10: lab.answers[5] = 0; break; // unbind was not acknowledged
+        }
+        CHECK(session.apply({8, 54, 7, 1, 0}, player) == expected);
+        CHECK(wait_count == 1 && lab.restores == 1 && lab.creates == 1 && !lab.seat_calls);
+        CHECK(lab.calls[4] == 1 && lab.calls[5] == unsigned(fault == 0 || fault == 10));
+    }
+    wait_count = 0;
+    visible_after = driver_after = -1;
 }
 
 uint32_t terrain_exchange(uint32_t op, uint32_t generation, float* xyz, uint32_t bytes) {
@@ -4421,6 +4484,7 @@ int main() {
     curb_preflight();
     calibrated_ground_pair();
     conditional_restore();
+    deferred_switch_release();
     exact_mount();
     visibility_methods();
     session_ride();

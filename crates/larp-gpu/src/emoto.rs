@@ -1681,6 +1681,17 @@ pub(crate) fn active() -> bool {
     SOURCE.load(Ordering::Acquire) != UNBOUND || deck::active()
 }
 
+/// The temporary F10 status is not a mount authorization. Require a
+/// matching, current driver sample and yield to the first real notice.
+pub(crate) fn checking_view(bike: Bike, generation: u32, now: Instant) -> bool {
+    if !bike_view() || story_paused() { return false; }
+    let Ok(guard) = LIVE.try_lock() else { return false };
+    guard.as_ref().is_some_and(|s| s.bike == bike && s.generation == generation &&
+        !s.announced && s.mask_receipts && s.fit.trial && !s.fit.stock &&
+        s.asset.mode == Mode::Manual && s.paused_world.is_none() &&
+        s.frame.as_ref().is_some_and(|f| f.mounted && !f.studio && s.accepts(f, now)))
+}
+
 /// The nameplate and Spawn handoff share fresh, mounted draw evidence.
 pub fn mounted_ride(bike: Bike, generation: u32, now: Instant) -> bool {
     if !bike_view() { return false; }

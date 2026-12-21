@@ -2,6 +2,21 @@ use super::*;
 use std::fs;
 
 #[test]
+fn jason_switch_hint_fits_the_notification_and_preserves_user_text() {
+    for (device, chord) in [
+        (Device::Keyboard, "default E + Q"),
+        (Device::Xbox, "D-pad Right and tap RB"),
+        (Device::PlayStation, "D-pad Right and tap R1"),
+    ] {
+        let note = device.status(visor::SWITCH_TO_JASON);
+        assert!(note.contains(chord));
+        assert!(note.chars().count() <= usize::from(COLUMNS - 2));
+        assert_eq!(device.status("Saved {partner}"), "Saved {partner}");
+        assert!(device.help("Close F10, then {partner}.").contains(chord));
+    }
+}
+
+#[test]
 fn helmet_help_uses_the_players_device_and_leaves_custom_keybinds_alone() {
     for (device, hint) in [
         (Device::Keyboard, "open Loadout > Items"),

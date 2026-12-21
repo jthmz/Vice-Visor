@@ -66,7 +66,7 @@ impl Garage {
         let active = emoto::bound_bike().map(|(bike, _)| bike);
         self.electric.iter().map(|&(bike, mode)| {
             let (value, help) = match (mode, self.edit) {
-                (Mode::Manual, Some(Edit::SwitchRide(_, _, id))) if id == bike =>
+                (Mode::Manual, Some(Edit::SwitchRide { bike: id, .. })) if id == bike =>
                     ("Switching…", "Switching bikes. Stay on foot and keep the road clear. {back} cancels the ride."),
                 (Mode::Manual, Some(Edit::QuickRide(_, _, id))) if id == bike =>
                     ("Spawning…", "Stay on foot and face the road. {back} cancels the ride. The bike may still appear."),
@@ -276,7 +276,41 @@ fn begin_ride(
 }
 
 pub(super) fn poll_ride(s: &mut State) -> bool {
+    if matches!(s.menu.spawn.garage.edit, Some(Edit::SwitchRide { .. })) {
+        return advance_switch(s, Instant::now(), visor::bike_result, emoto::bound_bike, visor::request_bike);
+    }
     advance_ride(s, Instant::now(), visor::bike_result, emoto::mount_generation, visor::request_mount)
+}
+
+fn advance_switch(
+    s: &mut State, now: Instant,
+    released: impl FnOnce(u32) -> Option<Result<(), &'static str>>,
+    bound: impl FnOnce() -> Option<(Bike, u32)>,
+    spawn: impl FnOnce(Bike) -> Result<u32, &'static str>,
+) -> bool {
+    let Some(Edit::SwitchRide { ticket, since, bike, previous }) = s.menu.spawn.garage.edit else {
+        return false;
+    };
+    if !selected_ride(s, bike) || now.saturating_duration_since(since) >= Duration::from_secs(3) {
+        s.menu.spawn.garage.cancel();
+        s.menu.note = Some("Bike switch cancelled. Choose your bike again.".into());
+        return true;
+    }
+    // The renderer can unbind a frame before the release reply. Require
+    // both signals and never remount a different bike that just appeared.
+    let reply = released(ticket);
+    let current = bound();
+    let step = match reply {
+        None if current.is_none() || current == Some(previous) => return false,
+        Some(Ok(())) if current.is_none() => spawn(bike).map(|id| Edit::QuickRide(id, now, bike)),
+        Some(Err(why)) => Err(why),
+        _ => {
+            s.menu.spawn.garage.cancel();
+            Err("Bike changed. Select your ride again.")
+        }
+    };
+    set_ride_step(s, step);
+    true
 }
 
 fn advance_ride(
@@ -932,6 +966,69 @@ mod tests {
     fn no_park_reply(_: u32) -> Option<Result<(), &'static str>> { panic!("unexpected spawn poll") }
     fn no_view(_: Bike) -> Option<u32> { panic!("unexpected fit check") }
     fn no_mount(_: Bike, _: u32) -> Result<u32, &'static str> { panic!("unexpected mount request") }
+    fn no_spawn(_: Bike) -> Result<u32, &'static str> { panic!("unexpected spawn") }
+
+    fn switching(since: Instant) -> State {
+        let mut s = ride_shelf(Bike::Ultra);
+        s.menu.spawn.garage.edit = Some(Edit::SwitchRide {
+            ticket: 91, since, bike: Bike::Ultra, previous: (Bike::Light, 77),
+        });
+        s
+    }
+
+    #[test]
+    fn switch_waits_for_the_exact_release_and_requests_the_new_bike_once() {
+        let now = Instant::now();
+        let mut s = switching(now);
+        for old in [Some((Bike::Light, 77)), None] {
+            assert!(!advance_switch(&mut s, now, |ticket| {
+                assert_eq!(ticket, 91);
+                None
+            }, || old, no_spawn));
+        }
+        assert!(advance_switch(&mut s, now + Duration::from_millis(54), |ticket| {
+            assert_eq!(ticket, 91);
+            Some(Ok(()))
+        }, || None, |bike| {
+            assert_eq!(bike, Bike::Ultra);
+            Ok(92)
+        }));
+        assert!(matches!(s.menu.spawn.garage.edit, Some(Edit::QuickRide(92, _, Bike::Ultra))));
+        assert!(!advance_switch(&mut s, now, no_park_reply, || None, no_spawn));
+    }
+
+    #[test]
+    fn interrupted_or_failed_switch_never_adopts_a_new_binding_or_retries() {
+        let now = Instant::now();
+        for fault in 0..9 {
+            let mut s = switching(now);
+            let mut at = now;
+            match fault {
+                0 => s.menu.spawn.garage.cancel(),
+                1 => s.menu.open = false,
+                2 => s.menu.cursor[SPAWN] = 1,
+                3 => at += Duration::from_secs(3),
+                _ => {}
+            }
+            let bound = match fault {
+                4 => Some((Bike::Light, 78)),
+                5 => Some((Bike::Ultra, 92)),
+                6 => Some((Bike::Light, 77)),
+                _ => None,
+            };
+            advance_switch(&mut s, at, |_| match fault {
+                0..=3 => panic!("cancelled ticket polled"),
+                4 => None,
+                7 => Some(Err("release declined")),
+                _ => Some(Ok(())),
+            }, || bound, |_| {
+                assert_eq!(fault, 8);
+                Err("spawn declined")
+            });
+            assert!(s.menu.spawn.garage.edit.is_none());
+            assert!(!advance_switch(&mut s, at, no_park_reply, || None, no_spawn));
+        }
+    }
 
     #[test]
     fn one_press_parks_then_waits_for_the_matching_fit_and_driver_seat() {
@@ -1009,7 +1106,6 @@ mod tests {
         let now = Instant::now();
         let bike = Bike::Ultra;
         let mut s = ride_shelf(bike);
-        fn no_spawn(_: Bike) -> Result<u32, &'static str> { panic!("duplicate spawn") }
         assert!(begin_ride(bike, Some((Bike::Light, 9)), now, no_spawn, no_view, no_mount).is_err());
         let parked = Some((bike, 9));
         for view in [None, Some(10)] {

@@ -1,4 +1,5 @@
-//! Only inspect the vehicle name slot during a confirmed E-Moto mount.
+//! A vehicle name needs a confirmed mount. While F10 checks a successful
+//! seat request, only a separate neutral progress message is eligible.
 //! The game controls the appearance and duration of its own card. The
 //! deadline limits GPU work, including after a skipped or hidden HUD.
 use super::{Place, mark_shown, take_away};
@@ -7,6 +8,49 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const WINDOW: Duration = Duration::from_secs(9);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Check {
+    pub(super) bike: Bike,
+    generation: u32,
+    since: Instant,
+}
+
+static CHECK: Mutex<Option<Check>> = Mutex::new(None);
+
+pub(super) fn set_check(check: Option<(Bike, u32, Instant)>) {
+    *CHECK.lock().unwrap_or_else(|e| e.into_inner()) =
+        check.map(|(bike, generation, since)| Check { bike, generation, since });
+}
+
+impl Check {
+    fn fresh(self, now: Instant) -> bool {
+        self.generation != 0 && now.checked_duration_since(self.since)
+            .is_some_and(|age| age < Duration::from_millis(180))
+    }
+}
+
+pub(super) fn checking() -> Option<Check> {
+    if !super::menu_shown() { return None; }
+    let check = (*CHECK.try_lock().ok()?)?;
+    check.fresh(Instant::now()).then_some(check)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Header {
+    Mounted(Notice),
+    Checking(Check),
+}
+
+impl Header {
+    pub(super) fn valid(self) -> bool {
+        match self {
+            Self::Mounted(notice) => notice.still_mounted(),
+            Self::Checking(check) => checking() == Some(check)
+                && emoto::checking_view(check.bike, check.generation, Instant::now()),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Plate {
@@ -100,6 +144,17 @@ pub(super) fn current(blocked: bool) -> Option<Notice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seat_check_expires_even_if_f10_never_refreshes() {
+        let since = Instant::now();
+        let check = Check { bike: Bike::Ultra, generation: 3, since };
+        assert!(check.fresh(since));
+        assert!(check.fresh(since + Duration::from_millis(179)));
+        assert!(!check.fresh(since + Duration::from_millis(180)));
+        assert!(!Check { generation: 0, ..check }.fresh(since));
+        assert!(!Check { since: since + Duration::from_millis(1), ..check }.fresh(since));
+    }
 
     fn mount(now: Instant, bike: Bike) -> Notice {
         Notice { plate: Plate { bike }, generation: 4, created: now, suspended: false }

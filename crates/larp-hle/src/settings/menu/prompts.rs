@@ -1,5 +1,6 @@
 //! Keep keyboard help and controller legends in the same overlay snapshot.
 use super::*;
+use super::super::visor;
 
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,15 @@ pub(super) enum Device {
 }
 
 impl Device {
+    // Match only the plugin's wrong-protagonist result. Arbitrary notices
+    // (including item names) must never be interpreted as prompt templates.
+    pub(super) fn status(self, message: &str) -> std::borrow::Cow<'_, str> {
+        if message == visor::SWITCH_TO_JASON {
+            return self.help("Switch to Jason. Close F10, then {partner}.");
+        }
+        message.into()
+    }
+
     pub(super) fn help(self, text: &str) -> std::borrow::Cow<'_, str> {
         if !text.contains('{') {
             return text.into();
@@ -27,6 +37,11 @@ impl Device {
             .replace("{pin}", pin)
             .replace("{studio}", studio)
             .replace("{editor_tabs}", editor_tabs)
+            .replace("{partner}", match self {
+                Self::Keyboard => "use Partner Menu + Cover (default E + Q)",
+                Self::Xbox => "hold D-pad Right and tap RB",
+                Self::PlayStation => "hold D-pad Right and tap R1",
+            })
             .replace("{items}", match self {
                 Self::Keyboard => "open Loadout > Items",
                 Self::Xbox => "hold LB and tap RB",

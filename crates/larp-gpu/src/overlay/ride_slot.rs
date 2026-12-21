@@ -16,6 +16,7 @@ cbuffer Header : register(b0) {
     uint height;
     uint pitch;
     uint formatKind;
+    uint checking;
 };
 RWStructuredBuffer<uint> scratch : register(u0);
 groupshared uint counts;
@@ -37,6 +38,32 @@ float green(uint x, uint y) {
 void main(uint i : SV_GroupIndex) {
     if (i == 0u) counts = 0u;
     GroupMemoryBarrierWithGroupSync();
+    // Pending F10 status only. The fading card still shows the narrow
+    // vertical stems of MAIBATSU and the shared ANCHEZ ending. Check
+    // local contrast on both sides of each stem in four scan lines.
+    // A translucent background alone is never a match. This branch
+    // cannot authorize copying a replacement make or model.
+    if (checking != 0u) {
+        static const uint makerX[7] = {109, 117, 134, 141, 166, 186, 192};
+        static const uint modelX[6] = {135, 142, 148, 160, 167, 173};
+        static const uint makerY[4] = {18, 21, 24, 28};
+        static const uint modelY[4] = {46, 49, 52, 56};
+        if (i < 52u) {
+            bool upper = i < 28u;
+            uint col = upper ? makerX[(i / 4u) % 7u] : modelX[((i / 4u) - 7u) % 6u] + checking - 1u;
+            uint row = upper ? makerY[i % 4u] : modelY[i % 4u];
+            float stem = max(green(col, row), max(green(col - 1u, row), green(col + 1u, row)));
+            float surround = max(green(col - 3u, row), green(col + 3u, row));
+            if (stem > surround + (upper ? 6.0 : 12.0))
+                InterlockedAdd(counts, upper ? 1u : 256u);
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (i == 0u) {
+            scratch[0] = (counts & 255u) >= 12u && (counts >> 8u) >= 18u ? 1u : 0u;
+            scratch[1] = 0u;
+        }
+        return;
+    }
     uint x = 108u + (i * 86u + 43u) / 64u;
     float gap = max(green(x, 7), max(green(x, 37), green(x, 66)));
     float maker = max(max(green(x, 16), green(x, 21)), max(green(x, 25), green(x, 30)));
@@ -79,7 +106,7 @@ struct Pass {
 impl Pass {
     fn new(device: &ID3D12Device) -> windows::core::Result<Self> {
         let root = host::root_signature_from_params(device, &[
-            host::root_param_constants(0, 4),
+            host::root_param_constants(0, 5),
             host::root_param_descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 0),
         ])?;
         let code = shader()?;
@@ -110,7 +137,7 @@ impl Pass {
 pub(super) fn guard_copy(
     host: &Host, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource,
     path: PresentPath, [x, y]: [u32; 2], mut layout: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-    texel: Texel, pq: bool, notice: super::nameplate::Notice,
+    texel: Texel, pq: bool, notice: super::nameplate::Header,
 ) -> Option<ID3D12Resource> {
     static PASS: OnceLock<Option<Pass>> = OnceLock::new();
     let pass = PASS.get_or_init(|| Pass::new(&host.device).map_err(|error| {
@@ -125,11 +152,18 @@ pub(super) fn guard_copy(
         Texel::Rgb10a2 => 1,
         Texel::Rgba16f => 2,
     };
-    let params = [f.Width, f.Height, f.RowPitch / 4, kind];
+    let checking = match notice {
+        super::nameplate::Header::Mounted(_) => 0,
+        super::nameplate::Header::Checking(check) => match check.bike {
+            crate::emoto::Bike::Light | crate::emoto::Bike::Volta => 1,
+            _ => 2,
+        },
+    };
+    let params = [f.Width, f.Height, f.RowPitch / 4, kind, checking];
     let area = D3D12_BOX { left: x, top: y, front: 0, right: x + f.Width, bottom: y + f.Height, back: 1 };
     // Creating the first pipeline, texture or upload can outlast a pose.
     // Revalidate the exact spawn before changing any command-list state.
-    if !notice.still_mounted() { return None; }
+    if !notice.valid() { return None; }
     // SAFETY: the validated anchor fits the back buffer and the footprint
     // starts on a 512-byte boundary. Both resources are retained for the
     // submitted list. No CPU access or waits on either presentation path.
@@ -155,7 +189,7 @@ pub(super) fn guard_copy(
         ]);
         list.SetComputeRootSignature(&pass.root);
         list.SetPipelineState(&pass.pso);
-        list.SetComputeRoot32BitConstants(0, 4, params.as_ptr().cast(), 0);
+        list.SetComputeRoot32BitConstants(0, 5, params.as_ptr().cast(), 0);
         list.SetComputeRootUnorderedAccessView(1, buffer.GetGPUVirtualAddress());
         list.Dispatch(1, 1, 1);
         list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_PREDICATION)]);
