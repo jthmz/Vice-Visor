@@ -57,7 +57,7 @@ Stand on foot facing clear, level pavement. Open **F10 → Spawn → E-Moto**, h
 
 The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [original 10.9-second film](https://jthmz.github.io/Vice-Visor/street-test/#bee-rides). In separate rolling runs the Ultra Bee recorded **101.5 mph** on Sport 2× with Extended CVT and the Light Bee X recorded **88.0 mph** with 10× and CVT off. Different builds, different tunes. [See the test conditions](https://jthmz.github.io/Vice-Visor/street-test/#bikes) and [57 in-game readings](docs/art/bee-rolling-runs.csv). These measurements come from development builds.
 
-**[Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric)** · Our original electric conversion has its own public 3D model and Blender tools. Ride the included version from **Spawn → E-Moto**. Since 0.4.2 the parked bike can sit up to 62 mm higher than it does under the rider. [See the suspension chart](docs/e-moto.md#rider-weight-on-the-volta). [Regular E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) work with the game's own motorcycles.
+**[Volta 72](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric)** · See the studio render and measurements, or ride the converted bike from **F10 → Spawn → E-Moto → Volta 72**. Since 0.4.2 the parked bike can sit up to 62 mm higher than it does under the rider. [See the suspension chart](docs/e-moto.md#rider-weight-on-the-volta). [Regular E-Moto presets](https://github.com/jthmz/Vice-Visor-EMoto) work with the game's own motorcycles.
 
 **[See the PC, plots and test conditions](https://jthmz.github.io/Vice-Visor/street-test/)** · [Compare Vice Life setups](docs/vice-life.md) · [Explore E-Moto](docs/e-moto.md) · [Development board](docs/roadmap.md)
 
@@ -67,7 +67,7 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [o
 
 **Trying the test branch?** [The F10 guide](docs/f10-coverage.md) distinguishes stable features from work in progress. In the matching test build, search for `Mandy 777 crop neon orange` to preview a color or `undo teleport` to retrace a trip.
 
-**For riders** · Choose the regular [Windows release](https://github.com/jthmz/Vice-Visor/releases/latest) for all four electric models. The separate [Vice Visor E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto) offers stock-bike presets, creator tools and an offline showroom.
+**For riders** · [Download Vice Visor for Windows](https://gtavicevisor.com/#download) for all four electric bikes in 0.4.4. The runner includes the converted ride packs. [Compare the Light Bee X and Ultra Bee](https://gtavicevisor.com/#bee-showroom) in the web showroom. The separate [E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto) offers stock-bike presets, design notes and creator tools.
 
 | What you want | Where to start |
 | --- | --- |

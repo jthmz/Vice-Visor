@@ -238,7 +238,7 @@ street_test: true
           </figure>
         </div>
         <p class="data">Open either photo for full resolution. We used scripted controller input on <a href="https://github.com/jthmz/Vice-Visor/commit/e4e00e5763ce861c61741747fab807c037d8ed9d">e4e00e5</a>. The parked bike flickered and one curb placement floated in that build. Try a clear, level stretch of pavement when placing a bike.</p>
-        <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember">Ember files and credits</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Fitting guide</a></p>
+        <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember">Ember renders and credits</a><a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Fitting guide</a></p>
       </div>
     </div>
   </section>
@@ -285,11 +285,11 @@ street_test: true
     <div>
       <p class="label">Garage &nbsp; / &nbsp; Original conversion</p>
       <h2 id="volta-title">Volta 72</h2>
-      <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. The public model has its own slot in the experimental fitting bay.</p>
+      <p>Look for the ivory plate, tangerine spring and teal battery case. We built the electric body around the fork and wheels from <a href="https://tevy.dev/models/dirt-bike">tevy’s CC0 Dirt Bike</a>. Ride the converted bike in <a href="https://gtavicevisor.com/#download">Vice Visor 0.4.4</a> under <strong>F10 → Spawn → E-Moto → Volta 72</strong>.</p>
       <p>The first ride exposed a gap under the rider’s shoes. We limited how far the frame follows the rear axle and stabilized the grips. Compare the <a href="#fit">three-bike view</a> with the first fit, then watch the rear tire start to smoke outside the gas station.</p>
       <p><strong>Later suspension check</strong> · In a separate test the renderer recorded 61.05 mm of extra frame lift 512 ms after the rider stepped off. On remount it settled within 1 mm of its loaded position by 428 ms. The clips here predate this change. <a href="{{ '/e-moto.html#rider-weight-on-the-volta' | relative_url }}">See the chart and 40 in-game readings</a>.</p>
-      <p><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice">Volta 72 Solstice</a> is a public rally body with stacked headlights and sunset panels. It shares the Volta slot. The film shows the original body.</p>
-      <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Model and Blender tools</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">First fit · 2.67 s</a> <a href="{{ '/art/volta-action.mp4' | relative_url }}">Burnout · 5.23 s</a></p>
+      <p>The <a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice">Solstice studio preview</a> shows a rally body with stacked headlights and sunset panels. The signed release includes the original Volta body you see in this film.</p>
+      <p class="tags"><a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Volta render and credits</a> <a href="{{ '/art/volta-street.mp4' | relative_url }}">First fit · 2.67 s</a> <a href="{{ '/art/volta-action.mp4' | relative_url }}">Burnout · 5.23 s</a></p>
     </div>
     <figure>
       <div class="footage">
@@ -319,7 +319,7 @@ street_test: true
         </div>
         <figcaption id="ultra-smoke-caption"><a href="{{ '/art/ultra-bee-smoke.mp4' | relative_url }}">Ultra Bee burnout</a> &middot; 6.03 seconds &middot; silent. The camera circles the rider, then smoke builds around the rear tire. Recorded in a private Windows test by Joe Martin.</figcaption>
       </figure>
-      <p class="data"><a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a> · <a href="https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric">Build the Volta 72</a></p>
+      <p class="data"><a href="{{ '/e-moto.html' | relative_url }}">Fitting and audio notes</a> · <a href="https://gtavicevisor.com/#bee-showroom">Compare the Light Bee X and Ultra Bee</a></p>
     </div>
     <figure>
       <p class="label">F9 &nbsp; / &nbsp; Recorded in-game peaks</p>

@@ -1,5 +1,7 @@
 # E-Moto in Vice Visor
 
+[Spin the rebuilt Light Bee X and Ultra Bee](https://gtavicevisor.com/#bee-showroom) in the studio preview. Drag to turn a bike, then switch models to compare the same angle. These renders show work in progress beyond the current release.
+
 **F10 → Spawn → E-Moto** is just below **Movie bikes**. Vice Visor **0.4.4** includes the **Surron Light Bee X**, **Ultra Bee**, **Volta 72** and **Ember MX** in the signed game runner. All four work from the same menu in regular Play and [Mandy mode](mods-manager.md#switch-between-lucia-and-mandy).
 
 **Upgrading from 0.4.3?** Close the game, choose [Updates → Check for updates](desktop-updates.md) and install the offered update. Reopen the shortcut after dashboard **1.2.6** downloads. Check the Story mode card for **0.4.4**, then choose **Play Vice Visor**. VODKA stays at **0.7.6**. Skip the separate bike lab, pack installer and source build.
@@ -8,7 +10,7 @@
 
 [Watch all four · 24 s](https://jthmz.github.io/Vice-Visor/street-test/#ember) · [Light Bee X vs Ultra Bee · 20 s](https://jthmz.github.io/Vice-Visor/street-test/#bees) · [Real rides on MAXAPACITY](https://www.youtube.com/@MAXAPACITY)
 
-The footage comes from earlier test builds. Solstice, the rally body shown in Blender, is a separate creator option.
+The footage comes from earlier test builds. The Solstice rally body appears in a Blender preview. Vice Visor 0.4.4 includes the standard Volta 72.
 
 ## Ride in regular Play or Mandy mode
 
@@ -134,7 +136,7 @@ Timing uses elapsed PC time from the last near-stationary sample. The clock esti
 
 In regular Play, the next runner recognizes an unchanged official v2 pack by checksum and uses its built-in v3 instead. Custom models and separate lab comparisons keep their own files.
 
-**In 0.4.4**, pick **Spawn → E-Moto → Ember MX**. For the older [0.4.3 lab](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3), use a separate test installation and saves. With the game closed, [make a pack](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember#inspect-or-pack-it-offline) and place `ember-mx.vvbike` and `ember-mx.vvbike.sha256` in the lab’s `e-moto` folder. Start in parked mode. The manual-fit pack adds the ride test.
+**In 0.4.4**, pick **Spawn → E-Moto → Ember MX**. The runner includes the bike. For the older [0.4.3 lab](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.3), use a separate test installation and saves. The [Ember packer](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/ember#inspect-or-pack-it-offline) requires an authorized local copy of the exact source mesh. If you have a compatible pack, close the game, back up any existing pair and place `ember-mx.vvbike` and `ember-mx.vvbike.sha256` in the lab’s `e-moto` folder. Start in parked mode. The manual-fit pack adds the ride test.
 
 With Ember MX parked, check the side view on level ground. **Length** at 100% puts the axles 1,487 mm apart. At 86% the distance is about 1,279 mm. This range leaves rim size and the rider contact points independent of length. Check the saddle, grips and footrests, both steering stops and both tires on the ground. The front and rear terrain checks follow the fitted axle spacing. The original game collision stays the same.
 
@@ -148,9 +150,9 @@ In an earlier lab with the measured R12 Ultra Bee pack, `VICE_VISOR_ULTRA_1380=1
 
 ## Volta 72
 
-The [public model and pack guide](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) include Joe Martin's electric conversion with wheels and fork adapted from [tevy's CC0 dirt bike](https://tevy.dev/models/dirt-bike). The model has independent steering and front and rear wheels, a sprung rear assembly and a numbered ivory plate.
+The [Volta 72 studio render and measurements](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) show Joe Martin’s electric conversion with wheels and fork adapted from [tevy’s CC0 dirt bike](https://tevy.dev/models/dirt-bike). The model has independent steering and front and rear wheels, a sprung rear assembly and a numbered ivory plate.
 
-The public [Solstice rally body](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice) has twin projector lamps, a high tail and sunset panels. It uses the same pack filename and ride slot as Volta 72. The signed runner includes the standard body.
+The [Solstice studio preview](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric/solstice) shows a rally body with twin projector lamps, a high tail and sunset panels. In the lab it uses the same pack filename and ride slot as Volta 72. The signed runner includes the standard body.
 
 For regular Play, select **Spawn → E-Moto → Volta 72**. It has its own ride card, motor pitch and saved fit. It shares Sanchez handling with the Light Bee X. In a separate creator lab, the Volta packer defaults to a parked preview. For a rideable build, follow the pack guide with `--manual-fit`. A parked pack cannot switch modes in F10.
 
@@ -375,4 +377,4 @@ Motion and burnout require a mounted sample that passed the GPU visibility check
 
 **Volta 72 and Ember MX** · Joe Martin and Vice Visor contributors created the electric conversions, bodywork, graphics and tools. Ember MX v3 adds original frame, drive, cockpit, suspension, spoke and finish details. The fork and wheel assemblies on both bikes, plus Ember's handlebars, adapt [Dirt Bike v1 by tevy](https://tevy.dev/models/dirt-bike), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
-The [source archive](https://github.com/jthmz/Vice-Visor/releases/latest) includes the four converted `.vvbike` files under `e-moto/models/`. Original design files stay separate. See the [creator tools](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) and [story plugin credits](spawn.md).
+The [0.4.4 source archive](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4) includes the four converted `.vvbike` files under `e-moto/models/`. [Regular Windows setup](https://gtavicevisor.com/#download) already includes those bikes in the runner. The separate [E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto/tree/main/tools/electric) publishes render previews, measurements and packing tools. Its current download omits the Volta, Ember and Solstice source GLBs and mesh generators. [Story plugin credits](spawn.md).
