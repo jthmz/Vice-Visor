@@ -3,6 +3,7 @@
 docs/art/**/*.mp4 export-ignore
 docs/art/**/*.webm export-ignore
 docs/art/**/*.mov export-ignore
+docs/setup/*.zip binary export-ignore
 
 # A forced addition must never put studio sources in a setup ZIP.
 *.[gG][lL][bB] export-ignore

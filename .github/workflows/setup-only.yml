@@ -1,0 +1,32 @@
+name: Installer only
+on:
+  push:
+    branches: [main, ride/street-proof]
+    paths: ['.github/workflows/setup-only.yml', 'scripts/setup_only.py', 'docs/setup/**']
+  pull_request:
+    paths: ['.github/workflows/setup-only.yml', 'scripts/setup_only.py', 'docs/setup/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compare each byte with the allowlisted stable setup
+        shell: pwsh
+        run: |
+          git fetch --depth=1 --no-tags origin refs/tags/vice-visor-v0.4.4
+          if ($LASTEXITCODE) { throw 'Cannot fetch the stable reference.' }
+          python -B scripts/setup_only.py
+          if ($LASTEXITCODE) { throw 'Archive verification failed.' }
+      - name: Compile from the verified ZIP without installing or starting a game
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'Fresh Windows setup'
+          Expand-Archive -LiteralPath docs/setup/Vice-Visor-0.4.4-setup.zip -DestinationPath $dir
+          & (Join-Path $dir 'Vice-Visor-0.4.4-setup/Install Vice Visor.cmd') --build-check
+          if ($LASTEXITCODE) { throw 'Installer build check failed.' }

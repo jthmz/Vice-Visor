@@ -10,6 +10,7 @@ node_modules/
 *.log
 *.part
 *.zip
+!/docs/setup/Vice-Visor-0.4.4-setup.zip
 *.dll
 *.asi
 *.exe
