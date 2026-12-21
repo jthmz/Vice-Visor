@@ -14,6 +14,111 @@ fn pad(s: &mut State, mask: u32) {
     assert!(poll_devices(s, 0, 0, true, false, &[], [0; BACK_PADS]));
 }
 
+fn search(f: &mut Finder, query: &str) -> Option<&'static str> {
+    f.query = query.into();
+    f.filter();
+    f.selected().map(|entry| entry.label)
+}
+
+#[test]
+fn short_names_find_only_the_available_bikes_and_keep_section_filters() {
+    use larp_gpu::emoto::Bike;
+    let light = Bike::Light.menu_title();
+    let ultra = Bike::Ultra.menu_title();
+    let ride =
+        |name: &'static str| Entry::new(name, "E-Moto", Rides, TargetRow::Page(SPAWN, 0), "");
+    // Supply the menu labels directly so this works without local bike packs.
+    let mut entries = Finder::open(&state_for_search(), &[]).entries;
+    entries.retain(|e| e.parent != "E-Moto");
+    entries.push(ride(ultra));
+    let mut f = Finder::from_entries(entries, &[]);
+    assert_eq!(search(&mut f, "LBX"), None);
+    assert_eq!(search(&mut f, "sur ron"), Some(ultra));
+    f.entries.push(ride(light));
+    let mut f = Finder::from_entries(f.entries, &[]);
+    for (query, expected) in [
+        ("sur ron", light),
+        ("Surron", light),
+        ("surrons", light),
+        ("light bee x", light),
+        ("lbx", light),
+        ("spawn LBX", light),
+        ("bike", light),
+        ("Ultra B", ultra),
+        ("UB", ultra),
+        ("electric bike ultra", ultra),
+        ("bike cvt", "Bike CVT"),
+        ("spawn bike manchez", "Manchez"),
+        ("eboost", "FAN-E"),
+    ] {
+        assert_eq!(search(&mut f, query), Some(expected), "{query}");
+    }
+    f.filter = FILTERS.iter().position(|&(s, _)| s == Models).unwrap();
+    assert_eq!(search(&mut f, "bike"), Some("Motorcycles"));
+    assert_eq!(search(&mut f, "LBX"), None);
+}
+
+#[test]
+fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
+    let mut entries = Finder::open(&state_for_search(), &[]).entries;
+    entries.retain(|e| !matches!(e.label, "Wardrobe" | "Change clothes" | "Jason's clothes"));
+    entries.push(Entry::new(
+        "Change clothes",
+        "Life",
+        Life,
+        TargetRow::Today,
+        "",
+    ));
+    let mut f = Finder::from_entries(entries, &[]);
+    assert_eq!(search(&mut f, "wear my mix"), None);
+    f.entries.push(Entry::new(
+        "Jason's clothes",
+        "Player",
+        People,
+        TargetRow::Page(PLAYER, 0),
+        "",
+    ));
+    let mut f = Finder::from_entries(f.entries, &[]);
+    for (query, expected) in [
+        ("clothes", "Change clothes"),
+        ("Jason", "Jason's clothes"),
+        ("jason outfit", "Jason's clothes"),
+        ("wear my mix", "Jason's clothes"),
+        ("Mandy", "Mandy's outfit"),
+        ("mandy clothes", "Mandy's outfit"),
+        ("mandy helmet", "Mandy wears"),
+        ("play as mandy", "Play Lucia as"),
+        ("cash", "Add story cash"),
+        ("life cash", "Add Life money"),
+        ("weather", "Weather"),
+        ("change weather", "Weather"),
+        ("save time and weather", "My scenes"),
+        ("waypoint", "Map waypoint"),
+        ("teleport to waypoint", "Map waypoint"),
+        ("tp", "Teleport"),
+        ("jump forward", "Teleport forward"),
+    ] {
+        assert_eq!(search(&mut f, query), Some(expected), "{query}");
+    }
+    assert_eq!(search(&mut f, "obwo"), None);
+}
+
+#[test]
+fn locating_an_alias_still_requires_a_separate_action() {
+    let mut s = state_for_search();
+    key(&mut s, 0, &[0xbf]);
+    for &c in b"TP WAYPOINT" {
+        key(&mut s, if c == b'P' { PERFORMANCE_KEY } else { 0 }, &[c]);
+    }
+    key(&mut s, CONFIRM, &[13]);
+    assert_eq!(s.menu.page, WORLD);
+    assert_eq!(s.menu.cursor[WORLD], 0);
+    assert!(!s.menu.spawn.busy());
+    key(&mut s, BACK, &[27]);
+    assert!(s.menu.open);
+    assert_eq!(s.menu.cursor[WORLD], 7);
+}
+
 #[test]
 fn typing_shortcuts_finds_real_model_without_requesting_it() {
     let mut s = state_for_search();

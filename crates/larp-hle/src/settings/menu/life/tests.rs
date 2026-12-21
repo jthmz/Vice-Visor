@@ -1009,6 +1009,7 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
         let Pick::Dress(id, label) = line.4 else { panic!("missing Jason item") };
         assert_ne!(id, 0);
         assert_ne!(line.1, menu[row].1);
+        act_on(&mut s, PIN);
         assert_eq!(visor::poll(1, 0, 0).id, 0);
         act_on(&mut s, CONFIRM);
         let request = visor::poll(1, 0, 0);
@@ -1024,11 +1025,29 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert!(mixed[5].3.contains("Keeps the shirt underneath."));
     act_on(&mut s, LEFT);
     assert_eq!(visor::poll(1, 0, 0).id, 0);
+    assert!(keys(&s, false).contains("F Check my mix"));
+    assert!(keys(&s, true).contains("Y Check my mix"));
+    let choices = s.menu.life.clothes;
+    // Old plugins reject nonzero flags. No fallback, double press or
+    // simultaneous input can silently turn a check into a wear request.
+    for (button, code, hint) in [(PIN, 5, "unavailable"), (PIN | CONFIRM, 1, "on a copy")] {
+        act_on(&mut s, button);
+        let check = visor::poll(1, 0, 0);
+        assert_eq!((check.op, check.value, check.flags, check.reserved), (57, 0x4A0C_0E24, 1, 0));
+        assert_eq!(visor::poll(1, check.id, code).id, 0);
+        assert!(visor::status().contains(hint));
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        assert_eq!((s.menu.cursor[LIFE], s.menu.life.clothes), (5, choices));
+        assert_eq!(fs::read_to_string(config).unwrap(), original);
+    }
     act_on(&mut s, CONFIRM);
     let mix = visor::poll(1, 0, 0);
     assert_eq!((mix.op, mix.value, mix.flags, mix.reserved), (57, 0x4A0C_0E24, 0, 0));
     assert_eq!(visor::poll(1, mix.id, 1).id, 0);
     act_on(&mut s, DOWN);
+    assert!(!keys(&s, true).contains("Check my mix"));
+    act_on(&mut s, PIN);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
     act_on(&mut s, CONFIRM);
     let restore = visor::poll(1, 0, 0);
     assert_eq!((restore.op, restore.value, restore.flags, restore.reserved), (57, 0, 0, 0));

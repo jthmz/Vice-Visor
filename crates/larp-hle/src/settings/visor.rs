@@ -33,8 +33,10 @@ pub(super) const ROCKET_ON: u64 = 0x105;
 pub(super) const ROCKET_OFF: u64 = 0x106;
 pub(super) const ROCKET_STREET: u64 = 0x107;
 pub(super) const ROCKET_GRIP: u64 = 0x108;
-// A catalog item in the low word, or zero for Jason's starting outfit.
+// A catalog item, preset or mix in the low word, or zero to restore.
 pub(super) const JASON_CLOTHES: u32 = 57;
+// Op 57 only. Older plugins reject nonzero flags before touching an outfit.
+pub(super) const CHECK_MIX: u32 = 1;
 // One explicit invocation of ViceHook's fixed story cash cheat. No amount
 // parameter, background deposits, or changes to the separate Life wallet.
 pub(super) const STORY_CASH: u32 = 58;
@@ -341,6 +343,20 @@ impl Link {
                         46 if road => "Cut flight jets first. Then choose Road rockets.".into(),
                         46 => "Turn Road rockets off before arming flight.".into(),
                         _ => "Jet change unconfirmed. Check your ride and F9.".into(),
+                    },
+                    code if p.request.op == JASON_CLOTHES && p.request.flags == CHECK_MIX => match code {
+                        1 => "Last check accepted all three on a copy. Jason's outfit is unchanged.".into(),
+                        2 => "Mix check unavailable. Use Mandy Love in a supported story build.".into(),
+                        5 => "Mix check unavailable. Update ViceVisor.asi to check without wearing.".into(),
+                        7 => "Player unavailable. Return to free play.".into(),
+                        39 => "Finish the bike trial before checking your mix.".into(),
+                        71 => "Switch to Jason in the game to check your mix.".into(),
+                        72 => "Stand on foot as Jason to check your mix.".into(),
+                        75 => "Could not copy Jason's outfit. Try again in free play.".into(),
+                        78 => "Last check rejected the top. Pick another under Tops.".into(),
+                        79 => "Last check rejected the bottoms. Pick another pair under Bottoms.".into(),
+                        80 => "Last check rejected the shoes. Pick another pair under Shoes.".into(),
+                        _ => "Mix check unconfirmed. Try again in free play.".into(),
                     },
                     code if p.request.op == JASON_CLOTHES => match code {
                         1 => format!("Game accepted {}. Check Jason's outfit.", p.label),
@@ -1088,6 +1104,32 @@ mod tests {
             if code == 1 {
                 assert_eq!(link.message, "Game accepted Blue shirt. Check Jason's outfit.");
             }
+        }
+    }
+
+    #[test]
+    fn mix_checks_wait_for_the_exact_reply_and_never_fall_back_to_wearing() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        let check = Request {
+            op: JASON_CLOTHES, value: 0x4A01_0D19, flags: CHECK_MIX, ..Request::default()
+        };
+        for (code, hint) in [
+            (1, "on a copy"), (2, "unavailable"), (5, "Update ViceVisor.asi"),
+            (7, "free play"), (39, "bike trial"), (71, "Switch to Jason"), (72, "on foot"),
+            (75, "Could not copy"), (78, "Tops"), (79, "Bottoms"), (80, "Shoes"), (99, "unconfirmed"),
+        ] {
+            link.submit(check, None, "Check my mix", now).unwrap();
+            let sent = link.exchange(1, 0, 0, now);
+            assert_eq!((sent.op, sent.value, sent.flags, sent.reserved), (57, 0x4A01_0D19, 1, 0));
+            assert_eq!(link.exchange(1, sent.id + 1, code, now).id, 0);
+            assert!(link.message.is_empty() && link.work.is_some());
+            assert!(link.submit(Request { flags: 0, ..check }, None, "Wear", now).is_err());
+            assert_eq!(link.exchange(1, sent.id, code, now).id, 0);
+            assert!(link.message.contains(hint) && link.message.len() <= 74);
+            assert!(!link.message.contains("Game accepted") && link.work.is_none());
+            assert_eq!(link.exchange(1, 0, 0, now).id, 0);
         }
     }
 

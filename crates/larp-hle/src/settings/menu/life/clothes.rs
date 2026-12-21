@@ -13,6 +13,7 @@ const LOOKS_SOURCE: &str = include_str!(concat!(
 const GROUPS: [&str; 4] = ["Tops", "Bottoms", "Shoes", "Extras"];
 // First row is a complete outfit. The four single-item rows stay independent.
 pub(super) type Choices = [usize; GROUPS.len() + 1];
+pub(super) const MIX_ROW: usize = GROUPS.len() + 1;
 // Op 57 reserves 0x4A followed by top, bottoms and shoes keys in jason.hpp.
 const MIX: u8 = 0x4A;
 #[derive(Clone, Copy)]
@@ -157,8 +158,8 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
         let [top, legs, shoes] = [0, 1, 2].map(|i| groups[i][choices[i + 1]]);
         let mix = u32::from_be_bytes([MIX, top.mix_key, legs.mix_key, shoes.mix_key]);
         rows.push(Line(
-            "Wear my mix", "Top + bottoms + shoes".into(), "wear",
-            format!("{} + {} + {}. {} Extras stay separate. On foot as Jason, press {{select}} to wear these three. Story saves may keep the outfit.",
+            "Wear my mix", "Top + bottoms + shoes".into(), "wear / check",
+            format!("{} + {} + {}. {} On foot as Jason, {{pin}} checks all three on a copy. {{select}} wears them. Story saves may keep the outfit.",
                 top.name, legs.name, shoes.name, top.effect),
             Pick::Dress(mix, "your three-piece mix"),
         ));
@@ -178,6 +179,7 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::prompts::Device;
     use super::*;
 
     #[test]
@@ -221,7 +223,13 @@ mod tests {
                     assert_eq!(id.to_be_bytes(), [0x4A, top.mix_key, legs.mix_key, shoes.mix_key]);
                     assert!(mix.3.starts_with(&format!("{} + {} + {}. {}", top.name, legs.name, shoes.name, top.effect)));
                     assert!(!mix.3.contains(groups[3][6].name));
-                    assert!(super::super::wrap(&mix.3, 74).len() <= 3);
+                    for (device, key) in [
+                        (Device::Keyboard, "F"), (Device::Xbox, "Y"), (Device::PlayStation, "Triangle"),
+                    ] {
+                        let help = device.help(&mix.3);
+                        assert!(help.contains(&format!("{key} checks all three on a copy.")));
+                        assert!(super::super::wrap(&help, 74).len() <= 3);
+                    }
                 }
             }
         }

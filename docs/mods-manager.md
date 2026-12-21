@@ -46,6 +46,8 @@ Already in **F10 → Player**? Choose **Jason’s clothes** just below **Beachwe
 
 Browse **Tops**, **Bottoms**, **Shoes** or **Extras** without changing Jason. Press **Enter / A / Cross** to wear your selection. A new shirt removes jackets that would cover it. Give the game a moment to load the clothing.
 
+To build a set, choose a top, bottoms and shoes with **Left / Right**, then highlight **Wear my mix**. Press **F / Y / Triangle** to check all three on a copy of Jason’s outfit. The check leaves Jason and his restore point unchanged. It can flag a rejected piece, but you’ll need to wear the set to see how it looks. If the check is unavailable, update `ViceVisor.asi`. Press **Enter / A / Cross** on the same row to wear all three. Extras stay separate.
+
 If the camera starts moving on its own and black bars appear, close F10, nudge the right stick or move the mouse, then reopen **Life → Change clothes** and select the item again. The same applies to **Restore starting outfit**. Check Jason on screen before saving.
 
 **Restore starting outfit** returns to the outfit Jason wore before the first accepted change in this session. Restore before switching characters or loading another save. Story autosaves can keep a changed outfit. **Mandy’s outfits** takes you to her usual presets. This smaller Jason wardrobe uses 48 items and leaves the full editor in the Lucia profile.

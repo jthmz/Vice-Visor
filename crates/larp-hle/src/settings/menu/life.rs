@@ -1129,7 +1129,9 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
         return;
     }
     let lines = options(l, loc);
-    if navigate(s, a, lines.len()) || a & CONFIRM == 0 {
+    // Check wins over a simultaneous Wear. Never turn a check into an edit.
+    let check_mix = page == PageLife::Clothes && at == clothes::MIX_ROW && a & PIN != 0;
+    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix) {
         return;
     }
     let Some(line) = lines.get(at) else {
@@ -1165,7 +1167,12 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             if !s.menu.life.mandy {
                 s.menu.note = Some("Mandy Love is off. Check your Player settings.".into());
             } else {
-                s.menu.note = visor::submit(visor::JASON_CLOTHES, u64::from(id), 0, label)
+                let (flags, label) = if check_mix {
+                    (visor::CHECK_MIX, "Checking your mix on a copy")
+                } else {
+                    (0, label)
+                };
+                s.menu.note = visor::submit(visor::JASON_CLOTHES, u64::from(id), flags, label)
                     .err().map(String::from);
             }
         }
@@ -1226,6 +1233,13 @@ fn scroll_after_action(s: &mut State) {
 }
 pub(super) fn keys(s: &State, pad: bool) -> &'static str {
     let l = &s.menu.life;
+    if l.page == PageLife::Clothes && s.menu.cursor[LIFE] == clothes::MIX_ROW {
+        return if pad {
+            "Up/Down Move   Y Check my mix   A Wear   B Back"
+        } else {
+            "Up/Down move   F Check my mix   Enter wear   Esc back"
+        };
+    }
     if l.portrait_before.is_some() || l.page == PageLife::Clothes {
         return if pad {
             "Up/Down Move   Left/Right Change   A Select   B Back"

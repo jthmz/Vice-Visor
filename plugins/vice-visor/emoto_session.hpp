@@ -310,6 +310,16 @@ struct Session {
                 return;
             }
         }
+        // A shove can swing the gameplay lens inside 1.6 m before the
+        // on-foot flag settles. Require an acknowledged unmounted sample
+        // from this exit first. A rider pose alone cannot unlock inspection.
+        const bool bee_exit = bee() && receipts_ && mask_confirmed_ && faded_ && !suspended_ &&
+            !mounted && !entering && !using_car.valid() && empty(car_, driver) &&
+            seat_.riding && seat_.active && !seat_.retry && !seat_.target_seen &&
+            seat_.began_ms && seat_.ack_ms >= seat_.began_ms && now_ms > seat_.ack_ms &&
+            now_ms - seat_.ack_ms <= 67 && now_ms - seat_.began_ms <= exit_window &&
+            nativeExists(0xA8DDB87144F9D4D4ull);
+        if (bee_exit) camera.allow_inspection = true;
         const bool check_occlusion = !parked_handoff && !hidden_ && !faded_;
         const bool owned_image = lighting_ && !suspended_ && (hidden_ || faded_);
         if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image,
@@ -353,9 +363,19 @@ struct Session {
         const bool handoff = camera.state == Check::AirTransition;
         const bool retained = handoff || camera.state == Check::Cinema || camera.state == Check::Inspection;
         const bool displaced = !mounted && (sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f);
+        const bool inspecting_exit = bee_exit && camera.state == Check::Inspection;
+        const auto retained_owner = [&] {
+            // Only the on-foot check can lag during an exit. Recheck the
+            // empty seat and the exact local spawn on both sides of publish.
+            if (inspecting_exit && (!wheel_contact || airborne || road.grounded != 1.f ||
+                sample.pose.up[2] < .95f || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ||
+                PED::GET_VEHICLE_PED_IS_USING(p, FALSE).valid() ||
+                !empty(car_, VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1)))) return false;
+            return ::same_spawn(p, car_, model_, mounted || (inspecting_exit && changing)) &&
+                   still_suppressed(mounted);
+        };
         if (retained && (!exterior || (handoff && !airborne) || displaced ||
-                         !::same_spawn(p, car_, model_, mounted) ||
-                         !still_suppressed(mounted))) {
+                         !retained_owner())) {
             suspend();
             return;
         }
@@ -445,12 +465,15 @@ struct Session {
             // These exceptions cannot start, repeat or repair a hide.
             // The current full V5 pose requires its own positive receipt
             // on every model, including those without command 10 support.
-            if (response != 2 || !focused() || !matches(car_, model_) ||
-                !::same_spawn(p, car_, model_, mounted) || !still_suppressed(mounted)) {
+            if (response != 2 || !focused() || !matches(car_, model_) || !retained_owner()) {
                 suspend();
                 return;
             }
             if (!confirm_pose(true)) return;
+            if (inspecting_exit && parking) {
+                seat_ = {};
+                refaded_ = false;
+            }
             seat_.ack_ms = now_ms;
             if (mounted && airborne && camera.state == Check::Cinema) airborne_cinema_ms_ = now_ms;
             if (handoff) airborne_cinema_ms_ = last_cinema;
@@ -639,14 +662,14 @@ private:
         bool riding = false, active = false, retry = false;
         bool pickup = false, target_seen = false;
     } seat_{};
-    static constexpr uint64_t retry_window = 320;
+    static constexpr uint64_t retry_window = 320, exit_window = 1350;
     bool logged_entry_rejection_ = false;
 
     bool seat_change(Ped p, Ped driver, Vehicle using_car, bool entering, uint64_t now,
                      bool& waiting_for_target) {
         // The two Ultra pickups took 2.63 and 3.48 s between samples.
         // The longer animation budget never extends the GPU deadline.
-        const uint64_t limit = seat_.riding ? 1350 : seat_.pickup ? 4000 : 1800;
+        const uint64_t limit = seat_.riding ? exit_window : seat_.pickup ? 4000 : 1800;
         const auto reject = [&](const char* reason) {
             if (!logged_entry_rejection_ && entering) {
                 logged_entry_rejection_ = true;

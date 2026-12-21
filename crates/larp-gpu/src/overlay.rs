@@ -1245,6 +1245,9 @@ mod copy {
         // The settings menu has the advisor's `Limiter:` row itself: no
         // alert or bar over the game while it shows.
         let menu = shown(Place::Middle);
+        // If a mount arrives halfway through this present, wait for the
+        // next one so every earlier panel has been checked for overlap.
+        let ride = shown(Place::Ride);
         let mut room = Room { reserve_alert: !menu && shown(Place::Alert), ..Room::default() };
         let mut blocked = false;
         let mut buffers = Vec::new();
@@ -1255,6 +1258,7 @@ mod copy {
             let visible = match place {
                 Place::Middle => menu,
                 Place::Alert => room.reserve_alert,
+                Place::Ride => ride,
                 _ => shown(place),
             };
             if !visible {
@@ -1262,7 +1266,7 @@ mod copy {
             }
             let output = Output::new(place, width, height, format, hdr_white);
             if place == Place::Ride {
-                if let Some((ready, notice)) = prepare_ride(host, output, texel, blocked || menu)
+                if let Some((ready, notice)) = prepare_ride(host, output, texel, blocked)
                     && let Anchor::Ride { x, y } = ready.anchor
                     && let Some(probe) = super::ride_slot::guard_copy(
                         host, list, back, path, [x, y], ready.footprint, texel, output.pq_white.is_some(), notice,
@@ -1279,16 +1283,17 @@ mod copy {
                 }
                 continue;
             }
-            let Some((buffer, [x, y, w, h])) = record_one(host, list, back, output, texel, place, room) else {
+            let recorded = record_one(host, list, back, output, texel, place, room);
+            if ride {
+                blocked |= blocks_ride(output, place, recorded.as_ref().map(|(_, rect)| *rect));
+            }
+            let Some((buffer, [x, y, w, h])) = recorded else {
                 continue;
             };
             match place {
                 Place::Corner => (room.corner_right, room.corner_bottom) = (x + w, y + h),
                 Place::Top => room.top_bottom = y + h,
                 Place::Middle | Place::Alert | Place::Tour | Place::Ride => {}
-            }
-            if shown(Place::Ride) {
-                blocked |= overlaps_ride(output, [x, y, w, h]);
             }
             buffers.push(buffer);
         }
@@ -1311,6 +1316,13 @@ mod copy {
         let anchor = Anchor::Ride { x, y };
         anchor.at(width, height, look.px(w), look.px(h))?;
         Some((look, anchor))
+    }
+
+    // F10 can remain open for the first frames of a confirmed mount. A
+    // centered or docked menu often leaves the native name slot clear.
+    // Keep yielding to F10 if its upload could not establish its bounds.
+    fn blocks_ride(output: Output, place: Place, rect: Option<[u32; 4]>) -> bool {
+        rect.map_or(place == Place::Middle, |rect| overlaps_ride(output, rect))
     }
 
     fn overlaps_ride(output: Output, [x, y, w, h]: [u32; 4]) -> bool {
@@ -1478,6 +1490,30 @@ mod copy {
             assert_eq!(Anchor::Top(16).at(1280, 720, 380, 594), Some((450, 16)));
             assert_eq!(Anchor::TopRight(16).at(1280, 720, 380, 70), Some((884, 16)));
             assert_eq!(Anchor::TopRight(16).at(390, 720, 380, 70), None);
+        }
+
+        #[test]
+        fn bike_nameplate_checks_the_actual_f10_bounds_during_mount() {
+            for (width, height, scale, overlaps) in [
+                (1280, 720, 1, true),
+                (1920, 1080, 1, false),
+                (3840, 2160, 2, false),
+            ] {
+                let out = Output::new(Place::Middle, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, None);
+                let bounds = |anchor: Anchor, w, h| {
+                    let (x, y) = anchor.at(width, height, w, h).unwrap();
+                    Some([x, y, w, h])
+                };
+                let menu = bounds(Anchor::Center, 952 * scale, 637 * scale);
+                let dock = bounds(Anchor::Right(16 * scale), 380 * scale, 594 * scale);
+                assert_eq!(blocks_ride(out, Place::Middle, menu), overlaps);
+                assert!(!blocks_ride(out, Place::Middle, dock));
+                assert!(blocks_ride(out, Place::Middle, None));
+                // Another visible panel still takes precedence even when F10 fits.
+                let corner = bounds(Anchor::Corner(0), width / 4, height);
+                assert!(blocks_ride(out, Place::Corner, corner));
+                assert!(!blocks_ride(out, Place::Corner, None));
+            }
         }
 
         #[test]

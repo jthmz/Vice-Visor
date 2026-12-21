@@ -2827,6 +2827,71 @@ void airborne_empty_seat() {
     }
 }
 
+void bee_close_exit() {
+    enum Case { Park, Timeout, FirstPose, Stale, Legacy, Rejected, MaskLost, Driver,
+                Passenger, Reserved, ChangedRide, Entering, OwnerLost, Moving, NoContact,
+                Cockpit, Aiming, UnknownLens, TooFar, NoEntryCheck };
+    for (unsigned bike : {1u, 2u}) for (Case test : {
+        Park, Timeout, FirstPose, Stale, Legacy, Rejected, MaskLost, Driver,
+        Passenger, Reserved, ChangedRide, Entering, OwnerLost, Moving, NoContact,
+        Cockpit, Aiming, UnknownLens, TooFar, NoEntryCheck
+    }) {
+        emoto::Session session;
+        bind_bike(session, bike, test != Legacy);
+        lab.mask_answer = 1; // Legacy cannot negotiate receipts by answering command 8 alone.
+        lab.foot = false;
+        lab.driver = player;
+        lab.mounted = ride;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.calls[3] == 1 && lab.suppressed == 1);
+        lab.driver = lab.mounted = {}; // ejected, still off foot
+        if (test != FirstPose) {
+            step(session);
+            CHECK(lab.calls[2] == 1 && lab.suppressed == 2 && !lab.resets);
+        }
+        world.camera = {10.f, 18.8f, 5.9f}; // 1.5 m from the empty chassis
+        switch (test) {
+        case Stale: world.ms += 48; break; // 68 ms since the last acknowledgment
+        case Rejected: lab.answers[2] = 1; break;
+        case MaskLost: lab.mask_answer = 0; break;
+        case Driver: lab.driver = stranger; break;
+        case Passenger: lab.passengers = 1; break;
+        case Reserved: lab.seat_free = false; break;
+        case ChangedRide: lab.mounted = different; break;
+        case Entering: lab.entering = ride; break;
+        case OwnerLost: lab.owned = false; break;
+        case Moving: world.speed = .11f; break;
+        case NoContact: world.wheels = 0x100; break;
+        case Cockpit: world.cockpit = 0x101; break;
+        case Aiming: world.aiming = 0x101; break;
+        case UnknownLens: world.fov = nan_value; break;
+        case TooFar: world.rider.x += 2.1f; break;
+        case NoEntryCheck: world.missing = 0xA8DDB87144F9D4D4ull; break;
+        default: break;
+        }
+        step(session);
+        CHECK(lab.visible && lab.rider_visible && !lab.photo_calls && !lab.hides && !lab.seat_calls);
+        CHECK(!session.light_trial(player).valid() && !session.ultra_trial(player).valid());
+        if (test == Park || test == Timeout) {
+            CHECK(lab.calls[2] == 2 && lab.suppressed == 3 && lab.alpha == 1 && !lab.resets);
+            CHECK(lab.lit.road.v2.pose.camera[1] == world.camera.y);
+            if (test == Park) lab.foot = true;
+            world.camera.y = 19.5f;
+            for (int i = 0; i < 66; ++i) step(session); // 1340 ms from exit
+            CHECK(lab.alpha == 1 && !lab.resets && lab.calls[2] == 68);
+            CHECK(lab.lit.road.v2.pose.camera[1] == world.camera.y);
+            step(session);
+            if (test == Park) {
+                CHECK(lab.alpha == 1 && !lab.calls[4] && lab.calls[2] == 69);
+                CHECK(session.apply(stock, player) == 1 && lab.alpha == lab.normal_alpha);
+                continue;
+            }
+        }
+        CHECK(lab.alpha == lab.normal_alpha && lab.calls[4] && lab.resets == 1);
+        CHECK(session.apply(stock, player) == 1);
+    }
+}
+
 void parked_inspection() {
     for (unsigned bike : {1u, 2u}) for (int fault = 0; fault <= 12; ++fault) {
         emoto::Session session;
@@ -4377,6 +4442,7 @@ int main() {
     live_exterior_cinema();
     airborne_camera_handoff();
     airborne_empty_seat();
+    bee_close_exit();
     parked_inspection();
     frozen_studio();
     studio_orbit();

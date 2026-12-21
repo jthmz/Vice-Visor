@@ -371,6 +371,59 @@ void custom_mixes() {
     CHECK(w.outfits.empty());
 }
 
+void check_mix() {
+    w = {};
+    jason::Session s;
+    constexpr uint32_t mix = 0x4A010D19;
+    const auto check = [&](uint64_t value) {
+        return s.apply({1, 57, value, 1, 0}, w.player);
+    };
+    // A check never doubles as restore, a single item or a preset.
+    for (auto id : {0u, first, jason::looks[0].id, 0x4A0D0119u, 0x4A010D00u, 0x4A010DFFu})
+        CHECK(check(id) == 5);
+    CHECK(check((1ull << 32) | mix) == 5);
+    CHECK(s.apply({1, 57, mix, 3, 0}, w.player) == 5);
+    CHECK(s.apply({1, 57, mix, 1, 1}, w.player) == 5);
+    w.foot = false; CHECK(check(mix) == 72); w.foot = true;
+    w.who = 0; CHECK(check(mix) == 71); w.who = 0x072B3FF4;
+    w.mandy = false; CHECK(check(mix) == 2); w.mandy = true;
+    w.camera = false; CHECK(check(mix) == 7); w.camera = true;
+    CHECK(!w.allocations);
+
+    CHECK(check(mix) == 1);
+    CHECK(w.allocations == 1 && w.copies == 1 && w.outfits.empty());
+    CHECK(w.parts.size() == 3 && w.cleared.count(0xB7174333) && w.cleared.count(0xB82D0DBA));
+    const auto parts = w.parts;
+    const auto cleared = w.cleared;
+    w.fail_allocation = w.allocations + 1;
+    CHECK(check(mix) == 75 && w.outfits.empty());
+    w.fail_copy = w.copies + 1;
+    CHECK(check(mix) == 75 && w.outfits.empty());
+    for (unsigned i = 0; i < 3; ++i) {
+        w.fail_insert = w.inserted + 1 + i;
+        CHECK(check(mix) == 78 + static_cast<int>(i) && w.outfits.empty());
+    }
+    w.after_insert = [] { w.switching = true; };
+    CHECK(check(mix) == 7 && w.outfits.empty());
+    w.after_insert = nullptr;
+    w.switching = false;
+    CHECK(!w.starts && !w.polls && !w.waits && !w.commits && !w.writes);
+    CHECK(w.wearing == original && run(s, 0) == 73);
+
+    // Wear still runs the whole assembly again. Subsequent checks must not
+    // replace or release either the in-flight collection or the undo handle.
+    CHECK(run(s, mix) == 1 && w.parts == parts && w.cleared == cleared);
+    const auto held = w.outfits;
+    const auto worn = w.wearing;
+    CHECK(check(0x4A0C0E24) == 1 && w.parts != parts && w.outfits == held);
+    w.fail_insert = w.inserted + 2;
+    CHECK(check(mix) == 79 && w.outfits == held);
+    CHECK(w.wearing == worn && w.starts == 1 && w.commits == 1 && w.writes == 1);
+    CHECK(run(s, 0) == 1 && w.wearing == original);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
+}
+
 void full_looks() {
     for (const auto& look : jason::looks) {
         w = {};
@@ -447,6 +500,7 @@ int main() {
     conflicts();
     failed_first_edit();
     custom_mixes();
+    check_mix();
     full_looks();
     transitions();
 }

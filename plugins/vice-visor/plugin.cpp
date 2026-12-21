@@ -248,8 +248,10 @@ void story() {
             next_sample = now + 50;
         }
         if (r.id) {
-            // Reject a jump during a bike trial without disturbing its renderer.
-            const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop) : bikes.before_request(r.op);
+            // A clothing check, like travel, must not interrupt the bike chain.
+            const bool check_mix = r.op == 57 && r.flags == jason::check_mix;
+            const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop)
+                : check_mix ? !bikes.active() : bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();
             const bool power_request = r.op == 13 || r.op == 22;

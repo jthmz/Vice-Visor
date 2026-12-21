@@ -61,7 +61,9 @@ pub(super) struct Entry {
     label: &'static str,
     parent: &'static str,
     section: Section,
-    terms: String,
+    name: String,
+    aliases: Vec<String>,
+    context: String,
     destination: TargetRow,
 }
 
@@ -72,6 +74,80 @@ fn normalized(text: &str) -> String {
         .collect()
 }
 
+// Keep alternate names on the row that actually exists in this session.
+// In particular, a pack or character shortcut cannot appear via an alias
+// when the regular menu would omit it.
+fn aliases(label: &str) -> &'static [&'static str] {
+    match label {
+        "Surron / Light Bee X" => &["LBX", "Light Bee", "Light B X", "Surrons", "bike"],
+        "Surron / Ultra Bee" => &["UB", "Ultra B", "Surrons", "bike"],
+        "E-Moto" => &["bike", "bikes", "electric bikes", "e bikes", "dirt bikes"],
+        "E-Moto / Ember MX" => &["Stark Varg"],
+        "Motorcycles" => &["bike", "bikes", "motorbikes"],
+        "Boomazoom scooter" => &["mobility scooter", "rocket scooter"],
+        "FAN-E" => &["electric scooter"],
+        "Bike CVT" => &["bike speed", "speed limiter"],
+        "Change clothes" => &[
+            "clothes",
+            "dress up",
+            "wardrobe",
+            "change outfit",
+            "Lucia clothes",
+        ],
+        "Wardrobe" => &["change clothes", "outfits"],
+        "Jason's clothes" => &[
+            "Jason clothes",
+            "Jason outfit",
+            "Jason wardrobe",
+            "Jason mix",
+            "Wear my mix",
+            "restore starting outfit",
+        ],
+        "Play Lucia as" => &[
+            "play as Mandy",
+            "Mandy Love",
+            "swap model",
+            "change character",
+        ],
+        "Mandy's outfit" => &["Mandy outfit", "Mandy clothes", "Mandy wardrobe"],
+        "Mandy wears" => &["helmet", "headgear", "Mandy helmet"],
+        "Undo character settings" => &["undo Mandy", "restore Mandy"],
+        "God Mode" => &["invincible", "infinite health"],
+        "Add story cash" => &["cash", "money", "BuckMe", "add money"],
+        "Add Life money" => &["Life cash", "Life wallet"],
+        "My scenes" => &[
+            "custom weather",
+            "save weather",
+            "weather preset",
+            "save time and weather",
+        ],
+        "Weather" => &[
+            "change weather",
+            "set weather",
+            "rain",
+            "thunderstorm",
+            "lightning",
+            "wind",
+        ],
+        "Time of day" => &["clock", "hour", "change time", "set time"],
+        "Map waypoint" => &[
+            "waypoint",
+            "map pin",
+            "marker",
+            "GPS",
+            "teleport to waypoint",
+        ],
+        "Teleport" => &["TP", "fast travel"],
+        "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
+        "Return to start" => &["first departure", "back to start"],
+        "Night cases" => &["paranormal", "mystery", "clues", "cemetery"],
+        "Animal Storm" => &["animals", "predators"],
+        "Career" => &["job", "work"],
+        "Homes" => &["buy house", "apartment"],
+        _ => &[],
+    }
+}
+
 impl Entry {
     pub(super) fn new(
         label: &'static str,
@@ -80,40 +156,54 @@ impl Entry {
         destination: TargetRow,
         key: &str,
     ) -> Self {
-        let hints = match label {
-            "Change clothes" => "dress up wardrobe outfit jason mandy lucia",
-            "Play Lucia as" => "swap model mandy character",
-            "Mandy wears" => "helmet headgear",
-            "God Mode" => "invincible health",
-            "My scenes" => "custom weather time save preset",
-            "Weather" => "rain thunderstorm lightning wind",
-            "Time of day" => "clock hour",
-            "Map waypoint" => "marker gps",
-            "Night cases" => "paranormal mystery clues cemetery",
-            "Animal Storm" => "animals predators",
-            "Add story cash" => "money buckme",
-            "E-Moto" => "electric bikes surron",
-            "E-Moto / Ember MX" => "stark varg",
-            "Surron / Light Bee X" => "electric bike lbx",
-            "Surron / Ultra Bee" => "electric bike ub",
-            "Career" => "job work",
-            "Homes" => "buy house apartment",
-            "Bike CVT" => "limiter speed",
+        let tags = match (section, parent, label) {
+            (Rides, "E-Moto", _) => "ride bike bikes ebike dirtbike electric motorcycle",
+            (Models, "Motorcycles", _) => "bike motorbike",
+            (Life, _, "Change clothes") => "jason mandy",
+            (World, "Teleport", _) => "tp",
             _ => "",
         };
-        let terms = format!(
-            "{} {} {} {}",
-            normalized(label),
-            normalized(parent),
-            normalized(key),
-            normalized(hints)
-        );
+        // Keep aliases separate. Joining "job" and "work" would also match "obwo".
+        let aliases = aliases(label)
+            .iter()
+            .copied()
+            .map(normalized)
+            .chain((!key.is_empty()).then(|| normalized(key)))
+            .collect();
         Self {
             label,
             parent,
             section,
-            terms,
+            name: normalized(label),
+            aliases,
+            context: format!("{} {tags}", normalized(parent)),
             destination,
+        }
+    }
+
+    fn contains(&self, word: &str) -> bool {
+        // A single S or P must not bring up the entire Spawn catalog.
+        if word == "spawn" && (self.section == Models || self.parent == "E-Moto") {
+            return true;
+        }
+        self.name.contains(word)
+            || self.context.contains(word)
+            || self.aliases.iter().any(|alias| alias.contains(word))
+    }
+
+    // An explicit model code or nickname should beat a partial match, e.g.
+    // UB before a model containing "club". Keep the browse order within ties.
+    fn rank(&self, query: &str) -> u8 {
+        if self.name == query {
+            0
+        } else if self.aliases.iter().any(|alias| alias == query) {
+            1
+        } else if self.name.starts_with(query) {
+            2
+        } else if self.name.contains(query) {
+            3
+        } else {
+            4
         }
     }
 
@@ -251,6 +341,10 @@ impl Finder {
                 "",
             ));
         }
+        Self::from_entries(entries, raw)
+    }
+
+    fn from_entries(mut entries: Vec<Entry>, raw: &[u8]) -> Self {
         entries.sort_by_cached_key(|entry| {
             let rank = PICKS
                 .iter()
@@ -282,25 +376,14 @@ impl Finder {
         self.matches.clear();
         for (i, entry) in self.entries.iter().enumerate() {
             if (section == All || section == entry.section)
-                && words.iter().all(|word| entry.terms.contains(word))
+                && words.iter().all(|word| entry.contains(word))
             {
                 self.matches.push(i);
             }
         }
         if !words.is_empty() {
             let query = words.concat();
-            self.matches.sort_by_key(|&i| {
-                let name = self.entries[i].terms.split(' ').next().unwrap_or_default();
-                if name == query {
-                    0
-                } else if name.starts_with(&query) {
-                    1
-                } else if name.contains(&query) {
-                    2
-                } else {
-                    3
-                }
-            });
+            self.matches.sort_by_key(|&i| self.entries[i].rank(&query));
         }
         self.at = 0;
         self.repeat = None;

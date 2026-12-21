@@ -26,6 +26,8 @@ constexpr const Item* find_item(uint32_t id) {
 // three catalog keys in top, bottoms, shoes order. Older plugins reject
 // unknown IDs without touching the player.
 constexpr uint32_t mix_prefix = 0x4A;
+// Earlier builds reject every nonzero flag. Never retry a check as a wear.
+constexpr uint32_t check_mix = 1;
 constexpr unsigned slot(Layer layer) {
     if (layer == Layer::shirt || layer == Layer::jacket) return 0;
     if (layer == Layer::legs) return 1;
@@ -198,8 +200,10 @@ public:
     }
 
     int apply(const Request& r, Ped p) {
-        if (r.op != 57 || r.flags || r.reserved || r.value > UINT32_MAX) return 5;
-        // One request, one working collection and one dress operation. Never
+        if (r.op != 57 || r.reserved || r.value > UINT32_MAX) return 5;
+        const bool check = r.flags == check_mix;
+        if (r.flags && (!check || (r.value >> 24) != mix_prefix)) return 5;
+        // One request, one working collection and at most one wear. Never
         // equip a partial set or apply the next piece to a different player.
         const Item* selected[3]{};
         unsigned count = 0;
@@ -230,7 +234,7 @@ public:
             return result;
         }
         Collection backup, working;
-        if (!valid(original_) && !backup.capture(p)) return 75;
+        if (!check && !valid(original_) && !backup.capture(p)) return 75;
         if (!working.capture(p)) return 75;
         // Only touch the disposable copy. If any insert fails, Jason keeps
         // the complete prior look, including head, body and accessories.
@@ -239,8 +243,12 @@ public:
         for (unsigned i = 0; i < count; ++i) {
             const auto& piece = *selected[i];
             const uint64_t pair = (uint64_t(piece.variant) << 32) | piece.id;
-            if (!vh::invoke<bool>(insert, working.id, pair)) return 74;
+            if (!vh::invoke<bool>(insert, working.id, pair))
+                return check ? 78 + static_cast<int>(i) : 74; // top, bottoms, shoes
         }
+        // Only the inserts were checked. Drop the copy without requesting
+        // any drawables or replacing the current outfit or its restore point.
+        if (check) return ready(p);
         const int result = wear(p, working.id);
         if (result == 1) {
             retain(p, working.id);
