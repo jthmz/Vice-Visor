@@ -35,6 +35,10 @@ struct World {
     bool script_visible = false, departure_wet = false, departure_no_floor = false;
     bool loading = false, other_jump = false, dying = false, entering = false, ragdoll = false;
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
+    bool ground_contact = false, scene_active = false, decline_load = false;
+    unsigned starts = 0, stops_load = 0, broad_checks = 0, body_checks = 0;
+    float obstacle_height = -1.f;
+    Vector3 load_center{};
     bool unknown_site = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
@@ -155,6 +159,23 @@ R invoke(uint64_t key, int slot, int* index, Vector3* output) {
 }
 namespace STREAMING {
 void REQUEST_COLLISION_AT_COORD(Vector3 at) { w.streamed = at; ++w.requests; }
+int IS_LOAD_SCENE_ACTIVE() {
+    CHECK(w.missing != 0x3888A0D530BA20AFull);
+    return w.scene_active ? 0x101 : 0x100;
+}
+int NEW_LOAD_SCENE_START_SPHERE(Vector3 at, float radius, int flags) {
+    CHECK(!w.scene_active && w.missing != 0x40D0E830AEC0755Aull && w.missing != 0x63C1863CA574FEE6ull);
+    CHECK(radius == 64.f && !flags && !w.writes);
+    w.load_center = at;
+    ++w.starts;
+    w.scene_active = !w.decline_load;
+    return w.scene_active ? 0x101 : 0x100;
+}
+void NEW_LOAD_SCENE_STOP() {
+    CHECK(w.scene_active && w.missing != 0x63C1863CA574FEE6ull);
+    ++w.stops_load;
+    w.scene_active = false;
+}
 int IS_PLAYER_SWITCH_IN_PROGRESS() { return w.switching ? 0x101 : 0x100; }
 }
 namespace INTERIOR {
@@ -170,7 +191,8 @@ int IS_POINT_ON_ROAD(Vector3 at, Ped) {
     // Only the east edge overlaps the lane. The center must look clear.
     return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
 }
-int GET_SAFE_COORD_FOR_PED(Vector3 target, int, Any output, int) {
+int GET_SAFE_COORD_FOR_PED(Vector3 target, int pavement, Any output, int flags) {
+    CHECK(pavement == TRUE && !flags && output % 16 == 0);
     if (w.path_rule) {
         CHECK(++w.path_queries == w.requests);
         CHECK(target.x == w.streamed.x && target.y == w.streamed.y && target.z == w.streamed.z);
@@ -201,8 +223,17 @@ int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any z, Any n) {
     reinterpret_cast<float*>(n)[2] = w.slope && at.x > 50 ? .65f : 1.f;
     return !(at.x > 50 ? w.no_floor : w.departure_no_floor);
 }
-int IS_POSITION_OCCUPIED(Vector3, float, int, int, int, int, int, Ped, int) {
-    return w.occupied;
+int IS_POSITION_OCCUPIED(Vector3 at, float radius, int a, int cars, int peds, int extra, int b, Ped ignore, int c) {
+    CHECK(!a && cars == TRUE && peds == TRUE && !b && !(ignore != w.player) && !c);
+    if (!extra) {
+        ++w.broad_checks;
+        CHECK(radius == 1.2f);
+    }
+    const float height = at.z - (at.x > 50 ? w.road_height : w.west_height);
+    if (extra && w.ground_contact && height <= radius) return 0x101;
+    if (extra && height > radius) ++w.body_checks;
+    const bool obstacle = extra && w.obstacle_height >= 0 && std::abs(w.obstacle_height - height) <= radius;
+    return w.occupied || obstacle ? 0x101 : 0x100;
 }
 }
 #include "../teleport.hpp"
@@ -247,6 +278,7 @@ int main() {
         w.path_height = target.z;
         const auto start = w.position;
         CHECK(run(command) == Arrived && w.requests == 2 && w.writes == 1);
+        CHECK(!w.starts && !w.stops_load); // an already loaded path needs no scene
         CHECK(distance(w.position, target) < .01f && std::abs(w.position.z - target.z - .95f) < .01f);
         CHECK(!w.waypoint_reads && !w.route_reads && !w.turns && !trip.mode);
         CHECK(run(command) == AlreadyHere && w.writes == 1);
@@ -277,6 +309,68 @@ int main() {
     w.path_height = w.road_height = 10.f;
     CHECK(run(FirstLandmark) == NoLanding && !w.writes && std::strstr(w.last, "different landmark level"));
     CHECK(run(UndoTrip) == NoReturn);
+    // A distant block can lack navigation even after collision requests.
+    // The scene makes data available but does not count as either sample.
+    for (bool missing_path : {false, true}) {
+        w = {};
+        trip = {};
+        w.no_path = missing_path;
+        w.unloaded = !missing_path;
+        w.ground_contact = true;
+        w.after_wait = +[] {
+            if (w.scene_active && w.requests == 4) w.no_path = w.unloaded = false;
+        };
+        CHECK(run(FirstLandmark) == Arrived && w.writes == 1 && w.requests == 6);
+        CHECK(w.starts == 1 && w.stops_load == 1 && !w.scene_active);
+        CHECK(distance(w.load_center, landmark_centers[0]) == 0.f);
+        CHECK(w.load_center.z == landmark_centers[0].z && w.broad_checks == 2 && w.body_checks == 4);
+    }
+    // Unavailable streaming helpers and pre-existing scenes leave ordinary
+    // path retries intact. No start without a stop native and no stolen scene.
+    for (uint64_t missing : {0ull, 0x3888A0D530BA20AFull, 0x40D0E830AEC0755Aull, 0x63C1863CA574FEE6ull}) {
+        w = {};
+        trip = {};
+        w.missing = missing;
+        w.scene_active = !missing;
+        w.no_path = true;
+        w.after_wait = +[]{ w.no_path = false; };
+        CHECK(run(FirstLandmark) == Arrived && w.requests == 3 && !w.starts && !w.stops_load);
+        CHECK(w.scene_active == !missing);
+    }
+    for (bool declined : {false, true}) {
+        w = {};
+        trip = {};
+        w.no_path = true;
+        w.decline_load = declined;
+        CHECK(run(FirstLandmark) == NoLanding && !w.writes && !trip.returned);
+        CHECK(w.starts == 1 && w.stops_load == unsigned(!declined) && !w.scene_active);
+        CHECK(w.requests == 32 && w.clock <= 3000 && std::strstr(w.last, "no landmark footpath"));
+    }
+    w = {};
+    w.position = {150.f, 1166.f, 2.95f};
+    w.no_path = true;
+    CHECK(run(FirstLandmark) == NoLanding && !w.starts && !w.writes);
+    w = {};
+    w.no_path = true;
+    w.after_wait = +[]{ w.playing = false; };
+    CHECK(run(FirstLandmark) == Changed && !w.writes && w.starts == 1 && w.stops_load == 1);
+    w = {};
+    w.no_path = true;
+    w.after_wait = +[]{ w.clock += 3000; };
+    CHECK(run(FirstLandmark) == NoLanding && w.requests == 1 && !w.writes && w.stops_load == 1);
+    w = {};
+    w.no_path = true;
+    w.after_wait = +[]{
+        if (w.requests == 1) w.scene_active = false; // game retired our request
+        if (w.requests == 2) w.scene_active = true;  // unrelated scene
+    };
+    CHECK(run(FirstLandmark) == NoLanding && w.starts == 1 && !w.stops_load && w.scene_active);
+    w = {};
+    w.no_path = true;
+    w.ignore = true;
+    w.after_wait = +[]{ w.no_path = false; };
+    CHECK(run(FirstLandmark) == Unconfirmed && !trip.returned && w.writes == 1);
+    CHECK(w.starts == 1 && w.stops_load == 1 && !w.scene_active);
     // Reproduce the three observed center failures. Only the outer ring
     // has a usable path. The second sample must query that same spot.
     for (const auto command : {30u, 26u, 25u}) {
@@ -437,6 +531,45 @@ int main() {
     trip.observe(w.player);
     w.loading = false;
     CHECK(run(Visit) == NoPin);
+    // The old full sphere reached through the curb beneath a saved root.
+    // Check the unchanged pin, departure and return, with no path available.
+    for (uint64_t save : {Mark, MarkHome, MarkMeetup, MarkStunt}) {
+        w = {};
+        trip = {};
+        w.no_path = w.ground_contact = true;
+        const auto saved = w.position;
+        CHECK(run(save) == Saved);
+        w.position.x += 12.f;
+        CHECK(run(save + 1) == Arrived && w.requests == 2 && w.writes == 1);
+        CHECK(w.broad_checks == 2 && w.body_checks == 4 && !w.starts);
+        CHECK(distance(saved, w.position) == 0.f && std::abs(saved.z - w.position.z) < .001f);
+        CHECK(run(Return) == Arrived && w.position.x == saved.x + 12.f);
+    }
+    for (float height : {.15f, .8f, 1.9f}) {
+        w = {};
+        trip = {};
+        w.ground_contact = true;
+        CHECK(run(Mark) == Saved);
+        w.position.x += 12.f;
+        w.obstacle_height = height;
+        CHECK(run(Visit) == NoLanding && !w.writes && !trip.returned);
+        CHECK(std::strstr(w.last, "obstructed above floor"));
+    }
+    w = {};
+    trip = {};
+    w.ground_contact = true;
+    CHECK(run(Mark) == Saved);
+    w.position.x += 12.f;
+    w.after_wait = +[]{ w.occupied = true; }; // pedestrian enters after first check
+    CHECK(run(Visit) == NoLanding && !w.writes && !trip.returned && w.body_checks == 2);
+    CHECK(std::strstr(w.last, "landing occupied"));
+    w = {};
+    trip = {};
+    w.position.z = w.west_height + 1.45f; // original sphere already clears the floor
+    CHECK(run(Mark) == Saved);
+    w.position.x += 12.f;
+    w.occupied = true;
+    CHECK(run(Visit) == NoLanding && !w.writes && !w.broad_checks);
     // Save three distinct standing positions. The labels do not replace
     // the personal pin, map route, run-up or either Return point.
     auto mark_places = [&] {
@@ -1156,6 +1289,8 @@ int main() {
         samples(6);
         CHECK(attempts && attempts == w.requests && !w.waypoint_reads && w.writes == unsigned(uncertain));
     }
+    std::puts("PASS distant landmark scene ownership, interrupted loads and mandatory repeat checks");
+    std::puts("PASS curb pins, occupant and obstacle checks above the verified floor");
     std::puts("PASS objective elevation, missing height, bridge decks and streaming correction");
     std::puts("PASS one-shot next objective, stable GPS, stop, expiry, cutscenes and Return");
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");

@@ -316,7 +316,60 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
     nav = Vector3{target.x + delta[0], target.y + delta[1], 0.f};
     return footprint_issue(origin_floor, nav);
 }
-enum class Surface { Visited, Path, Shoulder, Ahead };
+// Collision alone need not bring in the pedestrian paths of a distant
+// block. Only request an extra scene after a failed fixed landmark probe.
+// Never move streaming focus, freeze the player or replace an active load.
+class LandmarkLoad {
+    bool attempted = false, owned = false;
+public:
+    LandmarkLoad() = default;
+    LandmarkLoad(const LandmarkLoad&) = delete;
+    LandmarkLoad& operator=(const LandmarkLoad&) = delete;
+
+    void request(Vector3 at) {
+        if (attempted) return;
+        attempted = true;
+        if (!nativeExists(0x3888A0D530BA20AFull) || // IS_LOAD_SCENE_ACTIVE
+            !nativeExists(0x40D0E830AEC0755Aull) || // NEW_LOAD_SCENE_START_SPHERE
+            !nativeExists(0x63C1863CA574FEE6ull) || // NEW_LOAD_SCENE_STOP
+            (STREAMING::IS_LOAD_SCENE_ACTIVE() & 0xff)) return;
+        owned = (STREAMING::NEW_LOAD_SCENE_START_SPHERE(at, 64.f, 0) & 0xff) != 0;
+        logLine(owned ? "Vice Visor / Teleport / landmark scene requested"
+                      : "Vice Visor / Teleport / landmark scene request declined");
+    }
+    void observe() {
+        // Once the scene ends, any later load is someone else's.
+        if (owned && !(STREAMING::IS_LOAD_SCENE_ACTIVE() & 0xff)) owned = false;
+    }
+    ~LandmarkLoad() {
+        observe();
+        if (owned) STREAMING::NEW_LOAD_SCENE_STOP();
+    }
+};
+
+inline const char* clearance_issue(Ped p, Vector3 root, float floor_z) {
+    constexpr float radius = 1.2f;
+    if (!(MISC::IS_POSITION_OCCUPIED(root, radius, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff))
+        return nullptr;
+    // Only reconsider an occupied result where the full sphere could
+    // intersect the verified floor, even on the steepest accepted slope.
+    if ((root.z - floor_z) * .9f > radius) return "landing occupied";
+    // Preserve the original clearance for cars and pedestrians, using the
+    // same flags as scene::free_space. ViceHook leaves the extra flag unnamed.
+    if (MISC::IS_POSITION_OCCUPIED(root, radius, FALSE, TRUE, TRUE, FALSE, FALSE, p, FALSE) & 0xff)
+        return "landing occupied";
+    // Retest with all flags at overlapping leg and torso heights. Both
+    // spheres clear a plane even at the minimum allowed normal.z of .9.
+    // This checks space above the floor, never changes the arrival height.
+    const auto blocked = [&](float height, float size) {
+        const Vector3 center{root.x, root.y, floor_z + height};
+        return MISC::IS_POSITION_OCCUPIED(center, size, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff;
+    };
+    if (blocked(.6f, .5f) || blocked(1.4f, radius)) return "landing obstructed above floor";
+    return nullptr;
+}
+
+enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedLandmark };
 inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t command, float lift, float saved_floor,
                                  Vector3 start, float origin_floor, int attempt, Vector3& spot,
                                  Surface& surface) {
@@ -333,7 +386,10 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
         surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
-            if (landmark(command)) return "no landmark footpath";
+            if (landmark(command)) {
+                surface = Surface::UnloadedLandmark;
+                return "no landmark footpath";
+            }
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
             surface = Surface::Shoulder;
         }
@@ -341,7 +397,10 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
         // alternative probe itself is right beside the returned path.
         if (!valid(nav) || distance(target, nav) > 7.f) return "path outside target";
     }
-    if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return "collision unloaded";
+    if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) {
+        if (landmark(command)) surface = Surface::UnloadedLandmark;
+        return "collision unloaded";
+    }
     float floor_z;
     if (const char* issue = ground_issue(nav, floor_z)) return issue;
     if (surface == Surface::Visited && std::abs(floor_z - saved_floor) > .15f) return "saved floor changed";
@@ -354,8 +413,7 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
     if (surface == Surface::Visited && std::abs(nav.z - target.z) > 1.f) return "different floor";
     if (INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
         INTERIOR::GET_INTERIOR_FROM_COLLISION(nav) != 0) return "landing overlaps interior";
-    if (MISC::IS_POSITION_OCCUPIED(nav, 1.2f, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff)
-        return "landing occupied";
+    if (const auto* why = clearance_issue(p, nav, floor_z)) return why;
     spot = nav;
     return nullptr;
 }
@@ -618,6 +676,7 @@ public:
         // Require two consistent samples across a yield. Abort on any change.
         Vector3 last{};
         Surface last_surface{};
+        LandmarkLoad scene;
         unsigned probe_index = 0;
         bool seen = false;
         bool wrong_level = false;
@@ -712,9 +771,12 @@ public:
                 last = spot;
             } else {
                 seen = false;
+                if (surface == Surface::UnloadedLandmark && distance(start, target) > 90.f)
+                    scene.request(target);
                 if (landmark(r.value)) ++probe_index;
             }
             scriptWait(75);
+            scene.observe();
             if (lost_player(p, character, automatic_visit))
                 return rejected(Changed, "player or session changed");
         }

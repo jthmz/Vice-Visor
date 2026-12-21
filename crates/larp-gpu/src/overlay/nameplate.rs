@@ -50,6 +50,25 @@ impl Header {
                 && emoto::checking_view(check.bike, check.generation, Instant::now()),
         }
     }
+
+    // The first pipeline or upload can take long enough for the script
+    // thread to confirm this seat. A failed guard has recorded no commands.
+    // Only that transition may try once more, with the real plate and guard.
+    pub(super) fn with_handoff<T>(
+        self,
+        mounted: impl FnOnce() -> Option<Notice>,
+        mut guard: impl FnMut(Self) -> Option<T>,
+    ) -> Option<T> {
+        if let Some(ready) = guard(self) {
+            return Some(ready);
+        }
+        let Self::Checking(check) = self else { return None };
+        let next = mounted()?;
+        if check.generation == 0 || next.generation != check.generation || next.plate.bike != check.bike {
+            return None;
+        }
+        guard(Self::Mounted(next))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -158,6 +177,62 @@ mod tests {
 
     fn mount(now: Instant, bike: Bike) -> Notice {
         Notice { plate: Plate { bike }, generation: 4, created: now, suspended: false }
+    }
+
+    #[test]
+    fn confirmation_during_first_upload_reselects_the_exact_vehicle_header() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let since = Instant::now();
+            let check = Check { bike, generation: 4, since };
+            let published = std::cell::Cell::new(None);
+            let mut attempts = 0;
+            let plate = Header::Checking(check).with_handoff(
+                || published.get(),
+                |header| {
+                    attempts += 1;
+                    match header {
+                        Header::Checking(pending) => {
+                            assert_eq!(pending, check);
+                            // The first upload is ready, but the game thread
+                            // has just made its pending predicate obsolete.
+                            published.set(Some(mount(since + Duration::from_millis(109), bike)));
+                            None
+                        }
+                        Header::Mounted(n) => Some(n.plate),
+                    }
+                },
+            );
+            assert_eq!(plate, Some(Plate { bike }));
+            assert_eq!(attempts, 2);
+        }
+    }
+
+    #[test]
+    fn header_handoff_never_crosses_spawns_or_retries_a_mounted_guard() {
+        let since = Instant::now();
+        let check = Header::Checking(Check { bike: Bike::Light, generation: 4, since });
+        let mounted = mount(since, Bike::Light);
+        for other in [
+            None,
+            Some(mount(since, Bike::Ultra)),
+            Some(Notice { generation: 5, ..mounted }),
+        ] {
+            let result = check.with_handoff(|| other, |header| {
+                assert!(matches!(header, Header::Checking(_)));
+                None::<()>
+            });
+            assert!(result.is_none());
+        }
+        let mut attempts = 0;
+        assert!(check.with_handoff(|| Some(mounted), |_| {
+            attempts += 1;
+            None::<()>
+        }).is_none());
+        assert_eq!(attempts, 2);
+        assert!(check.with_handoff(|| panic!("already guarded"), |_| Some(())).is_some());
+        assert!(Header::Mounted(mounted)
+            .with_handoff(|| panic!("already mounted"), |_| None::<()>)
+            .is_none());
     }
 
     #[test]

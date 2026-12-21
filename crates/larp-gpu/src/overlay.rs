@@ -210,6 +210,47 @@ pub fn life_work(job: &str, earned_m: u32, goal_m: u32, pay: u32, guidance: &str
     put(Place::Tour, work::panel(job, earned_m, goal_m, pay, guidance, ready));
 }
 
+/// Share the top-right slot without covering the player's map or F9.
+pub fn city_compass(destination: &str, reading: &str) {
+    put(Place::Tour, compass_panel(destination, reading));
+}
+
+fn compass_panel(destination: &str, reading: &str) -> Panel {
+    let span = |column, text, tone| Span { column, text, tone };
+    let reading: String = reading.chars().take(23).collect();
+    Panel {
+        columns: 42,
+        rows: vec![
+            Row {
+                band: Band::Title,
+                spans: vec![
+                    span(1, "CITY COMPASS".into(), Tone::Heading),
+                    span(41 - reading.chars().count() as u16, reading, Tone::Value),
+                ],
+            },
+            Row {
+                band: Band::Plain,
+                spans: vec![span(1, destination.chars().take(40).collect(), Tone::Text)],
+            },
+        ],
+    }
+}
+
+#[test]
+fn city_compass_readings_never_touch_the_title_or_edges() {
+    for reading in ["Waiting for position", "<1 m / level unknown", "151.2 km SW", &"N".repeat(50)] {
+        let panel = compass_panel(&"x".repeat(80), reading);
+        for row in &panel.rows {
+            let mut end = 0;
+            for span in &row.spans {
+                assert!(span.column > end);
+                end = span.column + span.text.chars().count() as u16;
+                assert!(end < panel.columns);
+            }
+        }
+    }
+}
+
 /// Shows `panel` in the top left corner from the next present on, in place
 /// of the one shown there.
 pub(crate) fn show_in_corner(panel: Panel) {
@@ -1252,8 +1293,8 @@ mod copy {
         // The settings menu has the advisor's `Limiter:` row itself: no
         // alert or bar over the game while it shows.
         let menu = shown(Place::Middle);
-        // If a mount arrives halfway through this present, wait for the
-        // next one so every earlier panel has been checked for overlap.
+        // Reserve space only for a visible notice or an existing F10 check.
+        // That check can become a confirmed mount during this same present.
         let check = if menu { super::nameplate::checking() } else { None };
         let ride = shown(Place::Ride) || check.is_some();
         let mut room = Room { reserve_alert: !menu && shown(Place::Alert), ..Room::default() };
@@ -1274,12 +1315,18 @@ mod copy {
             }
             let output = Output::new(place, width, height, format, hdr_white);
             if place == Place::Ride {
-                if let Some((ready, notice)) = prepare_ride(host, output, texel, blocked, check)
-                    && let Anchor::Ride { x, y } = ready.anchor
-                    && let Some(probe) = super::ride_slot::guard_copy(
+                let Some((look, anchor, header)) = ride_header(output, texel, blocked, check) else {
+                    continue;
+                };
+                let guarded = header.with_handoff(|| super::nameplate::current(blocked), |notice| {
+                    let ready = prepare_ride(host, output, texel, look, anchor, notice)?;
+                    let Anchor::Ride { x, y } = ready.anchor else { return None };
+                    let probe = super::ride_slot::guard_copy(
                         host, list, back, path, [x, y], ready.footprint, texel, output.pq_white.is_some(), notice,
-                    )
-                {
+                    )?;
+                    Some((ready, probe))
+                });
+                if let Some((ready, probe)) = guarded {
                     // Only the header copy is conditional. In particular never let
                     // its predicate escape into subsequent work on the same list.
                     let copy = record_prepared(list, back, width, height, place, room, &ready);
@@ -1341,22 +1388,30 @@ mod copy {
         x < left + look.px(rw) && x + w > left && y < top + look.px(rh) && y + h > top
     }
 
-    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, blocked: bool,
-                    check: Option<super::nameplate::Check>)
-        -> Option<(Prepared, super::nameplate::Header)>
+    fn ride_header(output: Output, texel: Texel, blocked: bool, check: Option<super::nameplate::Check>)
+        -> Option<(Look, Anchor, super::nameplate::Header)>
     {
         use super::nameplate::Header;
         let layout = ride_layout(output);
         let mounted = super::nameplate::current(blocked || layout.is_none());
         let (look, anchor) = layout?;
-        let (notice, plate) = if let Some(n) = mounted {
-            (Header::Mounted(n), Some(n.plate))
+        let header = if let Some(n) = mounted {
+            Header::Mounted(n)
         } else {
             if blocked || output.width < 1920 || output.height < 1080 ||
                 !matches!(texel, Texel::Rgba8 | Texel::Bgra8) { return None; }
-            let pending = Header::Checking(check?);
-            if !pending.valid() { return None; }
-            (pending, None)
+            Header::Checking(check?)
+        };
+        Some((look, anchor, header))
+    }
+
+    fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, look: Look, anchor: Anchor,
+                    notice: super::nameplate::Header) -> Option<Prepared> {
+        use super::nameplate::Header;
+        let plate = match notice {
+            Header::Mounted(n) => Some(n.plate),
+            Header::Checking(_) if notice.valid() => None,
+            Header::Checking(_) => return None,
         };
         // Ride plates are already laid out. Keep their cache separate from
         // source panels which must reflow around the performance advisor.
@@ -1365,7 +1420,7 @@ mod copy {
         if let Some((last, key, cached)) = &*drawn
             && *last == output && *key == plate
         {
-            return Some((cached.clone(), notice));
+            return Some(cached.clone());
         }
         let picture = match plate {
             Some(p) => super::visor::ride_plate(look, p)?,
@@ -1373,7 +1428,7 @@ mod copy {
         };
         let ready = prepare(host, &picture, output, texel, anchor)?;
         *drawn = Some((output, plate, ready.clone()));
-        Some((ready, notice))
+        Some(ready)
     }
 
     /// [`record`] for the panel at `place`.

@@ -4,6 +4,8 @@ This guide covers the **Windows development branch** for offline story mode. Che
 
 ## Start with the player
 
+For the new Windows test controls, try [shuffle by outfit style](f10-outfits.md#shuffle-a-look-by-style), [shuffle a guest shortlist](spawn.md#story-guests-and-character-switching) or [track a city listing after closing F10](spawn.md#nearby-places).
+
 Controls below are in **keyboard / Xbox / PlayStation controller** order.
 
 - **Mandy or Jason** · In the Mandy profile, highlight **Life → Change clothes**. Press **F / Y / Triangle** for Mandy or **Enter / A / Cross** for Jason. **V / RT / R2** opens the gear setting for review. Mandy needs **Own + game gear** to wear store pieces.

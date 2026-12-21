@@ -1,5 +1,5 @@
-//! One non-interactive guide on the street. A door check or a walk home
-//! takes precedence over a job and hands the same screen space back to it.
+//! One non-interactive guide on the street. A walk takes precedence over
+//! a job, and both temporarily hide the city compass.
 use super::{
     Duration, Instant,
     life::{Life, work::Card},
@@ -32,9 +32,79 @@ pub(super) struct Display {
     shown: Option<Prompt>,
     next: Option<Instant>,
     device: Device,
+    compass: Option<Compass>,
+}
+
+// Copy the selected fix once. Resorting Nearby, reloading checkpoints or
+// reopening Find must never quietly change where we're pointing.
+struct Compass {
+    label: String,
+    point: [f32; 3],
+    expires: Instant,
+    next: Instant,
+    reading: Option<String>,
+}
+
+impl Compass {
+    fn tick(
+        &mut self,
+        now: Instant,
+        visible: bool,
+        sample: impl FnOnce() -> Option<visor::LifeSite>,
+    ) -> bool {
+        if !visible {
+            self.next = now;
+            return self.reading.take().is_some();
+        }
+        if now < self.next {
+            return false;
+        }
+        self.next = now + Duration::from_millis(250);
+        let text = super::spawn::guide_reading(sample(), self.point)
+            .unwrap_or_else(|| "Waiting for position".into());
+        if self.reading.as_ref() == Some(&text) {
+            return false;
+        }
+        self.reading = Some(text);
+        true
+    }
 }
 
 impl Display {
+    pub(super) fn tracking(&self) -> Option<&str> {
+        self.compass.as_ref().map(|c| c.label.as_str())
+    }
+
+    pub(super) fn toggle_guide(&mut self, name: &str, point: [f32; 3], now: Instant) -> &'static str {
+        if self.compass.take().is_some() {
+            return "Compass off. Your map marker is unchanged.";
+        }
+        self.compass = Some(Compass {
+            label: name.chars().take(30).collect(),
+            point,
+            expires: now + Duration::from_secs(15 * 60),
+            next: now,
+            reading: None,
+        });
+        "Compass on for 15 min. Straight line only. No map changes."
+    }
+
+    fn update_compass(
+        &mut self,
+        visible: bool,
+        clock: impl FnOnce() -> Instant,
+        sample: impl FnOnce() -> Option<visor::LifeSite>,
+    ) -> bool {
+        let Some(c) = &mut self.compass else { return false };
+        let now = clock();
+        if now >= c.expires {
+            let drawn = c.reading.is_some();
+            self.compass = None;
+            return drawn;
+        }
+        c.tick(now, visible, sample)
+    }
+
     fn update(
         &mut self,
         walk: Option<&'static str>,
@@ -77,12 +147,16 @@ impl Display {
             None
         };
         let prior = self.shown;
-        let changed = self.update(walk, visible && life.work_active(), Instant::now, || {
+        let working = visible && life.work_active();
+        let changed = self.update(walk, working, Instant::now, || {
             life.work_card(visor::life_site())
         });
+        let guide_changed = self.update_compass(
+            visible && walk.is_none() && !working, Instant::now, visor::life_site,
+        );
         let input_changed = self.device != device;
         self.device = device;
-        if !changed && !(input_changed && matches!(self.shown, Some(Prompt::Work(_)))) {
+        if !changed && !guide_changed && !(input_changed && matches!(self.shown, Some(Prompt::Work(_)))) {
             return;
         }
         if let Some(Prompt::Work(c)) = self.shown {
@@ -94,6 +168,8 @@ impl Display {
                 &work_tip(c.guidance, device),
                 c.ready,
             );
+        } else if let Some(c) = &self.compass && let Some(reading) = &c.reading {
+            overlay::city_compass(&c.label, reading);
         } else {
             overlay::home_walk(walk);
         }
@@ -121,6 +197,39 @@ impl Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compass_defers_to_other_panels_and_recovers_on_a_fresh_fix() {
+        let mut d = Display::default();
+        let t = Instant::now();
+        let idle = || panic!("inactive guide polled");
+        let no_sample = || panic!("unexpected location read");
+        let fix = || Some(([0., 0., 0.], 2, Some(false)));
+        assert!(!d.update_compass(true, idle, no_sample));
+        d.toggle_guide("Pier", [0., 25., 0.], t);
+        assert!(!d.update_compass(false, || t, no_sample));
+        assert!(d.update_compass(true, || t, fix));
+        assert_eq!(d.compass.as_ref().unwrap().reading.as_deref(), Some("25 m N"));
+        assert!(!d.update_compass(true, || t, no_sample));
+        assert!(!d.update_compass(true, || t + Duration::from_secs(1), fix));
+        assert!(d.update_compass(false, || t + Duration::from_secs(1), no_sample));
+        assert!(d.update_compass(true, || t + Duration::from_secs(1), || None));
+        assert_eq!(d.compass.as_ref().unwrap().reading.as_deref(), Some("Waiting for position"));
+        assert!(d.update_compass(true, || t + Duration::from_secs(2), fix));
+        assert!(d.update_compass(true, || t + Duration::from_secs(900), no_sample));
+        assert_eq!(d.tracking(), None);
+        assert!(!d.update_compass(true, idle, no_sample));
+    }
+
+    #[test]
+    fn stop_from_a_different_list_does_not_retarget_the_compass() {
+        let mut d = Display::default();
+        let t = Instant::now();
+        d.toggle_guide("Pier", [0., 1., 2.], t);
+        assert_eq!(d.tracking(), Some("Pier"));
+        d.toggle_guide("Motel", [2., 3., 4.], t);
+        assert!(d.tracking().is_none());
+    }
 
     #[test]
     fn job_prompts_follow_the_controller_without_changing_the_job() {

@@ -8,6 +8,16 @@ Press **/** in F10. Under **All** or **Character**, search for `Mandy Palm Cove`
 
 To browse by controller, highlight **Life → Change clothes**. Press **F / Y / Triangle** for Mandy or **Enter / A / Cross** for Jason. From the first row, press **Up** three times and open **More store items**. From **Category**, press **Up** twice to reach **Styled outfits**. Use **Left / Right** to browse.
 
+## Shuffle a look by style
+
+In **More store items**, press **Up** three times from **Category** to reach **Random outfit**. Use **Left / Right** to choose a group.
+
+- **All pieces** mixes individual items.
+- **All styles** draws from the 20 complete outfits for the current character.
+- **Beach**, **Street**, **Sport**, **Night out** and **Outdoors** each draw from four looks.
+
+To keep your sneakers, highlight **Shoes** and press **F / Y / Triangle** to lock them first. **Enter / A / Cross** on Random outfit puts a result in the preview. Check the pieces before selecting **Wear outfit**. To change only the colors, use **F / Y / Triangle** on Random outfit instead.
+
 ## Preview, check and wear
 
 In the Quick wardrobe, choose an individual top, bottom, pair of shoes or extra. Press **F / Y / Triangle** to check that item on a temporary copy. Press **Enter / A / Cross** separately to wear it. Passing the check means the game accepted the item. Look at your character to check fit and visibility.

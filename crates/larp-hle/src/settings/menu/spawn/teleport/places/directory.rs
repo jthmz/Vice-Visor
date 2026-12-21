@@ -178,6 +178,11 @@ impl Directory {
             .max((self.at + 1).saturating_sub(VISIBLE));
     }
 
+    pub(super) fn target(&self) -> (&'static str, Point) {
+        let p = &FIXES[self.order[self.at]];
+        (p.name, p.point)
+    }
+
     fn detail(&self) -> String {
         let p = &FIXES[self.order[self.at]];
         let [x, y, _] = p.point;
@@ -222,7 +227,7 @@ impl Directory {
             self.order.len(),
             rows,
             &self.detail(),
-            status,
+            &super::guide_status(s, status),
             (self.at, self.top),
         );
     }

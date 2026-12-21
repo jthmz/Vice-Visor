@@ -70,6 +70,20 @@ fn distance(here: Point, there: Point) -> f32 {
     (there[0] - here[0]).hypot(there[1] - here[1])
 }
 
+pub(in crate::settings::menu) fn guide_reading(site: Option<LifeSite>, there: Point) -> Option<String> {
+    let here = position(site)?;
+    Some(bearing(here, there))
+}
+
+fn guide_status(s: &State, fallback: &str) -> String {
+    if let Some(label) = s.menu.street.tracking() {
+        let stop = s.menu.prompts.help("{studio} to stop");
+        format!("Tracking {label} / {stop} / Close F10 to follow")
+    } else {
+        fallback.to_string()
+    }
+}
+
 fn bearing(here: Point, there: Point) -> String {
     let m = distance(here, there);
     if m < 1.0 {
@@ -178,6 +192,14 @@ impl Places {
         self.city.is_some()
     }
 
+    pub(in crate::settings::menu::spawn) fn target(&self) -> (&str, Point) {
+        if let Some(city) = &self.city {
+            return city.target();
+        }
+        let p = &self.places[self.order[self.at]];
+        (&p.name, p.xyz)
+    }
+
     pub(in crate::settings::menu::spawn) fn browse(&mut self, a: u32, site: Option<LifeSite>) {
         if a == PIN {
             self.city = if self.city.is_some() { None } else { directory::Directory::open(None, site) };
@@ -206,7 +228,7 @@ impl Places {
             return city.show(s, site);
         }
         let here = position(site);
-        let title = format!("Nearby places   /   {}   /   Read only", self.sources[self.source]);
+        let title = format!("Nearby places   /   {}   /   Compass", self.sources[self.source]);
         let rows = self.order.iter().skip(self.top).map(|&i| {
             let p = &self.places[i];
             let value = here.map_or_else(|| "No live position".into(), |pos| bearing(pos, p.xyz));
@@ -220,7 +242,7 @@ impl Places {
             "Live distances. Refresh nearest to sort. Numbers match Benchmark."
         };
         extra_panel_at(s, &title, self.order.len(), rows, &self.places[self.order[self.at]].help(),
-            status, (self.at, self.top));
+            &guide_status(s, status), (self.at, self.top));
     }
 }
 
@@ -235,6 +257,23 @@ mod tests {
 
     fn selected(page: &Places) -> &Place {
         &page.places[page.order[page.at]]
+    }
+
+    #[test]
+    fn guide_tracks_the_highlighted_entry_in_each_list_without_guessing_elevation() {
+        let other = site(8.0, 5.0);
+        let mut p = Places::from_points([("Run-up", "Local", [8., 9., 7.])].into_iter(), other);
+        p.browse(LEFT, other);
+        assert_eq!(p.target(), ("01  Run-up", [8., 9., 7.]));
+        assert_eq!(guide_reading(other, p.target().1).as_deref(), Some("4 m N"));
+        assert!(p.select_city("L1199", other));
+        let (name, xyz) = p.target();
+        assert_eq!(name, "Big Day Motel");
+        assert_eq!(xyz[2], 0.);
+        assert_eq!(guide_reading(Some((xyz, 2, None)), xyz).as_deref(), Some("<1 m / level unknown"));
+        p.browse(PIN, other);
+        assert_eq!(p.target().0, "01  Run-up");
+        assert_eq!(guide_reading(None, xyz), None);
     }
 
     #[test]

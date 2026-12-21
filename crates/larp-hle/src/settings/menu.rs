@@ -529,7 +529,12 @@ fn poll_devices(
     // Resting on a trigger or clicking the stick must not discard a preview.
     // Let the player finish with A or B before accepting another pad shortcut.
     if s.menu.spawn.busy() || s.menu.life.busy() || s.menu.edit.is_some() {
-        act &= !(pad & (GARAGE_KEY | STUDIO_KEY | RAM_KEY | SPAWN_KEY | PAD_FOV));
+        let local_trigger = s.menu.edit.is_none() && !s.menu.life.busy() && (
+            (s.menu.page == WORLD && s.menu.spawn.browsing_places()) ||
+            (s.menu.page == PLAYER && s.menu.spawn.can_shuffle_guest())
+        );
+        let blocked_trigger = if local_trigger { 0 } else { STUDIO_KEY };
+        act &= !(pad & (GARAGE_KEY | blocked_trigger | RAM_KEY | SPAWN_KEY | PAD_FOV));
     }
     match s.menu.repeat {
         _ if pressed & DIRECTIONS != 0 => {

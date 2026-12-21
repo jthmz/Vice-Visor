@@ -181,6 +181,41 @@ fn guest_shortlist_wraps_in_cast_order_and_keeps_the_review_visible() {
 }
 
 #[test]
+fn guest_shuffle_skips_current_and_stays_with_two_or_more_pins() {
+    let mut b = Browser::default();
+    assert!(!b.can_shuffle_guest());
+    b.player_review = Some(visor::CAST_PREVIEW);
+    assert!(!b.can_shuffle_guest());
+    b.choice = Some(0);
+    assert!(b.can_shuffle_guest());
+    assert!(roll_guest(&b, None).unwrap() < GUESTS.len());
+    for pins in [None, Some(1)] {
+        b.guest_pins.extend(pins);
+        assert!(trial_help(&b, 0).contains("shuffles all"));
+        for i in 0..GUESTS.len() {
+            let pick = roll_guest(&b, Some(i)).unwrap();
+            assert!(pick < GUESTS.len() && pick != i);
+        }
+    }
+    b.guest_pins.insert(7);
+    assert_eq!(roll_guest(&b, Some(1)), Some(7));
+    assert_eq!(roll_guest(&b, Some(7)), Some(1));
+    b.guest_pins.insert(GUESTS.len() - 1);
+    for i in 0..GUESTS.len() {
+        let pick = roll_guest(&b, Some(i)).unwrap();
+        assert!(b.guest_pins.contains(&pick) && pick != i);
+    }
+    b.player_review = Some(RETURN_LEAD);
+    assert!(!b.can_shuffle_guest());
+    b.player_review = Some(visor::STORY_GUEST);
+    assert!(b.can_shuffle_guest());
+    b.choice = Some(GUESTS.len());
+    assert!(!b.can_shuffle_guest());
+    b.cancel();
+    assert!(!b.can_shuffle_guest());
+}
+
+#[test]
 fn guest_trial_is_opt_in_and_return_is_immediately_below_start() {
     assert_eq!(cast_trial_rows(false).count(), 0);
     let mut rows = cast_trial_rows(true);
@@ -188,14 +223,22 @@ fn guest_trial_is_opt_in_and_return_is_immediately_below_start() {
     assert_eq!(choices[0], "Invited guest");
     assert_eq!(&choices[1..], GUESTS);
     assert_eq!(trial_value(0), 1);
+    let mut b = Browser::default();
+    b.guest_pins.extend([1, 7]);
     for (i, name) in choices.iter().enumerate() {
         if i != 0 { assert_eq!(trial_value(i), 0x100 + i as u64); }
-        let text = trial_help(i);
-        for device in [prompts::Device::Keyboard, prompts::Device::Xbox, prompts::Device::PlayStation] {
+        let text = trial_help(&b, i);
+        for (device, key) in [
+            (prompts::Device::Keyboard, "V"),
+            (prompts::Device::Xbox, "RT"),
+            (prompts::Device::PlayStation, "R2"),
+        ] {
             let help = device.help(&text);
             if i != 0 { assert!(help.contains(*name)); }
             assert_eq!(help.contains("look like Lucia"), *name == "Mandy");
-            assert!(help.contains("15 sec") && help.contains("15 m") && help.contains("saves"));
+            assert!(help.contains(&format!("{key} shuffles pins")));
+            assert!(help.contains("up to 15 sec") && help.contains("15 m") && help.contains("saves"));
+            assert!(help.contains("Return to lead"));
             assert!(wrap(&help, usize::from(COLUMNS - 2)).len() <= 3, "{help}");
         }
     }
@@ -239,7 +282,28 @@ fn named_guest_controller_review_and_return() {
     assert_eq!(visor::poll(1, 0, 0).id, 0);
     pad(&mut s, CONFIRM);
     assert_eq!(s.menu.spawn.choice, Some(0));
+    assert!(pad_keys(&s).contains("RT Shuffle") && !pad_keys(&s).contains("Y Pin"));
+    pad(&mut s, PIN);
+    assert_eq!(s.menu.spawn.guest_pins.len(), 2);
+    pad(&mut s, RIGHT);
+    assert!(pad_keys(&s).contains("Y Pin"));
+    pad(&mut s, PIN);
+    assert!(s.menu.spawn.guest_pins.contains(&0));
+    assert!(pad_keys(&s).contains("Y Unpin"));
+    assert!(super::keys(&s.menu.spawn, PLAYER).contains("F unpin"));
+    pad(&mut s, PIN);
+    pad(&mut s, LEFT);
     pad(&mut s, UP);
+    assert_eq!(s.menu.spawn.choice, Some(8));
+    pad(&mut s, STUDIO_KEY | CONFIRM);
+    assert_eq!(s.menu.spawn.choice, Some(8));
+    assert!(poll_devices(&mut s, 0, STUDIO_KEY, true, true, &[], [0; BACK_PADS]));
+    assert_eq!(s.menu.spawn.choice, Some(2));
+    pad(&mut s, STUDIO_KEY | CONFIRM);
+    assert_eq!(s.menu.spawn.choice, Some(2));
+    assert_eq!(s.menu.spawn.last_guest, 0);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    pad(&mut s, STUDIO_KEY);
     assert_eq!(s.menu.spawn.choice, Some(8));
     pad(&mut s, DOWN);
     assert_eq!(s.menu.spawn.choice, Some(2));
@@ -248,7 +312,8 @@ fn named_guest_controller_review_and_return() {
     pad(&mut s, BACK);
     assert_eq!(visor::poll(1, 0, 0).id, 0);
     pad(&mut s, CONFIRM);
-    pad(&mut s, DOWN);
+    pad(&mut s, UP);
+    pad(&mut s, STUDIO_KEY);
     pad(&mut s, CONFIRM);
     let start = visor::poll(1, 0, 0);
     assert_eq!((start.op, start.value, start.flags, start.reserved), (61, 0x102, 0, 0));
@@ -1162,6 +1227,11 @@ fn offline_menu_to_plugin_and_back() {
                 assert!(locate_landmark(s, "L1199"));
                 assert!(s.menu.spawn.places.as_ref().unwrap().in_city());
             }
+            assert!(input_devices(0, STUDIO_KEY, true, true, &[]));
+            assert!(input_devices(0, 0, true, false, &[]));
+            assert_eq!(state().as_ref().unwrap().menu.street.tracking(), Some("Big Day Motel"));
+            keys(&[PIN, DOWN, STUDIO_KEY]);
+            assert_eq!(state().as_ref().unwrap().menu.street.tracking(), None);
             keys(&[CONFIRM, BACK]);
             assert_eq!(poll().id, 0);
             assert_eq!(state().as_ref().unwrap().menu.cursor[WORLD], 4);
@@ -1456,8 +1526,15 @@ fn offline_menu_to_plugin_and_back() {
         assert_eq!(s.menu.spawn.choice, Some(last));
         assert_eq!(s.menu.spawn.guest_pins.len(), 2);
         assert!(pad_keys(s).contains("Y Unpin"));
+        assert!(pad_keys(s).contains("RT Shuffle"));
         assert!(super::keys(&s.menu.spawn, PLAYER).contains("F unpin"));
+        assert!(super::keys(&s.menu.spawn, PLAYER).contains("V shuffle"));
     }
+    keys(&[STUDIO_KEY | CONFIRM, STUDIO_KEY]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    assert_eq!(poll().id, 0);
+    press(STUDIO_KEY);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(last));
     keys(&[DOWN, BACK, TOGGLE, TOGGLE, CONFIRM]);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(last));
     keys(&[DOWN | CONFIRM, UP | CONFIRM]);

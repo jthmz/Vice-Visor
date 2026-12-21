@@ -173,7 +173,12 @@ In the Windows test build, highlight **F10 → World → Teleport → Current lo
 | Switch between Nearby places and City directory | F | Y | Triangle |
 | Change source in Nearby or category in the directory | Left / Right | D-pad left / right | D-pad left / right |
 | Sort by distance and select the nearest | Enter | A | Cross |
+| Start or stop the city compass | V | RT | R2 |
 | Return to Current location | Esc | B | Circle |
+
+**Follow a place on foot or by vehicle.** Highlight a listing and press **V / RT / R2**, then close F10. The top-right compass shows its name, straight-line distance and direction for up to 15 minutes. It leaves your GPS route and map marker alone. Walks and jobs take priority in that corner. If the position signal drops, the compass waits for a fresh reading. Distance alone cannot confirm access to a building or floor.
+
+To stop tracking, press **V / RT / R2** in either list, even on a different row. Press it again to track the new selection. Use this when a jump is refused or you want to drive the route yourself.
 
 With a live story position, distances and compass directions update as you move. The highlighted place stays selected until you browse, change the filter or refresh the sort. If Nearby shows **No live position** or the directory shows districts in place of distances, wait for a fresh reading and press **Enter / A / Cross** to find the nearest place in the current filter.
 
@@ -294,6 +299,8 @@ Vice Visor requests only missing items. The game decides which items stay in you
 The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identifiers from the [ViceHook 0.9.0 catalog](https://github.com/0x000NULL/vicehook/blob/v0.9.0/menu/weaponlist.h) under the [MIT license](../third-party/vicehook/LICENSE).
 
 ## Story guests and character switching
+
+**Shuffle the cast.** In **Story guest** or the separate **Play as guest** preview, use **V / RT / R2** to highlight a different name. Press **F / Y / Triangle** on two or more names to limit shuffling to that shortlist for this session. Press it again to unpin a name. Release the buttons and confirm separately to invite or try the highlighted guest.
 
 In the test build, stand still on foot in an open spot in free roam. End any bike trial first. Open **F10 → Player**.
 

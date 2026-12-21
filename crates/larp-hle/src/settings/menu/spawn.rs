@@ -9,7 +9,7 @@ pub(super) mod shop;
 mod shop_labels;
 mod storm;
 mod teleport;
-pub(super) use teleport::{house_leads, landmark_index};
+pub(super) use teleport::{guide_reading, house_leads, landmark_index};
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -124,9 +124,27 @@ impl Browser {
 
     pub(super) fn on_electric_shelf(&self) -> bool { self.shelf == Shelf::Electric }
 
+    pub(super) fn browsing_places(&self) -> bool { self.places.is_some() }
+
     pub(super) fn busy(&self) -> bool {
         self.confirm.is_some() || self.choice.is_some() || self.garage.editing()
             || self.inspection.is_some() || self.places.is_some()
+    }
+
+    pub(super) fn can_shuffle_guest(&self) -> bool {
+        match (self.player_review, self.choice) {
+            (Some(visor::STORY_GUEST), Some(i)) => i < GUESTS.len(),
+            (Some(visor::CAST_PREVIEW), Some(i)) => i < TRIAL_CHOICES.len(),
+            _ => false,
+        }
+    }
+
+    fn shuffle_guest_pins(&self) -> bool {
+        self.guest_pins.len() >= 2
+    }
+
+    fn guest_pool(&self) -> &'static str {
+        if self.shuffle_guest_pins() { "pins" } else { "all" }
     }
 
     pub(super) fn cancel(&mut self) {
@@ -302,14 +320,14 @@ fn trial_value(i: usize) -> u64 {
     if i == 0 { 1 } else { visor::NAMED_TRIAL + i as u64 }
 }
 
-fn trial_help(i: usize) -> String {
+fn trial_help(b: &Browser, i: usize) -> String {
     let target = if i == 0 {
         "Control your invited guest within 8 m.".to_string()
     } else {
         let warning = if TRIAL_CHOICES[i] == "Mandy" { " Mandy can look like Lucia." } else { "" };
         format!("Invite or replace your guest and play as {}.{warning}", TRIAL_CHOICES[i])
     };
-    format!("{target} {{select}} starts a 15 sec trial. Stay on foot within 15 m. No phone, weapons or saves. Return to lead ends it early.")
+    format!("{target} {{studio}} shuffles {}. {{select}} starts a trial of up to 15 sec. Stay on foot within 15 m. No phone, weapons or saves. Return to lead ends it early.", b.guest_pool())
 }
 
 fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
@@ -317,7 +335,7 @@ fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
         Item {
             name: "Play as guest",
             value: format!("{} guests / 15 sec", GUESTS.len()),
-            help: "Test copy only. Choose your invited guest or a name to invite and control. Up/Down jumps between Story guest pins. Stay on foot. Avoid phones, missions, weapons and saves.",
+            help: "Test copy only. Control your guest or choose a name. Pin two names to shuffle only pins. Stay on foot. Avoid phones, missions, weapons and saves. Return to lead is just below.",
             action: Action::Option(visor::CAST_PREVIEW, &TRIAL_CHOICES),
         },
         Item {
@@ -965,7 +983,7 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                     } else {
                         format!("{} guests / {} pinned", GUESTS.len(), b.guest_pins.len())
                     },
-                    help: "Review a walking companion. You keep control of your lead. Press {pin} while choosing to pin guests for this session. Up/Down jumps between pins. The Mandy slot can look like Lucia.",
+                    help: "Review a walking companion. You keep control of your lead. Use {pin} to pin guests this session. Pin two or more to shuffle only pins with {studio}. The Mandy slot can look like Lucia.",
                     action: Action::Option(visor::STORY_GUEST, GUESTS),
                 },
                 Item {
@@ -1179,8 +1197,8 @@ fn guest_help(b: &Browser, i: usize) -> String {
     let toggle = if b.guest_pins.contains(&i) { "unpin" } else { "pin" };
     let warning = if GUESTS[i] == "Mandy" { " Mandy can look like Lucia." } else { "" };
     format!(
-        "Guest {}/{}. {{pin}} to {toggle}. {} pinned this session. Left/Right browse all. Up/Down jump to pins. {{select}} invites or replaces one walking guest. You keep your lead.{warning}",
-        i + 1, GUESTS.len(), b.guest_pins.len()
+        "Guest {}/{}. {{pin}} to {toggle}. {} pinned this session. Left/Right browse all. Up/Down jump to pins. {{studio}} shuffles {}. {{select}} invites or replaces one walking guest. You keep your lead.{warning}",
+        i + 1, GUESTS.len(), b.guest_pins.len(), b.guest_pool()
     )
 }
 
@@ -1193,6 +1211,16 @@ fn next_pinned_guest(b: &Browser, i: usize, forward: bool) -> Option<usize> {
     } else {
         pins.range(..i).next_back().or_else(|| pins.last()).copied()
     }
+}
+
+// Both guest pickers use cast indices. The trial's "Invited guest" has
+// no known cast index and is never pinned or selected by a shuffle.
+fn roll_guest(b: &Browser, current: Option<usize>) -> Option<usize> {
+    let mut choices = (0..GUESTS.len()).filter(|i| {
+        Some(*i) != current && (!b.shuffle_guest_pins() || b.guest_pins.contains(i))
+    });
+    let pick = shuffled(choices.clone().count(), None)?;
+    choices.nth(pick)
 }
 
 fn roll_gesture(current: usize, last: Option<usize>) -> Option<usize> {
@@ -1245,6 +1273,9 @@ pub(super) fn act(s: &mut State, a: u32) {
             if a & BACK == 0 {
                 navigate(s, a & (PREV_PAGE | NEXT_PAGE), 0);
             }
+        } else if a == STUDIO_KEY {
+            let (name, xyz) = places.target();
+            s.menu.note = Some(s.menu.street.toggle_guide(name, xyz, Instant::now()).into());
         } else {
             places.browse(a, visor::life_site());
         }
@@ -1308,28 +1339,39 @@ pub(super) fn act(s: &mut State, a: u32) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
-            if op == visor::STORY_GUEST && a == PIN {
-                s.menu.note = Some(if b.guest_pins.insert(i) {
-                    format!("Pinned {}. Up/Down jumps between pinned guests.", values[i])
-                } else {
-                    b.guest_pins.remove(&i);
-                    format!("Unpinned {}.", values[i])
-                });
-                return;
-            }
-            if op == visor::STORY_GUEST && matches!(a, UP | DOWN)
-                && let Some(next) = next_pinned_guest(b, i, a == DOWN)
-            {
-                b.choice = Some(next);
-                return;
-            }
-            if op == visor::CAST_PREVIEW && matches!(a, UP | DOWN)
-                && !b.guest_pins.is_empty()
-            {
-                // Invited guest sits immediately before the first cast ID.
-                let from = i.checked_sub(1).unwrap_or(if a == DOWN { GUESTS.len() - 1 } else { 0 });
-                b.choice = next_pinned_guest(b, from, a == DOWN).map(|next| next + 1);
-                return;
+            if page == PLAYER && b.can_shuffle_guest() {
+                let offset = usize::from(op == visor::CAST_PREVIEW);
+                let current = i.checked_sub(offset);
+                if a == STUDIO_KEY {
+                    if let Some(next) = roll_guest(b, current) {
+                        b.choice = Some(next + offset);
+                    }
+                    return;
+                }
+                if a == PIN {
+                    s.menu.note = Some(match current {
+                        None => "Choose a name with Left/Right to pin a guest.".into(),
+                        Some(n) if b.guest_pins.insert(n) =>
+                            format!("Pinned {}. Up/Down jumps between pinned guests.", GUESTS[n]),
+                        Some(n) => {
+                            b.guest_pins.remove(&n);
+                            format!("Unpinned {}.", GUESTS[n])
+                        }
+                    });
+                    return;
+                }
+                // A fresh confirm while still holding the trigger or pin
+                // button must not invite or take control of a guest.
+                if a == CONFIRM && s.menu.held & (STUDIO_KEY | PIN) != 0 {
+                    s.menu.note = Some("Release shuffle and pin before confirming.".into());
+                    return;
+                }
+                if matches!(a, UP | DOWN) && !b.guest_pins.is_empty() {
+                    // Invited guest sits immediately before the first cast ID.
+                    let from = current.unwrap_or(if a == DOWN { GUESTS.len() - 1 } else { 0 });
+                    b.choice = next_pinned_guest(b, from, a == DOWN).map(|next| next + offset);
+                    return;
+                }
             }
             if op == GUEST_POSE && a == UP {
                 if let Some(next) = roll_gesture(i, b.last_gesture_roll) {
@@ -1675,9 +1717,9 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
     let b = &s.menu.spawn;
     if s.menu.page == WORLD && let Some(places) = &b.places {
         return if places.in_city() {
-            "Up/Down Browse   Left/Right Group   Y Nearby   A Nearest   B Back"
+            "Up/Down   Left/Right Group   Y Nearby   RT Track   A Nearest   B Back"
         } else {
-            "Up/Down Browse   Left/Right Source   Y Directory   A Nearest   B Back"
+            "Up/Down   Left/Right List   Y Directory   RT Track   A Nearest   B Back"
         };
     }
     if s.menu.page == SPAWN && b.shelf == Shelf::Electric {
@@ -1690,15 +1732,20 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
     if let Some(m) = b.confirm {
         return if m.kind == 1 { PARK_PAD } else { "A Spawn   B Cancel" };
     }
-    if b.choice.is_some() {
+    if let Some(choice) = b.choice {
         if b.player_review == Some(visor::CAST_PREVIEW) {
-            return "Left/Right All   Up/Down Pins   A Start trial   B Cancel";
+            return match choice.checked_sub(1) {
+                None => "Left/Right All   Up/Down Pins   RT Shuffle   A Start trial   B Back",
+                Some(i) if b.guest_pins.contains(&i) =>
+                    "Left/Right All   Up/Down Pins   RT Shuffle   Y Unpin   A Start   B Back",
+                Some(_) => "Left/Right All   Up/Down Pins   RT Shuffle   Y Pin   A Start   B Back",
+            };
         }
         if b.player_review == Some(visor::STORY_GUEST) {
-            return if b.choice.is_some_and(|i| b.guest_pins.contains(&i)) {
-                "Left/Right All   Up/Down Pins   Y Unpin   A Invite   B Back"
+            return if b.guest_pins.contains(&choice) {
+                "Left/Right All   Up/Down Pins   RT Shuffle   Y Unpin   A Invite   B Back"
             } else {
-                "Left/Right All   Up/Down Pins   Y Pin   A Invite   B Back"
+                "Left/Right All   Up/Down Pins   RT Shuffle   Y Pin   A Invite   B Back"
             };
         }
         if b.player_review == Some(GUEST_POSE) {
@@ -1729,9 +1776,9 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
 pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
     if page == WORLD && let Some(places) = &b.places {
         return if places.in_city() {
-            "Up/Down browse   Left/Right group   F nearby   Enter nearest   Esc back"
+            "Up/Down   Left/Right group   F nearby   V track   Enter nearest   Esc back"
         } else {
-            "Up/Down browse   Left/Right list   F directory   Enter nearest   Esc back"
+            "Up/Down   Left/Right list   F directory   V track   Enter nearest   Esc back"
         };
     }
     if let Some(sheet) = &b.inspection {
@@ -1741,13 +1788,18 @@ pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
         PARK_KEYS
     } else if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
-    } else if b.player_review == Some(visor::CAST_PREVIEW) && b.choice.is_some() {
-        "Left/Right all   Up/Down pins   Enter start trial   Esc cancel"
+    } else if let (Some(visor::CAST_PREVIEW), Some(choice)) = (b.player_review, b.choice) {
+        match choice.checked_sub(1) {
+            None => "Left/Right all   Up/Down pins   V shuffle   Enter start trial   Esc back",
+            Some(i) if b.guest_pins.contains(&i) =>
+                "Left/Right all  Up/Down pins  V shuffle  F unpin  Enter start  Esc back",
+            Some(_) => "Left/Right all  Up/Down pins  V shuffle  F pin  Enter start  Esc back",
+        }
     } else if b.player_review == Some(visor::STORY_GUEST) && b.choice.is_some() {
         if b.choice.is_some_and(|i| b.guest_pins.contains(&i)) {
-            "Left/Right all   Up/Down pins   F unpin   Enter invite   Esc back"
+            "Left/Right all  Up/Down pins  V shuffle  F unpin  Enter invite  Esc back"
         } else {
-            "Left/Right all   Up/Down pins   F pin   Enter invite   Esc back"
+            "Left/Right all  Up/Down pins  V shuffle  F pin  Enter invite  Esc back"
         }
     } else if b.player_review == Some(GUEST_POSE) && b.choice.is_some() {
         if b.gesture_pin == b.choice {
@@ -1834,7 +1886,7 @@ pub(super) fn show(s: &State) {
     } else if let (Some(Item { action: Action::Option(visor::STORY_GUEST, _), .. }), Some(i)) = (list.get(at), b.choice) {
         guest_help(b, i)
     } else if let (Some(Item { action: Action::Option(visor::CAST_PREVIEW, _), .. }), Some(i)) = (list.get(at), b.choice) {
-        trial_help(i)
+        trial_help(b, i)
     } else if let (Some(Item { action: Action::Option(MANDY_WEAR, _), .. }), Some(i)) = (list.get(at), b.choice) {
         lead::wears_help(i).into()
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {

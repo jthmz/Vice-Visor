@@ -2,7 +2,8 @@
 //! Each lead has an independent fitting tray. Quick outfit keys stay separate.
 use super::{store::Picker, *};
 mod styles;
-use styles::SETS;
+use std::hash::{BuildHasher, RandomState};
+use styles::{POOLS, Pool, SETS};
 
 const CATEGORY: usize = 0;
 pub(super) const PRODUCT: usize = 1;
@@ -29,6 +30,8 @@ pub(super) struct Rack {
     outfit: Option<[u16; 3]>,
     // Browsing named sets is independent of the item picker and fitting tray.
     style: usize,
+    // Each lead starts with unrestricted shuffling and remembers their own group.
+    pool: usize,
     // Session-only locks for Random outfit and partial copies of styled sets.
     // Explicit edits and saved previews can still replace any piece.
     locked: [bool; 3],
@@ -87,6 +90,7 @@ impl Rack {
             self.outfit = None;
             self.locked = [false; 3];
             self.style = 0;
+            self.pool = 0;
         }
         if self.outfit.is_none() {
             self.outfit = self.picker.random_outfit(None);
@@ -229,12 +233,6 @@ impl Rack {
             format!("{}. Restore before saving.", names.join(" + ")),
         );
         let locked = self.locked.iter().filter(|&&v| v).count();
-        let summary = match locked {
-            0 => "Shuffle all three",
-            1 => "Shuffle 2 / 1 locked",
-            2 => "Shuffle 1 / 2 locked",
-            _ => "All three locked",
-        };
         if let Some([top, legs, shoes]) = self.colors.and_then(|keys| p.pieces(keys)) {
             row(
                 "Keep these colors?",
@@ -246,11 +244,19 @@ impl Rack {
                 ),
             );
         } else {
+            let pool = POOLS[self.pool];
+            let mut summary = format!("< {} >", pool.label());
+            if locked > 0 {
+                summary.push_str(&format!(" / {locked} locked"));
+            }
+            let preview = if pool == Pool::Pieces { "mixes pieces" } else { "picks one complete look" };
             row(
                 "Random outfit",
-                summary.into(),
+                summary,
                 if locked == 3 { "locked" } else { "roll" },
-                "{select} shuffles pieces. {pin} previews new colors on the same pieces. Both skip locked slots. Use {pin} on Top, Bottoms or Shoes to lock or unlock.".into(),
+                format!(
+                    "Left/Right changes group. {{select}} {preview} for the preview. {{pin}} tries new colors on the current pieces. Both skip locked slots. Use {{pin}} on Top, Bottoms or Shoes to lock or unlock."
+                ),
             );
         }
         if let Some(style) = SETS.get(self.style)
@@ -338,19 +344,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             LEFT | RIGHT => rack.style = step(rack.style, SETS.len(), a == RIGHT),
             PIN | CONFIRM => {
                 let Some(current) = rack.outfit else { return };
-                let mut next = style.outfits[index];
-                if a == PIN {
-                    if rack.locked == [true; 3] {
-                        s.menu.note = Some("All locked. Unlock a piece or preview the full set.".into());
-                        return;
-                    }
-                    for i in 0..3 {
-                        if rack.locked[i] {
-                            next[i] = current[i];
-                        }
-                    }
+                if a == PIN && rack.locked == [true; 3] {
+                    s.menu.note = Some("All locked. Unlock a piece or preview the full set.".into());
+                    return;
                 }
-                rack.preview(next);
+                let locked = if a == PIN { rack.locked } else { [false; 3] };
+                rack.preview(style.preview(mandy, current, locked));
                 s.menu.note = Some("Outfit preview updated. Clothes unchanged.".into());
                 return focus(s, OUTFIT);
             }
@@ -372,6 +371,9 @@ pub(super) fn act(s: &mut State, a: u32) {
     if a & (LEFT | RIGHT | STUDIO_KEY) != 0 {
         let d = if a & LEFT != 0 { -1 } else { 1 };
         match at {
+            RANDOM if matches!(a, LEFT | RIGHT) => {
+                rack.pool = step(rack.pool, POOLS.len(), a == RIGHT);
+            }
             PRODUCT if a & STUDIO_KEY != 0 => rack.picker.page(d),
             _ if a & STUDIO_KEY != 0 => {}
             CATEGORY => rack.picker.step_layer(d),
@@ -446,11 +448,28 @@ pub(super) fn act(s: &mut State, a: u32) {
             return focus(s, PRODUCT);
         }
         RANDOM => {
+            if a != CONFIRM {
+                return;
+            }
             if rack.locked == [true; 3] {
                 s.menu.note = Some(ALL_LOCKED.into());
                 return;
             }
-            rack.shuffle(rack.locked.map(|locked| !locked));
+            let pool = POOLS[rack.pool];
+            if pool == Pool::Pieces {
+                rack.shuffle(rack.locked.map(|locked| !locked));
+            } else {
+                let Some(current) = rack.outfit else { return };
+                let sample = RandomState::new().hash_one(current) as usize;
+                let Some((style, next)) = pool.draw(mandy, current, rack.locked, sample) else {
+                    s.menu.note = Some("No other look available. Try another group or unlock a piece.".into());
+                    return;
+                };
+                rack.style = style;
+                rack.preview(next);
+                let kept = if rack.locked.contains(&true) { " Locked pieces kept." } else { "" };
+                s.menu.note = Some(format!("{} in preview.{kept} Clothes unchanged.", SETS[style].name));
+            }
             return focus(s, OUTFIT);
         }
         PIECE => {
@@ -547,6 +566,85 @@ mod tests {
                 assert_eq!(rack.outfit, before);
             }
         }
+    }
+
+    #[test]
+    fn random_groups_wrap_per_lead_and_only_confirm_changes_the_preview() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        for mandy in [false, true] {
+            s.menu.life.mandy_store = mandy;
+            let index = usize::from(mandy);
+            let rack = &mut s.menu.life.shop[index];
+            rack.open(mandy);
+            rack.preview(SETS[0].outfits[index]);
+            let before = rack.outfit.unwrap();
+            let picker = rack.picker;
+            assert_eq!(rack.pool, 0);
+            s.menu.cursor[LIFE] = RANDOM;
+            super::act(&mut s, LEFT);
+            assert_eq!(s.menu.life.shop[index].pool, POOLS.len() - 1);
+            for (i, pool) in POOLS.iter().enumerate() {
+                super::act(&mut s, RIGHT);
+                for chord in [PIN | CONFIRM, RIGHT | CONFIRM, LEFT | RIGHT, STUDIO_KEY | CONFIRM] {
+                    super::act(&mut s, chord);
+                }
+                let rack = &s.menu.life.shop[index];
+                assert_eq!(rack.pool, i);
+                assert_eq!(rack.style, 0);
+                assert_eq!(rack.picker, picker);
+                assert_eq!(rack.outfit, Some(before));
+                assert_eq!(s.menu.cursor[LIFE], RANDOM);
+                let rows = rack.rows();
+                assert_eq!(rows[RANDOM].1, format!("< {} >", pool.label()));
+                for device in [prompts::Device::Keyboard, prompts::Device::Xbox, prompts::Device::PlayStation] {
+                    let help = device.help(&rows[RANDOM].3);
+                    assert!(help.contains("Left/Right") && !help.contains('{'));
+                    assert!(wrap(&help, 74).len() <= 3, "{help}");
+                }
+            }
+            // Browse back to Beach. Force a draw away from Palm Cove while
+            // retaining its shoes. A second draw must change the preview.
+            for _ in 3..POOLS.len() {
+                super::act(&mut s, LEFT);
+            }
+            assert_eq!(POOLS[s.menu.life.shop[index].pool], Pool::Beach);
+            s.menu.cursor[LIFE] = SHOES;
+            super::act(&mut s, PIN);
+            s.menu.cursor[LIFE] = RANDOM;
+            let mut current = before;
+            for _ in 0..2 {
+                super::act(&mut s, CONFIRM);
+                assert_eq!(s.menu.cursor[LIFE], OUTFIT);
+                let rack = &s.menu.life.shop[index];
+                let chosen = &SETS[rack.style];
+                assert!(matches!(chosen.name, "Key Lento Dawn" | "Palm Cove" | "Ocean Beach" | "Boardwalk Run"));
+                assert!(s.menu.note.as_deref().unwrap().contains(chosen.name));
+                let next = rack.outfit.unwrap();
+                assert_ne!(next, current);
+                assert_eq!(next[..2], chosen.outfits[index][..2]);
+                assert_eq!(next[2], before[2]);
+                assert_eq!(rack.picker, picker);
+                assert_eq!(rack.locked, [false, false, true]);
+                current = next;
+                super::act(&mut s, DOWN);
+            }
+            let rack = &mut s.menu.life.shop[index];
+            rack.locked = [true; 3];
+            let rows = rack.rows();
+            assert_eq!(rows[RANDOM].1, "< Beach > / 3 locked");
+            super::act(&mut s, CONFIRM);
+            assert_eq!(s.menu.note.as_deref(), Some(ALL_LOCKED));
+            assert_eq!(s.menu.cursor[LIFE], RANDOM);
+            assert_eq!(s.menu.life.shop[index].outfit, Some(current));
+            // A change on Mandy's side must leave Jason's group intact.
+            if mandy {
+                super::act(&mut s, RIGHT);
+            }
+        }
+        assert_eq!(POOLS[s.menu.life.shop[0].pool], Pool::Beach);
+        assert_eq!(POOLS[s.menu.life.shop[1].pool], Pool::Street);
     }
 
     #[test]
@@ -658,9 +756,10 @@ mod tests {
             for part in picker.pieces(proposal).unwrap() {
                 assert!(help.contains(part.color));
             }
-            for mixed in [PIN | CONFIRM, STUDIO_KEY | CONFIRM] {
+            for mixed in [PIN | CONFIRM, STUDIO_KEY | CONFIRM, LEFT, RIGHT] {
                 super::act(&mut s, mixed);
                 assert_eq!(s.menu.life.shop[index].colors, Some(proposal));
+                assert_eq!(s.menu.life.shop[index].pool, 0);
                 assert_eq!(s.menu.life.shop[index].mix(), old_mix);
             }
             super::act(&mut s, BACK | CONFIRM);
