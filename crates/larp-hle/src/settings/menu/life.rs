@@ -8,7 +8,9 @@ mod creator;
 mod gigs;
 mod homes;
 mod outfits;
+mod shop;
 mod starter;
+mod store;
 mod studio;
 mod walk;
 mod wardrobe;
@@ -543,6 +545,7 @@ enum PageLife {
     #[default]
     Today,
     Clothes,
+    Store,
     SavedOutfits,
     Profiles,
     Jobs,
@@ -570,6 +573,7 @@ pub(super) struct Life {
     bike_lab: bool,
     mandy: bool,
     clothes: [clothes::Selection; 2],
+    shop: [shop::Rack; 2],
     outfits: outfits::Outfits,
     mandy_store: bool,
     life_story: bool,
@@ -808,6 +812,7 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
     let (job, _, meters, _) = CAREERS[p.work];
     let at_home = p.home(loc).ok();
     match page{
+        Store => l.shop[usize::from(l.mandy_store)].rows(),
         Clothes => {
             let selection = &l.clothes[usize::from(l.mandy_store)];
             clothes::rows(&selection.choices, selection.random, l.mandy_store)
@@ -921,7 +926,7 @@ pub(super) fn refresh_mandy(s: &mut State) {
     let active = l.mandy_mode();
     if active != l.mandy {
         l.mandy = active;
-        if matches!(l.page, PageLife::Today | PageLife::Clothes | PageLife::SavedOutfits) && !l.busy() {
+        if matches!(l.page, PageLife::Today | PageLife::Clothes | PageLife::Store | PageLife::SavedOutfits) && !l.busy() {
             l.page = PageLife::Today;
             s.menu.cursor[LIFE] = 0;
             s.menu.top[LIFE] = 0;
@@ -1110,6 +1115,9 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     let l = &mut s.menu.life;
     let at = s.menu.cursor[LIFE];
     let page = l.page;
+    if page == PageLife::Store {
+        return shop::act(s, a);
+    }
     if let Some(pending) = l.pending {
         if a & BACK != 0 {
             l.cancel();
@@ -1220,6 +1228,10 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             scroll(s);
         }
         Pick::Go(PageLife::Clothes) => open_jason_clothes(s),
+        Pick::Go(PageLife::Store) => {
+            l.shop[usize::from(mandy)].open(mandy);
+            jump(s, PageLife::Store, 0);
+        }
         Pick::OtherWardrobe => open_clothes(s, !mandy),
         Pick::Dress(id, label) => {
             refresh_mandy(s);
@@ -1306,6 +1318,9 @@ fn scroll_after_action(s: &mut State) {
 }
 pub(super) fn keys(s: &State, pad: bool) -> &'static str {
     let l = &s.menu.life;
+    if l.page == PageLife::Store {
+        return shop::keys(s.menu.cursor[LIFE], pad);
+    }
     if l.page == PageLife::SavedOutfits {
         let filled = l.outfits.preview(l.mandy_store, s.menu.cursor[LIFE]).is_some();
         return match (l.pending.is_some(), filled, pad) {
@@ -1445,7 +1460,10 @@ pub(super) fn show(s: &State) {
         return creator::show(s, d);
     }
     let lines = options(l, loc);
-    let title = if l.page == PageLife::SavedOutfits {
+    let title = if l.page == PageLife::Store {
+        let who = if l.mandy_store { "Mandy" } else { "Jason" };
+        format!("Store   /   {who}   /   {} extra choices", l.shop[usize::from(l.mandy_store)].total())
+    } else if l.page == PageLife::SavedOutfits {
         let who = if l.mandy_store { "Mandy" } else { "Jason" };
         format!("Saved outfits   /   {who}   /   Top, bottoms and shoes only")
     } else if l.page == PageLife::Clothes && l.mandy_store {
@@ -1489,7 +1507,7 @@ pub(super) fn show(s: &State) {
     } else {
         help
     };
-    let status = if l.page == PageLife::Clothes && s.menu.note.is_none() {
+    let status = if matches!(l.page, PageLife::Clothes | PageLife::Store) && s.menu.note.is_none() {
         visor::status()
     } else if l.page == PageLife::SavedOutfits && l.pending.is_none() {
         "Local to this profile. Preview leaves worn clothes unchanged.".into()

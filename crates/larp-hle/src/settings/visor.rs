@@ -39,6 +39,7 @@ pub(super) const JASON_CLOTHES: u32 = 57;
 pub(super) const MANDY_CLOTHES: u32 = 62;
 // Clothing ops only. Older plugins reject unknown actions or nonzero flags.
 pub(super) const CHECK_MIX: u32 = 1;
+pub(super) const CHECK_STORE: u32 = 2;
 // One explicit invocation of ViceHook's fixed story cash cheat. No amount
 // parameter, background deposits, or changes to the separate Life wallet.
 pub(super) const STORY_CASH: u32 = 58;
@@ -545,8 +546,19 @@ impl Link {
                         46 => "Turn Road rockets off before arming flight.".into(),
                         _ => "Jet change unconfirmed. Check your ride and F9.".into(),
                     },
+                    code if matches!(p.request.op, MANDY_CLOTHES | JASON_CLOTHES)
+                        && p.request.flags == CHECK_STORE => match code {
+                        1 => "Piece accepted on a copy. Visual fit unknown. Clothes unchanged.".into(),
+                        2 | 5 => "Check requires the matching Vice Visor plugin and Mandy Love.".into(),
+                        39 => "End the bike trial before checking clothes.".into(),
+                        71 if p.request.op == JASON_CLOTHES => SWITCH_TO_JASON.into(),
+                        71 => "Switch to Mandy with Own + game gear first.".into(),
+                        74 => "The game refused that piece on the copy. Try another.".into(),
+                        75 => "Could not copy the current outfit. Try again in free play.".into(),
+                        _ => "Check unconfirmed. Stand on foot in free play and try again.".into(),
+                    },
                     code if p.request.op == MANDY_CLOTHES => match code {
-                        1 if p.request.flags == CHECK_MIX => "All three fit the copy. Mandy's clothes are unchanged.".into(),
+                        1 if p.request.flags == CHECK_MIX => "All three accepted on a copy. Mandy's clothes are unchanged.".into(),
                         1 if p.request.value == 0 => "Game accepted Mandy's starting outfit. Check her clothes.".into(),
                         1 => format!("Game accepted {}. Check Mandy's outfit.", p.label),
                         2 | 5 => "Update Vice Visor and check Mandy Love in Mods.".into(),

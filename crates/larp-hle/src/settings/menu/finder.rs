@@ -111,6 +111,8 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "shop clothes",
             "Mandy clothes",
             "Mandy wardrobe",
+            "more store items",
+            "Mandy catalog",
             "Mandy mix",
             "random outfit",
             "random clothes",
@@ -123,6 +125,8 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "Jason outfit",
             "Jason outfits",
             "Jason wardrobe",
+            "Jason catalog",
+            "Jason store items",
             "Jason mix",
             "random outfit",
             "random clothes",
@@ -131,7 +135,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "Wear my mix",
             "restore starting outfit",
         ],
-        "Play Lucia as" => &["play as Mandy", "Mandy Love", "swap model"],
+        "Play Lucia as" => &["play as Mandy", "Mandy Love", "swap model", "player model", "character model"],
         "Mandy's outfit" => &[
             "Mandy outfit",
             "Mandy outfits",
@@ -183,7 +187,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
         ],
         "Play as guest" => &["play as npc", "guest trial", "become guest"],
         "Return to lead" => &["return to player", "end guest trial", "restore character"],
-        "Story guest" => &["story cast", "companion", "guest"],
+        "Story guest" => &["story cast", "companion", "guest", "story models", "npc models"],
         "Dismiss guest" => &["remove guest", "dismiss companion", "stop following"],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
@@ -207,7 +211,7 @@ impl Entry {
             (Rides, "E-Moto", _) => "ride bike bikes ebike dirtbike electric motorcycle",
             (Models, "Motorcycles", _) => "bike motorbike",
             (People, _, "Mandy store clothes" | "Jason's clothes") => {
-                "tops bottoms shoes extras accessories"
+                "tops shirts jackets bottoms shoes extras accessories hats eyewear chains watches color catalog store"
             }
             (Life, _, "Change clothes") => "jason mandy",
             (World, "Teleport", _) => "tp",
@@ -269,10 +273,10 @@ impl Entry {
                 "Use your current character. There’s no need to create a resident just to change an outfit."
             }
             "Mandy store clothes" => {
-                "On foot as Mandy, use Own + game gear. Open and press Up for Random outfit. Restore before saving or changing presets."
+                "Use Own + game gear. Open, then Up for Random outfit or Up three times for More store items. Restore before saving."
             }
             "Jason's clothes" => {
-                "On foot as Jason, pick a look or mix pieces. Open and press Up for Random outfit. Restore before saving."
+                "Open on foot as Jason. Up for Random outfit or Up three times for More store items. Restore before saving."
             }
             "Random outfit" => "Try new clothes on Lucia or Jason. Your face, hair and Life profile stay the same.",
             "Shuffle Mandy outfit" => "Roll one of Mandy’s presets. Restore any store clothes first.",

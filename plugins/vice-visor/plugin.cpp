@@ -283,7 +283,8 @@ void story() {
         }
         if (r.id) {
             // A clothing check, like travel, must not interrupt the bike chain.
-            const bool check_mix = (r.op == 57 || r.op == jason::mandy_op) && r.flags == jason::check_mix;
+            const bool check_mix = (r.op == 57 || r.op == jason::mandy_op) &&
+                (r.flags == jason::check_mix || r.flags == jason::check_store);
             const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop)
                 : check_mix ? !bikes.active()
                 : r.op == guests::invite || r.op == guests::switch_check ||

@@ -921,6 +921,7 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     fs::write(&config, original).unwrap();
     // This child already has its own mod directory and story mailbox.
     check_mandy_clothes(&path, &config, original);
+    check_extended_store(&path, &config, original);
     check_saved_outfits(&path);
     assert_eq!(fs::read_to_string(&config).unwrap(), original);
     let mut s = state_for(&path);
@@ -984,6 +985,140 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     }
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+// Run through the real input edges in the isolated fitting child. The mock
+// mailbox must stay empty after every browse, roll, edit or search input.
+fn check_extended_store(path: &Path, config: &Path, original: &str) {
+    let mut s = state_for(path);
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    let before = s.menu.life.book.clone();
+    for (mandy, op, piece, outfit) in [
+        (false, 57, 0xC04C_0DECu64, 0x4D01_0001_0378_04B6u64),
+        (true, 62, 0xC289_6A70, 0x4D02_0001_0285_036C),
+    ] {
+        let pad = |s: &mut State, button| {
+            assert!(poll_devices(s, 0, button, mandy, true, &[], [0; BACK_PADS]));
+            assert!(poll_devices(s, 0, 0, mandy, false, &[], [0; BACK_PADS]));
+        };
+        let browse = |s: &mut State, buttons: &[u32]| {
+            for &button in buttons {
+                pad(s, button);
+                assert_eq!(visor::poll(1, 0, 0).id, 0, "browse button {button}");
+            }
+        };
+        let request = |s: &mut State, button, flags, reply| {
+            pad(s, button);
+            let req = visor::poll(1, 0, 0);
+            assert_ne!(req.id, 0);
+            assert_eq!((req.op, req.flags, req.reserved), (op, flags, 0));
+            assert_eq!(visor::poll(1, req.id, reply).id, 0);
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+            req.value
+        };
+        // Jason enters from Today. From his store shortcut, one Down opens
+        // Mandy's independent quick wardrobe, then three Up reaches her shop.
+        if mandy { browse(&mut s, &[DOWN]); }
+        browse(&mut s, &[CONFIRM]);
+        assert!(s.menu.life.page == PageLife::Clothes);
+        assert_eq!(s.menu.life.mandy_store, mandy);
+        let quick = s.menu.life.clothes;
+        browse(&mut s, &[UP, UP, UP, CONFIRM]);
+        assert!(s.menu.life.page == PageLife::Store);
+        let rows = options(&s.menu.life, None);
+        assert_eq!(rows.len(), 13);
+        assert_eq!(rows[1].1, "247 Big Chug T-Shirt");
+        assert_eq!(rows[2].1, "Light Pink");
+        browse(&mut s, &[RIGHT, LEFT, CONFIRM]);
+        assert!(keys(&s, true).contains("RT Skip 10"));
+        browse(&mut s, &[STUDIO_KEY, LEFT | STUDIO_KEY, CONFIRM, RIGHT, LEFT, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], 3);
+        assert!(keys(&s, true).contains("Y Check"));
+
+        // Searching over Wear must neither leak a button nor lose the cursor.
+        for vk in [0xbf, b'S', b'T', b'O', b'R', b'E'] {
+            assert!(poll_devices(&mut s, 0, 0, false, true, &[vk], [0; BACK_PADS]));
+            assert!(poll_devices(&mut s, 0, 0, false, false, &[], [0; BACK_PADS]));
+            assert!(s.menu.finder.is_some());
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        browse(&mut s, &[DOWN, PAD_BACK]);
+        assert!(s.menu.finder.is_none() && s.menu.life.page == PageLife::Store);
+        assert_eq!(s.menu.cursor[LIFE], 3);
+        assert_eq!(request(&mut s, PIN | CONFIRM, 2, 74), piece);
+        assert!(visor::status().contains("refused"));
+        assert_eq!(request(&mut s, PIN, 2, 1), piece);
+        assert!(visor::status().contains("unchanged"));
+        assert_eq!(request(&mut s, CONFIRM, 0, 1), piece);
+
+        // Add the first shirt, first bottoms and first shoes to the tray.
+        // Each slot returns to the browser at its exact product and color.
+        browse(&mut s, &[DOWN, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], 7);
+        for slot in [8, 9] {
+            browse(&mut s, &[CONFIRM, UP, RIGHT]);
+            if slot == 8 { browse(&mut s, &[RIGHT]); }
+            browse(&mut s, &[DOWN, DOWN, DOWN, DOWN, CONFIRM]);
+            assert_eq!(s.menu.cursor[LIFE], slot);
+        }
+        browse(&mut s, &[DOWN]);
+        assert_eq!(request(&mut s, PIN | CONFIRM, 1, 1), outfit);
+        assert_eq!(request(&mut s, CONFIRM, 0, 1), outfit);
+        browse(&mut s, &[DOWN, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], 10);
+        let rolled = request(&mut s, PIN, 1, 1);
+        assert_eq!(rolled >> 48, outfit >> 48);
+        let picker = store::Picker::new(mandy);
+        let rows = options(&s.menu.life, None);
+        for (i, shift) in [32, 16, 0].into_iter().enumerate() {
+            let key = (rolled >> shift) as u16;
+            assert_ne!(key, (outfit >> shift) as u16);
+            let part = picker.lookup(key).unwrap();
+            assert!(rows[7 + i].3.starts_with(&format!("{} / {}.", part.product, part.color)));
+        }
+        assert_eq!(request(&mut s, CONFIRM, 0, 1), rolled);
+        browse(&mut s, &[UP, LEFT, DOWN]);
+        let edited = request(&mut s, PIN, 1, 1);
+        assert_eq!(edited >> 16, rolled >> 16);
+        assert_ne!(edited as u16, rolled as u16);
+        browse(&mut s, &[DOWN, DOWN, PIN]);
+        assert_eq!(request(&mut s, CONFIRM, 0, 1), 0);
+        browse(&mut s, &[UP, UP, UP, CONFIRM]);
+        let shoe = picker.lookup(edited as u16).unwrap();
+        assert!(options(&s.menu.life, None)[1].3.contains(&format!("{} / {}.", shoe.product, shoe.color)));
+
+        // Hats stay outside the outfit. Both shuffle commands are previews.
+        browse(&mut s, &[UP, RIGHT, DOWN, DOWN, DOWN, DOWN, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], 3);
+        browse(&mut s, &[DOWN, DOWN, CONFIRM]);
+        assert_eq!(options(&s.menu.life, None)[0].1, "< Hats >");
+        browse(&mut s, &[DOWN, DOWN, DOWN, DOWN, DOWN, CONFIRM, CONFIRM, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], 3);
+        if mandy {
+            fs::write(config, original.replace("wardrobe = on", "wardrobe = off")).unwrap();
+            browse(&mut s, &[PIN, CONFIRM]);
+            assert!(s.menu.note.as_deref().unwrap().contains("Own + game gear"));
+            fs::write(config, original).unwrap();
+        }
+        browse(&mut s, &[PAD_BACK]);
+        assert!(s.menu.life.page == PageLife::Clothes);
+        assert_eq!(s.menu.cursor[LIFE], clothes::STORE_ROW - usize::from(mandy));
+        assert_eq!(s.menu.life.clothes, quick);
+        assert_eq!(fs::read_to_string(config).unwrap(), original);
+        if mandy {
+            browse(&mut s, &[CONFIRM, UP, UP, UP]);
+            assert_eq!(s.menu.cursor[LIFE], 10);
+            assert_eq!(request(&mut s, PIN, 1, 1), edited);
+            fs::write(config, original.replace("mod = on", "mod = off")).unwrap();
+            browse(&mut s, &[CONFIRM]);
+            assert!(s.menu.life.page == PageLife::Today && !s.menu.life.mandy);
+            assert!(s.menu.note.as_deref().unwrap().contains("Mandy Love is off"));
+            fs::write(config, original).unwrap();
+        }
+    }
+    assert_eq!(s.menu.life.book, before);
+    assert!(!Life::path(path).exists());
 }
 
 fn check_saved_outfits(path: &Path) {
@@ -1067,7 +1202,7 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert!(s.menu.life.page == PageLife::Clothes);
     let menu = options(&s.menu.life, None);
     assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
-        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit", "Mandy's outfits", "Mandy store clothes", "Random outfit",
+        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit", "Mandy's outfits", "More store items", "Mandy store clothes", "Random outfit",
     ]);
     for row in &menu {
         assert!(row.1.len() <= 25 && wrap(&row.3, 74).len() <= 3);
@@ -1237,7 +1372,7 @@ fn check_mandy_store(s: &mut State, config: &Path, original: &str) {
     let menu = options(&s.menu.life, None);
     assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
         "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit",
-        "Mandy's outfits", "Jason's clothes", "Random outfit",
+        "Mandy's outfits", "More store items", "Jason's clothes", "Random outfit",
     ]);
     assert!(menu[0].3.contains("Own + game gear") && menu[0].3.contains("Mandy on foot"));
     assert!(menu[4].3.contains("777 Crop Top + Adorn Baggy Jeans + Ballet Flats"));
@@ -1272,13 +1407,13 @@ fn check_mandy_store(s: &mut State, config: &Path, original: &str) {
     request(s, CONFIRM, 0x4A01_51A1, 0);
     act_on(s, DOWN);
     request(s, CONFIRM, 0, 0);
-    for _ in 0..3 { act_on(s, DOWN); }
+    for _ in 0..4 { act_on(s, DOWN); }
     let before = s.menu.life.clothes[1].random;
     act_on(s, RIGHT);
     let rolled = s.menu.life.clothes[1];
     assert_ne!(before, rolled.random);
     let rows = options(&s.menu.life, None);
-    let Pick::Dress(id, _) = rows[8].4 else { panic!("Mandy random outfit missing") };
+    let Pick::Dress(id, _) = rows[clothes::RANDOM_ROW - 1].4 else { panic!("Mandy random outfit missing") };
     request(s, PIN, u64::from(id), 1);
     request(s, CONFIRM, u64::from(id), 0);
     act_on(s, UP);

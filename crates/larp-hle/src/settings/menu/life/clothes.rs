@@ -20,7 +20,8 @@ pub(super) type Choices = [usize; GROUPS.len() + 1];
 pub(super) const MIX_ROW: usize = GROUPS.len() + 1;
 // The random preview is last in each wardrobe. It never overwrites the
 // player's manual mix or advances on redraw, checking or wearing.
-pub(super) const RANDOM_ROW: usize = MIX_ROW + 4;
+pub(super) const STORE_ROW: usize = MIX_ROW + 3;
+pub(super) const RANDOM_ROW: usize = MIX_ROW + 5;
 pub(super) type Roll = [usize; 3];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Selection {
@@ -318,13 +319,18 @@ pub(super) fn rows(choices: &Choices, roll: Option<Roll>, mandy: bool) -> Vec<Li
         "In Player, choose Mandy's outfit or Shuffle Mandy outfit. Restore store clothes first. Her nine presets use Fixed outfit or Own + game gear.".into(),
         Pick::Do(Action::Wardrobe),
     ));
+    rows.push(Line(
+        "More store items", if mandy { "1,551 more choices" } else { "2,000 more choices" }.into(), "open",
+        "Choose a category, item and color. Shuffle a piece or build a full outfit. Checking a copy leaves your character unchanged. Visual fit varies.".into(),
+        Pick::Go(super::PageLife::Store),
+    ));
     rows.push(if mandy {
         Line("Jason's clothes", summary(), "open",
             "Browse Jason's wardrobe without switching characters. Restore Mandy's outfit before leaving her.".into(), Pick::OtherWardrobe)
     } else {
         let count = MANDY.as_ref().map_or_else(
             || "Catalog unavailable".to_owned(),
-            |items| format!("{} items", items.iter().map(Vec::len).sum::<usize>()),
+            |items| format!("{} quick / 1,551 more", items.iter().map(Vec::len).sum::<usize>()),
         );
         Line("Mandy store clothes", count, "open",
             "Browse Mandy's store items and random outfits. To wear them, stand on foot as Mandy and set Player > Mandy wears to Own + game gear. Restore before saving or changing presets.".into(), Pick::OtherWardrobe)

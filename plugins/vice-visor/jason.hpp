@@ -33,12 +33,10 @@ constexpr const Item* find_item(uint32_t id, bool mandy = false) {
     }
     return nullptr;
 }
-// Op 57 still carries one 32-bit selection. A mix is 0x4A followed by
-// three catalog keys in top, bottoms, shoes order. Older plugins reject
-// unknown IDs without touching the player.
+// Quick mixes keep the original 0x4A prefix and three single-byte keys.
 constexpr uint32_t mix_prefix = 0x4A;
 // Earlier builds reject every nonzero flag. Never retry a check as a wear.
-constexpr uint32_t check_mix = 1;
+constexpr uint32_t check_mix = 1, check_store = 2;
 constexpr unsigned slot(Layer layer) {
     if (layer == Layer::shirt || layer == Layer::jacket) return 0;
     if (layer == Layer::legs) return 1;
@@ -82,6 +80,38 @@ constexpr bool valid_looks() {
 }
 static_assert(valid_items(items) && valid_looks(), "Invalid Jason outfit references");
 static_assert(valid_items(mandy_items), "Invalid Mandy garment keys");
+
+// Separate allowlist for individual store garments. Product names and
+// colors are UI labels, not state hashes. Keep preset validation and
+// quick mix lookup independent of this larger catalog.
+enum class StoreLead { jason, mandy };
+struct StoreEntry { StoreLead lead; Item item; };
+inline constexpr StoreEntry store[] = {
+#define VV_STORE(owner, layer, id, name, color) {StoreLead::owner, {id, 0x44E21C90u, Layer::layer, 0}},
+#include "store_catalog.hpp"
+#undef VV_STORE
+};
+constexpr size_t jason_count = 2000, mandy_count = 1551;
+static_assert(sizeof store / sizeof *store == jason_count + mandy_count);
+static_assert(store[jason_count - 1].lead == StoreLead::jason && store[jason_count].lead == StoreLead::mandy);
+
+// The 64-bit store mix has a versioned character tag followed by three
+// one-based positions within that character's part of store_catalog.hpp.
+// Change both tags before reordering or replacing those positions.
+constexpr uint16_t store_tag(bool mandy) { return mandy ? 0x4D02 : 0x4D01; }
+inline const Item* store_piece(size_t position, bool mandy) {
+    if (!position || position > (mandy ? mandy_count : jason_count)) return nullptr;
+    const auto& row = store[(mandy ? jason_count : 0) + position - 1];
+    return row.lead == (mandy ? StoreLead::mandy : StoreLead::jason) ? &row.item : nullptr;
+}
+inline const Item* find_store(uint32_t id, bool mandy) {
+    const size_t count = mandy ? mandy_count : jason_count;
+    for (size_t i = 1; i <= count; ++i) {
+        const Item* piece = store_piece(i, mandy);
+        if (piece && piece->id == id) return piece;
+    }
+    return nullptr;
+}
 
 // ViceHook 0.9.0 lists these as unnamed natives. Signatures and pair order
 // follow VISE 0.5.2 plugins/vise-menu/src/natives.hpp and scarlett_runtime.cpp.
@@ -234,26 +264,34 @@ public:
     }
 
     int apply(const Request& r, Ped p) {
-        if (r.op != (mandy_ ? mandy_op : 57u) || r.reserved || r.value > UINT32_MAX) return 5;
+        if (!r.id || r.op != (mandy_ ? mandy_op : 57u) || r.reserved || r.flags > check_store) return 5;
+        const bool extended = (r.value >> 48) == store_tag(mandy_);
+        if (!extended && r.value > UINT32_MAX) return 5;
+        const bool mix = extended || (r.value >> 24) == mix_prefix;
+        if (r.flags == check_mix && !mix) return 5;
+        if (r.flags == check_store && (!r.value || mix)) return 5;
         if (!active()) outfit_model_ = 0;
-        const bool check = r.flags == check_mix;
-        if (r.flags && (!check || (r.value >> 24) != mix_prefix)) return 5;
+        const bool check = r.flags != 0;
         // One request, one working collection and at most one wear. Never
         // equip a partial set or apply the next piece to a different player.
         const Item* selected[3]{};
         unsigned count = 0;
         if (r.value) {
-            if ((r.value >> 24) == mix_prefix) {
+            if (mix) {
                 for (unsigned i = 0; i < 3; ++i) {
-                    const auto key = static_cast<uint8_t>(r.value >> (16 - 8*i));
-                    const auto* piece = mix_piece(key, i, mandy_);
-                    if (!piece) return 5;
+                    const auto* piece = extended
+                        ? store_piece(static_cast<uint16_t>(r.value >> (32 - 16*i)), mandy_)
+                        : mix_piece(static_cast<uint8_t>(r.value >> (16 - 8*i)), i, mandy_);
+                    if (!piece || slot(piece->layer) != i) return 5;
                     selected[count++] = piece;
                 }
             } else if (auto* single = find_item(uint32_t(r.value), mandy_)) {
+                if (check) return 5;
                 selected[count++] = single;
+            } else if (auto* garment = find_store(uint32_t(r.value), mandy_)) {
+                selected[count++] = garment;
             } else {
-                if (mandy_) return 5;
+                if (mandy_ || check) return 5;
                 for (const auto& look : looks) if (look.id == r.value) {
                     for (auto part : look.parts) selected[count++] = find_item(part);
                     break;
@@ -282,7 +320,7 @@ public:
             const auto& piece = *selected[i];
             const uint64_t pair = (uint64_t(piece.variant) << 32) | piece.id;
             if (!vh::invoke<bool>(insert, working.id, pair))
-                return check ? 78 + static_cast<int>(i) : 74; // top, bottoms, shoes
+                return r.flags == check_mix ? 78 + static_cast<int>(i) : 74; // top, bottoms, shoes
         }
         // Only the inserts were checked. Drop the copy without requesting
         // any drawables or replacing the current outfit or its restore point.

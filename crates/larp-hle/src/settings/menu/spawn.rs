@@ -590,14 +590,14 @@ fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
     .chain(lead::COLLECTIONS.iter().enumerate().map(|(i, group)| collection_item(now, i, group)))
     .chain(active.then(|| Item {
         name: "Mandy store clothes",
-        value: "304 items / random".into(),
-        help: "Mix store pieces or roll a random outfit. Stand on foot as Mandy and set Mandy wears to Own + game gear first. Restore before saving.",
+        value: "304 quick / 1,551 more".into(),
+        help: "On foot as Mandy, set Mandy wears to Own + game gear. Open, then Up for Random outfit or Up three times for More store items. Restore before saving.",
         action: Action::MandyClothes,
     }))
     .chain(active.then(|| Item {
         name: "Jason's clothes",
         value: life::jason_summary(),
-        help: "Playing as Mandy? Close F10, then {partner} to switch to Jason. On foot, open Life > Change clothes. Mandy's look stays the same.",
+        help: "Playing as Mandy? Close F10, then {partner} to switch to Jason. On foot, open here and press Up three times for 2,000 more store choices.",
         action: Action::JasonClothes,
     }))
     .chain([lead::undo_item(undo, file.as_ref())])

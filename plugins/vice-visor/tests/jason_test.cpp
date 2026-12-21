@@ -443,6 +443,65 @@ void mandy_wardrobe() {
     CHECK(use(0) == 73);
 }
 
+void store_catalog() {
+    std::set<uint32_t> ids;
+    for (const auto& item : jason::items) CHECK(ids.insert(item.id).second);
+    for (const auto& item : jason::mandy_items) CHECK(ids.insert(item.id).second);
+    for (const auto& look : jason::looks) CHECK(ids.insert(look.id).second);
+    for (bool mandy : {false, true}) {
+        const size_t count = mandy ? 1551 : 2000;
+        CHECK(!jason::store_piece(0, mandy) && !jason::store_piece(count + 1, mandy));
+        for (size_t i = 1; i <= count; ++i) {
+            const auto* item = jason::store_piece(i, mandy);
+            CHECK(item && item->id && ids.insert(item->id).second);
+            CHECK(item->variant == 0x44E21C90 && !item->mix_key && item->layer != jason::Layer::unknown);
+            CHECK((item->id >> 24) != 0x4A && (item->id >> 24) != 0x4D);
+        }
+
+        w = {};
+        if (mandy) { w.who = 0xD058819F; w.model = 0x95460BFDB3907738ull; }
+        jason::Session s(mandy);
+        const auto use = [&](uint64_t value, uint32_t flags = 0) {
+            s.observe(w.player);
+            return s.apply({1, mandy ? 62u : 57u, value, flags, 0}, w.player);
+        };
+        // File-order indices are per character, not global or per layer.
+        const uint64_t mix = mandy ? 0x4D02'0001'0285'036Cull : 0x4D01'0001'0378'04B6ull;
+        const uint32_t top = mandy ? 0xC2896A70 : 0xC04C0DEC;
+        const uint32_t watch = mandy ? 0x9C5E55C1 : 0x79EEEBD3;
+        const uint32_t other = mandy ? 0xC04C0DEC : 0xC2896A70;
+        CHECK(use(other) == 5 && use(other, 2) == 5);
+        CHECK(use(mix ^ (3ull << 48), 1) == 5 && use(mix ^ (3ull << 48)) == 5);
+        CHECK(use(mix & ~(0xffffull << 32)) == 5 && use(mix | 0xffffull) == 5);
+        CHECK(use((mix & ~0xffffull) | count, 1) == 5); // watch in shoes slot
+        CHECK(use(mix, 2) == 5 && use(top, 1) == 5 && use(watch, 3) == 5);
+        CHECK(use(0, 2) == 5 && use(mandy ? 0xC7FFB6A3u : first, 2) == 5);
+        CHECK(use(jason::looks[0].id, 2) == 5 && use(0x4A010D19, 2) == 5);
+        CHECK(use(0x12C94970) == 5 && use(0xE044705E) == 5 && !w.allocations);
+
+        CHECK(use(watch, 2) == 1 && w.parts.size() == 1 && w.cleared.count(0x7FE84E9E));
+        CHECK(w.last_pair == (0x44E21C9000000000ull | watch));
+        w.fail_insert = w.inserted + 1;
+        CHECK(use(watch, 2) == 74 && w.outfits.empty());
+        CHECK(use(mix, 1) == 1 && w.parts.size() == 3 && w.outfits.empty());
+        CHECK(uint32_t(w.parts[0]) == top);
+        CHECK(uint32_t(w.parts[1]) == (mandy ? 0x7C2FE4B0u : 0xFD8E278Au));
+        CHECK(uint32_t(w.parts[2]) == (mandy ? 0xF3A281F3u : 0x32EDDEE1u));
+        CHECK(!w.starts && !w.writes && w.wearing == original && use(0) == 73);
+        CHECK(use(watch) == 1 && w.writes == 1);
+        const auto held = w.outfits;
+        w.fail_insert = w.inserted + 2;
+        CHECK(use(mix, 1) == 79 && w.outfits == held);
+        w.fail_insert = w.inserted + 3;
+        CHECK(use(mix) == 74 && w.outfits == held && w.writes == 1);
+        CHECK(use(mix) == 1 && w.writes == 2 && w.parts.size() == 3);
+        CHECK(use(top, 2) == 1 && w.writes == 2);
+        CHECK(use(0) == 1 && w.wearing == original);
+        observe(s, 30);
+        CHECK(w.outfits.empty());
+    }
+}
+
 void check_mix() {
     w = {};
     jason::Session s;
@@ -574,6 +633,7 @@ int main() {
     custom_mixes();
     expanded_mixes();
     mandy_wardrobe();
+    store_catalog();
     check_mix();
     full_looks();
     transitions();
