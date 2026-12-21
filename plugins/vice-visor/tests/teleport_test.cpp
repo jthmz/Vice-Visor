@@ -191,8 +191,9 @@ int main() {
     static_assert(NextObjective == 15 && ObjectiveReady == 90 && ObjectiveLevel == 95);
     static_assert(MarkHome == 16 && VisitHome == 17 && MarkMeetup == 18 && VisitMeetup == 19);
     static_assert(MarkStunt == 20 && VisitStunt == 21);
-    CHECK(run(22) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
-    for (uint64_t command = MarkHome; command <= VisitStunt; ++command) {
+    static_assert(UndoTrip == 22 && NoReturn == 46);
+    CHECK(run(23) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    for (uint64_t command = MarkHome; command <= UndoTrip; ++command) {
         CHECK(trip.apply({1,55,command,1,0}, w.player) == Invalid);
         CHECK(trip.apply({1,55,command,0,1}, w.player) == Invalid);
         CHECK(trip.perform({0,55,command,0,0}, w.player, w.visit) == Invalid);
@@ -204,6 +205,7 @@ int main() {
     CHECK(trip.apply({1,55,ForwardStep,1,0}, w.player) == Invalid);
     CHECK(trip.apply({1,55,ReturnToStart,0,1}, w.player) == Invalid);
     CHECK(run(Return) == NoReturn && run(ReturnToStart) == NoReturn && run(Visit) == NoPin);
+    CHECK(run(UndoTrip) == NoReturn && !w.requests && !w.writes);
     w.missing = 0x53E25C7ADC65CCAEull;
     CHECK(run(Waypoint) == Unsupported);
     w.missing = 0;
@@ -264,7 +266,7 @@ int main() {
     w = {};
     w.ignore = true;
     CHECK(run(Waypoint) == Unconfirmed && w.writes == 1 && run(Return) == NoReturn);
-    CHECK(run(ReturnToStart) == NoReturn);
+    CHECK(run(ReturnToStart) == NoReturn && run(UndoTrip) == NoReturn);
     w = {};
     CHECK(run(Mark) == Saved && !w.writes);
     CHECK(run(Visit) == AlreadyHere && !w.writes);
@@ -352,6 +354,9 @@ int main() {
     w.position = {49.5f, 25, 2.95f};
     CHECK(run(VisitHome) == Arrived && w.requests == 2 && w.position.x == 50.5f);
     CHECK(run(Return) == Arrived && w.position.x == 49.5f);
+    CHECK(run(UndoTrip) == Arrived && w.position.x == 50.5f);
+    CHECK(run(UndoTrip) == Arrived && w.position.x == 49.5f);
+    CHECK(run(UndoTrip) == NoReturn);
     for (bool loading : {false, true}) {
         w = {};
         trip = {};
@@ -362,6 +367,68 @@ int main() {
         w.loading = false;
         w.after_wait = nullptr;
         CHECK(run(VisitHome) == NoPin && run(VisitMeetup) == NoPin && run(VisitStunt) == NoPin);
+    }
+    // Twelve confirmed jumps keep the ten newest departures, including
+    // repeated trips through the same area. Neither pins nor queue are history.
+    w = {};
+    trip = {};
+    CHECK(run(Queue) == Queued && run(Mark) == Saved && run(MarkHome) == Saved);
+    CHECK(run(VisitHome) == AlreadyHere && run(UndoTrip) == NoReturn);
+    for (int i = 0; i < 12; ++i) CHECK(run(ForwardStep) == Arrived);
+    CHECK(w.position.x == 116 && trip.first.x == 20 && trip.previous.x == 108);
+    const auto reads_before_undo = w.waypoint_reads;
+    w.missing = 0x3C0878C4D64CF2F8ull;
+    w.marker = false;
+    w.no_path = true;
+    for (int i = 0; i < 10; ++i) {
+        CHECK(run(UndoTrip) == Arrived && w.position.x == 108.f - 8.f*i);
+        CHECK(trip.first.x == 20 && trip.previous.x == 108);
+    }
+    CHECK(run(UndoTrip) == NoReturn && w.position.x == 36 && w.writes == 22);
+    CHECK(w.waypoint_reads == reads_before_undo && trip.count == 1 && trip.stops[0].x == 100);
+    CHECK(run(Return) == Arrived && w.position.x == 108);
+    CHECK(run(UndoTrip) == Arrived && w.position.x == 36);
+    CHECK(run(ReturnToStart) == Arrived && w.position.x == 20);
+    CHECK(run(VisitHome) == AlreadyHere && run(Visit) == AlreadyHere);
+    // The same entry survives floor changes, blocked landings, interruptions,
+    // unconfirmed writes and a manual walk back to the saved spot.
+    w = {};
+    trip = {};
+    w.position.x = 100;
+    w.waypoint = {20, 25, 0};
+    CHECK(run(Queue) == Queued);
+    w.waypoint.x = 75;
+    CHECK(run(Queue) == Queued && run(Next) == Arrived && w.position.x == 20);
+    w.road_height = 2.3f;
+    CHECK(run(UndoTrip) == NoLanding && std::strstr(w.last, "saved floor changed"));
+    w.road_height = 2.f;
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.slope, &w.unloaded, &w.no_floor}) {
+        *flag = true;
+        CHECK(run(UndoTrip) == NoLanding && w.writes == 1);
+        *flag = false;
+    }
+    w.after_wait = +[]{ w.foot = false; };
+    CHECK(run(UndoTrip) == Changed && w.writes == 1);
+    w.after_wait = nullptr;
+    w.foot = true;
+    w.ignore = true;
+    CHECK(run(UndoTrip) == Unconfirmed && w.writes == 2 && w.position.x == 20);
+    w.ignore = false;
+    w.position.x = 100;
+    CHECK(run(UndoTrip) == AlreadyHere && w.writes == 2);
+    w.position.x = 20;
+    CHECK(run(UndoTrip) == Arrived && w.position.x == 100 && w.writes == 3);
+    CHECK(run(UndoTrip) == NoReturn && trip.count == 1 && trip.stops[0].x == 75);
+    for (bool loading : {false, true}) {
+        w = {};
+        trip = {};
+        CHECK(run(Waypoint) == Arrived);
+        w.after_wait = loading ? +[]{ w.loading = true; } : +[]{ ++w.player.id; };
+        CHECK(run(UndoTrip) == Changed && w.writes == 1);
+        trip.observe(w.player);
+        w.loading = false;
+        w.after_wait = nullptr;
+        CHECK(run(UndoTrip) == NoReturn && w.writes == 1);
     }
     w = {};
     trip = {};
@@ -743,6 +810,7 @@ int main() {
     w.waypoint_reads = 0;
     CHECK(run(NextObjective) == ObjectiveReady && w.auto_mode == 3 && !w.requests);
     CHECK(run(MarkHome) == StopFirst && run(VisitStunt) == StopFirst && trip.mode == 3);
+    CHECK(run(UndoTrip) == StopFirst && trip.mode == 3);
     CHECK(run(Once) == StopFirst && run(NextObjective) == StopFirst && run(Next) == StopFirst);
     w.waypoint.x = 295;
     samples(5);
@@ -852,6 +920,7 @@ int main() {
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
     std::puts("PASS Home, Meetup and Stunt pins, replacement, floor checks and session reset");
+    std::puts("PASS ten-trip undo, blocked retries, queue and Return isolation, identity reset");
     std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");
     std::puts("PASS jump run-up, facing, visited floor, repeat visits and independent personal pin");
     std::puts("PASS forward landing, facing changes and first departure across eight stops");

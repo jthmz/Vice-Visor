@@ -4,6 +4,10 @@ Vice Visor’s [Jason catalog](../../plugins/vice-visor/jason_items.hpp) uses 96
 and the [Mandy catalog](../../plugins/vice-visor/mandy_items.hpp) uses 304
 from [VISE 0.5.2](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/wardrobe_catalog_data.hpp).
 Vice Visor groups the garments into four categories and shortens the labels for the game menu.
+The [quick color names](../../plugins/vice-visor/quick_colors.hpp) match those 400 IDs to
+xuanwoa's English keys in [Kerosene 0.14.1-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.14.1-alpha)
+under the [MIT license](../kerosene/LICENSE). To verify the labels, run
+`python scripts/generate_quick_colors.py Kerosene-0.14.1-alpha-larp.zip --check`.
 The [extended store](../../plugins/vice-visor/store_catalog.hpp) uses another 3,551 garment IDs,
 product names and color labels from the same catalog. Its [generator](../../scripts/generate_store_catalog.py)
 groups the additional choices into eight layers. These entries contain no clothing meshes or textures.

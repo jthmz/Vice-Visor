@@ -148,6 +148,7 @@ fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
         ("tp", "Teleport"),
         ("tp objective", "Current objective"),
         ("save location", "Mark this spot"),
+        ("undo teleport", "Undo last trip"),
         ("saved locations", "Go to my pin"),
         ("tp home", "Go to Home pin"),
         ("save meetup", "Save Meetup pin"),
@@ -229,8 +230,15 @@ fn find_exact_store_colors_only_in_an_available_wardrobe() {
         assert_eq!(f.selected().unwrap().parent, "Light Pink");
         assert!(matches!(f.selected().unwrap().destination,
             TargetRow::Garment { mandy, key: 1 } if mandy == target));
-        assert_eq!(f.entries.len(), 3552);
+        assert_eq!(f.entries.len(), 1 + 3551 + 400 + 36);
     }
+    assert_eq!(search(&mut f, "Mandy 777 crop black"), Some("777 Crop Top"));
+    assert_eq!(f.selected().unwrap().parent, "Black");
+    assert_eq!(search(&mut f, "Mandy 777 crop neon orange"), Some("777 Crop Top"));
+    assert_eq!(f.selected().unwrap().parent, "Neon Orange");
+    assert_eq!(search(&mut f, "Jason quick white crew tee"), Some("Crew Neck T-Shirt"));
+    assert_eq!(search(&mut f, "Jason midnight mile"), Some("Midnight Mile"));
+    assert_eq!(search(&mut f, "Mandy midnight mile"), None);
     search(&mut f, "");
     assert_eq!(f.matches.len(), 1);
     f.filter = FILTERS.iter().position(|&(s, _)| s == Life).unwrap();

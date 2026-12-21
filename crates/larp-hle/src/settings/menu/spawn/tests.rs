@@ -942,7 +942,7 @@ fn offline_menu_to_plugin_and_back() {
     assert!(state().as_ref().unwrap().menu.spawn.world_root.is_some());
     #[cfg(debug_assertions)]
     preview("world-teleport");
-    for (i, (result, message)) in (0..14).chain(16..22).chain(14..16).zip([
+    for (i, (result, message)) in (0..14).chain(16..23).chain(14..16).zip([
         (45, "map waypoint"), (46, "Return unlocks"), (50, "Spot marked"), (48, "landing"),
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
@@ -951,6 +951,7 @@ fn offline_menu_to_plugin_and_back() {
         (50, "Home pin saved"), (1, "Home pin reached"),
         (50, "Meetup pin saved"), (1, "Meetup pin reached"),
         (50, "Stunt pin saved"), (1, "Stunt pin reached"),
+        (1, "Trip undone"),
         (1, "objective"), (90, "Next objective"),
     ]) {
         if i != 0 { press(DOWN); }
@@ -981,6 +982,7 @@ fn offline_menu_to_plugin_and_back() {
             17 => &[(47, "Save Home pin"), (48, "landing")],
             19 => &[(47, "Save Meetup pin"), (49, "cancelled")],
             21 => &[(47, "Save Stunt pin"), (39, "Restore original")],
+            22 => &[(46, "No trips"), (48, "landing"), (52, "Step away"), (51, "unconfirmed")],
             14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (95, "level"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
             15 => &[(64, "unsettled"), (62, "Stop auto jump"), (61, "Use Current objective"), (95, "level"), (39, "Restore original"), (44, "Stand still")],
             _ => &[],

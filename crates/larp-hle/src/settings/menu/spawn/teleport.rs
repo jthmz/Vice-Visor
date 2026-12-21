@@ -15,8 +15,9 @@ pub(super) fn command(row: usize) -> Option<u64> {
         LOCATION => None,
         5..=14 => Some((row - 1) as u64),
         15..=20 => Some((row + 1) as u64),
-        21 => Some(14),
-        22 => Some(15),
+        21 => Some(22),
+        22 => Some(14),
+        23 => Some(15),
         _ => None,
     }
 }
@@ -217,6 +218,12 @@ fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<It
             action: Action::Option(OP, &["Go to Stunt pin?"]),
         },
         Item {
+            name: "Undo last trip",
+            value: "Up to 10 departures".into(),
+            help: "Retrace one successful trip on foot. Repeat to step farther back. A blocked spot stays in history. Pins, Return and your queued route stay intact.",
+            action: Action::Option(OP, &["Undo last trip?"]),
+        },
+        Item {
             name: "Current objective",
             value: "Active GPS route".into(),
             help: "Go near the end of the active objective route. Stop outdoors on foot first. A map icon alone has no route. Your personal waypoint stays separate.",
@@ -239,7 +246,7 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
         "Teleport forward", "Return to start",
         "Save Home pin", "Go to Home pin", "Save Meetup pin", "Go to Meetup pin",
-        "Save Stunt pin", "Go to Stunt pin", "Current objective", "Next objective",
+        "Save Stunt pin", "Go to Stunt pin", "Undo last trip", "Current objective", "Next objective",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
     // particular, no row that saves a position may move the player.
@@ -248,7 +255,7 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         for count in 0..=8 {
             let page = rows(auto, count, None);
             assert_eq!(page.len(), expected.len());
-            let mut wire = (0..14).chain(16..22).chain(14..16);
+            let mut wire = (0..14).chain(16..23).chain(14..16);
             for (i, (row, name)) in page.iter().zip(expected).enumerate() {
                 assert_eq!(row.name, name);
                 assert!(row.name.len() <= 31 && row.value.len() <= 25);

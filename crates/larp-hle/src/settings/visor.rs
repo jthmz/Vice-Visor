@@ -649,6 +649,9 @@ impl Link {
                     1 if p.request.op == 55 && p.request.value == 11 => "Run-up reached. Spawn a bike when the road is clear.".into(),
                     1 if p.request.op == 55 && p.request.value == 12 => "Moved ahead. Return goes back to your departure point.".into(),
                     1 if p.request.op == 55 && p.request.value == 14 => "Near the objective. Choose Return to go back.".into(),
+                    1 if p.request.op == 55 && p.request.value == 22 => "Trip undone. Choose Undo last trip to step farther back.".into(),
+                    46 if p.request.op == 55 && p.request.value == 22 => "No trips to undo for this character.".into(),
+                    52 if p.request.op == 55 && p.request.value == 22 => "Already at this departure. Step away and retry to continue.".into(),
                     1 | 47 | 50 if p.request.op == 55 && (16..=21).contains(&p.request.value) => {
                         let slot = ["Home", "Meetup", "Stunt"][((p.request.value - 16) / 2) as usize];
                         match result {

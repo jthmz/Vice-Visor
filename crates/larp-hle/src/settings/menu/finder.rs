@@ -59,6 +59,7 @@ const PICKS: &[&str] = &[
 pub(super) enum TargetRow {
     Browser(PathToRow),
     Garment { mandy: bool, key: u16 },
+    QuickPick { mandy: bool, slot: usize, choice: usize },
     Today,
     Garage,
     Dream,
@@ -207,6 +208,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
         ],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
+        "Undo last trip" => &["undo teleport", "undo last teleport", "travel history", "previous trip"],
         "Night cases" => &["paranormal", "mystery", "clues", "cemetery"],
         "Animal Storm" => &["animals", "predators"],
         "Career" => &["job", "work"],
@@ -356,6 +358,7 @@ impl Entry {
     fn focus(&self, s: &mut State) -> bool {
         match self.destination {
             TargetRow::Garment { mandy, key } => return life::focus_store(s, mandy, key),
+            TargetRow::QuickPick { mandy, slot, choice } => return life::focus_quick(s, mandy, slot, choice),
             TargetRow::Browser(target) => return target.focus(s, self.label),
             TargetRow::Today => {
                 let Some(at) = life::directory(&s.menu.life)
@@ -394,12 +397,18 @@ impl Finder {
     // Build the larger index only after a search in a Mandy profile. Opening
     // F10, switching tabs and entering Recent do not parse the store.
     fn index_garments(&mut self) {
-        if self.entries.last().is_some_and(|e| matches!(e.destination, TargetRow::Garment { .. }))
+        if self.entries.last().is_some_and(|e| matches!(e.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. }))
             || !self.entries.iter().any(|e| e.label == "Mandy store clothes") {
             return;
         }
         for mandy in [true, false] {
             let lead = if mandy { "mandy" } else { "jason" };
+            self.entries.extend(life::quick_matches(mandy).map(|p| Entry {
+                label: p.label, parent: p.color, section: People, name: normalized(p.label),
+                aliases: if p.alias.is_empty() { Vec::new() } else { vec![normalized(p.alias)] },
+                context: format!("{lead} quick {} {}", normalized(p.group), normalized(p.color)),
+                destination: TargetRow::QuickPick { mandy, slot: p.slot, choice: p.choice },
+            }));
             self.entries.extend(life::store_matches(mandy).map(|(key, layer, label, color)| Entry {
                 label, parent: color, section: People,
                 name: normalized(label), aliases: Vec::new(),
@@ -497,7 +506,7 @@ impl Finder {
             self.index_garments();
         }
         for (i, entry) in self.entries.iter().enumerate() {
-            if !clothing && matches!(entry.destination, TargetRow::Garment { .. }) {
+            if !clothing && matches!(entry.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. }) {
                 continue;
             }
             if (section == All || section == entry.section)
@@ -646,7 +655,7 @@ impl Finder {
                 let item = &self.entries[k];
                 let selected = i == self.at;
                 let (detail, action) = match item.destination {
-                    TargetRow::Garment { mandy, .. } => {
+                    TargetRow::Garment { mandy, .. } | TargetRow::QuickPick { mandy, .. } => {
                         let color = if item.parent.len() > 25 {
                             format!("{}...", &item.parent[..22])
                         } else { item.parent.to_owned() };
@@ -693,6 +702,14 @@ impl Finder {
             (
                 "Spawn a vehicle, civilian, prop or animal from the catalog. Confirmed models appear here, newest first.".into(),
                 "Use Right to return to All.",
+            )
+        } else if let Some(item) = self.selected()
+            && let TargetRow::QuickPick { mandy, .. } = item.destination
+        {
+            let who = if mandy { "Mandy" } else { "Jason" };
+            (
+                format!("{who} / {} / {}", item.label, item.parent),
+                "Locate changes your quick selection. Wear it separately.",
             )
         } else if let Some(item) = self.selected()
             && let TargetRow::Garment { mandy, .. } = item.destination

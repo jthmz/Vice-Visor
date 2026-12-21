@@ -7,7 +7,7 @@ enum Command : uint64_t {
     MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13,
     Objective = 14, NextObjective = 15,
     MarkHome = 16, VisitHome = 17, MarkMeetup = 18, VisitMeetup = 19,
-    MarkStunt = 20, VisitStunt = 21
+    MarkStunt = 20, VisitStunt = 21, UndoTrip = 22
 };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
@@ -312,6 +312,25 @@ struct Session {
     static constexpr uint32_t watch_objective = 3;
     objective::Watch route{};
 
+private:
+    // The runner can ask for one undo. Positions never cross the command
+    // boundary and observe() retires them with this character's other pins.
+    static constexpr uint32_t history_limit = 10;
+    struct Departure {
+        Vector3 at{};
+        float floor = 0;
+    } history[history_limit]{};
+    uint32_t history_size = 0;
+
+    void record_departure(Vector3 at, float floor) {
+        if (history_size == history_limit) {
+            for (uint32_t i = 1; i < history_limit; ++i) history[i - 1] = history[i];
+            --history_size;
+        }
+        history[history_size++] = {at, floor};
+    }
+
+public:
     uint64_t notify(int outcome = 0) const {
         return monitor ? monitor(mode, count, outcome) : 0;
     }
@@ -330,7 +349,7 @@ struct Session {
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > VisitStunt || r.flags || r.reserved) return Invalid;
+        if (r.value > UndoTrip || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
@@ -463,6 +482,11 @@ struct Session {
             target = stops[0];
         } else if (r.value == ForwardStep) {
             if (!ahead(p, start, target)) return rejected(NotReady, "invalid facing");
+        } else if (r.value == UndoTrip) {
+            if (!history_size) return NoReturn;
+            const auto& last_trip = history[history_size - 1];
+            target = last_trip.at;
+            saved_floor = last_trip.floor;
         } else if (r.value == Return || r.value == ReturnToStart) {
             if (!returned) return NoReturn;
             target = r.value == Return ? previous : first;
@@ -486,7 +510,7 @@ struct Session {
         if (r.value == Objective) on_level = objective::same_level(floor_z, target.z);
         if (r.value == Return || r.value == ReturnToStart)
             on_level = objective::same_level(floor_z, saved_floor);
-        if (label || r.value == Visit)
+        if (label || r.value == Visit || r.value == UndoTrip)
             on_level = std::abs(floor_z - saved_floor) <= .15f;
         if (on_level && distance(start, target) < 2.f) return AlreadyHere;
         const auto began = GetTickCount64();
@@ -538,6 +562,12 @@ struct Session {
                     const auto at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
                     if (!valid(at) || distance(spot, at) > 1.5f || std::abs(spot.z - at.z) > 1.5f)
                         return Unconfirmed;
+                    if (r.value == UndoTrip) {
+                        // Consume only on confirmed arrival. Do not turn the
+                        // undo into a redo or change either Return point.
+                        history[--history_size] = {};
+                        return Arrived;
+                    }
                     // Preserve the first departure across queued and manual jumps.
                     // Ordinary Return still toggles between the two most recent places.
                     if (!returned) {
@@ -555,6 +585,7 @@ struct Session {
                         if (const char* why = departure_issue(p, arrived)) return rejected(Unconfirmed, why);
                         ENTITY::SET_ENTITY_HEADING(p, run_up.heading);
                     }
+                    record_departure(start, floor_z);
                     if (r.value == Objective)
                         logLine("Vice Visor / Teleport / arrived near objective GPS endpoint");
                     else if (r.value == Waypoint || r.value == Next)

@@ -946,6 +946,24 @@ pub(super) fn open_mandy_clothes(s: &mut State) {
     open_clothes(s, true);
 }
 
+pub(super) fn quick_matches(mandy: bool) -> impl Iterator<Item = clothes::QuickPick> {
+    clothes::quick_picks(mandy)
+}
+
+pub(super) fn focus_quick(s: &mut State, mandy: bool, slot: usize, choice: usize) -> bool {
+    if s.menu.life.busy() || s.menu.spawn.busy() || s.menu.edit.is_some()
+        || !s.menu.life.mandy_mode()
+        || !quick_matches(mandy).any(|p| p.slot == slot && p.choice == choice)
+    {
+        return false;
+    }
+    s.menu.life.mandy = true;
+    prepare_clothes(s, mandy);
+    s.menu.life.clothes[usize::from(mandy)].choices[slot] = choice;
+    jump(s, PageLife::Clothes, slot - usize::from(mandy));
+    true
+}
+
 pub(super) fn store_matches(
     mandy: bool,
 ) -> impl Iterator<Item = (u16, &'static str, &'static str, &'static str)> {

@@ -14,6 +14,22 @@ const MANDY_SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../plugins/vice-visor/mandy_items.hpp"
 ));
+const COLORS_SOURCE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../plugins/vice-visor/quick_colors.hpp"
+));
+type Color = (&'static str, &'static str);
+
+// A quick pick has a short menu nickname and a catalog product/dye pair.
+// Join by garment ID. Do not rely on either menu's display order.
+static COLORS: LazyLock<std::collections::BTreeMap<u32, Color>> = LazyLock::new(|| {
+    COLORS_SOURCE.lines().filter_map(|line| {
+        let body = line.strip_prefix("VV_COLOR(0x")?.strip_suffix("\")")?;
+        let (id, rest) = body.split_once(", \"")?;
+        let (product, color) = rest.split_once("\", \"")?;
+        Some((u32::from_str_radix(id, 16).ok()?, (product, color)))
+    }).collect()
+});
 const GROUPS: [&str; 4] = ["Tops", "Bottoms", "Shoes", "Extras"];
 // First row is a complete outfit. The four single-item rows stay independent.
 pub(super) type Choices = [usize; GROUPS.len() + 1];
@@ -81,6 +97,46 @@ static MANDY: LazyLock<Option<Catalog<'static>>> =
 
 fn catalog(mandy: bool) -> Option<&'static Catalog<'static>> {
     if mandy { MANDY.as_ref() } else { CATALOG.as_ref() }
+}
+
+pub(in crate::settings::menu) struct QuickPick {
+    pub(in crate::settings::menu) slot: usize,
+    pub(in crate::settings::menu) choice: usize,
+    pub(in crate::settings::menu) label: &'static str,
+    pub(in crate::settings::menu) color: &'static str,
+    pub(in crate::settings::menu) group: &'static str,
+    pub(in crate::settings::menu) alias: &'static str,
+}
+
+pub(super) fn quick_picks(mandy: bool) -> impl Iterator<Item = QuickPick> {
+    let pieces = catalog(mandy).into_iter().flatten().enumerate().flat_map(|(index, items)| {
+        items.iter().enumerate().map(move |(choice, piece)| {
+            let (label, color) = COLORS.get(&piece.id).copied().unwrap_or((piece.name, GROUPS[index]));
+            QuickPick { slot: index + 1, choice, label, color, group: GROUPS[index], alias: piece.name }
+        })
+    });
+    let looks = LOOKS.as_ref().filter(|_| !mandy).into_iter().flatten().enumerate()
+        .map(|(choice, look)| QuickPick {
+            slot: 0, choice, label: look.name, color: "Named outfit", group: "Outfits", alias: "",
+        });
+    pieces.chain(looks)
+}
+
+#[test]
+fn quick_colors_and_named_presets_cover_both_wardrobes_by_identity() {
+    assert_eq!(COLORS.len(), 400);
+    let mut seen = std::collections::BTreeSet::new();
+    for mandy in [true, false] {
+        for piece in catalog(mandy).unwrap().iter().flatten() {
+            assert!(seen.insert(piece.id));
+            let &(product, color) = COLORS.get(&piece.id).unwrap();
+            assert!(!product.is_empty() && product.is_ascii() && product.len() <= 31);
+            assert!(!color.is_empty() && color.is_ascii() && color.len() <= 31);
+        }
+        assert_eq!(quick_picks(mandy).count(), if mandy { 304 } else { 96 + 36 });
+    }
+    assert_eq!(seen.len(), 400);
+    assert_eq!(COLORS[&0xC7FF_B6A3], ("777 Crop Top", "Black"));
 }
 struct Look<'a> {
     id: u32,
@@ -278,16 +334,9 @@ pub(super) fn rows(choices: &Choices, roll: Option<Roll>, mandy: bool) -> Vec<Li
         for (i, items) in groups.iter().enumerate() {
             let at = choices[i + 1];
             let Item { id, name, effect, .. } = items[at];
-            let hint = if i < 3 {
-                "Use Left/Right to build a set for Wear my mix."
-            } else {
-                "Extras are separate from Wear my mix."
-            };
-            let help = if mandy {
-                format!("{} of {}. {effect} {{studio}} skips 10. {{select}} wears this piece. Mandy on foot, Own + game gear. Restore before saving or changing presets.", at + 1, items.len())
-            } else {
-                format!("Jason on foot   /   {} of {}. {effect} {hint} {{studio}} skips 10. {{select}} wears this item. Story saves may keep it.", at + 1, items.len())
-            };
+            let (product, color) = COLORS.get(&id).copied().unwrap_or((name, GROUPS[i]));
+            let action = if mandy { "Mandy on foot, Own + game gear." } else { "Jason on foot." };
+            let help = format!("{} of {}. {product} / {color}. {effect} {action} {{studio}} skips 10. {{select}} wears it. Restore before saving.", at + 1, items.len());
             rows.push(Line(
                 GROUPS[i], format!("< {name} >"), "try",
                 help,

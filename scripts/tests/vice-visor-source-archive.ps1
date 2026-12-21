@@ -25,6 +25,7 @@ $required = @(
     'plugins/vice-visor/jason.hpp', 'plugins/vice-visor/jason_items.hpp', 'plugins/vice-visor/jason_layers.hpp',
     'plugins/vice-visor/mandy_items.hpp',
     'plugins/vice-visor/store_catalog.hpp',
+    'plugins/vice-visor/quick_colors.hpp',
     'crates/larp-hle/src/settings/menu/life/shop.rs',
     'crates/larp-hle/src/settings/menu/life/store.rs',
     'plugins/vice-visor/spotlight.hpp', 'plugins/vice-visor/tests/spotlight_test.cpp',

@@ -143,6 +143,8 @@ The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them i
 
 ### Current objective
 
+**Undo last trip** in the test build retraces up to ten confirmed trips on foot, one departure at a time. The game checks the ground again. A blocked or unconfirmed return keeps that entry. Undo leaves your pins, queued stops and both Return points alone. History belongs to the current character and session.
+
 In the test build, **F10 → World → Teleport → Current objective** uses the end of the game's active objective GPS route. A map icon or an instruction on screen may have no route. For a pin you placed yourself, choose **Map waypoint**.
 
 Stand still outdoors on foot. Press **Enter / A / Cross** once to review and again to confirm. Vice Visor looks for a clear, dry landing within seven meters of the route's end. It also checks the height against the route to avoid landing under a bridge. A missing or changing route, uncertain level or unloaded ground can prevent a jump.

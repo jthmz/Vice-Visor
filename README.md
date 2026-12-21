@@ -65,6 +65,8 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [o
 
 ## Which download do I need?
 
+**Trying the test branch?** [The F10 guide](docs/f10-coverage.md) distinguishes stable features from work in progress. In the matching test build, search for `Mandy 777 crop neon orange` to preview a color or `undo teleport` to retrace a trip.
+
 **For riders** · Choose the regular [Windows release](https://github.com/jthmz/Vice-Visor/releases/latest) for all four electric models. The separate [Vice Visor E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto) offers stock-bike presets, creator tools and an offline showroom.
 
 | What you want | Where to start |

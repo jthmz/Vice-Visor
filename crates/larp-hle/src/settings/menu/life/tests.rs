@@ -943,6 +943,25 @@ fn finder_locates_exact_store_color_without_wearing() {
             assert_eq!(visor::poll(1, 0, 0).id, 0);
         }
     };
+    // Quick picks use a separate path from product/color and never equip
+    // a piece on Locate, even if the user holds Enter through the change.
+    for (query, mandy, row, detail) in [
+        ("MANDY QUICK ANNA REX", true, 0, "Anna Rex Crop Top / Faded Red"),
+        ("JASON QUICK CORAL VICE CITY", false, 1, "Vice City T-Shirt / Coral"),
+        ("JASON MIDNIGHT MILE", false, 0, "Midnight Mile"),
+    ] {
+        search(&mut s, query);
+        for _ in 0..2 {
+            assert!(poll_devices(&mut s, CONFIRM, 0, false, true, &[13], [0; BACK_PADS]));
+            assert!(s.menu.finder.is_none() && s.menu.life.page == PageLife::Clothes);
+            assert_eq!((s.menu.page, s.menu.cursor[LIFE], s.menu.life.mandy_store), (LIFE, row, mandy));
+            let rows = options(&s.menu.life, None);
+            assert!(rows[row].1.contains(detail) || rows[row].3.contains(detail));
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        release(&mut s);
+        assert_eq!(fs::read_to_string(&config).unwrap(), original);
+    }
     for (mandy, query, product, color, op, id) in [
         (true, "MANDY 247 BIG CHUG LIGHT PINK", "247 Big Chug T-Shirt", "Light Pink", 62, 0xC289_6A70u64),
         (false, "JASON CHRONOGRAPH GUNMETAL", "Triple Chronograph Watch", "Gunmetal Chainlink", 57, 0x79EE_EBD3),
