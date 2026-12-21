@@ -8,7 +8,7 @@ Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** me
 
 ## Find a mod in F10
 
-In this test build the **Find in F10** panel searches the current catalog, installed electric rides, Player, World, the Life home screen and settings. Locating a result highlights its original row. You still choose whether to act on it.
+In this test build **Find in F10** searches the current catalog, installed electric rides, Player, World, Life and settings. **Locate** usually highlights the original row. An exact gesture or outfit match can open a review directly. Release the button and confirm separately to act.
 
 | Action | Keyboard | Xbox | PlayStation controller on PC |
 | --- | --- | --- | --- |
@@ -23,6 +23,8 @@ In this test build the **Find in F10** panel searches the current catalog, insta
 | Leave Find | Esc | B | Circle |
 
 Try **helmet**, **money**, **Light Bee**, **teleport** or **scene**. You can also type a model code. Finish or cancel any active edit, confirmation or ride request first. World now has [six saved weather and time slots](world-scenes.md).
+
+Try `Raul` to select a name, then open **Story guest** to review it. Search for `hands up techno` to open that gesture directly. With Mandy active, `Mandy 02` and `Mandy leopard bikini` open the same photo review. Going back leaves your outfit unchanged.
 
 **Recent models** · Open Find and press **Left** once from **All**. Recent lists up to ten different models confirmed by the Spawn catalog this session, newest first. A repeat moves to the top. Canceled or failed placements, Garage builds and E-Moto trials stay out. Type to narrow the list. **Locate** highlights the original row, where you can pin the model or review another placement. Restarting clears Recent.
 
@@ -159,6 +161,21 @@ Route height must agree with the measured floor to within three meters. A route 
 
 **Current location** shows recent X, Y and Z coordinates in meters with travel guidance. Selecting this line cannot save a pin or move you. Use **Mark this spot** to keep a pin for the session.
 
+### Nearby places
+
+In the test build, highlight **F10 → World → Teleport → Current location** and press **V / RT / R2**. The read-only list includes the waterfront approach, both ends of Rivo Bridge and the Vice City Heights entrance. It also includes the valid checkpoints already loaded in **Benchmark**.
+
+| Action | Keyboard | Xbox | PlayStation controller on PC |
+| --- | --- | --- | --- |
+| Browse places | Up / Down | D-pad up / down | D-pad up / down |
+| Filter by source | Left / Right | D-pad left / right | D-pad left / right |
+| Sort by distance and select the nearest | Enter | A | Cross |
+| Return to Current location | Esc | B | Circle |
+
+With a live story position, the list opens nearest first. Distances and compass directions update as you move. The highlighted name stays put until you browse, change the source or refresh the sort. If you see **No live position**, wait for a fresh reading and refresh. Distances are straight lines across the map. Check the street level and access yourself.
+
+Choose **Vice Life** for just the four landmarks. To add your own places, use [Benchmark → Reload checkpoints](vice-visor.md#give-the-stops-names), then reopen the list. **Local**, **Kerosene** and **WorldSmith** appear when those sources have usable points. The numbers match the Benchmark list. Browsing and refreshing leave the timer, route order, map marker and character position alone.
+
 ### Map waypoint and return trips
 
 1. Stand still on foot outdoors on level ground. On the game map, set a waypoint on a nearby open street. Close the map.
@@ -202,9 +219,9 @@ The plugin checks the gameplay camera, visibility, movement, water, slope, colli
 | --- | --- |
 | **Garage** | Press **G** to open saved builds, Movie cars and themes. **Q** recalls the last vehicle from the current session. |
 | **Vehicle** | Take the driver's seat to repair, wash, change paint, tint, neon or rims, set headlights or change acceleration. Try a newly spawned vehicle first. An owned vehicle can keep cosmetic changes. |
-| **World** | Set the hour, select weather or choose Automatic to clear the override. The clock continues to run. **Match my clock** sets the game to the hour on your PC. **Leonida scene** sets clock and weather in one step. Street profile opens Drive for crowd and traffic controls. |
+| **World** | Set the hour, select weather or choose Automatic to clear the override. **Match my clock** uses your PC’s hour. **Leonida scene** sets clock and weather together. **Street profile** opens Drive for crowd and traffic controls. The test build also has [Photo clock](#player-and-photo-controls) and [Nearby places](#nearby-places). |
 | **Player** | Set [God Mode, health and armor](#god-mode-health-and-armor) or adjust movement on foot. Freshen up removes dirt, wetness and stains. With the Mandy Love mod installed, [play as Mandy](#play-as-mandy-in-place-of-lucia) and choose her outfit. |
-| **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. |
+| **Favorites** | **Home** opens pinned settings. Model favorites live under Spawn. Guest and gesture pins stay in [Player](#story-guests-and-character-switching) for the session. |
 | **Performance** | **P** opens picture settings. **R** jumps straight to [RAM Assist](ram-assist-explained.md). **F9** cycles through [live stats and frame times](vice-visor.md#how-to-show-fps-ram-and-vram-in-game). |
 | **Benchmark** | **End** opens the optional stopwatch, splits and saved checkpoints. |
 | **Drive, Controls, Labs** | Existing keyboard driving, auto-centering, bindings and advanced settings remain available. |
@@ -261,9 +278,10 @@ The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identi
 
 In the test build, stand still on foot in an open spot in free roam. End any bike trial first. Open **F10 → Player**.
 
-- **Story guest** · Press **Enter / A / Cross** to see a name. Use **Left / Right** to choose from 32 guests, including Cal, Raul and Boobie Ike. Confirm again to invite one to follow you on foot. You keep playing your current character. Choose another name and confirm to replace your guest. Some models may be unavailable in the current scene.
+- **Story guest** · Press **Enter / A / Cross** to see a name. **Left / Right** browses all 32 guests. Confirm again to invite one walking companion or replace your current guest. You keep playing your lead. Some models may be unavailable in the current scene. The Mandy slot can look like Lucia.
+- **Pin guest names** · While choosing a name, press **F / Y / Triangle** to pin or unpin it. Try pinning Cal and Raul. **Up / Down** jumps between your pins in cast order. Pins survive closing F10 and clear when you restart the game. Browsing pins never sends an invitation.
 - **Guest commands** · Check your guest’s name and distance, ask them to follow or wait, or choose **Regroup** to ask them to walk closer.
-- **Guest gestures** · Choose one of 12 actions, including a stretch, cheer, squats or a dance. While choosing, press **F / Y / Triangle** to pin a favorite for this session. Press again to unpin it. Reopening highlights your favorite. Confirm to request up to eight seconds of movement for the invited guest. If they stay put, choose **Guest commands → Follow**. The game decides which scenarios play.
+- **Guest gestures** · **Left / Right** browses 12 actions. **Up** shuffles the preview, skipping the current choice and the previous shuffle. **F / Y / Triangle** pins one gesture for this session. Press again on that gesture to unpin it. **Down** or reopening the chooser recalls your pin. Confirm separately to request up to eight seconds of movement from the invited guest. The game decides which actions play. Choose **Guest commands → Follow** to resume walking.
 - **Dismiss guest** · Select the row and confirm to send your temporary guest away. Getting into a vehicle, switching characters or moving more than 60 meters apart can also end the visit.
 - **Switch character** · Stand clear of interactions. Press **Enter / A / Cross** to review, press again to confirm, then release the controls. Vice Visor asks the game's Partner menu to switch between Jason and Lucia, or Jason and Mandy when Mandy Love is active. The game decides whether your partner is available.
 
@@ -277,7 +295,7 @@ In the test build, stand still on foot in an open spot in free roam. End any bik
 
 The **Play as guest** and **Return to lead** rows appear only in a separate offline preview launched with `VICE_VISOR_CAST_PREVIEW=1`. Keep a disposable copy of your saves. The preview changes who you control. Story scripts and phone contacts can assume you are playing a protagonist. Avoid the phone, missions, weapons, vehicles and saving during a trial.
 
-Invite one guest and wait for them to appear. Stand nearby with your weapon put away, select **Play as guest** and confirm. Close F10 and walk a few steps. The plugin requests a return after 15 seconds or if you get too far from the original character. To finish earlier, open F10 and confirm **Return to lead**. The lead stays behind during the trial. Check that you can move as the original character. If the return fails, retry **Return to lead** or close the disposable session without saving.
+Invite one guest and wait for them to appear. Stand within eight meters with your weapon put away, select **Play as guest** and confirm. Close F10 and walk a few steps. The lead stays behind. The plugin requests a return after 15 seconds, if you move more than 15 meters from the lead or if it detects a conflict. To finish earlier, open F10 and confirm **Return to lead**. Check that you can move as the original character. If the return fails, retry **Return to lead** or close the disposable session without saving.
 
 ### Change clothes without starting a new character
 
@@ -288,6 +306,17 @@ As Jason, use **Left / Right** on **Jason's outfit** to browse 36 combinations. 
 For Mandy and Jason, see [how to search store colors, shuffle individual pieces and save outfits](mods-manager.md#change-clothes-in-mandy-mode).
 
 In the full wardrobe profile, **F / Y / Triangle** on **Change clothes** opens saved outfits on matching editors. If the shortcut is missing, open Clothes and move two sections to Outfits.
+
+### Try new colors on the same outfit
+
+In the test build, open **More store items** in Mandy’s or Jason’s wardrobe. The **Random outfit** row inside this store has two actions. **Enter / A / Cross** picks new pieces. **F / Y / Triangle** keeps the same products and previews other available colors.
+
+1. Choose a category, item and color. Use **Add to outfit** for each piece you want to include. To keep your shoes unchanged, press **F / Y / Triangle** on **Shoes**. The same lock works on **Top** and **Bottoms**.
+2. Highlight **Random outfit** and press **F / Y / Triangle**. On **Keep these colors?**, read the three colors. Press the same button to try another combination. Locked slots and pieces with only one color stay put.
+3. Press **Esc / B / Circle** to discard the colors, or **Enter / A / Cross** to keep them in the preview. Keeping them takes you to **Wear outfit**. Your character’s clothes and saved outfits are still unchanged.
+4. On **Wear outfit**, press **F / Y / Triangle** to check the set on a copy. **Enter / A / Cross** wears it on the matching character. **V / RT / R2** opens saved outfits. Inspect the fit and use **Restore starting outfit** before saving your game.
+
+Locks last for the session and are separate for Mandy and Jason. They affect both actions on **Random outfit**. Manual edits and loading a saved preview can still replace a locked piece. Accessories are worn separately.
 
 ## Play as Mandy in place of Lucia
 

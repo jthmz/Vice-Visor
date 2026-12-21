@@ -1317,8 +1317,12 @@ impl Session {
     fn masked_hitch(&self, now: Instant) -> Option<(&Frame, Instant)> {
         let f = self.frame.as_ref()?;
         let age = now.checked_duration_since(f.taken)?;
+        // Ember can use this short recovery only when the plugin has
+        // negotiated per-pose donor suppression for this spawn.
+        let eligible = matches!(self.bike, Bike::Light | Bike::Ultra)
+            || (self.bike == Bike::Ember && self.mask_receipts);
         if age <= FRESH || age > GUIDE_WINDOW || self.last_sample != Some(f.taken)
-            || !matches!(self.bike, Bike::Light | Bike::Ultra) || !self.fit.trial || self.fit.occluded
+            || !eligible || !self.fit.trial || self.fit.occluded
             || !f.mounted || f.studio || f.burnout || !f.contact || !self.same_mask()
             || !self.belongs(f) || f.sequence <= self.prior_fit
         { return None; }

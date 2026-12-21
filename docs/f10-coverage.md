@@ -4,13 +4,16 @@ This guide covers the **Windows development branch** for offline story mode. Che
 
 ## Start with the player
 
-- **Mandy’s photo looks** · With Mandy active, type `Mandy 02` or `Mandy leopard bikini` in **Find**. Locate opens the matching photo. Release the button, then confirm to apply the look or go back. The nine photos are separate from individual store pieces.
+Controls below are in **keyboard / Xbox / PlayStation controller** order.
 
-- **Mandy or Jason** · In the Mandy profile, highlight **Life → Change clothes**. Choose **Y / Triangle / F** for Mandy or **A / Cross / Enter** for Jason. **RT / R2 / V** opens the gear setting for review. Canceling leaves the setting as it was.
-- **Keep the shoes, change everything else** · Open **More store items**, add your shoes to the outfit and press **Y / Triangle / F** on **Shoes**. Select **Random outfit** and check the result under **Wear outfit**. This preview changes only the list. Wear and inspect the look before saving.
-- **Find a color** · Open **Find in F10** with **/**, or use **X / Square** on Spawn and **Y / Triangle** to type. Try `Mandy 777 crop black` for a quick pick, `Jason chronograph gunmetal` for a store item or `Jason midnight mile` for a complete preset. Locate the item first, then decide whether to wear it.
-- **Find a gesture** · Search for `hands up techno` and choose **Guest gestures**. Locate opens that gesture for review. Confirm again to play it or go back to keep your pinned choice. A broad search such as `dance` takes you to the row.
-- **Travel** · In **World → Teleport**, press **Up** twice from Map waypoint for the current GPS objective. One press selects a two-minute watch for the next destination. An icon without a GPS route may require a manual pin. Use **Stop auto jump** to cancel.
+- **Mandy or Jason** · In the Mandy profile, highlight **Life → Change clothes**. Press **F / Y / Triangle** for Mandy or **Enter / A / Cross** for Jason. **V / RT / R2** opens the gear setting for review. Mandy needs **Own + game gear** to wear store pieces.
+- **Find a look** · Open [Find in F10](spawn.md#find-a-mod-in-f10) with **/**, or use **X / Square** on Spawn and **Y / Triangle** to type. With Mandy active, try `Mandy 02` or `Mandy leopard bikini` for the matching photo, `Mandy 777 crop black` for a quick pick, `Jason chronograph gunmetal` for a store item or `Jason midnight mile` for a complete preset. Locate opens a review. Confirm separately to apply.
+- **Keep the shoes** · In **More store items**, add the shoes to your outfit and press **F / Y / Triangle** on **Shoes** to lock them. On **Random outfit**, **Enter / A / Cross** changes the unlocked pieces in the preview.
+- **Keep the pieces, change the colors** · On that same **Random outfit** row, press **F / Y / Triangle** to [preview new colors](spawn.md#try-new-colors-on-the-same-outfit). Locked pieces and single-color items stay as they were. Confirm to keep the preview. **Wear outfit** is a separate step.
+- **Pin guests** · Open [Player → Story guest](spawn.md#story-guests-and-character-switching). **Left / Right** browses all 32 names. Press **F / Y / Triangle** on each favorite, then **Up / Down** to jump between pins for this session. Confirm to invite one guest.
+- **Find or shuffle a gesture** · Search for `hands up techno` to review that exact gesture. A broad search such as `dance` takes you to **Guest gestures**. While choosing, press **Up** to shuffle the preview or **Down** to recall your pinned gesture. Confirm to play.
+- **Find nearby places** · Highlight **World → Teleport → Current location** and press **V / RT / R2**. [Nearby places](spawn.md#nearby-places) shows directions to four street landmarks and your loaded Benchmark checkpoints. **Enter / A / Cross** brings the nearest point to the top without moving you.
+- **Jump to an objective** · In **World → Teleport**, press **Up** twice from **Map waypoint** for the current GPS objective. One press selects **Next objective**. Confirm to watch for the next destination for up to two minutes. An icon without a GPS route may require a manual pin. Use **Stop auto jump** to cancel.
 
 ## Coverage by menu section
 
@@ -27,10 +30,10 @@ The [Leonida PC port overview](https://libertycity.net/files/gta-6/250666-leonid
 | Weapon | [Player → Weapon sets, Refill ammo and Refill all ammo](spawn.md#ammo-and-weapon-sets) | Twelve sets. Partial inventory results are possible. No arbitrary loadout editor. |
 | World | [World → My scenes](world-scenes.md), weather and Photo clock | Six saved scenes. Photo clock holds time for up to ten minutes. Verify how missions override weather. |
 | Object Spooner | [Spawn → Props](spawn.md#which-vehicles-npcs-and-props-can-i-spawn) and Life → Home decor | Placement presets only. A full scene editor with transforms, grouping and reload remains open. |
-| Bodyguard | Player → Story guest, then Player → Guest commands | One invited companion can follow, wait or regroup. No combat squad controls. |
-| Animations | Player → Guest gestures | Twelve short requests for the invited guest and one session favorite. A player animation browser and timeline remain open. |
+| Bodyguard | Player → Story guest, then Player → Guest commands | Pin multiple names for the session. One invited companion at a time can follow, wait or regroup. No combat squad controls. |
+| Animations | Player → Guest gestures | Twelve short requests for the invited guest, shuffle previews and one session favorite. A player animation browser and timeline remain open. |
 | Fun | Spawn → Animal Storm, Vehicle and [Night cases](night-cases.md) | These are individual activities. A dedicated cemetery investigation remains open. |
-| Inspector | World → Teleport → Current location, Vehicle → Inspect this ride, Player → Player stats | Shows position, fitted parts or vitals. No general world object inspector. |
+| Inspector | World → Teleport → Current location, Vehicle → Inspect this ride, Player → Player stats | Shows position, straight-line distances to known places, fitted parts or vitals. A distance reading cannot confirm road access or a safe landing. |
 | Community XML | [My scenes](world-scenes.md) and local saved outfits | Local formats only. Community XML import and export remain open. |
 | Misc / Settings | [Find in F10](spawn.md#find-a-mod-in-f10), Controls, Favorites, Recent models and F9 | Recent models reset each session. Verify keyboard, Xbox and DualSense behavior separately. |
 
@@ -45,9 +48,10 @@ Each color counts as a choice. The 3,951 entries are clothing options, with no g
 
 ## What still needs a live pass
 
-1. Verify both wardrobes after a cold load. Check hair, face, feet, hands, gaps and colors in daylight. Confirm restoration after a failed change and after a switch.
+1. Verify both wardrobes after a cold load. Lock the shoes, preview colors and cancel. Repeat, keep the preview and check the fit in daylight. Confirm restoration after a failed change and after a switch.
 2. Try a normal partner switch both ways. On a disposable save, verify manual and timed return from a guest trial. Check movement after each return.
 3. Test a valid objective, a changed route, an overpass, an absent route, a blocked spot and a zero elevation reading. Confirm refused trips preserve the previous return point.
-4. Verify each guest command and gesture in free roam and check that nearby characters stay unaffected.
+4. Compare Nearby places with known street landmarks and imported checkpoints. Check directions, the nearest result after moving, and the display when the position drops out.
+5. Pin two guests, jump between them and confirm one invitation. Check that shuffling and recalling a gesture leave the guest alone until confirmation. Verify each command in free roam.
 
 The Windows implementation is independent. The PS5 loader and game assets are not bundled. There is no PS5 release.

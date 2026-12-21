@@ -906,7 +906,7 @@ fn moving_exit_requires_a_fresh_verified_trial_and_positive_readback() {
 fn confirmed_hitch_needs_a_fresh_rider_pose_and_never_projects_old_motion() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    for bike in [Bike::Light, Bike::Ultra] {
+    for bike in [Bike::Light, Bike::Ultra, Bike::Ember] {
         for (speed, age, proof_age) in [(0., 127, 72), (42.49, 125, 64)] {
             let mut s = session(bike, Mode::Manual);
             assert!(s.require_mask_receipts(bike, 7));
@@ -979,6 +979,27 @@ fn confirmed_hitch_needs_a_fresh_rider_pose_and_never_projects_old_motion() {
             s.acknowledge(&next, at(145));
             assert!(s.status(at(145)).drawing);
         }
+    }
+}
+
+#[test]
+fn ember_hitch_cannot_outlive_its_mask_or_use_a_legacy_bridge() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for receipts in [false, true] {
+        let mut s = session(Bike::Ember, Mode::Manual);
+        if receipts { assert!(s.require_mask_receipts(Bike::Ember, 7)); }
+        s.fit.trial = true;
+        let mut f = s.update(parked(), true, start).unwrap();
+        f.contact = true;
+        s.frame = Some(f.clone());
+        s.acknowledge(&f, at(60));
+        s.confirmed = true;
+        assert!(s.masked_hitch(at(125)).is_none());
+        assert!(s.mark_masked(at(80)));
+        assert_eq!(s.masked_hitch(at(125)).is_some(), receipts);
+        s.masked = None;
+        assert!(s.masked_hitch(at(126)).is_none());
     }
 }
 
