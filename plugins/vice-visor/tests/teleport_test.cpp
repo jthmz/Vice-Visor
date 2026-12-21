@@ -38,6 +38,9 @@ struct World {
     bool ground_contact = false, scene_active = false, decline_load = false;
     unsigned starts = 0, stops_load = 0, broad_checks = 0, body_checks = 0;
     float obstacle_height = -1.f;
+    bool extra_blocked = false, delayed = false, fail_start = false, unwritten = false;
+    int shape_status = 2, sweeps = 0, shape_reads = 0, handle = 0;
+    float sweep_low = 0, sweep_high = 0;
     Vector3 load_center{};
     bool unknown_site = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
@@ -230,10 +233,37 @@ int IS_POSITION_OCCUPIED(Vector3 at, float radius, int a, int cars, int peds, in
         CHECK(radius == 1.2f);
     }
     const float height = at.z - (at.x > 50 ? w.road_height : w.west_height);
-    if (extra && w.ground_contact && height <= radius) return 0x101;
+    if (extra && (w.extra_blocked || (w.ground_contact && height <= radius))) return 0x101;
     if (extra && height > radius) ++w.body_checks;
     const bool obstacle = extra && w.obstacle_height >= 0 && std::abs(w.obstacle_height - height) <= radius;
     return w.occupied || obstacle ? 0x101 : 0x100;
+}
+}
+namespace SHAPETEST {
+int START_SHAPE_TEST_CAPSULE(Vector3 high, Vector3 low, float radius, int flags, Ped p, int options) {
+    CHECK(!w.handle && !(p != w.player) && flags == -1 && options == 4);
+    CHECK(w.missing != 0x7075537FD7A862E4ull && w.missing != 0xAEF704E212175383ull);
+    CHECK(high.x == low.x && high.y == low.y && high.x == w.streamed.x && high.y == w.streamed.y);
+    const float floor = high.x > 50 ? w.road_height : w.west_height;
+    const bool upper = w.sweeps % 2 != 0;
+    CHECK(radius == (upper ? 1.2f : .5f) && std::abs(high.z - floor - 1.5f) < .001f);
+    CHECK(std::abs(low.z - floor - (upper ? 1.4f : .6f)) < .001f);
+    w.sweep_low = low.z - floor - radius;
+    w.sweep_high = high.z - floor + radius;
+    if (w.fail_start) return 0;
+    w.handle = ++w.sweeps;
+    return w.handle;
+}
+uint32_t GET_SHAPE_TEST_RESULT(int handle, Any hit, Any end, Any normal, Any entity, int option) {
+    CHECK(handle && handle == w.handle && !option);
+    for (Any out : {hit, end, normal, entity}) CHECK(out && out % 16 == 0);
+    ++w.shape_reads;
+    if (w.delayed && w.shape_reads % 2) return 1;
+    if (w.shape_status != 2) return w.shape_status;
+    w.handle = 0;
+    const bool blocked = w.obstacle_height >= w.sweep_low && w.obstacle_height <= w.sweep_high;
+    if (!w.unwritten) *reinterpret_cast<uint64_t*>(hit) = blocked ? 0x101 : 0x100;
+    return 2;
 }
 }
 #include "../teleport.hpp"
@@ -545,6 +575,76 @@ int main() {
         CHECK(distance(saved, w.position) == 0.f && std::abs(saved.z - w.position.z) < .001f);
         CHECK(run(Return) == Arrived && w.position.x == saved.x + 12.f);
     }
+    // Reproduce a clear parking lot with the extra flag set everywhere.
+    // One leg sweep plus one torso sweep is only ONE clearance sample.
+    auto parking_lot = [&](uint64_t save = Mark) {
+        w = {};
+        trip = {};
+        w.extra_blocked = true;
+        w.position.x = 80.f;
+        CHECK(run(save) == Saved && !w.sweeps);
+        w.position.x += 7.f;
+    };
+    for (uint64_t save : {Mark, MarkHome, MarkMeetup, MarkStunt}) {
+        parking_lot(save);
+        w.delayed = true;
+        CHECK(run(save + 1) == Arrived && w.writes == 1 && w.position.x == 80.f);
+        CHECK(w.sweeps == 4 && w.shape_reads == 8 && !w.handle && w.broad_checks == 8);
+        CHECK(std::strstr(w.last, "arrived at pin after collision sweeps"));
+    }
+    for (uint64_t key : {0x7075537FD7A862E4ull, 0xAEF704E212175383ull}) {
+        parking_lot();
+        w.missing = key;
+        CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes);
+    }
+    for (int status : {0, 1, 3}) {
+        parking_lot();
+        w.shape_status = status;
+        CHECK(run(Visit) == NoLanding && w.sweeps == 1 && !w.writes && !trip.returned);
+        CHECK(w.shape_reads == (status == 1 ? 32 : 1));
+    }
+    parking_lot();
+    w.fail_start = true;
+    CHECK(run(Visit) == NoLanding && !w.shape_reads && !w.writes);
+    parking_lot();
+    w.unwritten = true;
+    CHECK(run(Visit) == NoLanding && !w.writes);
+    parking_lot();
+    w.position.x += 20.f;
+    CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes);
+    parking_lot();
+    CHECK(run(ForwardStep) == NoLanding && !w.sweeps && !w.writes);
+    CHECK(run(FirstLandmark) == NoLanding && !w.sweeps && !w.writes);
+    for (void (*change)() : {+[]{ w.occupied = true; }, +[]{ w.unloaded = true; },
+                              +[]{ w.extra_blocked = false; }, +[]{ w.road_height += .05f; }}) {
+        parking_lot();
+        w.after_wait = change;
+        CHECK(run(Visit) == NoLanding && !w.writes && !trip.returned);
+    }
+    parking_lot();
+    w.after_wait = +[]{ if (w.sweeps == 3) w.obstacle_height = 2.3f; };
+    CHECK(run(Visit) == NoLanding && w.sweeps == 4 && !w.writes && !trip.returned);
+    CHECK(std::strstr(w.last, "upper pin sweep"));
+    parking_lot();
+    w.obstacle_height = .2f;
+    CHECK(run(Visit) == NoLanding && !w.writes && std::strstr(w.last, "lower pin sweep"));
+    parking_lot();
+    w.road_height += .2f;
+    w.position.z += .2f;
+    CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes && std::strstr(w.last, "saved floor changed"));
+    parking_lot();
+    w.position.x = 51.f;
+    CHECK(run(Mark) == Saved);
+    w.position.x = 44.f;
+    w.west_height = 6.f;
+    w.position.z = 6.95f;
+    CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes);
+    parking_lot();
+    w.ignore = true;
+    CHECK(run(Visit) == Unconfirmed && w.writes == 1 && !trip.returned && run(UndoTrip) == NoReturn);
+    parking_lot();
+    w.after_wait = +[]{ w.speed = 1.f; };
+    CHECK(run(Visit) == Changed && !w.writes);
     for (float height : {.15f, .8f, 1.9f}) {
         w = {};
         trip = {};
@@ -1291,6 +1391,7 @@ int main() {
     }
     std::puts("PASS distant landmark scene ownership, interrupted loads and mandatory repeat checks");
     std::puts("PASS curb pins, occupant and obstacle checks above the verified floor");
+    std::puts("PASS nearby pin collision sweeps, failed queries, moving obstacles and caller cancellation");
     std::puts("PASS objective elevation, missing height, bridge decks and streaming correction");
     std::puts("PASS one-shot next objective, stable GPS, stop, expiry, cutscenes and Return");
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");

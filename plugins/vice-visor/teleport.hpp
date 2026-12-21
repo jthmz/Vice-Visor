@@ -347,7 +347,53 @@ public:
     }
 };
 
-inline const char* clearance_issue(Ped p, Vector3 root, float floor_z) {
+enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedLandmark, PinSweep };
+
+// A nearby saved pin can report an obstruction in the extra occupancy
+// layer even on an open parking lot. Require physical clearance of both
+// volumes independently. Only one asynchronous shape handle at a time.
+struct PinSweep {
+    Vector3 base{};
+    int handle = 0;
+    bool started = false, upper = false;
+
+    const char* sample(Ped p, Vector3 at, bool& pending) {
+        if (!started) {
+            if (!nativeExists(0x7075537FD7A862E4ull) || !nativeExists(0xAEF704E212175383ull))
+                return "pin collision checks unavailable";
+            started = true;
+            base = at;
+        }
+        if (distance(base, at) > .01f || std::abs(base.z - at.z) > .01f)
+            return "pin changed during collision check";
+        if (!handle) {
+            // Sweep down through the leg and torso volumes used below.
+            // Trace all layers, ignoring the player and non-colliding shapes.
+            const Vector3 high{at.x, at.y, at.z + 1.5f};
+            const Vector3 low{at.x, at.y, at.z + (upper ? 1.4f : .6f)};
+            handle = SHAPETEST::START_SHAPE_TEST_CAPSULE(high, low, upper ? 1.2f : .5f, -1, p, 4);
+            if (handle <= 0) return "pin collision check could not start";
+        }
+        // ViceHook 0.9.0. Each output needs its own aligned vector-sized
+        // storage, even the boolean. An unwritten hit byte is never clear.
+        alignas(16) uint64_t hit[2]{0xff}, end[2]{}, normal[2]{}, entity[2]{};
+        const auto status = SHAPETEST::GET_SHAPE_TEST_RESULT(handle, reinterpret_cast<Any>(hit),
+            reinterpret_cast<Any>(end), reinterpret_cast<Any>(normal), reinterpret_cast<Any>(entity), FALSE);
+        if (status == 1) {
+            pending = true;
+            return nullptr;
+        }
+        if (status != 2) return "invalid pin collision result";
+        if (hit[0] & 0xff) return upper ? "landing obstructed above floor / upper pin sweep"
+                                       : "landing obstructed above floor / lower pin sweep";
+        handle = 0;
+        upper = !upper;
+        pending = upper;
+        return nullptr;
+    }
+};
+
+inline const char* clearance_issue(Ped p, Vector3 root, float floor_z, bool nearby_pin, Surface& surface) {
     constexpr float radius = 1.2f;
     if (!(MISC::IS_POSITION_OCCUPIED(root, radius, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff))
         return nullptr;
@@ -365,11 +411,13 @@ inline const char* clearance_issue(Ped p, Vector3 root, float floor_z) {
         const Vector3 center{root.x, root.y, floor_z + height};
         return MISC::IS_POSITION_OCCUPIED(center, size, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff;
     };
-    if (blocked(.6f, .5f) || blocked(1.4f, radius)) return "landing obstructed above floor";
+    if (blocked(.6f, .5f) || blocked(1.4f, radius)) {
+        if (!nearby_pin) return "landing obstructed above floor";
+        surface = Surface::PinSweep;
+    }
     return nullptr;
 }
 
-enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedLandmark };
 inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t command, float lift, float saved_floor,
                                  Vector3 start, float origin_floor, int attempt, Vector3& spot,
                                  Surface& surface) {
@@ -413,7 +461,10 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
     if (surface == Surface::Visited && std::abs(nav.z - target.z) > 1.f) return "different floor";
     if (INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
         INTERIOR::GET_INTERIOR_FROM_COLLISION(nav) != 0) return "landing overlaps interior";
-    if (const auto* why = clearance_issue(p, nav, floor_z)) return why;
+    const bool nearby_pin = surface == Surface::Visited && distance(start, target) <= 20.f &&
+        std::abs(origin_floor - saved_floor) <= 1.5f &&
+        (command == Visit || command == VisitHome || command == VisitMeetup || command == VisitStunt);
+    if (const auto* why = clearance_issue(p, nav, floor_z, nearby_pin, surface)) return why;
     spot = nav;
     return nullptr;
 }
@@ -677,6 +728,7 @@ public:
         Vector3 last{};
         Surface last_surface{};
         LandmarkLoad scene;
+        PinSweep sweep;
         unsigned probe_index = 0;
         bool seen = false;
         bool wrong_level = false;
@@ -710,6 +762,17 @@ public:
             Surface surface{};
             issue = landing_issue(p, target, probe, r.value, lift, saved_floor,
                                   start, floor_z, i, spot, surface);
+            // Poll inside the existing time budget, repeating all player,
+            // ground and dynamic checks each tick. A partial sweep never
+            // counts as a sample or replaces a different clearance method.
+            if (sweep.started && (issue || surface != Surface::PinSweep))
+                return rejected(NoLanding, issue ? issue : "pin occupancy changed");
+            bool pending = false;
+            if (!issue && surface == Surface::PinSweep) {
+                const Vector3 base{spot.x, spot.y, spot.z - lift};
+                if (const char* why = sweep.sample(p, base, pending)) return rejected(NoLanding, why);
+                if (pending) issue = "pin collision check pending";
+            }
             // Both path and shoulder landings include the player's lift.
             // Compare the independently sampled floor before accepting either.
             wrong_level = !issue && r.value == Objective && !objective::same_level(spot.z - lift, target.z);
@@ -753,7 +816,9 @@ public:
                         ENTITY::SET_ENTITY_HEADING(p, run_up.heading);
                     }
                     record_departure(start, floor_z);
-                    if (landmark(r.value)) {
+                    if (surface == Surface::PinSweep)
+                        logLine("Vice Visor / Teleport / arrived at pin after collision sweeps");
+                    else if (landmark(r.value)) {
                         char line[128]{};
                         std::snprintf(line, sizeof(line),
                             "Vice Visor / Teleport / landmark %u / %d queries / path %.2f m / floor delta %.2f m",
@@ -769,7 +834,7 @@ public:
                 seen = true;
                 last_surface = surface;
                 last = spot;
-            } else {
+            } else if (!pending) {
                 seen = false;
                 if (surface == Surface::UnloadedLandmark && distance(start, target) > 90.f)
                     scene.request(target);

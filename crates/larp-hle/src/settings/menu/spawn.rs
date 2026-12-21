@@ -452,6 +452,12 @@ pub(super) fn mandy_active() -> bool {
     lead_file().is_some_and(|(_, text)| lead::active(&text))
 }
 
+// Use the same validated profile and effective wardrobe names as Player.
+pub(super) fn mandy_wear_label() -> Option<&'static str> {
+    let (_, text) = lead_file()?;
+    lead::active(&text).then(|| lead::WEARS[lead::parse(&text).picks[2]])
+}
+
 // Confirm the same file and values the player saw when opening the choice.
 // save() checks the contents again immediately before replacing the file.
 fn change_lead(

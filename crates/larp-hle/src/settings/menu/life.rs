@@ -575,6 +575,8 @@ pub(super) struct Life {
     story_editor: bool,
     bike_lab: bool,
     mandy: bool,
+    // A display snapshot only. Check and Wear still revalidate the profile.
+    mandy_wear: Option<&'static str>,
     clothes: [clothes::Selection; 2],
     shop: [shop::Rack; 2],
     outfits: outfits::Outfits,
@@ -608,8 +610,23 @@ impl Life {
         self.studio_mode || self.story_editor
     }
 
-    fn mandy_mode(&self) -> bool {
-        !self.has_editor() && !self.bike_lab && spawn::mandy_active()
+    fn refresh_mandy_mode(&mut self) -> bool {
+        self.mandy_wear = if self.has_editor() || self.bike_lab {
+            None
+        } else {
+            spawn::mandy_wear_label()
+        };
+        self.mandy_wear.is_some()
+    }
+
+    fn clothes_title(&self) -> String {
+        let wear = self.mandy_wear.unwrap_or("Check Mandy Love");
+        match (self.page, self.mandy_store) {
+            (PageLife::Store, true) => format!("Store / Mandy / {} extra choices / {wear}", self.shop[1].total()),
+            (PageLife::Store, false) => format!("Store   /   Jason   /   {} extra choices", self.shop[0].total()),
+            (_, true) => format!("Mandy store clothes   /   {wear}"),
+            (_, false) => "Change clothes   /   Jason & Mandy".into(),
+        }
     }
 
     fn outfit_save_hint(&self) -> &'static str {
@@ -645,7 +662,7 @@ impl Life {
             welcome: mode == visor::EditorMode::Studio,
             ..Self::default()
         };
-        l.mandy = l.mandy_mode();
+        l.mandy = l.refresh_mandy_mode();
         if file.metadata().is_ok_and(|m| m.len() > 4096) {
             l.locked = true;
         } else {
@@ -929,7 +946,7 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
 // Keep file reads out of the menu's periodic redraws.
 pub(super) fn refresh_mandy(s: &mut State) {
     let l = &mut s.menu.life;
-    let active = l.mandy_mode();
+    let active = l.refresh_mandy_mode();
     if active != l.mandy {
         l.mandy = active;
         if matches!(l.page, PageLife::Today | PageLife::Clothes | PageLife::Store | PageLife::SavedOutfits) && !l.busy() {
@@ -958,7 +975,7 @@ pub(super) fn quick_matches(mandy: bool) -> impl Iterator<Item = clothes::QuickP
 
 pub(super) fn focus_quick(s: &mut State, mandy: bool, slot: usize, choice: usize) -> bool {
     if s.menu.life.busy() || s.menu.spawn.busy() || s.menu.edit.is_some()
-        || !s.menu.life.mandy_mode()
+        || !s.menu.life.refresh_mandy_mode()
         || !quick_matches(mandy).any(|p| p.slot == slot && p.choice == choice)
     {
         return false;
@@ -983,7 +1000,7 @@ pub(super) fn store_matches(
 // is required only when checking or wearing a piece. Locating one is local.
 pub(super) fn focus_store(s: &mut State, mandy: bool, key: u16) -> bool {
     if s.menu.life.busy() || s.menu.spawn.busy() || s.menu.edit.is_some()
-        || !s.menu.life.mandy_mode()
+        || !s.menu.life.refresh_mandy_mode()
     {
         return false;
     }
@@ -1175,6 +1192,10 @@ fn wear_while_check_held(a: u32, held: u32) -> bool {
 
 const RELEASE_CHECK: &str = "Release both buttons, then press Wear again.";
 
+fn mandy_gear_hint(device: prompts::Device) -> String {
+    device.help("Go to Life > Change clothes and press {studio} to review Own + game gear.").into_owned()
+}
+
 fn act_at(s: &mut State, a: u32, loc: Location) {
     use Action::*;
     let l = &mut s.menu.life;
@@ -1328,7 +1349,7 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             if !s.menu.life.mandy {
                 s.menu.note = Some("Mandy Love is off. Check your Player settings.".into());
             } else if mandy && !spawn::mandy_gear_active() {
-                s.menu.note = Some("For Mandy store clothes, select Player > Mandy wears > Own + game gear.".into());
+                s.menu.note = Some(mandy_gear_hint(s.menu.prompts));
             } else {
                 let (id, flags, label) = if check_mix {
                     let Some(mix) = clothes::check_id(id) else { return };
@@ -1580,9 +1601,8 @@ pub(super) fn show(s: &State) {
         return hunt.show(s, loc);
     }
     let lines = options(l, loc);
-    let title = if l.page == PageLife::Store {
-        let who = if l.mandy_store { "Mandy" } else { "Jason" };
-        format!("Store   /   {who}   /   {} extra choices", l.shop[usize::from(l.mandy_store)].total())
+    let title = if matches!(l.page, PageLife::Store | PageLife::Clothes) {
+        l.clothes_title()
     } else if l.page == PageLife::SavedOutfits {
         let who = if l.mandy_store { "Mandy" } else { "Jason" };
         if l.outfits.expanded() {
@@ -1590,10 +1610,6 @@ pub(super) fn show(s: &State) {
         } else {
             format!("Saved outfits   /   {who}   /   Top, bottoms and shoes only")
         }
-    } else if l.page == PageLife::Clothes && l.mandy_store {
-        "Mandy store clothes   /   Needs Own + game gear".into()
-    } else if l.page == PageLife::Clothes {
-        "Change clothes   /   Jason & Mandy".into()
     } else if l.page == PageLife::Gigs {
         format!("Side gigs   /   {}   /   ${}", p.person.name, homes::money(p.cash))
     } else if l.page == PageLife::Wallet {

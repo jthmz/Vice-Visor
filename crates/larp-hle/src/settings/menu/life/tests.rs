@@ -1058,6 +1058,7 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     fs::write(&plugin, []).unwrap();
     fs::write(&config, original).unwrap();
     // This child already has its own mod directory and story mailbox.
+    check_mandy_gear_review(&path, &config, original);
     check_mandy_clothes(&path, &config, original);
     check_extended_store(&path, &config, original);
     check_saved_outfits(&path);
@@ -1123,6 +1124,56 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     }
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+// Exercise the shortcut in the isolated Mandy fixture. Opening and
+// canceling Player must leave the profile and both outfit previews alone.
+fn check_mandy_gear_review(path: &Path, config: &Path, original: &str) {
+    let fixed = original.replace("wardrobe = on", "wardrobe = off");
+    fs::write(config, &fixed).unwrap();
+    let mut s = state_for(path);
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    let press = |s: &mut State, button| {
+        assert!(poll_devices(s, 0, button, false, true, &[], [0; BACK_PADS]));
+        assert!(poll_devices(s, 0, 0, false, false, &[], [0; BACK_PADS]));
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+    };
+    press(&mut s, PIN);
+    assert_eq!(s.menu.life.clothes_title(), "Mandy store clothes   /   Fixed outfit");
+    let previews = s.menu.life.clothes;
+    press(&mut s, PIN);
+    assert_eq!(s.menu.note.as_deref(), Some("Go to Life > Change clothes and press RT to review Own + game gear."));
+    press(&mut s, PAD_BACK);
+    assert!(s.menu.life.page == PageLife::Today);
+    assert_eq!(s.menu.cursor[LIFE], 0);
+    for action in [PAD_BACK, CONFIRM] {
+        s.menu.page = LIFE;
+        press(&mut s, STUDIO_KEY);
+        assert!(s.menu.page == PLAYER && s.menu.spawn.busy());
+        assert_eq!(fs::read_to_string(config).unwrap(), fixed);
+        press(&mut s, action);
+        if action == PAD_BACK {
+            assert_eq!(fs::read_to_string(config).unwrap(), fixed);
+            assert_eq!(s.menu.life.mandy_wear, Some("Fixed outfit"));
+        }
+    }
+    assert_eq!(fs::read_to_string(config).unwrap(), original);
+    assert_eq!(s.menu.life.mandy_wear, Some("Own + game gear"));
+    assert_eq!(s.menu.life.clothes, previews);
+    s.menu.page = LIFE;
+    press(&mut s, PIN);
+    assert_eq!(s.menu.life.clothes_title(), "Mandy store clothes   /   Own + game gear");
+}
+
+#[test]
+fn mandy_gear_hints_match_the_active_device_and_fit_the_note_row() {
+    use prompts::Device;
+    for (device, key) in [(Device::Keyboard, "V"), (Device::Xbox, "RT"), (Device::PlayStation, "R2")] {
+        let note = mandy_gear_hint(device);
+        assert!(note.contains(&format!("Life > Change clothes and press {key} to review Own + game gear")));
+        assert!(note.len() <= usize::from(COLUMNS - 2));
+    }
 }
 
 // Run through the real input edges in the isolated fitting child. The mock
@@ -1202,6 +1253,9 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         if !mandy { browse(&mut s, &[UP]); }
         browse(&mut s, &[UP, UP, UP, CONFIRM]);
         assert!(s.menu.life.page == PageLife::Store);
+        let title = s.menu.life.clothes_title();
+        assert_eq!(title.contains("Own + game gear"), mandy);
+        assert!(title.len() < 65);
         let rows = options(&s.menu.life, None);
         assert_eq!(rows.len(), 14);
         assert_eq!(rows[1].1, "247 Big Chug T-Shirt");
@@ -1375,7 +1429,8 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         if mandy {
             fs::write(config, original.replace("wardrobe = on", "wardrobe = off")).unwrap();
             browse(&mut s, &[PIN, CONFIRM]);
-            assert!(s.menu.note.as_deref().unwrap().contains("Own + game gear"));
+            assert_eq!(s.menu.note.as_deref(), Some("Go to Life > Change clothes and press R2 to review Own + game gear."));
+            assert!(s.menu.life.clothes_title().ends_with("Fixed outfit"));
             fs::write(config, original).unwrap();
         }
         browse(&mut s, &[PAD_BACK]);
@@ -1683,14 +1738,15 @@ fn check_mandy_store(s: &mut State, config: &Path, original: &str) {
     assert!(menu[0].3.contains("Own + game gear") && menu[0].3.contains("Mandy on foot"));
     assert!(menu[4].3.contains("777 Crop Top + Adorn Baggy Jeans + Ballet Flats"));
     assert!(keys(s, true).contains("RT Skip 10"));
-    for disabled in [
-        original.replace("wardrobe = on", "wardrobe = off"),
-        original.replace("lucia_clothes = off", "lucia_clothes = on"),
+    for (disabled, mode) in [
+        (original.replace("wardrobe = on", "wardrobe = off"), "Fixed outfit"),
+        (original.replace("lucia_clothes = off", "lucia_clothes = on"), "Lucia's wardrobe"),
     ] {
         fs::write(config, &disabled).unwrap();
         for button in [PIN, CONFIRM] {
             act_on(s, button);
-            assert!(s.menu.note.as_deref().unwrap().contains("Player > Mandy wears > Own + game gear"));
+            assert_eq!(s.menu.note, Some(mandy_gear_hint(s.menu.prompts)));
+            assert_eq!(s.menu.life.clothes_title(), format!("Mandy store clothes   /   {mode}"));
             assert_eq!(visor::poll(1, 0, 0).id, 0);
         }
         assert_eq!(fs::read_to_string(config).unwrap(), disabled);

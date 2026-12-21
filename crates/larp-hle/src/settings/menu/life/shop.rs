@@ -50,7 +50,7 @@ pub(in crate::settings::menu) fn focus_styled(s: &mut State, mandy: bool, index:
         || s.menu.life.busy()
         || s.menu.spawn.busy()
         || s.menu.edit.is_some()
-        || !s.menu.life.mandy_mode()
+        || !s.menu.life.refresh_mandy_mode()
     {
         return false;
     }
@@ -503,7 +503,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     if !s.menu.life.mandy {
         s.menu.note = Some("Mandy Love is off. Check your Player settings.".into());
     } else if mandy && !spawn::mandy_gear_active() {
-        s.menu.note = Some("Set Player > Mandy wears to Own + game gear first.".into());
+        s.menu.note = Some(mandy_gear_hint(s.menu.prompts));
     } else {
         let op = if mandy {
             visor::MANDY_CLOTHES
