@@ -26,6 +26,9 @@ pub(super) struct Rack {
     // Session-only slots for Random outfit. Explicit edits and saved
     // previews can still replace any piece without losing the locks.
     locked: [bool; 3],
+    // A dye proposal is separate even from the tray. It cannot be checked,
+    // worn or saved until the player explicitly keeps it in the preview.
+    colors: Option<[u16; 3]>,
 }
 
 pub(super) fn brief(name: &str) -> String {
@@ -49,6 +52,7 @@ impl Rack {
     }
 
     pub(super) fn open(&mut self, mandy: bool) {
+        self.colors = None;
         if self.picker.mandy() != mandy {
             self.picker.set_mandy(mandy);
             self.outfit = None;
@@ -64,6 +68,7 @@ impl Rack {
     }
 
     pub(super) fn preview(&mut self, keys: [u16; 3]) {
+        self.colors = None;
         self.outfit = Some(keys);
     }
 
@@ -200,12 +205,24 @@ impl Rack {
             2 => "Shuffle 1 / 2 locked",
             _ => "All three locked",
         };
-        row(
-            "Random outfit",
-            summary.into(),
-            if locked == 3 { "locked" } else { "roll" },
-            "Preview new pieces in unlocked slots. Use {pin} on Top, Bottoms or Shoes to lock or unlock each one. Wear outfit applies all three.".into(),
-        );
+        if let Some([top, legs, shoes]) = self.colors.and_then(|keys| p.pieces(keys)) {
+            row(
+                "Keep these colors?",
+                "Preview only".into(),
+                "review",
+                format!(
+                    "Top / {}. Bottoms / {}. Shoes / {}. {{pin}} rerolls. {{select}} keeps this preview. {{back}} cancels.",
+                    top.color, legs.color, shoes.color
+                ),
+            );
+        } else {
+            row(
+                "Random outfit",
+                summary.into(),
+                if locked == 3 { "locked" } else { "roll" },
+                "{select} shuffles pieces. {pin} previews new colors on the same pieces. Both skip locked slots. Use {pin} on Top, Bottoms or Shoes to lock or unlock.".into(),
+            );
+        }
         row(
             "Restore starting outfit",
             who.into(),
@@ -225,6 +242,24 @@ fn focus(s: &mut State, at: usize) {
 
 pub(super) fn act(s: &mut State, a: u32) {
     let mandy = s.menu.life.mandy_store;
+    let index = usize::from(mandy);
+    let at = s.menu.cursor[LIFE];
+    let rack = &mut s.menu.life.shop[index];
+    if let Some(colors) = rack.colors {
+        if at != RANDOM || a & (BACK | UP | DOWN | NEXT_PAGE | PREV_PAGE) != 0 {
+            rack.colors = None;
+            if at == RANDOM && a & BACK != 0 {
+                s.menu.note = Some("Colors canceled. Outfit preview unchanged.".into());
+                return;
+            }
+        } else if a == CONFIRM {
+            rack.preview(colors);
+            s.menu.note = Some("New colors in preview. Clothes unchanged.".into());
+            return focus(s, OUTFIT);
+        } else if a != PIN {
+            return;
+        }
+    }
     if a & BACK != 0 {
         return jump(
             s,
@@ -232,8 +267,6 @@ pub(super) fn act(s: &mut State, a: u32) {
             clothes::STORE_ROW - usize::from(mandy),
         );
     }
-    let index = usize::from(mandy);
-    let at = s.menu.cursor[LIFE];
     if a & (UP | DOWN | NEXT_PAGE | PREV_PAGE) != 0 {
         let len = if s.menu.life.shop[index].outfit.is_some() {
             COUNT
@@ -275,6 +308,26 @@ pub(super) fn act(s: &mut State, a: u32) {
         return;
     }
     let check = a & PIN != 0;
+    if at == RANDOM && a == PIN {
+        if rack.locked == [true; 3] {
+            s.menu.note = Some(ALL_LOCKED.into());
+            return;
+        }
+        let Some(keys) = rack.outfit else { return };
+        let Some(colors) = rack.picker.random_colors(keys, rack.locked, rack.colors) else {
+            s.menu.note = Some(MISSING.into());
+            return;
+        };
+        if colors == keys {
+            s.menu.note = Some("No other colors for the unlocked pieces.".into());
+        } else if rack.colors == Some(colors) {
+            s.menu.note = Some("Only one alternative color combination.".into());
+        } else {
+            rack.colors = Some(colors);
+            s.menu.note = Some("Same pieces. Locked slots and single colors stay put.".into());
+        }
+        return;
+    }
     if check && (TOP..=SHOES).contains(&at) {
         let slot = at - TOP;
         rack.locked[slot] = !rack.locked[slot];
@@ -369,6 +422,8 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
         (PRODUCT, false) => "Left/Right browse   V skip 10   Enter color   Esc back",
         (TOP..=SHOES, true) => "Left/Right Shuffle piece   Y Lock/Unlock   A Edit   B Back",
         (TOP..=SHOES, false) => "Left/Right shuffle piece   F lock/unlock   Enter edit   Esc back",
+        (RANDOM, true) => "Y Shuffle colors   A Select   B Back",
+        (RANDOM, false) => "F shuffle colors   Enter select   Esc back",
         (_, true) => "Up/Down Move   Left/Right Browse   A Select   B Back",
         (_, false) => "Up/Down move   Left/Right browse   Enter select   Esc back",
     }
@@ -413,6 +468,93 @@ mod tests {
             rack.preview(saved);
             assert_eq!(rack.rows()[OUTFIT].3, teal);
         }
+    }
+
+    #[test]
+    fn color_review_can_cancel_or_update_the_tray_without_changing_garments() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        for (mandy, ids) in [
+            (false, [0x5F24_D28A, 0xD74B_96C7, 0xB4C7_E277]),
+            (true, [0x164B_3906, 0xB327_52A2, 0x9C58_5364]),
+        ] {
+            let index = usize::from(mandy);
+            s.menu.life.mandy_store = mandy;
+            let rack = &mut s.menu.life.shop[index];
+            rack.open(mandy);
+            let picker = rack.picker;
+            let original = picker.outfit_by_id(ids).unwrap();
+            rack.preview(original);
+            let old_mix = rack.mix();
+            s.menu.cursor[LIFE] = SHOES;
+            super::act(&mut s, PIN);
+            s.menu.cursor[LIFE] = RANDOM;
+            assert!(keys(RANDOM, true).contains("Y Shuffle colors"));
+            assert!(keys(RANDOM, false).contains("F shuffle colors"));
+            super::act(&mut s, PIN);
+            let rack = &s.menu.life.shop[index];
+            let proposal = rack.colors.unwrap();
+            assert_eq!(rack.mix(), old_mix);
+            assert_eq!(proposal[2], original[2]);
+            let rows = rack.rows();
+            let help = prompts::Device::PlayStation.help(&rows[RANDOM].3);
+            assert!(help.contains("Triangle") && help.contains("Circle") && help.contains("Cross"));
+            assert!(wrap(&help, 74).len() <= 3);
+            for part in picker.pieces(proposal).unwrap() {
+                assert!(help.contains(part.color));
+            }
+            for mixed in [PIN | CONFIRM, STUDIO_KEY | CONFIRM] {
+                super::act(&mut s, mixed);
+                assert_eq!(s.menu.life.shop[index].colors, Some(proposal));
+                assert_eq!(s.menu.life.shop[index].mix(), old_mix);
+            }
+            super::act(&mut s, BACK | CONFIRM);
+            assert!(s.menu.life.page == PageLife::Store);
+            assert_eq!(s.menu.cursor[LIFE], RANDOM);
+            assert_eq!(s.menu.life.shop[index].colors, None);
+            assert_eq!(s.menu.life.shop[index].mix(), old_mix);
+            // Navigating away also discards the proposal before Check or Wear.
+            for key in [PIN, UP | CONFIRM] {
+                super::act(&mut s, key);
+            }
+            assert_eq!(s.menu.cursor[LIFE], OUTFIT);
+            assert_eq!(s.menu.life.shop[index].colors, None);
+            assert_eq!(s.menu.life.shop[index].mix(), old_mix);
+            for key in [DOWN, PIN, PIN] {
+                super::act(&mut s, key);
+            }
+            let kept = s.menu.life.shop[index].colors.unwrap();
+            super::act(&mut s, CONFIRM);
+            let rack = &s.menu.life.shop[index];
+            assert_eq!(s.menu.cursor[LIFE], OUTFIT);
+            assert_eq!(rack.outfit, Some(kept));
+            assert_eq!(rack.colors, None);
+            assert_ne!(rack.mix(), old_mix);
+            assert_eq!(rack.picker, picker);
+            assert_eq!(rack.locked, [false, false, true]);
+            assert_eq!(kept[2], original[2]);
+            assert!(rack.rows()[OUTFIT].3.contains("247 Road Sign Tank / White"));
+        }
+    }
+
+    #[test]
+    fn colors_dont_propose_an_unchanged_tray() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        s.menu.life.mandy_store = false;
+        s.menu.cursor[LIFE] = RANDOM;
+        // The first Jason shirt, shorts and shoes each have just one dye.
+        let original = [1, 0x0378, 0x04B6];
+        s.menu.life.shop[0].preview(original);
+        super::act(&mut s, PIN);
+        assert!(s.menu.note.as_deref().unwrap().contains("No other colors"));
+        s.menu.life.shop[0].locked = [true; 3];
+        super::act(&mut s, PIN);
+        assert_eq!(s.menu.note.as_deref(), Some(ALL_LOCKED));
+        assert_eq!(s.menu.life.shop[0].colors, None);
+        assert_eq!(s.menu.life.shop[0].outfit, Some(original));
     }
 
     #[test]

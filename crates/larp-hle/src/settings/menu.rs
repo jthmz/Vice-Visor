@@ -960,10 +960,19 @@ fn show_routes(s: &State) {
 
 fn extra_panel(
     s: &State, intro: &str, len: usize,
-    mut items: impl Iterator<Item=(String, String, &'static str)>, help: &str, status: &str,
+    items: impl Iterator<Item=(String, String, &'static str)>, help: &str, status: &str,
 ) {
     let page = s.menu.page;
-    let at = s.menu.cursor[page];
+    extra_panel_at(s, intro, len, items, help, status, (s.menu.cursor[page], s.menu.top[page]));
+}
+
+// A read-only directory can scroll independently of the action underneath.
+fn extra_panel_at(
+    s: &State, intro: &str, len: usize,
+    mut items: impl Iterator<Item=(String, String, &'static str)>, help: &str, status: &str,
+    (at, top): (usize, usize),
+) {
+    let page = s.menu.page;
     let mut rows = vec![
         title_bar(page),
         row(Band::Plain, vec![span(1, intro, Tone::Dim), span(66, format!("{}/{}", at + 1, len), Tone::Dim)]),
@@ -974,7 +983,7 @@ fn extra_panel(
             rows.push(row(Band::Plain, Vec::new()));
             continue;
         };
-        let selected = s.menu.top[page] + slot == at;
+        let selected = top + slot == at;
         if selected && matches!(page, SPAWN | GARAGE | RIDE) {
             s.menu.trace_focus(intro, &label, &value);
         }

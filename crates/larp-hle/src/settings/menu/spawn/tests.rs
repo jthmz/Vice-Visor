@@ -156,6 +156,30 @@ fn all_positions_and_option_ranges_fit() {
 }
 
 #[test]
+fn guest_shortlist_wraps_in_cast_order_and_keeps_the_review_visible() {
+    use prompts::Device;
+    let mut b = Browser::default();
+    assert_eq!(next_pinned_guest(&b, 0, true), None);
+    b.guest_pins.insert(7);
+    assert_eq!(next_pinned_guest(&b, 7, true), Some(7));
+    b.guest_pins.extend([11, 1]);
+    assert_eq!(next_pinned_guest(&b, 6, true), Some(7));
+    assert_eq!(next_pinned_guest(&b, 6, false), Some(1));
+    assert_eq!(next_pinned_guest(&b, 11, true), Some(1));
+    assert_eq!(next_pinned_guest(&b, 1, false), Some(11));
+    b.guest_pins.extend(0..GUESTS.len());
+    for device in [Device::Keyboard, Device::Xbox, Device::PlayStation] {
+        for (i, name) in GUESTS.iter().enumerate() {
+            let help = guest_help(&b, i);
+            let text = device.help(&help);
+            assert!(text.contains("unpin") && text.contains("keep your lead"));
+            assert_eq!(text.contains("look like Lucia"), *name == "Mandy");
+            assert!(wrap(&text, usize::from(COLUMNS - 2)).len() <= 3);
+        }
+    }
+}
+
+#[test]
 fn guest_trial_is_opt_in_and_return_is_immediately_below_start() {
     assert_eq!(cast_trial_rows(false).count(), 0);
     let mut rows = cast_trial_rows(true);
@@ -1007,6 +1031,9 @@ fn offline_menu_to_plugin_and_back() {
             press(CONFIRM);
             assert_eq!(poll().id, 0);
             assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
+            keys(&[STUDIO_KEY, RIGHT, DOWN, CONFIRM, BACK]);
+            assert_eq!(poll().id, 0);
+            assert_eq!(state().as_ref().unwrap().menu.cursor[WORLD], 4);
             press(DOWN);
         }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
@@ -1276,6 +1303,37 @@ fn offline_menu_to_plugin_and_back() {
         ack(r, visor::STORY_GUEST);
         assert!(visor::status().contains(name));
     }
+    // Pin the last guest with a held button, then pin the second guest.
+    // Pins keep the one-based wire ID even when the shortlist wraps.
+    keys(&[CONFIRM, PIN | CONFIRM]);
+    assert!(state().as_ref().unwrap().menu.spawn.guest_pins.is_empty());
+    assert!(input_devices(0, PIN, true, true, &[]));
+    assert!(input_devices(0, PIN, true, true, &[]));
+    input_devices(0, 0, true, false, &[]);
+    let last = GUESTS.len() - 1;
+    keys(&[RIGHT, RIGHT, PIN, RIGHT, DOWN]);
+    {
+        let lock = state();
+        let s = lock.as_ref().unwrap();
+        assert_eq!(s.menu.spawn.choice, Some(last));
+        assert_eq!(s.menu.spawn.guest_pins.len(), 2);
+        assert!(pad_keys(s).contains("Y Unpin"));
+        assert!(super::keys(&s.menu.spawn, PLAYER).contains("F unpin"));
+    }
+    keys(&[DOWN, BACK, TOGGLE, TOGGLE, CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(last));
+    keys(&[DOWN | CONFIRM, UP | CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(last));
+    keys(&[PIN, UP]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    assert!(Browser::load(&ini).guest_pins.is_empty());
+    assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
+    assert_eq!(poll().id, 0);
+    press(CONFIRM);
+    let invite = poll();
+    assert_eq!((invite.value, invite.flags, invite.reserved), (2, 0, 0));
+    ack(invite, visor::STORY_GUEST);
+    assert!(visor::status().contains(GUESTS[1]));
     keys(&[DOWN, CONFIRM, CONFIRM]);
     let dismiss = poll();
     assert_eq!((dismiss.op, dismiss.value), (59, 0));
@@ -1482,6 +1540,23 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(poll().id, 0);
     press(BACK);
     press(CONFIRM);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    assert_eq!(poll().id, 0);
+    // A shuffle is only a preview. Recalling the pin and shuffling again
+    // skips both the pin and the previous roll. A chord never plays it.
+    assert!(input_devices(0, UP, true, true, &[]));
+    let first_roll = state().as_ref().unwrap().menu.spawn.choice.unwrap();
+    assert!(input_devices(0, UP, true, true, &[]));
+    input_devices(0, 0, true, false, &[]);
+    assert_ne!(first_roll, 1);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(first_roll));
+    keys(&[DOWN, UP]);
+    let second_roll = state().as_ref().unwrap().menu.spawn.choice.unwrap();
+    assert_ne!(second_roll, first_roll);
+    assert_ne!(second_roll, 1);
+    keys(&[UP | CONFIRM, DOWN | CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(second_roll));
+    press(DOWN);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
     assert_eq!(poll().id, 0);
     // Replace the favorite and close F10. The pin survives, the review does not.

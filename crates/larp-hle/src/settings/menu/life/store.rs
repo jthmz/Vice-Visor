@@ -281,6 +281,38 @@ impl Picker {
         }))
     }
 
+    // Browse variants of the three exact products without moving the item
+    // picker. Offset zero is the original dye. Avoid the last proposal too
+    // when a product has at least two alternative colors.
+    pub(super) fn random_colors(
+        &self,
+        outfit: [u16; 3],
+        locked: [bool; 3],
+        previous: Option<[u16; 3]>,
+    ) -> Option<[u16; 3]> {
+        let mut cursor = *self;
+        let mut next = outfit;
+        let rng = RandomState::new();
+        for (i, key) in outfit.into_iter().enumerate() {
+            if !cursor.select(key) || cursor.outfit_slot() != Some(i) {
+                return None;
+            }
+            let count = cursor.colors();
+            if locked[i] || count < 2 {
+                continue;
+            }
+            let avoid = previous.and_then(|keys| {
+                let mut last = cursor;
+                (last.select(keys[i]) && last.index == cursor.index)
+                    .then(|| (last.color + count - cursor.color) % count)
+            });
+            let offset = sample(1..count, avoid, rng.hash_one(i) as usize);
+            cursor.step_color(offset as isize);
+            next[i] = cursor.key();
+        }
+        Some(next)
+    }
+
     pub(super) fn layer(&self) -> usize {
         self.selection().map_or(0, |(_, p)| p.layer)
     }
@@ -471,6 +503,37 @@ mod tests {
         ] {
             let picker = Picker::new(mandy);
             assert_eq!(keys.map(|key| picker.lookup(key).unwrap().id), ids);
+        }
+    }
+
+    #[test]
+    fn color_rolls_keep_products_and_locks_and_skip_available_previous_dyes() {
+        for (mandy, ids) in [
+            (false, [0x0C6B_C76F, 0xD74B_96C7, 0xB4C7_E277]),
+            (true, [0x26AC_DD66, 0xB327_52A2, 0x9C58_5364]),
+        ] {
+            let picker = Picker::new(mandy);
+            let original = picker.outfit_by_id(ids).unwrap();
+            let pieces = picker.pieces(original).unwrap();
+            for mask in 0u8..8 {
+                let locked = std::array::from_fn(|i| mask & (1 << i) != 0);
+                let first = picker.random_colors(original, locked, None).unwrap();
+                let next = picker.random_colors(original, locked, Some(first)).unwrap();
+                let changed = picker.pieces(next).unwrap();
+                for i in 0..3 {
+                    assert_eq!(pieces[i].layer, changed[i].layer);
+                    assert_eq!(pieces[i].product, changed[i].product);
+                    assert_eq!(pieces[i].color == changed[i].color, locked[i]);
+                    assert_eq!(first[i] == original[i], locked[i]);
+                    // Both jackets have just one alternative. The bottoms
+                    // and shoes have at least two dyes besides the original.
+                    assert_eq!(next[i] == first[i], locked[i] || i == 0);
+                }
+            }
+            let [top, legs, shoes] = original;
+            for bad in [[0, legs, shoes], [top, shoes, legs], [top, legs, u16::MAX]] {
+                assert_eq!(picker.random_colors(bad, [true; 3], None), None);
+            }
         }
     }
 

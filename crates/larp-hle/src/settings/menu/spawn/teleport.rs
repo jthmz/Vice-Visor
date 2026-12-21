@@ -2,8 +2,11 @@
 //! coordinates, handles or addresses cross the menu request boundary.
 use super::{Action, Item};
 
+mod places;
+pub(super) use places::Places;
+
 pub(super) const OP: u32 = 55;
-const LOCATION: usize = 4;
+pub(super) const LOCATION: usize = 4;
 
 // The read-only row has no wire command. Never shift the commands sent
 // to a matching plugin or let the inspector arm an automatic jump.

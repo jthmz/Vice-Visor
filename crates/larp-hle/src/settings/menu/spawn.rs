@@ -56,8 +56,11 @@ pub(super) struct Browser {
     last_shot: Option<usize>,
     last_set: usize,
     last_guest: usize,
+    guest_pins: std::collections::BTreeSet<usize>, // Session only, in cast order.
     gesture_pin: Option<usize>, // Session only. Never written to Spawn favorites.
+    last_gesture_roll: Option<usize>,
     world_root: Option<(usize, WorldView)>,
+    places: Option<teleport::Places>,
     scenes: world::Scenes,
     night: night::Book,
     storm: storm::Plan,
@@ -121,10 +124,12 @@ impl Browser {
     pub(super) fn on_electric_shelf(&self) -> bool { self.shelf == Shelf::Electric }
 
     pub(super) fn busy(&self) -> bool {
-        self.confirm.is_some() || self.choice.is_some() || self.garage.editing() || self.inspection.is_some()
+        self.confirm.is_some() || self.choice.is_some() || self.garage.editing()
+            || self.inspection.is_some() || self.places.is_some()
     }
 
     pub(super) fn cancel(&mut self) {
+        self.places = None;
         self.inspection = None;
         self.confirm = None;
         self.parking = None;
@@ -930,8 +935,12 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 },
                 Item {
                     name: "Story guest",
-                    value: format!("{} guests / on foot", GUESTS.len()),
-                    help: "Left or Right changes the name. Confirm to invite or replace a walking companion. You keep control of your lead. The Mandy slot can look like Lucia.",
+                    value: if b.guest_pins.is_empty() {
+                        format!("{} guests / on foot", GUESTS.len())
+                    } else {
+                        format!("{} guests / {} pinned", GUESTS.len(), b.guest_pins.len())
+                    },
+                    help: "Review a walking companion. You keep control of your lead. Press {pin} while choosing to pin guests for this session. Up/Down jumps between pins. The Mandy slot can look like Lucia.",
                     action: Action::Option(visor::STORY_GUEST, GUESTS),
                 },
                 Item {
@@ -972,7 +981,7 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                         Some(i) => format!("Pinned / {}", GESTURES[i]),
                         None => format!("{} poses and dances", GESTURES.len()),
                     },
-                    help: "Invite a Story guest in free roam. While choosing, press {pin} to pin one gesture for this session. Reopen to review it. Poses last up to 8 seconds. Use Guest commands to resume Follow.",
+                    help: "Invite a Story guest in free roam. Up shuffles the preview. {pin} pins one gesture for this session. Down recalls it. Confirm to play for up to 8 seconds. Use Guest commands to resume Follow.",
                     action: Action::Option(GUEST_POSE, GESTURES),
                 },
             ])
@@ -1141,6 +1150,32 @@ pub(super) fn preview_guest(b: &mut Browser, index: usize) {
     }
 }
 
+fn guest_help(b: &Browser, i: usize) -> String {
+    let toggle = if b.guest_pins.contains(&i) { "unpin" } else { "pin" };
+    let warning = if GUESTS[i] == "Mandy" { " Mandy can look like Lucia." } else { "" };
+    format!(
+        "Guest {}/{}. {{pin}} to {toggle}. {} pinned this session. Left/Right browse all. Up/Down jump to pins. {{select}} invites or replaces one walking guest. You keep your lead.{warning}",
+        i + 1, GUESTS.len(), b.guest_pins.len()
+    )
+}
+
+// Keep the original cast indices even when jumping through a short list.
+// Find and the normal chooser still start on the last selected name.
+fn next_pinned_guest(b: &Browser, i: usize, forward: bool) -> Option<usize> {
+    let pins = &b.guest_pins;
+    if forward {
+        pins.range(i + 1..).next().or_else(|| pins.first()).copied()
+    } else {
+        pins.range(..i).next_back().or_else(|| pins.last()).copied()
+    }
+}
+
+fn roll_gesture(current: usize, last: Option<usize>) -> Option<usize> {
+    let mut alternatives = (0..GESTURES.len()).filter(|&i| i != current && Some(i) != last);
+    let pick = shuffled(alternatives.clone().count(), None)?;
+    alternatives.nth(pick)
+}
+
 // Find has already focused the live Guest gestures row. Start its regular
 // review for this visit only. A later open still starts at the session pin.
 pub(super) fn review_gesture(s: &mut State, index: usize) {
@@ -1160,6 +1195,18 @@ fn stale_review(b: &Browser, page: usize, row: Option<&Item>) -> bool {
 
 pub(super) fn act(s: &mut State, a: u32) {
     let page = s.menu.page;
+    if page == WORLD && let Some(places) = &mut s.menu.spawn.places {
+        if a & (BACK | PREV_PAGE | NEXT_PAGE) != 0 {
+            s.menu.spawn.places = None;
+            s.menu.repeat = None;
+            if a & BACK == 0 {
+                navigate(s, a & (PREV_PAGE | NEXT_PAGE), 0);
+            }
+        } else {
+            places.browse(a, visor::life_site());
+        }
+        return;
+    }
     if page == RIDE && s.menu.spawn.inspection.is_some() {
         shop::act(s, a);
         return;
@@ -1218,6 +1265,32 @@ pub(super) fn act(s: &mut State, a: u32) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
+            if op == visor::STORY_GUEST && a == PIN {
+                s.menu.note = Some(if b.guest_pins.insert(i) {
+                    format!("Pinned {}. Up/Down jumps between pinned guests.", values[i])
+                } else {
+                    b.guest_pins.remove(&i);
+                    format!("Unpinned {}.", values[i])
+                });
+                return;
+            }
+            if op == visor::STORY_GUEST && matches!(a, UP | DOWN)
+                && let Some(next) = next_pinned_guest(b, i, a == DOWN)
+            {
+                b.choice = Some(next);
+                return;
+            }
+            if op == GUEST_POSE && a == UP {
+                if let Some(next) = roll_gesture(i, b.last_gesture_roll) {
+                    b.last_gesture_roll = Some(next);
+                    b.choice = Some(next);
+                }
+                return;
+            }
+            if op == GUEST_POSE && a == DOWN && b.gesture_pin.is_some() {
+                b.choice = b.gesture_pin;
+                return;
+            }
             if op == GUEST_POSE && a == PIN {
                 let pin = b.gesture_pin != Some(i);
                 b.gesture_pin = pin.then_some(i);
@@ -1358,6 +1431,13 @@ pub(super) fn act(s: &mut State, a: u32) {
         if a & BACK == 0 {
             navigate(s, a, list.len());
         }
+        return;
+    }
+    if page == WORLD && a == STUDIO_KEY && at == teleport::LOCATION
+        && matches!(b.world_root, Some((_, WorldView::Teleport | WorldView::CaseTravel { .. })))
+    {
+        s.menu.repeat = None;
+        b.places = Some(teleport::Places::open(&s.menu.routes, visor::life_site()));
         return;
     }
     if a & STUDIO_KEY != 0 && let Action::Electric(bike, _) = row.action {
@@ -1541,6 +1621,9 @@ pub(super) fn act(s: &mut State, a: u32) {
 
 pub(super) fn pad_keys(s: &State) -> &'static str {
     let b = &s.menu.spawn;
+    if s.menu.page == WORLD && b.places.is_some() {
+        return "Up/Down Browse   Left/Right Source   A Nearest   B Back";
+    }
     if s.menu.page == SPAWN && b.shelf == Shelf::Electric {
         return if garage::riding_from_spawn(s) { "B Cancel" }
         else { "Up/Down Move   A Select   RT Tune   B Back   LB/RB Tabs   X Find" };
@@ -1552,11 +1635,18 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
         return if m.kind == 1 { PARK_PAD } else { "A Spawn   B Cancel" };
     }
     if b.choice.is_some() {
+        if b.player_review == Some(visor::STORY_GUEST) {
+            return if b.choice.is_some_and(|i| b.guest_pins.contains(&i)) {
+                "Left/Right All   Up/Down Pins   Y Unpin   A Invite   B Back"
+            } else {
+                "Left/Right All   Up/Down Pins   Y Pin   A Invite   B Back"
+            };
+        }
         if b.player_review == Some(GUEST_POSE) {
             return if b.gesture_pin == b.choice {
-                "Left/Right Choose   Y Unpin   A Play   B Back"
+                "Left/Right Choose   Up Shuffle   Y Unpin   A Play   B Back"
             } else {
-                "Left/Right Choose   Y Pin   A Play   B Back"
+                "Left/Right Choose   Up Shuffle   Y Pin   A Play   B Back"
             };
         }
         return "Left/Right Choose   A Confirm   B Cancel";
@@ -1578,6 +1668,9 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
 }
 
 pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
+    if page == WORLD && b.places.is_some() {
+        return "Up/Down browse   Left/Right source   Enter nearest   Esc back";
+    }
     if let Some(sheet) = &b.inspection {
         return sheet.keys(b, false);
     }
@@ -1585,11 +1678,17 @@ pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
         PARK_KEYS
     } else if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
+    } else if b.player_review == Some(visor::STORY_GUEST) && b.choice.is_some() {
+        if b.choice.is_some_and(|i| b.guest_pins.contains(&i)) {
+            "Left/Right all   Up/Down pins   F unpin   Enter invite   Esc back"
+        } else {
+            "Left/Right all   Up/Down pins   F pin   Enter invite   Esc back"
+        }
     } else if b.player_review == Some(GUEST_POSE) && b.choice.is_some() {
         if b.gesture_pin == b.choice {
-            "Left/Right choose   F unpin   Enter play   Esc back"
+            "Left/Right choose   Up shuffle   F unpin   Enter play   Esc back"
         } else {
-            "Left/Right choose   F pin   Enter play   Esc back"
+            "Left/Right choose   Up shuffle   F pin   Enter play   Esc back"
         }
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
@@ -1605,6 +1704,10 @@ pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
 
 pub(super) fn show(s: &State) {
     let page = s.menu.page;
+    if page == WORLD && let Some(places) = &s.menu.spawn.places {
+        places.show(s, visor::life_site());
+        return;
+    }
     if page == RIDE && let Some(sheet) = &s.menu.spawn.inspection {
         sheet.show(s);
         return;
@@ -1643,6 +1746,8 @@ pub(super) fn show(s: &State) {
     let stale = stale_review(b, page, list.get(at));
     let help = if stale {
         LEAD_CHANGED.into()
+    } else if page == WORLD && list.get(at).is_some_and(|row| row.name == "Current location") {
+        format!("{{studio}} opens Nearby places for distances and directions. {}", list[at].help)
     } else if let Some(m) = b.confirm {
         let [side, dist, _] = b.placement;
         if m.kind == 1 {
@@ -1661,6 +1766,8 @@ pub(super) fn show(s: &State) {
         night::reflection(case, i).into()
     } else if let (Some(Item { action: Action::Option(21, _), .. }), Some(6 | trips::MAX_THUNDERSTORM)) = (list.get(at), b.choice) {
         STORM_WARNING.into()
+    } else if let (Some(Item { action: Action::Option(visor::STORY_GUEST, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        guest_help(b, i)
     } else if let (Some(Item { action: Action::Option(MANDY_WEAR, _), .. }), Some(i)) = (list.get(at), b.choice) {
         lead::wears_help(i).into()
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {
@@ -1723,7 +1830,8 @@ pub(super) fn show(s: &State) {
                 Action::GodMode => "toggle",
                 Action::AddNos => "equip",
                 Action::Option(ROCKET, _) if item.name == "Arm jets" => "arm",
-                Action::Unavailable if matches!(item.name, "NOS Burst" | "Arm jets" | "Road rockets" | "Current location") => "info",
+                Action::Unavailable if item.name == "Current location" => "places",
+                Action::Unavailable if matches!(item.name, "NOS Burst" | "Arm jets" | "Road rockets") => "info",
                 Action::Electric(bike, _) if larp_gpu::emoto::status(bike).is_some() => "active",
                 Action::Electric(_, larp_gpu::emoto::Mode::Parked) => "parked",
                 Action::Electric(..) => "ready",

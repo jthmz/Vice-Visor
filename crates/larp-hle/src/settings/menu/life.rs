@@ -10,6 +10,7 @@ mod homes;
 mod outfits;
 mod shop;
 mod starter;
+pub(super) use starter::STREET_GUIDE;
 mod store;
 mod studio;
 mod walk;

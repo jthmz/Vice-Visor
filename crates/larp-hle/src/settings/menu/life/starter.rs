@@ -29,6 +29,15 @@ const CROSSING: [Point; 7] = [
     [-128., 1070., 8.1], [-215., 1037., 4.5], EXIT,
 ];
 
+// Observed outdoor references for the read-only World directory. Never
+// offer the interior point or assume this route is open on another save.
+pub(in crate::settings::menu) const STREET_GUIDE: [(&str, [f32; 3], &str); 4] = [
+    ("Waterfront approach", CROSSING[0], "Find the road north of the waterfront, then head west to Rivo Bridge."),
+    ("Rivo Bridge east ramp", RAMP, "Follow the sidewalk beside the green bike lane west. Wait if the barriers are down."),
+    ("Rivo Bridge west exit", EXIT, "Stay on the crossing to the west exit before turning toward Vice City Heights."),
+    ("Vice City Heights entrance", STREET, "Look for glass doors by the green dumpster. Check access on foot before a home tour."),
+];
+
 struct Leg {
     tip: &'static str,
     landmark: &'static str,

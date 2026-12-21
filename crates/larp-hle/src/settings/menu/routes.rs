@@ -212,6 +212,12 @@ impl Routes {
         FIRST_POINT + self.points.len()
     }
 
+    // Read only the already-validated points. Browsing a place must never
+    // reload files, reorder a running route or record a timer split.
+    pub(super) fn places(&self) -> impl Iterator<Item = (&str, &'static str, [f32; 3])> {
+        self.points.iter().map(|p| (p.name.as_str(), p.source, p.xyz))
+    }
+
     fn checkpoint(&self, row: usize) -> Option<&Point> {
         self.points.get(row.checked_sub(FIRST_POINT)?)
     }
