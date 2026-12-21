@@ -49,7 +49,7 @@ struct Scene {
     uint32_t game_ms = 0;
     uint64_t missing_native = 0;
     bool air = false, water = false, collision = false, wheels = true, burnout = false;
-    bool gameplay = true, faded = false, dying = false, dead = false;
+    bool gameplay = true, faded = false, dying = false, dead = false, focused = true;
     std::vector<float> nudges;
     unsigned cleaned = 0;
     int count = 0;
@@ -89,6 +89,15 @@ struct Scene {
 } // namespace fake
 using fake::scene;
 
+using DWORD = uint32_t;
+int GetForegroundWindow() { return 1; }
+DWORD GetCurrentProcessId() { return 111; }
+DWORD GetWindowThreadProcessId(int window, DWORD* result) {
+    CHECK(window == 1);
+    *result = scene.focused ? GetCurrentProcessId() : 112;
+    return 1;
+}
+
 namespace { Ped local_player() { return scene.player; } }
 void scriptWait(unsigned ms) {
     ++scene.waits;
@@ -102,7 +111,7 @@ void DISABLE_CONTROL_ACTION(int index, uint32_t key, bool disable) {
     ++scene.accelerator_blocks;
 }
 float GET_CONTROL_NORMAL(int index, uint32_t key) {
-    CHECK(index == 0 && scene.missing_native != 0xACD84A9C13C36472ull);
+    CHECK(scene.focused && index == 0 && scene.missing_native != 0xACD84A9C13C36472ull);
     if (key == 0x65D24C98u) return scene.handbrake;
     if (key == 0xFEFAB9B4u) return scene.exit_control;
     if (key == 0xF1E2852Cu) return scene.steer;
@@ -1064,6 +1073,65 @@ void scooter_wings() {
         scene.collision = true;
         frame(1.f);
         CHECK(!c.rocket_wings() && !c.rocket_thrust());
+    }
+}
+
+void scooter_focus() {
+    for (auto mode : {Controls::rocket_on, Controls::rocket_street, Controls::rocket_grip}) {
+        Controls c;
+        scene = {};
+        scene.ride = coupe;
+        scene.model = Controls::mobility_scooter;
+        scene.focused = false;
+        CHECK(c.apply(13, mode, joe) == 44 && !c.rocket_mount().valid());
+        scene.focused = true;
+        CHECK(c.apply(13, mode, joe) == 1);
+        scooter_frame(c, 0.f);
+        scooter_frame(c, 1.f);
+        const bool flight = mode == Controls::rocket_on;
+        if (flight) {
+            scene.air = true;
+            scene.wheels = false;
+            scene.clearance = 10.f;
+            scene.handbrake = 1.f;
+            for (int n = 0; n < 12; ++n) scooter_frame(c, 1.f);
+            CHECK(c.rocket_burner() == 1.f && c.rocket_wings() == 1.f);
+        }
+        const auto velocity = scene.velocity_calls;
+        const auto attitude = scene.attitude_calls;
+        CHECK(velocity && c.rocket_thrust() > 0.f);
+        scene.focused = false;
+        scene.steer = scene.lean = scene.exit_control = 1.f;
+        for (int n = 0; n < 12; ++n) {
+            scooter_frame(c, 1.f);
+            CHECK(c.rocket_mount() == coupe && c.rocket_ride() == coupe);
+            CHECK(c.rocket_wings() == (flight ? 1.f : 0.f));
+            CHECK(!c.rocket_burner() && !c.rocket_thrust());
+            CHECK(scene.velocity_calls == velocity && scene.attitude_calls == attitude);
+        }
+        scene.steer = scene.lean = scene.exit_control = scene.handbrake = 0.f;
+        scene.focused = true;
+        scooter_frame(c, 1.f);
+        CHECK(scene.velocity_calls == velocity && scene.attitude_calls == attitude);
+        CHECK(c.rocket_wings() == (flight ? 1.f : 0.f));
+        scooter_frame(c, 1.f);
+        CHECK(scene.velocity_calls == velocity + 1 && c.rocket_thrust() > 0.f);
+        CHECK(!c.rocket_burner());
+
+        scene.focused = false;
+        scene.air = false;
+        scene.wheels = true;
+        scooter_frame(c, 1.f);
+        CHECK(!c.rocket_wings() && !c.rocket_thrust());
+        scene.dismount = true;
+        scooter_frame(c, 1.f);
+        CHECK(!c.rocket_ride().valid() && c.rocket_mount() == coupe);
+        scene.dismount = false;
+        scooter_frame(c, 1.f);
+        CHECK(!c.rocket_ride().valid() && scene.velocity_calls == velocity + 1);
+        scene.dead = true;
+        scooter_frame(c, 1.f);
+        CHECK(!c.rocket_mount().valid());
     }
 }
 
@@ -3176,6 +3244,7 @@ int main() {
     boomazoom();
     scooter_flight();
     scooter_wings();
+    scooter_focus();
     scooter_pilot();
     scooter_vertical();
     scooter_road();

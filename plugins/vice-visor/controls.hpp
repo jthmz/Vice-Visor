@@ -282,6 +282,17 @@ struct Controls {
                 return;
             }
             if (model != mobility_scooter) return discard_vehicle(car);
+            // A background window may keep rendering and polling mapped
+            // controls. Keep the fit, but never read a pedal or move it.
+            if (!rocket_focused()) {
+                if (ENTITY::IS_ENTITY_DEAD(car) & 0xff) return discard_vehicle(car);
+                if (!jets_armed()) return;
+                if ((PED::IS_PED_DEAD_OR_DYING(player, FALSE) & 0xff) ||
+                    (ENTITY::IS_ENTITY_IN_WATER(car) & 0xff)) return forget();
+                if (road_.armed()) road_.interrupt();
+                else rocket_.suspend(player, car);
+                return;
+            }
             if (jets_armed()) {
                 if (!(road_.armed() ? road_.step(player, car) : rocket_.step(player, car))) {
                     if (ENTITY::IS_ENTITY_DEAD(car) & 0xff) return discard_vehicle(car);
@@ -479,6 +490,11 @@ private:
     struct RocketMount { Vehicle car{}; uint32_t mode{}; };
     RocketMount mount_{};
     bool jets_armed() const { return rocket_.armed() || road_.armed(); }
+    static bool rocket_focused() {
+        DWORD process = 0;
+        const auto window = GetForegroundWindow();
+        return window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId();
+    }
     FanEDrive fan_{};
     BikeCvt cvt_{};
     using Trial = BikeCvt::Trial;
@@ -708,6 +724,7 @@ private:
             if (current && road != road_.armed()) return 46;
             const bool grip = value == rocket_grip;
             if (current && (!road || road_.grip() == grip)) return 1;
+            if (!rocket_focused()) return 44;
             if (road) {
                 if (!ScooterRoad::supported()) return 42;
                 if (!ScooterRoad::launchable(player, car)) return 44;

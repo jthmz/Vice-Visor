@@ -6,6 +6,24 @@ Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** me
 
 **Joe Martin** · [Project](../README.md) · [Build and install](#install-the-story-plugin) · [Performance and benchmarking](vice-visor.md)
 
+## Find a mod in F10
+
+In this test build the **Find in F10** panel searches the current catalog, installed electric rides, Player, World, the Life home screen and settings. Locating a result highlights its original row. You still choose whether to act on it.
+
+| Action | Keyboard | Xbox | PlayStation controller on PC |
+| --- | --- | --- | --- |
+| Open Find while browsing | / | X on Spawn | Square on Spawn |
+| Start typing | Type directly | Y | Triangle |
+| Choose a letter | A–Z, 0–9 | D-pad, A | D-pad, Cross |
+| Erase, clear or space while typing | Backspace, Delete, Space | X, LB, RB | Square, L1, R1 |
+| Leave the keypad | — | B | Circle |
+| Change section | Left or Right | D-pad left or right | D-pad left or right |
+| Skip a screen of results | Page Up or Down | LB or RB | L1 or R1 |
+| Locate the highlighted row | Enter | A | Cross |
+| Leave Find | Esc | B | Circle |
+
+Try **helmet**, **money**, **Light Bee**, **teleport** or **scene**. You can also type a model code. Finish or cancel any active edit, confirmation or ride request first. World now has [six saved weather and time slots](world-scenes.md).
+
 ## How to spawn a car in GTA 6 story mode
 
 Start on foot in an open, level parking lot. Look at the direction your character is facing. Leave at least a car length of room. The menu uses the character's direction, which can differ from the camera.
@@ -100,6 +118,8 @@ Leonida has six regions, and each one looks best in its own light. **Spawn → L
 
 The six scenes are also together under **World → Leonida scene**. To go back, choose **World → Weather → Automatic**. The clock keeps running from the scene's hour. If the game refuses the clock, the weather is left alone and the status line shows the reason.
 
+On the Windows development build, [**World → My scenes**](world-scenes.md) lets you save six custom combinations of hour and weather. You can review, copy or change a scene before applying it.
+
 ## Thunderstorms
 
 **Windows development build · VODKA 0.8.1.** These choices need the matching runner and Vice Visor plugin. Start outdoors in offline free roam.
@@ -123,6 +143,10 @@ The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them i
 2. Open **F10 → World → Teleport → Map waypoint**. Press **Enter / A / Cross** to review, then press again to confirm. **Esc / B / Circle** cancels the review. Vehicles stay behind.
 3. Stay still while Vice Visor checks for a walkable spot within seven meters of the waypoint. A distant street may need more scenery than the game can load from your position. If the check fails, choose a closer street.
 4. Choose **Return** to go back. After another successful jump, Return points to the place you just left.
+
+**New in the test build** · Choose **Teleport forward** to move eight meters in the direction your character faces. Stand still on foot and face open ground away from traffic. The plugin checks the center and four edges of the landing twice. If the spot stays blocked, the jump stops there without moving you or changing your route.
+
+**Return to start** remembers where you stood before the first successful jump of this session. Even after eight stops, you can go straight back if the original ground is clear and loaded. Choose **Return** afterward to revisit the stop you just left. Loading a save or changing characters clears both return points.
 
 **Mark this spot** saves your position and the ground height under your feet. **Go to my pin** can bring you back to that spot even if the game has no pedestrian path there. You can change the map waypoint without losing the pin. Marking a new spot replaces the old pin. Changing characters, loading a save or closing the game can clear both the pin and Return.
 
@@ -236,6 +260,8 @@ Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA o
 | **Activewear** (ride test build) | [03 Ribbed tank, 04 Clay crop tee, 06 Blue hoodie set](mods-manager.md#mandys-f10-gallery) | `lucia_look` only, set to 2, 3 or 5 |
 
 **Shuffle Mandy outfit** picks a different preset for review. Confirm to save it. The shuffle uses the same setting as **Mandy's outfit**.
+
+**Undo character settings** is the last row in **F10 → Player** in the test build. Review the previous value and confirm to undo your most recent Lucia or Mandy setting change in Player. You get one undo per change during this session. If another editor changed `protagonist-swap.ini`, Undo leaves it alone. Reload your save if the character still looks the same. Jason’s outfit restore and story saves are separate.
 
 The mod rereads its file every second, so a choice applies without a restart. **After switching character or wardrobe, save your game and load that save once.** The mod's author asks for this so the game's wardrobe follows the change. Before removing the mod for good, follow the removal steps in its README, which start with switching back to Lucia here.
 

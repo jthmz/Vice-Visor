@@ -4,7 +4,7 @@
 namespace travel {
 enum Command : uint64_t {
     Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear,
-    MarkRunUp = 10, VisitRunUp = 11
+    MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13
 };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
@@ -40,6 +40,8 @@ inline bool supported(uint64_t command) {
         0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
     };
     for (auto key : required) if (!nativeExists(key)) return false;
+    if (command == ForwardStep)
+        return nativeExists(0xA44F6468DBED263Full) && nativeExists(0x03AC94F6EDA40B54ull); // forward, road
     if (command == MarkRunUp || command == VisitRunUp)
         return nativeExists(0x91D0AAF83DCF226Aull) && nativeExists(0xBA3B9AE430D463F9ull); // get/set heading
     return (command != Waypoint && command != Once && command != Every &&
@@ -87,6 +89,16 @@ inline bool waypoint(Vector3& at) {
     at = MAP::_GET_WAYPOINT_COORDS();
     return valid(at) && (at.x != 0 || at.y != 0);
 }
+// A fixed horizontal step follows the character, independent of the camera
+// and any map route. The landing probe supplies the actual floor height.
+inline bool ahead(Ped p, Vector3 start, Vector3& at) {
+    const auto f = ENTITY::GET_ENTITY_FORWARD_VECTOR(p);
+    if (!valid(f) || std::abs(f.z) > .25f ||
+        std::abs(f.x*f.x + f.y*f.y + f.z*f.z - 1.f) > .02f) return false;
+    const float scale = 8.f / std::hypot(f.x, f.y);
+    at = {start.x + scale*f.x, start.y + scale*f.y, start.z};
+    return valid(at);
+}
 
 // Probe the floor directly below a standing player or navigation point.
 // Never use a marker's altitude, or guess a root height for a different body.
@@ -104,18 +116,9 @@ inline const char* ground_issue(Vector3 probe, float& floor_z) {
     floor_z = height[0];
     return nullptr;
 }
-// Some highway shoulders have collision and a level verge but no pedestrian
-// paths. Only inspect a nearby, loaded outdoor surface at the player's level.
-// Try a single candidate per tick and sample its footprint again before use.
-inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_floor, int attempt, Vector3& nav) {
-    if (distance(start, target) > 90.f || !nativeExists(0x03AC94F6EDA40B54ull))
-        return "no pedestrian path";
-    constexpr float offsets[][2] = {
-        {0,0}, {6,0}, {-6,0}, {0,6}, {0,-6}, {4.75f,4.75f}, {-4.75f,-4.75f},
-        {4.75f,-4.75f}, {-4.75f,4.75f}, {3,0}, {-3,0}, {0,3}, {0,-3}
-    };
-    const auto& delta = offsets[(attempt / 2) % (sizeof(offsets) / sizeof(offsets[0]))];
-    nav = Vector3{target.x + delta[0], target.y + delta[1], origin_floor + 2.f};
+// Short hops and roadside markers share a dry, level off-road footprint.
+inline const char* footprint_issue(float origin_floor, Vector3& nav) {
+    nav.z = origin_floor + 2.f;
     if (!valid(nav) || !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff))
         return "verge unloaded";
     float z;
@@ -134,16 +137,34 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
     }
     return nullptr;
 }
-enum class Surface { Visited, Path, Shoulder };
-inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, float saved_floor,
+// Some highway shoulders have collision and a level verge but no pedestrian
+// paths. Try a single candidate per tick and sample its footprint again before use.
+inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_floor, int attempt, Vector3& nav) {
+    if (distance(start, target) > 90.f || !nativeExists(0x03AC94F6EDA40B54ull))
+        return "no pedestrian path";
+    constexpr float offsets[][2] = {
+        {0,0}, {6,0}, {-6,0}, {0,6}, {0,-6}, {4.75f,4.75f}, {-4.75f,-4.75f},
+        {4.75f,-4.75f}, {-4.75f,4.75f}, {3,0}, {-3,0}, {0,3}, {0,-3}
+    };
+    const auto& delta = offsets[(attempt / 2) % (sizeof(offsets) / sizeof(offsets[0]))];
+    nav = Vector3{target.x + delta[0], target.y + delta[1], 0.f};
+    return footprint_issue(origin_floor, nav);
+}
+enum class Surface { Visited, Path, Shoulder, Ahead };
+inline const char* landing_issue(Ped p, Vector3 target, uint64_t command, float lift, float saved_floor,
                                  Vector3 start, float origin_floor, int attempt, Vector3& spot,
                                  Surface& surface) {
     // A walkable roadside shoulder may have no pedestrian navmesh. A pin
     // records the floor where this exact player already stood. Revalidate
     // that surface instead of snapping to an unrelated path across the road.
     alignas(16) Vector3 nav = target;
-    surface = map ? Surface::Path : Surface::Visited;
-    if (map) {
+    surface = Surface::Visited;
+    if (command == ForwardStep) {
+        // Never shift a forward step sideways to get around a blocked landing.
+        surface = Surface::Ahead;
+        if (const char* why = footprint_issue(origin_floor, nav)) return why;
+    } else if (command == Waypoint || command == Next) {
+        surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
@@ -154,10 +175,10 @@ inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, fl
     if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return "collision unloaded";
     float floor_z;
     if (const char* issue = ground_issue(nav, floor_z)) return issue;
-    if (!map && std::abs(floor_z - saved_floor) > .15f) return "saved floor changed";
+    if (surface == Surface::Visited && std::abs(floor_z - saved_floor) > .15f) return "saved floor changed";
     if (std::abs(floor_z - nav.z) > 1.5f) return "path height";
     nav.z = floor_z + lift;
-    if (!map && std::abs(nav.z - target.z) > 1.f) return "different floor";
+    if (surface == Surface::Visited && std::abs(nav.z - target.z) > 1.f) return "different floor";
     if (INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
         INTERIOR::GET_INTERIOR_FROM_COLLISION(nav) != 0) return "landing overlaps interior";
     if (MISC::IS_POSITION_OCCUPIED(nav, 1.2f, FALSE, TRUE, TRUE, TRUE, FALSE, p, FALSE) & 0xff)
@@ -168,8 +189,8 @@ inline const char* landing_issue(Ped p, Vector3 target, bool map, float lift, fl
 
 struct Session {
     Ped owner{};
-    Vector3 pin{}, previous{};
-    float pin_floor = 0, previous_floor = 0;
+    Vector3 pin{}, previous{}, first{};
+    float pin_floor = 0, previous_floor = 0, first_floor = 0;
     bool marked = false, returned = false;
     // An approach belongs to the same player and session as the personal
     // pin. Never write either one to the save or capture the bike itself.
@@ -200,7 +221,7 @@ struct Session {
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > VisitRunUp || r.flags || r.reserved) return Invalid;
+        if (r.value > ReturnToStart || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
@@ -287,10 +308,12 @@ struct Session {
             if (automatic_visit && distance(target, baseline) > .1f) return Changed;
         } else if (r.value == Next) {
             target = stops[0];
-        } else if (r.value == Return) {
+        } else if (r.value == ForwardStep) {
+            if (!ahead(p, start, target)) return rejected(NotReady, "invalid facing");
+        } else if (r.value == Return || r.value == ReturnToStart) {
             if (!returned) return NoReturn;
-            target = previous;
-            saved_floor = previous_floor;
+            target = r.value == Return ? previous : first;
+            saved_floor = r.value == Return ? previous_floor : first_floor;
         } else if (r.value == VisitRunUp) {
             if (!run_up.marked) return NoPin;
             target = run_up.at;
@@ -316,9 +339,11 @@ struct Session {
                 return rejected(Changed, "player moved");
             if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
                 return rejected(Changed, "waypoint changed");
+            if (r.value == ForwardStep && (!ahead(p, now, check) || distance(check, target) > .35f))
+                return rejected(Changed, "facing changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
             Surface surface{};
-            issue = landing_issue(p, target, r.value == Waypoint || r.value == Next, lift, saved_floor,
+            issue = landing_issue(p, target, r.value, lift, saved_floor,
                                   start, floor_z, i, spot, surface);
             if (!issue) {
                 if (distance(start, spot) < 2.f) return AlreadyHere;
@@ -332,6 +357,12 @@ struct Session {
                     const auto at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
                     if (!valid(at) || distance(spot, at) > 1.5f || std::abs(spot.z - at.z) > 1.5f)
                         return Unconfirmed;
+                    // Preserve the first departure across queued and manual jumps.
+                    // Ordinary Return still toggles between the two most recent places.
+                    if (!returned) {
+                        first = start;
+                        first_floor = floor_z;
+                    }
                     previous = start;
                     previous_floor = floor_z;
                     owner = p;

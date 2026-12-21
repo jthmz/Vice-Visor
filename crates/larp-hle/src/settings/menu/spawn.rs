@@ -1,5 +1,6 @@
 //! Story-mode menus. Only confirmed items from the built-in catalog can spawn.
 mod catalog;
+pub(super) mod directory;
 pub(super) mod garage;
 mod lead;
 mod night;
@@ -11,6 +12,7 @@ mod teleport;
 #[cfg(test)]
 mod tests;
 mod trips;
+mod world;
 
 use super::*;
 use crate::settings::{read_settings, save, visor};
@@ -34,6 +36,7 @@ enum Shelf {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WorldView {
     Teleport,
+    MyScenes,
     Cases,
     Case(usize),
     CaseTravel { case: usize, row: usize },
@@ -53,10 +56,12 @@ pub(super) struct Browser {
     last_shot: Option<usize>,
     last_set: usize,
     world_root: Option<(usize, WorldView)>,
+    scenes: world::Scenes,
     night: night::Book,
     storm: storm::Plan,
     choice: Option<usize>,
     lead_edit: Option<LeadFile>,
+    lead_undo: Option<lead::Undo>,
     placement: [usize; 3],
     // A confirmation can move just this ride without changing the user's defaults.
     parking: Option<[usize; 3]>,
@@ -83,6 +88,7 @@ impl Browser {
         let file = ini.with_file_name("ram-assist").join("spawn-favorites.txt");
         let mut b = Browser {
             garage: garage::Garage::load(ini),
+            scenes: world::Scenes::load(ini),
             ..Browser::default()
         };
         if file.metadata().is_ok_and(|m| m.len() > FAVORITES_LIMIT as u64) {
@@ -266,6 +272,7 @@ const SCENE: u32 = 200;
 const LEAD: u32 = 300;
 const MANDY_WEAR: u32 = LEAD + 2;
 const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
+const UNDO_LEAD: u32 = LEAD + 99;
 const NOW: u32 = 400;
 // This chooser only sends a live power request. Keep it out of Garage FIELDS.
 const BIKE_CVT: u32 = 700;
@@ -390,11 +397,20 @@ fn change_lead(
     Ok(note)
 }
 
-fn set_lead(original: Option<LeadFile>, row: usize, pick: usize) -> &'static str {
+fn set_lead(original: Option<LeadFile>, row: usize, pick: usize, undo: &mut Option<lead::Undo>) -> &'static str {
     let Some(mut file) = original else {
         return LEAD_CHANGED;
     };
-    change_lead(&mut file, row, pick).unwrap_or_else(|error| error)
+    let before = file.1.clone();
+    match change_lead(&mut file, row, pick) {
+        Ok(note) => {
+            if before != file.1 {
+                *undo = lead::Undo::capture(before, file, row);
+            }
+            note
+        }
+        Err(error) => error,
+    }
 }
 const SCENE_HELP: &str = "Set the clock and weather together for a Leonida mood. You stay where you are. Automatic weather clears it. Story scenes may take priority.";
 const STORM_WARNING: &str = "Warning! Lightning flashes and heavy rain. Press {select} to start or {back} to cancel. This session only. Choose Automatic to reset.";
@@ -408,6 +424,7 @@ fn set_scene(index: usize) -> Result<(), &'static str> {
 enum Action {
     Open(Shelf),
     Teleport,
+    MyScenes,
     Cases,
     Case(usize),
     Clue(usize),
@@ -504,7 +521,7 @@ fn collection_item(now: Option<lead::Lead>, index: usize, group: &'static lead::
 
 // Mandy's shuffle and collections share her outfit setting. The separate
 // Jason shortcut opens Life without making a single change to Mandy.
-fn lead_rows() -> Vec<Item> {
+fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
     let file = lead_file();
     let now = file.as_ref().map(|(_, text)| lead::parse(text));
     let active = file.as_ref().is_some_and(|(_, text)| lead::active(text));
@@ -541,6 +558,7 @@ fn lead_rows() -> Vec<Item> {
         help: "Open Life > Change clothes. Pick a complete outfit or individual pieces as Jason on foot. Mandy's look stays the same.",
         action: Action::JasonClothes,
     }))
+    .chain([lead::undo_item(undo, file.as_ref())])
     .collect()
 }
 
@@ -621,6 +639,10 @@ fn choose_road_mode(pick: usize) -> Result<(), &'static str> {
 }
 
 fn items(b: &Browser, page: usize) -> Vec<Item> {
+    items_in(b, page, b.shelf, b.world_root)
+}
+
+fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldView)>) -> Vec<Item> {
     let drive = Item {
         name: "Street profile & traffic",
         value: "Drive".into(),
@@ -717,8 +739,9 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             return list;
         }
         WORLD => {
-            if let Some((_, view)) = b.world_root {
+            if let Some((_, view)) = world {
                 return match view {
+                    WorldView::MyScenes => b.scenes.rows(),
                     WorldView::Cases => b.night.index(),
                     WorldView::Case(case) => b.night.page(case),
                     WorldView::Teleport | WorldView::CaseTravel { .. } => teleport::items(),
@@ -751,6 +774,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                 teleport::entry(),
                 drive,
                 b.night.entry(),
+                b.scenes.entry(),
             ];
         }
         PLAYER => {
@@ -807,13 +831,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     "Preview with {select}. Left or Right cycles sets, including Explosives. Confirm again to add missing items to this character."),
             ]
             .into_iter()
-            .chain(lead_rows())
+            .chain(lead_rows(b.lead_undo.as_ref()))
             .collect();
         }
         _ => {}
     }
     let mut rows = Vec::new();
-    match b.shelf {
+    match shelf {
         Shelf::Main => {
             for (kind, name) in [
                 (1, "Vehicles"),
@@ -899,13 +923,13 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
             }
         }
         Shelf::Models(..) | Shelf::Saved => {
-            let list = if b.shelf == Shelf::Saved {
+            let list = if shelf == Shelf::Saved {
                 b.saved.as_slice()
             } else {
                 MODELS
             };
             for &m in list {
-                if b.shelf != Shelf::Saved && b.shelf != Shelf::Models(m.kind, m.group) {
+                if shelf != Shelf::Saved && shelf != Shelf::Models(m.kind, m.group) {
                     continue;
                 }
                 rows.push(Item{name:m.name,value:m.group.into(),help:match m.kind {
@@ -917,7 +941,7 @@ fn items(b: &Browser, page: usize) -> Vec<Item> {
                     _=>"{select} reviews placement. Press again to spawn. {pin} toggles a favorite."
                 },action:Action::Model(m)});
             }
-            if let Shelf::Models(2, _) = b.shelf {
+            if let Shelf::Models(2, _) = shelf {
                 rows.insert(0, Item {
                     name: "Shuffle look",
                     value: b.confirm.map_or("Random preset", |m| m.name).into(),
@@ -990,6 +1014,12 @@ pub(super) fn act(s: &mut State, a: u32) {
     let at = s.menu.cursor[page];
     let list = items(b, page);
     let Some(row) = list.get(at) else {
+        // A launcher edit can hide Jason's shortcut while Undo is open.
+        // Never carry the pending confirmation onto the next visible row.
+        if page == PLAYER && b.lead_edit.is_some() {
+            b.cancel();
+            if a & BACK == 0 { s.menu.note = Some(LEAD_CHANGED.into()); }
+        }
         s.menu.cursor[page] = 0;
         scroll(s);
         return;
@@ -1021,9 +1051,9 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if op == MANDY_WEAR {
-            // Never repeat past a preset into saved story clothing. Require
-            // an independent press to save the choice visible on screen.
+        if matches!(op, MANDY_WEAR | UNDO_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
+            // Don't repeat into an outfit change or a scene overwrite.
+            // Confirm the visible action with an independent press.
             s.menu.repeat = None;
             if a & BACK == 0 && !matches!(a, UP | DOWN | LEFT | RIGHT | CONFIRM) {
                 return;
@@ -1033,15 +1063,36 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
         } else if a & CONFIRM != 0 {
             b.choice = None;
+            if (world::HOUR..=world::LAST).contains(&op) {
+                s.menu.note = b.scenes.confirm(&s.path, op, i).unwrap_or_else(Some).map(String::from);
+                return;
+            }
             if op == night::THEORY {
                 if let Some((_, WorldView::Case(case))) = b.world_root && page == WORLD {
                     s.menu.note = Some(b.night.file(case, i).into());
                 }
                 return;
             }
+            if op == UNDO_LEAD {
+                let reviewed = b.lead_edit.take();
+                let result = b.lead_undo.as_ref().ok_or(LEAD_CHANGED)
+                    .and_then(|undo| undo.restore(reviewed.as_ref()));
+                s.menu.note = Some(match result {
+                    Ok(()) => {
+                        b.lead_undo = None;
+                        "Character settings restored. Reload your save if needed."
+                    }
+                    Err(error) => error,
+                }.into());
+                // Restoring Lucia or Mandy can remove or add Jason's shortcut.
+                s.menu.cursor[PLAYER] = items(b, PLAYER).len() - 1;
+                scroll(s);
+                life::refresh_mandy(s);
+                return;
+            }
             if (LEAD..NOW).contains(&op) {
                 let row = if op == LEAD + 3 { 1 } else { (op - LEAD) as usize };
-                s.menu.note = Some(set_lead(b.lead_edit.take(), row, i).into());
+                s.menu.note = Some(set_lead(b.lead_edit.take(), row, i, &mut b.lead_undo).into());
                 life::refresh_mandy(s);
                 return;
             }
@@ -1141,6 +1192,11 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     let b = &mut s.menu.spawn;
     match row.action {
+        Action::MyScenes => {
+            b.world_root = Some((at, WorldView::MyScenes));
+            s.menu.cursor[WORLD] = 0;
+            scroll(s);
+        }
         Action::Teleport => {
             b.world_root = Some(match b.world_root {
                 Some((root, WorldView::Case(case))) => (root, WorldView::CaseTravel { case, row: at }),
@@ -1217,12 +1273,14 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
             Some(file) => {
-                if op == MANDY_WEAR {
+                if matches!(op, MANDY_WEAR | UNDO_LEAD) {
                     s.menu.repeat = None;
                     if a != CONFIRM { return; }
                 }
                 let lead = lead::parse(&file.1);
-                b.choice = if let Some(group) = lead::collection((op - LEAD) as usize) {
+                b.choice = if op == UNDO_LEAD {
+                    Some(0)
+                } else if let Some(group) = lead::collection((op - LEAD) as usize) {
                     match lead.in_collection(group) {
                         Ok(index) => Some(index.unwrap_or(0)),
                         Err(reason) => {
@@ -1243,7 +1301,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             s.menu.note = b.storm.confirm(op, 0).err().map(String::from);
         }
         Action::Option(op, _) => {
+            if (world::APPLY..=world::LAST).contains(&op) {
+                s.menu.repeat = None;
+                if a != CONFIRM { return; }
+            }
             b.choice = Some(match op {
+                world::HOUR..=world::LAST => b.scenes.pick(op),
                 FAN_E => usize::from(overlay::perf::fan_e_enabled()),
                 ROCKET => 1, // Active flight always requires a separate cut confirmation.
                 storm::FIRST..=storm::LAST => b.storm.pick(op),
@@ -1278,7 +1341,7 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
     let b = &s.menu.spawn;
     if s.menu.page == SPAWN && b.shelf == Shelf::Electric {
         return if garage::riding_from_spawn(s) { "B Cancel" }
-        else { "Up/Down Move   A Select   RT Tune   B Back   LB/RB Tabs" };
+        else { "Up/Down Move   A Select   RT Tune   B Back   LB/RB Tabs   X Find" };
     }
     if s.menu.page == RIDE && let Some(sheet) = &b.inspection {
         return sheet.keys(b, true);
@@ -1293,15 +1356,19 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
         && let Some(Item { action: Action::Model(m), .. }) = items(b, SPAWN).get(s.menu.cursor[SPAWN])
     {
         return if m.kind == 1 && !m.placement_only() {
-            "A Review   B Back   Y Pin   RT Studio   LT Garage   LB/RB Tabs   X Spawn"
+            "A Review   B Back   Y Pin   RT Studio   LT Garage   LB/RB Tabs   X Find"
         } else {
-            "A Review   B Back   Y Pin   LT Garage   LB/RB Tabs   X Spawn   RS RAM"
+            "A Review   B Back   Y Pin   LT Garage   LB/RB Tabs   X Find   RS RAM"
         };
     }
-    "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM"
+    if s.menu.page == SPAWN {
+        "X Find   Up/Down Move   A Select   B Back   LB/RB Tabs   LT Garage"
+    } else {
+        "Up/Down Move   A Select   B Back   LB/RB Tabs   X Spawn   LT Garage   RS RAM"
+    }
 }
 
-pub(super) fn keys(b: &Browser) -> &'static str {
+pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
     if let Some(sheet) = &b.inspection {
         return sheet.keys(b, false);
     }
@@ -1311,13 +1378,13 @@ pub(super) fn keys(b: &Browser) -> &'static str {
         "Enter/A spawn     Esc/B cancel     F10 close"
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
-    } else if b.shelf == Shelf::Electric {
+    } else if page == SPAWN && b.shelf == Shelf::Electric {
         if b.garage.editing() { "Esc/B cancel" }
         else { "Up/Down move   Enter/A select   V tune   Esc/B back" }
-    } else if b.shelf == Shelf::Storm {
+    } else if page == SPAWN && b.shelf == Shelf::Storm {
         "Up/Down move   Enter/A select   Esc/B back   G Garage   S/X Spawn   R RAM"
     } else {
-        "Enter/A select   F/Y pin   Esc/B back   G Garage   Q Recall   S/X Spawn   R RAM"
+        "/ Find   Enter select   F Pin   Esc Back   G Garage   Q Recall   S Spawn"
     }
 }
 
@@ -1337,6 +1404,7 @@ pub(super) fn show(s: &State) {
     let title = match page {
         RIDE => "Vehicle / Live studio",
         WORLD => match b.world_root {
+            Some((_, WorldView::MyScenes)) => "World / My scenes",
             Some((_, WorldView::Cases)) => "Night cases   /   Player reports",
             Some((_, WorldView::Case(case))) => night::title(case),
             Some(_) => "World / Teleport   •   Outdoor free roam",
@@ -1367,6 +1435,8 @@ pub(super) fn show(s: &State) {
                 m.name, SIDE[side], DISTANCE[dist]
             )
         }
+    } else if let (Some(Item { action: Action::Option(op @ world::HOUR..=world::LAST, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        b.scenes.help(*op, i)
     } else if let (Some(Item { action: Action::Option(night::THEORY, _), .. }), Some(i),
         Some((_, WorldView::Case(case)))) = (list.get(at), b.choice, b.world_root)
     {
@@ -1447,7 +1517,7 @@ pub(super) fn show(s: &State) {
                 Action::Inspect => "scan",
                 Action::ChainTest(_) => "test",
                 Action::Option(storm::START, _) => "review",
-                Action::Option(teleport::OP | visor::STORY_CASH, _) => "review",
+                Action::Option(teleport::OP | visor::STORY_CASH | UNDO_LEAD, _) => "review",
                 Action::Option(..) => "choose",
                 Action::Unavailable => "off",
                 _ => "open",

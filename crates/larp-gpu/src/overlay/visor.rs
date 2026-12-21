@@ -288,9 +288,9 @@ impl<'a> Menu<'a> {
         }
         if status.is_empty() {
             status = match self.prompts {
-                Prompts::Keyboard => "S   Spawn         G   Garage         P   Performance         Home   Favorites         End   Benchmark",
-                Prompts::Xbox => "LB / RB   Tabs     •     Click LS   First-person FOV     •     In game, hold View for first person",
-                Prompts::PlayStation => "L1 / R1   Tabs     •     L3   First-person FOV     •     In game, hold Create for first person",
+                Prompts::Keyboard => "/   Find in F10      S   Spawn      G   Garage      P   Performance      Home   Favorites      End   Benchmark",
+                Prompts::Xbox => "X on Spawn   Find in F10     •     Click LS   First-person FOV     •     In game, hold View for first person",
+                Prompts::PlayStation => "Square on Spawn   Find in F10     •     L3   First-person FOV     •     In game, hold Create for first person",
             }.into();
         }
         let dot = if status.ends_with("/ connected") {
@@ -483,6 +483,29 @@ impl<'a> Menu<'a> {
 
     fn inspector(&self, c: &mut Canvas, style: Style) {
         let p = style.p;
+        if let Some(key) = self.intro.spans.iter()
+            .find(|s| s.column == 123)
+            .and_then(|s| s.text.strip_prefix("find-key-"))
+            .and_then(|n| n.parse::<usize>().ok()).filter(|&n| n < 36)
+        {
+            art::card(c, style, 624, 150, 308, 387, 10, p.bg_elevated);
+            c.text("FIND IN F10", 642, 162, 272, 30, 14, 700, p.accent, LEFT);
+            let keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            for k in 0..36 {
+                let x = 642 + 46 * (k % 6) as i32;
+                let y = 201 + 47 * (k / 6) as i32;
+                let ink = if k == key {
+                    art::lit(c, style, x, y, 40, 41, 7);
+                    p.bg
+                } else {
+                    art::card(c, style, x, y, 40, 41, 7, p.surface);
+                    p.fg
+                };
+                c.text(&keys[k..k+1], x, y, 40, 41, 18, 700, ink, CENTER);
+            }
+            c.text("Results update as you type", 642, 489, 272, 30, 14, 600, p.fg_muted, LEFT);
+            return;
+        }
         if self.page() == "Life" && life::draw(self, c, style) {
             return;
         }

@@ -125,6 +125,62 @@ pub(super) fn fitting(text: &str) -> Result<usize, &'static str> {
     checked(text)?.own_outfit()
 }
 
+// One successful Player edit, scoped to this menu session. Life's temporary
+// fitting has its own rollback. No file reads or writes occur while indexing
+// this row beyond the snapshot the Player page already reads.
+pub(super) struct Undo {
+    before: String,
+    written: super::LeadFile,
+    previous: &'static str,
+}
+
+impl Undo {
+    pub(super) fn capture(before: String, written: super::LeadFile, row: usize) -> Option<Self> {
+        // The regular menu may repair damaged settings. Never offer to put
+        // those settings back, even if the parser could display a default.
+        let lead = checked(&before).ok()?;
+        checked(&written.1).ok()?;
+        let previous = match row {
+            0 => PLAY[lead.picks[0]],
+            2 => WEARS[lead.picks[2]],
+            _ => LOOKS[lead.picks[1]],
+        };
+        Some(Self { before, written, previous })
+    }
+
+    pub(super) fn restore(&self, reviewed: Option<&super::LeadFile>) -> Result<(), &'static str> {
+        if reviewed != Some(&self.written) || super::lead_file().as_ref() != Some(&self.written) {
+            return Err(super::LEAD_CHANGED);
+        }
+        // Recheck all bytes just before replacement, including comments,
+        // aliases, line endings and any fields owned by another editor.
+        super::save(&self.written.0, Some(&self.written.1), &self.before)
+            .map_err(|_| "Undo failed. Check protagonist-swap.ini before trying again.")
+    }
+}
+
+pub(super) fn undo_item(undo: Option<&Undo>, file: Option<&super::LeadFile>) -> super::Item {
+    use super::{Action, Item, UNDO_LEAD};
+    let (value, help, action) = match undo {
+        None => (
+            "Nothing to undo",
+            "Change Play Lucia as, Mandy's outfit or Mandy wears in Player to enable one undo this session. Jason's clothes have a separate restore.",
+            Action::Unavailable,
+        ),
+        Some(saved) if Some(&saved.written) != file => (
+            "Settings changed",
+            "The Mandy Love file has changed or is unavailable. Undo is blocked to protect other edits. Your next Player change creates a new undo point.",
+            Action::Unavailable,
+        ),
+        Some(saved) => (
+            saved.previous,
+            "Undo the last Mandy Love change made in Player. This restores the settings file only. Jason's clothes and any changes already saved in the game are separate.",
+            Action::Option(UNDO_LEAD, &["Undo last change?"]),
+        ),
+    };
+    Item { name: "Undo character settings", value: value.into(), help, action }
+}
+
 /// Read the file the way the mod does: comments after `;`, the last line wins.
 pub(super) fn parse(text: &str) -> Lead {
     let (mut on, mut mandy, mut look, mut own) = (true, false, 0, false);

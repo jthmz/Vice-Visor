@@ -5,33 +5,10 @@
 // Catalog derived from ACDevkit/Kerosene (MIT, (c) 2026 ACDevkit and contributors).
 constexpr uint64_t remove_tag = 0xE046A2B252AF148Full;
 
-// Match by ID, independent of menu order and translated category labels.
-enum class Layer { unknown, shirt, jacket, legs, shoes, hat, eyewear, chain, watch, gloves };
 constexpr Layer layer_for(uint32_t id) {
-    switch (id) {
-    case 0xAFEC22C6: case 0x0CDBDA20: case 0xBAD1B72D: case 0x18A076CA:
-    case 0x4CE70E1D: case 0xE634DC46: case 0x27B29C32: case 0xD8F19181:
-    case 0x68012ED4: return Layer::shirt;
-    case 0xEEDF1EE6: case 0xB8D6C42A: case 0x66593843: return Layer::jacket;
-    case 0xA4CF18E7: case 0x4F1FD997: case 0xB2C8256D: case 0x51E161AB:
-    case 0x553B6450: case 0x97EF550E: case 0x239BE3CC: case 0xFE95E8C4:
-    case 0x7DCFB6C3: case 0xEB346EDF: case 0x0D7BED20: case 0xB3D7869D: return Layer::legs;
-    case 0xED1C2082: case 0x60C5BBF0: case 0x44F20695: case 0xCAA4B869:
-    case 0x35C9B1DC: case 0x7D943A92: case 0xC906E1C8: case 0xA8E2CC61:
-    case 0xD7E126AF: case 0xAA3D323F: case 0x24D56FEC: case 0x83707EFF: return Layer::shoes;
-    case 0xA9AE6F62: case 0xD44B50EE: case 0xA0EE4A34: case 0x2D127B47:
-    case 0x1321EB02: return Layer::hat;
-    case 0x7386601B: case 0x3E2AB6EF: case 0xA9EECB28: return Layer::eyewear;
-    case 0x7394658E: case 0xB17D49FB: return Layer::chain;
-    case 0x55C9D860: return Layer::watch;
-    case 0xD63D6549: return Layer::gloves;
-    default: return Layer::unknown;
-    }
+    const Item* piece = find_item(id);
+    return piece ? piece->layer : Layer::unknown;
 }
-static_assert([] {
-    for (const auto& piece : items) if (layer_for(piece.id) == Layer::unknown) return false;
-    return true;
-}(), "Classify each new Jason garment before enabling it");
 
 // Only the disposable copy, before inserting the replacement. An absent tag
 // is normal. Never clear the base body, full outfits, armor or generic extras.

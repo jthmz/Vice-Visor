@@ -579,6 +579,30 @@ impl SeatView {
                 dot(d,d) <= 0.30 * 0.30
             })
     }
+    // On a slope the first mounted tick can lose both floor traces. The
+    // Light Bee's two hubs rose 178 and 313 mm before settling 74 ms later.
+    // Require the measured grade to account for the unequal rise. Keep the
+    // common lift smaller than the normal seat limit and check XY separately.
+    fn slope_mount(&self, f: &Frame, slope: f32) -> bool {
+        let Some(up) = self.still_up else { return false };
+        if self.mounted || !f.mounted || f.studio || f.burnout || f.contact
+            || !matches!(f.bike, Some(Bike::Light | Bike::Ultra))
+            || f.speed_mps > 0.5 || f.travel_m.abs() > 0.03
+            || up[2] < 0.995 || dot(up, Self::chassis_up(f)) < 0.999
+            || !(0.08..=0.12).contains(&slope.abs())
+        { return false; }
+        let [front, rear] = self.hubs;
+        let span = (front[0] - rear[0]).hypot(front[1] - rear[1]);
+        let rise = |old: [f32; 3], new: [f32; 3]| {
+            let dz = new[2] - old[2];
+            ((old[0] - new[0]).hypot(old[1] - new[1]) <= 0.04
+                && (0.12..=0.33).contains(&dz)).then_some(dz)
+        };
+        let [a, b] = Self::hubs(f);
+        let (Some(df), Some(dr)) = (rise(front, a), rise(rear, b)) else { return false };
+        (1.15..=1.45).contains(&span) && (df + dr) * 0.5 <= 0.26
+            && (df - dr + span * slope).abs() <= 0.02
+    }
     // A stalled script can miss a tick even at road speed. Compare the
     // newly measured hubs and camera relative to the bike. This is a
     // continuity check only. Never extrapolate a vertex or reuse a lens.
@@ -1153,6 +1177,29 @@ impl Session {
         if let Some(old) = &mut self.previous_ride { old.chain_broken = broken; }
     }
 
+    // The tracker projects displacement onto the average forward axis.
+    // During a flip that signed distance can pass through zero while both
+    // hubs are still moving quickly. Check the hub midpoint and the signed
+    // projection independently. Neither is used to extrapolate a pose.
+    fn flip_motion(before: &Frame, after: &Frame, lens: [f32; 3]) -> bool {
+        if before.contact || after.contact || before.taken >= after.taken
+            || dot(SeatView::chassis_up(before), SeatView::chassis_up(after)) < 0.98
+        { return false; }
+        let [a, b] = [before, after].map(SeatView::hubs);
+        let [u, v] = [a, b].map(|[front, rear]| {
+            let axis = std::array::from_fn(|i| front[i] - rear[i]);
+            let length = dot(axis, axis).sqrt();
+            axis.map(|x| x / length)
+        });
+        if u[2] > -0.75 || v[2] > -0.75 || dot(u, v) < 0.98 { return false; }
+        let tangent = std::array::from_fn(|i| u[i] + v[i]);
+        let center = std::array::from_fn(|i| ((b[0][i]-a[0][i]) + (b[1][i]-a[1][i])) * 0.5);
+        let along = dot(center, tangent) / dot(tangent, tangent).sqrt();
+        let delta = std::array::from_fn(|i| center[i] - lens[i]);
+        dot(center, center) >= 0.10 * 0.10 && dot(delta, delta) <= 0.10 * 0.10
+            && (along - after.travel_m).abs() <= 0.04
+    }
+
     // A moving script tick and the title's viewport can cross in either
     // order. Select only the adjacent pose whose own final camera exactly
     // matches the depth guide. Never estimate travel from the display lag,
@@ -1166,7 +1213,7 @@ impl Session {
             || !before.moving_ride() || !after.moving_ride() || !queued.moving_ride()
             || before.sequence.checked_add(1) != Some(after.sequence) || before.sequence <= self.prior_fit
             || gap > Duration::from_millis(67) || now.checked_duration_since(before.taken)? > FRESH
-            || after.travel_m < 0.04 || (before.speed_mps - after.speed_mps).abs() > 4.
+            || (before.speed_mps - after.speed_mps).abs() > 4.
             || dot(before.camera_forward, after.camera_forward) < 0.98
             || dot(before.camera_up, after.camera_up) < 0.98
             || (before.fov_deg - after.fov_deg).abs() > 1.
@@ -1180,6 +1227,7 @@ impl Session {
         // contact, steering and wheel travel over a curb.
         let shift = std::array::from_fn(|i| after.transforms[0][12+i] - before.transforms[0][12+i]);
         let lens = std::array::from_fn(|i| after.camera[i] - before.camera[i]);
+        if after.travel_m < 0.04 && !Self::flip_motion(before, after, lens) { return None; }
         let delta = std::array::from_fn(|i| shift[i] - lens[i]);
         let limit = 0.20 + 1.5 * gap.as_secs_f32() * before.speed_mps.max(after.speed_mps);
         (dot(shift, shift) <= limit.min(2.).powi(2) && dot(shift, lens) > 0.
@@ -1363,6 +1411,19 @@ impl Session {
             self.frame.as_ref().is_some_and(|f| f.sequence == self.sequence &&
                 f.bike == Some(self.bike) && f.generation == self.generation &&
                 Arc::ptr_eq(&f.asset, &self.asset))
+    }
+    // Read this before update_road retires the parked frame. Only a fresh
+    // positive result on this exact stationary stand can qualify its grade.
+    fn verified_stand_slope(&self, now: Instant) -> Option<f32> {
+        let f = self.frame.as_ref()?;
+        let road = self.road?;
+        if !matches!(self.bike, Bike::Light | Bike::Ultra) || f.mounted || f.studio
+            || !self.mask_receipts || !self.same_mask() || !self.owns_image(now)
+            || !self.fit.trial || self.fit.occluded || !self.belongs(f)
+            || now.checked_duration_since(road.measured)? > GUIDE_WINDOW
+            || !self.acknowledged?.view?.still_matches(f, now, false)
+        { return None; }
+        Some(road.slope)
     }
     fn observe_menu(&mut self, stamp: Option<StoryStamp>, paused: bool, gap: bool, now: Instant) {
         let prev = self.paused_world.take();
@@ -2054,7 +2115,8 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     let previous_seat = session.frame.as_ref()
         .filter(|f| retain && session.fit.trial && !f.studio && f.mounted != (command == 3))
         .and_then(|f| SeatView::from_frame(f, now))
-        .zip(session.last_pass);
+        .zip(session.last_pass)
+        .map(|(seat, pass)| (seat, pass, session.verified_stand_slope(now)));
     session.last_sample = None;
     if matches!(command, 2 | 3)
         && let Some(mut next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
@@ -2095,7 +2157,9 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
                     "E-Moto retained moving chassis on rider exit");
             }
         }
-        if let Some((seat, pass)) = previous_seat && seat.same_chassis(&next) {
+        if let Some((seat, pass, slope)) = previous_seat
+            && (seat.same_chassis(&next) || slope.is_some_and(|grade| seat.slope_mount(&next, grade)))
+        {
             // Preserve only the previous pass deadline. A new view still
             // needs its own GPU result before any live controls are granted.
             session.last_pass = Some(pass);

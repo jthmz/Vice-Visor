@@ -34,6 +34,8 @@ public:
 
     bool flying() const { return flying_; }
     void reset() { *this = RocketFlight{}; }
+    // Use the hitch recovery path to remeasure a live flight on return.
+    void suspend() { primed_ = false; }
 
     Output step(const Input& in) {
         const float speed = planar(in.velocity);

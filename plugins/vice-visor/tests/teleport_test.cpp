@@ -21,6 +21,7 @@ struct Vector3 { float x = 0, y = 0, z = 0, w = 0; };
 struct World {
     Ped player{1};
     Vector3 position{20, 25, 2.95f}, waypoint{100, 125, 0};
+    Vector3 forward{1, 0, 0};
     uint64_t clock = 0, missing = 0;
     unsigned requests = 0, writes = 0;
     bool marker = true, foot = true, camera = true, fade = true, visible = true;
@@ -78,6 +79,10 @@ int IS_ENTITY_VISIBLE_TO_SCRIPT(Ped p) {
     return w.script_visible ? 0x180 : 0x100;
 }
 float GET_ENTITY_SPEED(Ped) { return w.speed; }
+Vector3 GET_ENTITY_FORWARD_VECTOR(Ped p) {
+    CHECK(!(p != w.player) && w.foot && w.missing != 0xA44F6468DBED263Full);
+    return w.forward;
+}
 float GET_ENTITY_HEADING(Ped p) {
     CHECK(!(p != w.player) && w.foot && w.missing != 0x91D0AAF83DCF226Aull);
     return w.heading;
@@ -140,8 +145,11 @@ int main() {
     Session trip;
     auto run = [&](uint64_t command) { return trip.apply({1, 55, command, 0, 0}, w.player); };
     static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
-    CHECK(run(12) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
-    CHECK(run(Return) == NoReturn && run(Visit) == NoPin);
+    static_assert(ForwardStep == 12 && ReturnToStart == 13);
+    CHECK(run(14) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,ForwardStep,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,ReturnToStart,0,1}, w.player) == Invalid);
+    CHECK(run(Return) == NoReturn && run(ReturnToStart) == NoReturn && run(Visit) == NoPin);
     w.missing = 0x53E25C7ADC65CCAEull;
     CHECK(run(Waypoint) == Unsupported);
     w.missing = 0;
@@ -202,6 +210,7 @@ int main() {
     w = {};
     w.ignore = true;
     CHECK(run(Waypoint) == Unconfirmed && w.writes == 1 && run(Return) == NoReturn);
+    CHECK(run(ReturnToStart) == NoReturn);
     w = {};
     CHECK(run(Mark) == Saved && !w.writes);
     CHECK(run(Visit) == AlreadyHere && !w.writes);
@@ -381,7 +390,82 @@ int main() {
     trip.observe(w.player);
     w.loading = false;
     CHECK(run(VisitRunUp) == NoPin && w.turns == 2);
+
+    w = {};
+    trip = {};
+    w.position.x = 48.f;
+    for (auto missing : {0xA44F6468DBED263Full, 0x03AC94F6EDA40B54ull}) {
+        w.missing = missing;
+        CHECK(run(ForwardStep) == Unsupported && !w.requests && !w.writes);
+        CHECK(run(Mark) == Saved);
+    }
+    w.missing = 0;
+    w.foot = false;
+    CHECK(run(ForwardStep) == NotReady && !w.requests && !w.writes);
+    w.foot = true;
+    for (auto facing : {Vector3{}, Vector3{0, 0, 1}, Vector3{2, 0, 0},
+                        Vector3{std::numeric_limits<float>::quiet_NaN(), 0, 0}}) {
+        w.forward = facing;
+        CHECK(run(ForwardStep) == NotReady && !w.requests && !w.writes);
+    }
+    w.forward = {1, 0, 0};
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.slope, &w.unloaded, &w.road, &w.no_floor}) {
+        *flag = true;
+        CHECK(run(ForwardStep) == NoLanding && !w.writes && !trip.returned);
+        *flag = false;
+    }
+    w.road_height = 5.f;
+    CHECK(run(ForwardStep) == NoLanding && !w.writes);
+    w.road_height = 2.f;
+    w.position.x = 72.f;
+    w.edge = true; // An edge of the target at x=80 is in traffic. No sideways fallback.
+    CHECK(run(ForwardStep) == NoLanding && !w.writes);
+    w.edge = false;
+    w.after_wait = +[]{ w.forward = {0, 1, 0}; };
+    CHECK(run(ForwardStep) == Changed && !w.writes && std::strstr(w.last, "facing changed"));
+    w.after_wait = nullptr;
+    CHECK(run(ReturnToStart) == NoReturn && run(Queue) == Queued);
+    w.no_path = true;
+    w.marker = false;
+    w.requests = 0;
+    CHECK(run(ForwardStep) == Arrived && w.position.x == 72.f && w.position.y == 33.f);
+    CHECK(w.requests == 2 && w.writes == 1 && !w.turns && w.stops == 1 && trip.pin.x == 48.f);
+    w.forward = {-.6f, .8f, 0};
+    CHECK(run(ForwardStep) == Arrived && std::abs(w.position.x - 67.2f) < .001f &&
+          std::abs(w.position.y - 39.4f) < .001f);
+    CHECK(run(ReturnToStart) == Arrived && w.position.x == 72.f && w.position.y == 25.f);
+    CHECK(run(ReturnToStart) == AlreadyHere && w.stops == 1 && run(Return) == Arrived);
+    CHECK(std::abs(w.position.x - 67.2f) < .001f && std::abs(w.position.y - 39.4f) < .001f);
+
+    w = {};
+    trip = {};
+    w.position = {60.f, 30.f, 3.45f};
+    w.road_height = 2.5f;
+    for (unsigned i = 0; i < 8; ++i) {
+        w.waypoint = {10.f + 4.f*i, 20.f, 0.f};
+        CHECK(run(Queue) == Queued);
+    }
+    w.marker = false;
+    for (unsigned i = 0; i < 8; ++i)
+        CHECK(run(Next) == Arrived && w.position.x == 10.f + 4.f*i && w.stops == 7-i);
+    CHECK(run(Clear) == Cleared && !w.stops && w.writes == 8);
+    w.road_height = 2.f;
+    CHECK(run(ReturnToStart) == NoLanding && w.writes == 8 && trip.previous.x == 34.f);
+    w.road_height = 2.5f;
+    w.occupied = true;
+    CHECK(run(ReturnToStart) == NoLanding && w.writes == 8);
+    w.occupied = false;
+    CHECK(run(ReturnToStart) == Arrived && w.position.x == 60.f && w.position.z == 3.45f);
+    CHECK(run(Return) == Arrived && w.position.x == 38.f);
+    ++w.player.id;
+    CHECK(run(ReturnToStart) == NoReturn);
+    CHECK(run(ForwardStep) == Arrived);
+    w.loading = true;
+    trip.observe(w.player);
+    w.loading = false;
+    CHECK(run(ReturnToStart) == NoReturn);
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
     std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");
     std::puts("PASS jump run-up, facing, visited floor, repeat visits and independent personal pin");
+    std::puts("PASS forward landing, facing changes and first departure across eight stops");
 }

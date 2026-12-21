@@ -95,6 +95,19 @@ public:
         last_ = static_cast<uint32_t>(MISC::GET_GAME_TIMER());
     }
 
+    // Alt+Tab can leave the simulation running. Keep the hinge on a
+    // verified airborne ride, but never carry a control sample across it.
+    void suspend(Ped p, Vehicle car) {
+        if (!upright(p, car) || (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(car) & 0xff))
+            return interrupt();
+        last_ = static_cast<uint32_t>(MISC::GET_GAME_TIMER());
+        if (!(ENTITY::IS_ENTITY_IN_AIR(car) & 0xff) && (VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(car) & 0xff))
+            flight_.reset();
+        else
+            flight_.suspend();
+        idle(flight_.flying());
+    }
+
     static bool supported() {
         constexpr uint64_t required[] = {
             0xACD84A9C13C36472ull, 0x582C0998B0981713ull, // mapped controls, simulation clock

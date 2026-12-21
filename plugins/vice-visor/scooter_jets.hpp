@@ -76,10 +76,9 @@ class ScooterJets {
     bool capture(Vehicle car, Sample& s, bool parked, uint64_t now, bool current_body) {
         using namespace detail;
         const float frame = MISC::GET_FRAME_TIME();
-        DWORD process = 0;
-        const auto window = GetForegroundWindow();
-        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId() ||
-            !(frame > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
+        // Controls gates the pilot on focus. A live background viewport
+        // still needs the verified chassis and hinge position every tick.
+        if (!std::isfinite(frame) || !(frame > 0.f) || !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) ||
             !(CAM::IS_SCREEN_FADED_IN() & 0xff) || (CAM::IS_FIRST_PERSON_AIM_CAM_ACTIVE() & 0xff))
             return false;
         // The chassis can briefly report occlusion behind the rider or a

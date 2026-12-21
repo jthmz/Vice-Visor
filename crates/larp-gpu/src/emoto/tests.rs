@@ -51,20 +51,21 @@ fn parked() -> Sample {
     }
 }
 
+fn viewport(sample: Sample) -> crate::dlssfg::Camera {
+    let axis = |[x,y,z]: [f32; 3], w| [x,y,z,w];
+    crate::dlssfg::Camera {
+        matrix: [
+            axis(sample.camera_right, 0.), axis(sample.camera_up, 0.),
+            axis(sample.camera_forward.map(|x| -x), 0.), axis(sample.camera, 1.),
+        ],
+        fov_degrees: sample.fov_deg, near: 0.1, far: 1000., aspect: 16. / 9.,
+    }
+}
+
 #[test]
 fn moving_viewport_selects_only_its_own_adjacent_masked_chassis() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let viewport = |sample: Sample| {
-        let axis = |[x,y,z]: [f32; 3], w| [x,y,z,w];
-        crate::dlssfg::Camera {
-            matrix: [
-                axis(sample.camera_right, 0.), axis(sample.camera_up, 0.),
-                axis(sample.camera_forward.map(|x| -x), 0.), axis(sample.camera, 1.),
-            ],
-            fov_degrees: sample.fov_deg, near: 0.1, far: 1000., aspect: 16. / 9.,
-        }
-    };
     // At the boat in ultra-street the bike falls behind the rider for
     // one rendered tick. At 13.3 m/s a 30 ms mismatch is nearly 40 cm.
     for bike in Bike::ALL {
@@ -122,6 +123,66 @@ fn moving_viewport_selects_only_its_own_adjacent_masked_chassis() {
         s.invalidate();
         assert!(s.previous_ride.is_none());
     }
+}
+
+#[test]
+fn ember_flip_pairs_the_measured_pose_through_zero_signed_travel() {
+    // Same synthetic 530 ms camera handoff as the plugin mock. The bike
+    // moves 432 mm per simulation step even when pointing straight down.
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let sample = |step: u64| {
+        let angle = 4.05 + 0.055 * step as f32;
+        let (sin, cos) = angle.sin_cos();
+        let mut p = Sample {
+            forward: [0., cos, sin], up: [0., -sin, cos], speed_mps: 36.,
+            travel_m: 0.432 * (angle - 0.0275).cos(), ..parked()
+        };
+        p.bike[1] += step as f32 * 0.432;
+        p.camera[1] += step as f32 * 0.432;
+        p
+    };
+    let mut s = Session::new(Bike::Ember, 11, Arc::new(ember_rig()));
+    assert!(s.require_mask_receipts(Bike::Ember, 11));
+    s.fit.trial = true;
+    let first = s.update(sample(0), true, start).unwrap();
+    s.install_ride_pose(first.clone(), false);
+    s.acknowledge(&first, at(3));
+    s.confirmed = true;
+    assert!(s.mark_masked(at(4)));
+    for i in 1..=18 {
+        let ms = if i == 18 { 530 } else { i * 29 };
+        let queued = s.guide(at(ms)).unwrap();
+        assert!(!queued.probe_only && s.owns_image(at(ms)));
+        let p = sample(i);
+        let next = s.update(p, true, at(ms)).unwrap();
+        s.install_ride_pose(next.clone(), true);
+        let lens = viewport(p);
+        assert!(s.guide(at(ms)).unwrap().probe_only);
+        assert!(s.adjacent_ride(&queued.frame, &lens, at(ms)).is_none());
+        assert!(s.mark_masked(at(ms + 1)));
+        let proof = s.last_pass;
+        let paired = s.adjacent_ride(&queued.frame, &lens, at(ms + 2)).unwrap();
+        assert_eq!(paired.transforms, next.transforms);
+        assert_eq!((paired.sequence, paired.taken), (next.sequence, next.taken));
+        assert_eq!(s.last_pass, proof);
+        if i == 12 {
+            assert!(p.travel_m.abs() < 0.04);
+            let mut stopped_roll = next.clone();
+            stopped_roll.travel_m = 0.;
+            assert!(Session::flip_motion(&queued.frame, &stopped_roll, [0., 0.432, 0.]));
+            assert!(!Session::flip_motion(&queued.frame, &stopped_roll, [0.2, 0.432, 0.]));
+            stopped_roll.contact = true;
+            assert!(!Session::flip_motion(&queued.frame, &stopped_roll, [0., 0.432, 0.]));
+            stopped_roll.contact = false;
+            stopped_roll.travel_m = -0.4;
+            assert!(!Session::flip_motion(&queued.frame, &stopped_roll, [0., 0.432, 0.]));
+        }
+        s.acknowledge(&next, at(ms + 3));
+    }
+    assert!(s.owns_image(at(534)));
+    s.invalidate();
+    assert!(s.guide(at(535)).is_none());
 }
 
 #[test]
@@ -629,6 +690,71 @@ fn a_short_seating_impulse_needs_a_stopped_stand_and_two_grounded_hubs() {
         }
         parked.contact = false;
         assert!(!SeatView::from_frame(&parked, now).unwrap().same_chassis(&rider));
+    }
+}
+
+#[test]
+fn bee_slope_mount_needs_a_measured_stand_and_two_matching_hubs() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    // Light spawn 29, with the same case facing downhill on the Ultra.
+    for (bike, floor, grade) in [(Bike::Light, -0.36, 0.10715533), (Bike::Ultra, -0.44, -0.10715533)] {
+        let mut s = Session::new(bike, 29, pack::bundled(bike).unwrap());
+        assert!(s.require_mask_receipts(bike, 29));
+        let pose = SampleV2 { floor_m: floor, ..parked().into() };
+        let stand = s.update_road(pose, Some((1., grade)), false, start).unwrap();
+        s.frame = Some(stand.clone());
+        s.acknowledge(&stand, at(54));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(73)));
+        assert!(s.approve_mount(bike, 29, at(80)));
+        let fresh = s.update_road(parked().into(), Some((1., 0.)), false, at(98)).unwrap();
+        s.frame = Some(fresh.clone());
+        assert!(s.verified_stand_slope(at(99)).is_none()); // no receipt for this pose
+        assert!(s.mark_masked(at(99)));
+        assert!(s.verified_stand_slope(at(175)).is_none()); // expired readback
+        s.fit.occluded = true;
+        assert!(s.verified_stand_slope(at(126)).is_none());
+        s.fit.occluded = false;
+        let proof = s.acknowledged.take();
+        assert!(s.verified_stand_slope(at(126)).is_none());
+        s.acknowledged = proof;
+        let measured = s.verified_stand_slope(at(126)).unwrap();
+        let seat = SeatView::from_frame(&fresh, at(126)).unwrap();
+        let mut p = Sample { speed_mps: 0.28, ..parked() };
+        p.bike[2] += 0.2395;
+        p.camera[1] -= 3.;
+        let rider = s.update_road(p.into(), Some((0., 0.)), true, at(126)).unwrap();
+        assert!(!seat.same_chassis(&rider));
+        assert!(seat.slope_mount(&rider, measured), "{bike:?}");
+        assert!(!seat.slope_mount(&rider, -measured));
+        assert!(!seat.slope_mount(&rider, 0.));
+        for case in 0..11 {
+            let mut bad = rider.clone();
+            match case {
+                0 => bad.transforms[2][12] += 0.05,
+                1 => bad.transforms[3][13] += 0.05,
+                2 => bad.transforms[2][14] += 0.04,
+                3 => bad.transforms[3][14] -= 0.04,
+                4 => bad.speed_mps = 0.51,
+                5 => bad.travel_m = 0.031,
+                6 => bad.burnout = true,
+                7 => bad.contact = true,
+                8 => bad.bike = Some(Bike::Ember),
+                9 => bad.studio = true,
+                _ => bad.mounted = false,
+            }
+            assert!(!seat.slope_mount(&bad, measured), "{bike:?}, case {case}");
+        }
+        // The parked proof cannot start a mounted display or grant controls.
+        s.install_ride_pose(rider.clone(), true);
+        s.confirmed = true;
+        assert!(s.guide(at(127)).unwrap().probe_only);
+        assert!(s.mark_masked(at(128)));
+        s.acknowledge(&fresh, at(129));
+        assert!(!s.status(at(129)).drawing && !s.first_ride_draw(at(129)));
+        s.acknowledge(&rider, at(150));
+        assert!(s.first_ride_draw(at(150)));
     }
 }
 

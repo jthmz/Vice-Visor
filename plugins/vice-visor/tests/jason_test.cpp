@@ -340,6 +340,37 @@ void failed_first_edit() {
     }
 }
 
+void custom_mixes() {
+    w = {};
+    jason::Session s;
+    // Empty, swapped, incomplete and unknown keys must fail before a
+    // collection is captured, even if the other two pieces are valid.
+    for (auto bad : {0x4A000000u, 0x4A0D0119u, 0x4A010D00u, 0x4A010DFFu, 0x4A010101u})
+        CHECK(run(s, bad) == 5);
+    CHECK(!w.allocations && !w.writes);
+    CHECK(run(s, 0x4A010D19) == 1);
+    CHECK(w.parts.size() == 3 && w.starts == 1 && w.commits == 1);
+    CHECK(uint32_t(w.parts[0]) == 0xAFEC22C6 && uint32_t(w.parts[1]) == 0xA4CF18E7 &&
+          uint32_t(w.parts[2]) == 0xED1C2082);
+    CHECK(w.cleared.count(0xB7174333) && w.cleared.count(0xB82D0DBA));
+    const auto held = w.outfits;
+    const auto worn = w.wearing;
+    for (unsigned i = 1; i <= 3; ++i) {
+        w.fail_insert = w.inserted + i;
+        CHECK(run(s, 0x4A0C0E24) == 74);
+        CHECK(w.outfits == held && w.wearing == worn && w.starts == 1 && w.writes == 1);
+    }
+    w.fail_insert = 0;
+    CHECK(run(s, 0x4A0C0E24) == 1);
+    CHECK(w.parts.size() == 3 && w.starts == 2 && w.commits == 2);
+    CHECK(uint32_t(w.parts[0]) == 0x66593843 && uint32_t(w.parts[1]) == 0x4F1FD997 &&
+          uint32_t(w.parts[2]) == 0x83707EFF);
+    CHECK(!w.cleared.count(0xB7174333) && w.cleared.count(0xB82D0DBA));
+    CHECK(run(s, 0) == 1 && w.wearing == original);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
+}
+
 void full_looks() {
     for (const auto& look : jason::looks) {
         w = {};
@@ -415,6 +446,7 @@ int main() {
     streaming_lifetime();
     conflicts();
     failed_first_edit();
+    custom_mixes();
     full_looks();
     transitions();
 }

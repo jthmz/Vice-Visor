@@ -21,7 +21,7 @@ pub(super) fn entry() -> Item {
             (0, _) => format!("Route / {count} of 8"),
             _ => format!("{} / {count} of 8", auto_label(auto)),
         },
-        help: "Jump to a waypoint, arm auto jump, plan up to 8 stops or mark a jump run-up. Stand still outdoors on foot in free roam. End bike trials first.",
+        help: "Jump 8 m forward, use map markers, plan up to 8 stops or save a run-up. Stand still outdoors on foot in free roam. End bike trials first.",
         action: Action::Teleport,
     }
 }
@@ -115,6 +115,18 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
             help: "Return to your start on foot, then spawn a bike. Try Farmers Walk from the Mala Fruit Farm sign. Ride SSE about 390 m, under the viaduct and up the next rise.",
             action: Action::Option(OP, &["Go to saved run-up?"]),
         },
+        Item {
+            name: "Teleport forward",
+            value: "8 m / on foot".into(),
+            help: "Face clear, dry ground 8 m ahead and stand still. Traffic lanes and blocked landings cancel the jump. Your map marker and queued stops stay in place.",
+            action: Action::Option(OP, &["Jump 8 m ahead?"]),
+        },
+        Item {
+            name: "Return to start",
+            value: "First departure".into(),
+            help: "Go back to where you started your first jump this session, even after several stops. Use Return to undo the trip back. Reloading or changing characters clears both points.",
+            action: Action::Option(OP, &["Return to start?"]),
+        },
     ]
 }
 
@@ -124,6 +136,7 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         "Map waypoint", "Return", "Mark this spot", "Go to my pin",
         "Jump on next marker", "Every new marker", "Stop auto jump",
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
+        "Teleport forward", "Return to start",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
     // particular, neither row that saves a position may move the player.

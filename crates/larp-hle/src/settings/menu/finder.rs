@@ -1,0 +1,595 @@
+//! A session-local index. Selecting a result navigates to the existing
+//! row, so its normal requirements, previews and confirmations still apply.
+#[cfg(test)]
+mod tests;
+use super::*;
+use spawn::directory::PathToRow;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Section {
+    All,
+    People,
+    World,
+    Life,
+    Rides,
+    Models,
+    Setup,
+}
+use Section::*;
+const FILTERS: [(Section, &str); 7] = [
+    (All, "All"),
+    (People, "Character"),
+    (World, "Travel & sky"),
+    (Life, "Vice Life"),
+    (Rides, "Rides"),
+    (Models, "Catalog"),
+    (Setup, "Settings"),
+];
+const PICKS: &[&str] = &[
+    "Change clothes",
+    "Teleport",
+    "Surron / Light Bee X",
+    "Surron / Ultra Bee",
+    "My scenes",
+    "God Mode",
+    "E-Moto",
+    "Map waypoint",
+    "Mandy's outfit",
+    "Jason's clothes",
+    "Weapon sets",
+    "Weather",
+    "Night cases",
+    "Animal Storm",
+    "Add story cash",
+    "Homes",
+    "Career",
+    "Bike CVT",
+    "Dream Garage",
+    "RAM Assist",
+];
+
+#[derive(Clone, Copy)]
+pub(super) enum TargetRow {
+    Browser(PathToRow),
+    Today,
+    Garage,
+    Dream,
+    Page(usize, usize),
+}
+
+pub(super) struct Entry {
+    label: &'static str,
+    parent: &'static str,
+    section: Section,
+    terms: String,
+    destination: TargetRow,
+}
+
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+impl Entry {
+    pub(super) fn new(
+        label: &'static str,
+        parent: &'static str,
+        section: Section,
+        destination: TargetRow,
+        key: &str,
+    ) -> Self {
+        let hints = match label {
+            "Change clothes" => "dress up wardrobe outfit jason mandy lucia",
+            "Play Lucia as" => "swap model mandy character",
+            "Mandy wears" => "helmet headgear",
+            "God Mode" => "invincible health",
+            "My scenes" => "custom weather time save preset",
+            "Weather" => "rain thunderstorm lightning wind",
+            "Time of day" => "clock hour",
+            "Map waypoint" => "marker gps",
+            "Night cases" => "paranormal mystery clues cemetery",
+            "Animal Storm" => "animals predators",
+            "Add story cash" => "money buckme",
+            "E-Moto" => "electric bikes surron",
+            "E-Moto / Ember MX" => "stark varg",
+            "Surron / Light Bee X" => "electric bike lbx",
+            "Surron / Ultra Bee" => "electric bike ub",
+            "Career" => "job work",
+            "Homes" => "buy house apartment",
+            "Bike CVT" => "limiter speed",
+            _ => "",
+        };
+        let terms = format!(
+            "{} {} {} {}",
+            normalized(label),
+            normalized(parent),
+            normalized(key),
+            normalized(hints)
+        );
+        Self {
+            label,
+            parent,
+            section,
+            terms,
+            destination,
+        }
+    }
+
+    fn hint(&self) -> &'static str {
+        match self.label {
+            "Change clothes" => {
+                "Use your current character. There’s no need to create a resident just to change an outfit."
+            }
+            "Jason's clothes" => {
+                "In Mandy mode, play as Jason on foot. Choose a top, bottoms and shoes. Wear my mix applies them together."
+            }
+            "Undo character settings" => {
+                "Undo your last Player edit to Mandy Love. Changes from the launcher are protected."
+            }
+            "Mandy wears" => {
+                "Check Mandy’s clothing and helmet settings. On a bike, choose Headgear in the game’s item wheel."
+            }
+            "Mandy's outfit" => "Choose one of Mandy’s saved looks. Jason has a separate wardrobe.",
+            "Teleport" | "Map waypoint" => {
+                "Stand still on foot outdoors. Place a waypoint on an open street or save a pin for a return trip."
+            }
+            "Teleport forward" => {
+                "Face clear, level ground. A short move checks for a safe landing eight metres ahead."
+            }
+            "Mark jump run-up" | "Go to run-up" => {
+                "Save a jump start and facing direction on foot. You can return here and spawn a bike for another run."
+            }
+            "Surron / Light Bee X" | "Surron / Ultra Bee" | "E-Moto" => {
+                "Start on foot facing a clear, level road. Choose a ride or open its tuning page to check the wheels, grips and sound."
+            }
+            "My scenes" => {
+                "Pair an hour with a sky. Try a sunset, save it to one of six slots and use it again after a restart."
+            }
+            "Weather" => {
+                "Change the sky, start a storm or reset to Automatic. Thunderstorms include flashing lights."
+            }
+            "Night cases" => {
+                "Follow clues around Leonida. Start with a missing pet in Grayson or investigate the motel lights."
+            }
+            "God Mode" => {
+                "Protect your current character. Switching character or restarting turns protection off."
+            }
+            "Add story cash" => {
+                "Can change both story balances. For a resident’s separate wallet, find Add Life money instead."
+            }
+            "Animal Storm" => "Choose a timed wildlife mix. Use Stop & clear when you’re finished.",
+            _ => match self.section {
+                Models => {
+                    "Browse the catalog. Check the selected item and its placement before spawning."
+                }
+                Setup => {
+                    "Check the current value and when the setting takes effect before you change it."
+                }
+                Life => "Manage this resident in Vice Life. Your story wallet stays separate.",
+                _ => "Go straight to this menu row to review the available choices.",
+            },
+        }
+    }
+
+    fn focus(&self, s: &mut State) -> bool {
+        match self.destination {
+            TargetRow::Browser(target) => return target.focus(s, self.label),
+            TargetRow::Today => {
+                let Some(at) = life::directory(&s.menu.life)
+                    .iter()
+                    .position(|&n| n == self.label)
+                else {
+                    return false;
+                };
+                life::focus_today(s, at);
+            }
+            TargetRow::Garage => spawn::garage::home(s),
+            TargetRow::Dream => spawn::garage::dream(s),
+            TargetRow::Page(page, at) => {
+                s.menu.page = page;
+                s.menu.cursor[page] = at;
+                scroll(s);
+            }
+        }
+        true
+    }
+}
+
+pub(super) struct Finder {
+    entries: Vec<Entry>,
+    matches: Vec<usize>,
+    filter: usize,
+    at: usize,
+    query: String,
+    held: Vec<u8>,
+    resume: bool,
+    keypad: Option<usize>,
+    repeat: Option<(u32, Instant)>,
+}
+
+impl Finder {
+    pub(super) fn open(s: &State, raw: &[u8]) -> Self {
+        let mut entries = Vec::new();
+        spawn::directory::collect(&s.menu.spawn, &mut entries);
+        for name in life::directory(&s.menu.life) {
+            entries.push(Entry::new(name, "Life", Life, TargetRow::Today, ""));
+        }
+        entries.push(Entry::new(
+            "Midnight Garage",
+            "Garage",
+            Rides,
+            TargetRow::Garage,
+            "build tune",
+        ));
+        entries.push(Entry::new(
+            "Dream Garage",
+            "Garage",
+            Rides,
+            TargetRow::Dream,
+            "saved vehicles",
+        ));
+        for page in [PICTURE_PAGE, HDR_FX_PAGE, UNTESTED_PAGE] {
+            for (row, index) in on_page(s, page).into_iter().enumerate() {
+                let def = s.opts[index].def;
+                entries.push(Entry::new(
+                    def.label,
+                    PAGE_NAMES[page],
+                    Setup,
+                    TargetRow::Page(page, row),
+                    def.key,
+                ));
+            }
+        }
+        for page in [CONTROLS_PAGE, DRIVE, QUICK, ROUTES] {
+            entries.push(Entry::new(
+                PAGE_NAMES[page],
+                "F10",
+                Setup,
+                TargetRow::Page(page, 0),
+                "",
+            ));
+        }
+        entries.sort_by_cached_key(|entry| {
+            let rank = PICKS
+                .iter()
+                .position(|&name| name == entry.label)
+                .unwrap_or(PICKS.len());
+            (rank, entry.label.to_ascii_lowercase(), entry.parent)
+        });
+        Self {
+            matches: (0..entries.len()).collect(),
+            entries,
+            filter: 0,
+            at: 0,
+            query: String::new(),
+            held: raw.to_vec(),
+            resume: false,
+            keypad: None,
+            repeat: None,
+        }
+    }
+
+    pub(super) fn suspend(&mut self) {
+        self.repeat = None;
+        self.resume = true;
+    }
+
+    fn filter(&mut self) {
+        let section = FILTERS[self.filter].0;
+        let words: Vec<_> = self.query.split_whitespace().map(normalized).collect();
+        self.matches.clear();
+        for (i, entry) in self.entries.iter().enumerate() {
+            if (section == All || section == entry.section)
+                && words.iter().all(|word| entry.terms.contains(word))
+            {
+                self.matches.push(i);
+            }
+        }
+        if !words.is_empty() {
+            let query = words.concat();
+            self.matches.sort_by_key(|&i| {
+                let name = self.entries[i].terms.split(' ').next().unwrap_or_default();
+                if name == query {
+                    0
+                } else if name.starts_with(&query) {
+                    1
+                } else if name.contains(&query) {
+                    2
+                } else {
+                    3
+                }
+            });
+        }
+        self.at = 0;
+        self.repeat = None;
+    }
+
+    fn selected(&self) -> Option<&Entry> {
+        self.matches.get(self.at).map(|&i| &self.entries[i])
+    }
+
+    fn type_query(&mut self, raw: &[u8]) -> bool {
+        let mut changed = false;
+        if !self.resume
+            && !raw
+                .iter()
+                .any(|&v| is_alt(v) || matches!(v, 0x11 | 0xa2 | 0xa3))
+        {
+            for &k in raw.iter().filter(|v| !self.held.contains(v)) {
+                match k {
+                    8 => {
+                        self.query.pop();
+                    }
+                    0x2e => self.query.clear(),
+                    b' ' if self.query.is_empty() || self.query.ends_with(' ') => continue,
+                    b'A'..=b'Z' | b'0'..=b'9' | b' ' if self.query.len() < 30 => {
+                        self.query.push(k.to_ascii_lowercase() as char)
+                    }
+                    _ => continue,
+                }
+                changed = true;
+            }
+        }
+        self.resume = false;
+        self.held.clear();
+        self.held.extend_from_slice(raw);
+        changed
+    }
+
+    // Six columns. A always types while this pad is open, even when a
+    // matching action becomes the only result. Only Back/Y leaves typing.
+    fn pad_input(&mut self, pressed: u32, held: u32) {
+        let Some(i) = self.keypad else { return };
+        let mut next = i;
+        match pressed {
+            UP => next = (i + 30) % 36,
+            DOWN => next = (i + 6) % 36,
+            LEFT => next = i / 6 * 6 + (i + 5) % 6,
+            RIGHT => next = i / 6 * 6 + (i + 1) % 6,
+            CONFIRM if self.query.len() < 30 && held & DIRECTIONS == 0 => {
+                self.query
+                    .push(b"abcdefghijklmnopqrstuvwxyz0123456789"[i] as char);
+                self.filter();
+            }
+            SPAWN_KEY => {
+                self.query.pop();
+                self.filter();
+            }
+            NEXT_PAGE
+                if !self.query.is_empty()
+                    && self.query.len() < 30
+                    && !self.query.ends_with(' ') =>
+            {
+                self.query.push(' ');
+            }
+            PREV_PAGE => {
+                self.query.clear();
+                self.filter();
+            }
+            _ => {}
+        }
+        self.keypad = Some(next);
+    }
+
+    pub(super) fn show(&self, s: &State) {
+        let mut left = 0;
+        let tabs = FILTERS
+            .iter()
+            .enumerate()
+            .map(|(i, (_, name))| {
+                let tab = span(
+                    left,
+                    *name,
+                    if i == self.filter {
+                        Tone::Value
+                    } else {
+                        Tone::Dim
+                    },
+                );
+                left += name.len() as u16 + 1;
+                tab
+            })
+            .collect();
+        let heading = if self.query.is_empty() {
+            "Find in F10    /    Type a name or browse".into()
+        } else {
+            format!("Find in F10    /    {}_", self.query)
+        };
+        let n = self.matches.len();
+        let count = if n == 0 {
+            "0".to_owned()
+        } else {
+            format!("{}/{}", self.at + 1, n)
+        };
+        let mut rows = vec![
+            row(Band::Navigation, tabs),
+            row(
+                Band::Plain,
+                vec![span(1, heading, Tone::Text), span(66, count, Tone::Dim)],
+            ),
+            rule(),
+        ];
+        if let Some(key) = self.keypad {
+            rows[1]
+                .spans
+                .push(span(123, format!("find-key-{key}"), Tone::Dim));
+        }
+        let top = self
+            .at
+            .saturating_sub(VISIBLE - 3)
+            .min(n.saturating_sub(VISIBLE));
+        for i in top..top + VISIBLE {
+            if let Some(&k) = self.matches.get(i) {
+                let item = &self.entries[k];
+                let selected = i == self.at;
+                rows.push(row(
+                    if selected {
+                        Band::Selected
+                    } else {
+                        Band::Plain
+                    },
+                    vec![
+                        span(
+                            LABEL_AT,
+                            item.label,
+                            if selected { Tone::Heading } else { Tone::Text },
+                        ),
+                        span(VALUE_AT, item.parent, Tone::Value),
+                        span(WHEN_AT, "locate", Tone::Now),
+                    ],
+                ));
+            } else if i == 0 {
+                rows.push(row(
+                    Band::Selected,
+                    vec![span(LABEL_AT, "No matches", Tone::Heading)],
+                ));
+            } else {
+                rows.push(row(Band::Plain, vec![]));
+            }
+        }
+        let (hint, effect) = if let Some(item) = self.selected() {
+            (
+                item.hint().to_owned(),
+                "Locate highlights the row. You choose what happens next.",
+            )
+        } else {
+            (
+                "Try a shorter name or switch to All. Clear your search to browse every category."
+                    .into(),
+                "Try helmet, money, teleport or Light Bee.",
+            )
+        };
+        rows.push(rule());
+        for (txt, tone) in [
+            (hint.as_str(), Tone::Text),
+            ("", Tone::Text),
+            (effect, Tone::Now),
+            ("", Tone::Now),
+            (
+                if self.keypad.is_some() {
+                    "Move with the D-pad. When you see your result, return to the list to select it."
+                } else {
+                    "Press left or right to filter. Use the shoulders or Page Up / Down to skip a screen."
+                },
+                Tone::Dim,
+            ),
+        ] {
+            rows.push(row(Band::Plain, vec![span(1, txt, tone)]));
+        }
+        rows.push(rule());
+        let keys = match s.menu.prompts {
+            prompts::Device::Keyboard => vec![span(
+                1,
+                "Enter Locate   Esc Back   Left/Right Filter   Backspace Edit   Del Clear",
+                Tone::Dim,
+            )],
+            family => vec![
+                span(
+                    1,
+                    if self.keypad.is_some() {
+                        "A Type   X Erase   LB Clear   RB Space   B Results"
+                    } else {
+                        "Y Type   A Locate   B Back   Left/Right Filter   LB/RB Skip   X Clear"
+                    },
+                    Tone::Dim,
+                ),
+                span(
+                    110,
+                    if family == prompts::Device::PlayStation {
+                        "playstation"
+                    } else {
+                        "xbox"
+                    },
+                    Tone::Dim,
+                ),
+            ],
+        };
+        rows.push(row(Band::Plain, keys));
+        overlay::show(Panel {
+            columns: COLUMNS,
+            rows,
+        });
+    }
+}
+
+pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool {
+    let mut f = s.menu.finder.take().expect("finder active");
+    if s.menu.prompts == prompts::Device::Keyboard
+        && pressed & (DIRECTIONS | PREV_PAGE | NEXT_PAGE | CONFIRM) != 0
+    {
+        f.keypad = None;
+    }
+    if pressed & BACK != 0 && f.keypad.is_none() {
+        return true;
+    }
+    let typed = f.type_query(raw);
+    let mut redraw = typed || pressed != 0;
+    if typed {
+        s.menu.prompts = prompts::Device::Keyboard;
+        f.keypad = None;
+        f.filter();
+    } else if pressed & BACK != 0 || (pressed == PIN && s.menu.prompts != prompts::Device::Keyboard)
+    {
+        f.keypad = if f.keypad.is_some() { None } else { Some(0) };
+        f.repeat = None;
+    } else if f.keypad.is_some() {
+        f.pad_input(pressed, held);
+    } else if pressed & SPAWN_KEY != 0 && s.menu.prompts != prompts::Device::Keyboard {
+        f.query.clear();
+        f.filter = 0;
+        f.filter();
+    } else if pressed & (LEFT | RIGHT) != 0 {
+        let delta = if pressed & LEFT != 0 {
+            FILTERS.len() - 1
+        } else {
+            1
+        };
+        f.filter = (f.filter + delta) % FILTERS.len();
+        f.filter();
+    } else if pressed == CONFIRM
+        && held & DIRECTIONS == 0
+        && let Some(entry) = f.selected()
+    {
+        s.menu.note = None;
+        s.menu.drive_return = None;
+        if s.menu.page == RIDE {
+            spawn::shop::leave(s);
+        }
+        if !entry.focus(s) {
+            s.menu.note = Some("This row changed. Open Find again.".into());
+        }
+        s.menu.sweep = Some(Instant::now());
+        s.menu.frame = 0;
+        return true;
+    } else {
+        let now = Instant::now();
+        let mut action = pressed;
+        if pressed & (UP | DOWN) != 0 {
+            f.repeat = Some((pressed & (UP | DOWN), now + REPEAT_AFTER));
+        } else if let Some((button, at)) = f.repeat {
+            if held & button == 0 {
+                f.repeat = None;
+            } else if now >= at {
+                action |= button;
+                f.repeat = Some((button, now + REPEAT_EVERY));
+                redraw = true;
+            }
+        }
+        let n = f.matches.len();
+        if n > 0 {
+            if action & UP != 0 {
+                f.at = (f.at + n - 1) % n;
+            } else if action & DOWN != 0 {
+                f.at = (f.at + 1) % n;
+            } else if action & PREV_PAGE != 0 {
+                f.at = f.at.saturating_sub(VISIBLE);
+            } else if action & NEXT_PAGE != 0 {
+                f.at = (f.at + VISIBLE).min(n - 1);
+            }
+        }
+    }
+    s.menu.finder = Some(f);
+    redraw
+}

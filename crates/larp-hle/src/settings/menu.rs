@@ -6,6 +6,7 @@
 //! can delay handoff only briefly. Drawn by `larp_gpu::overlay`.
 
 mod drive;
+mod finder;
 mod fov;
 mod life;
 mod quick;
@@ -197,6 +198,8 @@ struct CloseHold {
 #[derive(Default)]
 pub(super) struct Menu {
     open: bool,
+    finder: Option<finder::Finder>,
+    find_held: bool,
     replay_focus: Option<std::cell::RefCell<String>>,
     prompts: prompts::Device,
     page: usize,
@@ -342,6 +345,10 @@ pub(crate) fn suspend() -> bool {
 }
 
 fn suspend_menu(s: &mut State) {
+    s.menu.find_held = true;
+    if let Some(search) = &mut s.menu.finder {
+        search.suspend();
+    }
     if spawn::garage::riding_from_spawn(s) {
         s.menu.spawn.cancel();
         s.menu.note = Some("Ride cancelled while the game was out of focus.".into());
@@ -388,6 +395,9 @@ fn poll_devices(
         pressed |= BACK;
     }
     s.menu.held = held;
+    let slash = raw_vks.contains(&0xbf) || raw_vks.contains(&0x6f);
+    let find = slash && !s.menu.find_held && !raw_vks.iter().copied().any(is_alt);
+    s.menu.find_held = slash;
 
     // F10 and the pad close action must work even while listening for a binding.
     if s.menu.open && pressed & (TOGGLE | PAD_CLOSE) != 0 {
@@ -404,6 +414,21 @@ fn poll_devices(
         return true;
     }
     if s.menu.open && life::appearance_key(s, raw_vks) {
+        return true;
+    }
+    if s.menu.open && s.menu.rebind.is_none() && s.menu.edit.is_none()
+        && !s.menu.life.busy() && !s.menu.spawn.busy()
+        && (find || (s.menu.page == SPAWN && pressed & SPAWN_KEY != 0 && pad & SPAWN_KEY != 0))
+        && s.menu.finder.is_none() && pressed & (BACK | CONFIRM) == 0
+    {
+        if find { s.menu.prompts = prompts::Device::Keyboard; }
+        s.menu.finder = Some(finder::Finder::open(s, raw_vks));
+        s.menu.repeat = None;
+        show(s);
+        return true;
+    }
+    if s.menu.finder.is_some() {
+        if finder::input(s, pressed, held, raw_vks) { show(s); }
         return true;
     }
     if s.menu.open && life::type_name(s, raw_vks) && pressed & (BACK | CONFIRM) == 0 {
@@ -560,6 +585,7 @@ fn close(s: &mut State) {
 }
 
 fn close_with(s: &mut State, sources: u32) {
+    s.menu.finder = None;
     // Hand the player straight back to the street for a walk-up or ride.
     // GameInput masks just the confirming press until release. A neutral
     // poll is not required before moving the stick or pressing Y.
@@ -960,7 +986,7 @@ fn extra_panel(
     rows.push(row(Band::Plain, vec![span(1, s.menu.note.as_deref().unwrap_or(""), Tone::Later)]));
     rows.push(rule());
     let keys = if page == LIFE {life::keys(s, false)} else if page == GARAGE {spawn::garage::keys(&s.menu.spawn)} else if (SPAWN..=PLAYER).contains(&page) {
-        spawn::keys(&s.menu.spawn)
+        spawn::keys(&s.menu.spawn, page)
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter save   B/Esc cancel"
     } else {
@@ -1412,6 +1438,10 @@ fn show_controls(s: &State) {
 
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
+    if let Some(search) = &s.menu.finder {
+        search.show(s);
+        return;
+    }
     let page = s.menu.page;
     if !matches!(page, SPAWN | GARAGE | RIDE) {
         s.menu.trace_focus("", "", "");
@@ -1604,7 +1634,7 @@ mod tests {
         }
     }
 
-    fn menu_with_options() -> State {
+    pub(super) fn menu_with_options() -> State {
         let mut s = open_menu();
         s.opts = crate::settings::options(&s.path, &s.file);
         s

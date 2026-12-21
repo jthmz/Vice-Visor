@@ -1,6 +1,6 @@
 # Night cases
 
-**Open World → Night cases → Missing in Grayson → Read the first clue.** You can follow the mystery in free roam without leaving the game. From **Weather**, the first row on World, press **Up** once to reach Night cases.
+**Open World → Night cases → Missing in Grayson → Read the first clue.** You can follow the mystery in free roam without leaving the game. From **Weather**, press **Up** once to reach Night cases in 0.4.4. On builds with [My scenes](world-scenes.md), press **Up** twice.
 
 **Windows 0.4.1 or later** · Open **F10 → World → Night cases**. PlayStation buttons in this guide refer to a controller connected to a PC.
 

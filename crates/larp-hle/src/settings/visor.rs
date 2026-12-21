@@ -367,6 +367,7 @@ impl Link {
                         mount_message(code).into()
                     }
                     1 if p.request.op == 55 && p.request.value == 11 => "Run-up reached. Spawn a bike when the road is clear.".into(),
+                    1 if p.request.op == 55 && p.request.value == 12 => "Moved ahead. Return goes back to your departure point.".into(),
                     1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
                     2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
                     39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),
@@ -374,7 +375,9 @@ impl Link {
                     45 if p.request.op == 55 => "Set a map waypoint on an open street first.".into(),
                     46 if p.request.op == 55 => "Return unlocks after your first successful jump.".into(),
                     47 if p.request.op == 55 && p.request.value == 11 => "Choose Mark jump run-up first.".into(),
+                    47 if p.request.op == 55 && p.request.value == 13 => "Complete a jump first to remember your starting point.".into(),
                     47 if p.request.op == 55 => "Choose Mark this spot first.".into(),
+                    48 if p.request.op == 55 && p.request.value == 12 => "No clear landing 8 m ahead. Face open ground away from traffic.".into(),
                     48 if p.request.op == 55 => "No clear landing found. Try a closer open street.".into(),
                     49 if p.request.op == 55 => "Character, position or waypoint changed. Jump cancelled.".into(),
                     50 if p.request.op == 55 && p.request.value == 10 => "Run-up saved for this session. Choose Go to run-up to retry.".into(),

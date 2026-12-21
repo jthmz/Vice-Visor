@@ -778,13 +778,27 @@ enum Pick {
 }
 struct Line(&'static str, String, &'static str, String, Pick);
 fn options(l: &Life, loc: Location) -> Vec<Line> {
+    options_on(l, loc, l.page)
+}
+pub(super) fn directory(l: &Life) -> Vec<&'static str> {
+    options_on(l, None, PageLife::Today).into_iter().map(|line| line.0).collect()
+}
+pub(super) fn focus_today(s: &mut State, at: usize) {
+    s.menu.page = LIFE;
+    // Locating a command does not abandon an active tour or starter walk.
+    s.menu.life.page = PageLife::Today;
+    s.menu.cursor[LIFE] = at;
+    s.menu.top[LIFE] = 0;
+    scroll(s);
+}
+fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
     use Action::*;
     use PageLife::*;
     use self::Pick::{Do, Go};
     let p = l.player();
     let (job, _, meters, _) = CAREERS[p.work];
     let at_home = p.home(loc).ok();
-    match l.page{
+    match page{
         Clothes => clothes::rows(&l.clothes),
         Profiles=>(0..3).map(|i|{
             let other=&l.book.people[i];

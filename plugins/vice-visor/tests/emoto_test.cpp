@@ -567,9 +567,6 @@ void rocket_pods() {
     jets.tick(receive, ride, 1.f, 250);
     lab.driver = player;
     jets.tick(receive, ride, nan_value, 300);
-    lab.focused = false;
-    jets.tick(receive, ride, 1.f, 350);
-    lab.focused = true;
     lab.visible = false;
     jets.tick(receive, ride, 1.f, 400);
     CHECK(lab.calls[0] == 1 && lab.calls[1] == 2 && lab.calls[2] == 2);
@@ -601,11 +598,12 @@ void rocket_pods() {
     jets.tick(receive, ride, .75f, 675, false, 1.f);
     CHECK(mount_y == 23.75f && eye_y == 18.75f && wings == 1.f);
     lab.focused = false;
-    jets.tick(receive, ride, 0.f, 680);
+    jets.tick(receive, ride, 0.f, 680, false, 1.f);
+    CHECK(jets.visible() && mount_y == 27.5f && wings == 1.f);
     lab.focused = true;
     world.bike.y += 1.f;
-    jets.tick(receive, ride, 0.f, 690);
-    CHECK(mount_y == 28.5f);
+    jets.tick(receive, ride, 0.f, 690, false, 1.f);
+    CHECK(mount_y == 27.5f && wings == 1.f); // V1 still pairs the previous body
     jets.tick(receive, {}, 0.f, 695);
     world.frame = .04f;
     world.camera.y = 33.5f; // coming toward the lens at 150 m/s
@@ -668,6 +666,69 @@ void rocket_pods() {
     jets.tick(receive, ride, 0.f, 1564, true);
     jets.tick(receive, {}, 0.f, 1580, true);
     CHECK(!jets.visible() && lab.calls[0] == 2 && lab.calls[1] == 4);
+}
+
+void rocket_focus() {
+    world = {};
+    lab = {};
+    lab.driver = player;
+    world.model = visor::Controls::mobility_scooter;
+    world.air = 0x101;
+    emoto::ScooterJets jets;
+    const auto current = [](const emoto::Sample* pose, uint32_t bytes, float power) -> uint32_t {
+        if (!pose) {
+            CHECK(!bytes && !power);
+            ++lab.calls[0];
+            return 0;
+        }
+        CHECK(bytes == sizeof(*pose) && !power && !pose->travel_m);
+        CHECK(pose->bike[1] == world.bike.y && pose->camera[1] == world.camera.y);
+        lab.sample.pose = *pose;
+        ++lab.calls[1];
+        return 1;
+    };
+    const emoto::ScooterJets::Renderer renderer{nullptr, current};
+    const auto tick = [&](bool parked = false) {
+        world.ms += 25;
+        world.bike.y += .25f;
+        world.camera.y += .25f;
+        jets.tick(renderer, ride, 0.f, world.ms, parked, .875f);
+    };
+    tick();
+    lab.focused = false;
+    for (int i = 0; i < 12; ++i) tick(); // longer than the renderer's pose lifetime
+    CHECK(jets.visible() && lab.sample.pose.steer_rad == .875f);
+    CHECK(!lab.calls[0] && lab.calls[1] == 13 && !lab.calls[2]);
+    lab.focused = true;
+    tick();
+    CHECK(jets.visible() && !lab.calls[0] && lab.calls[1] == 14);
+
+    // Actual interruptions still clear immediately and the very next
+    // valid frame can reacquire the live body, even in the background.
+    lab.focused = false;
+    for (unsigned i = 0; i < 6; ++i) {
+        switch (i) {
+        case 0: world.frame = 0.f; break;
+        case 1: world.gameplay = 0x100; break;
+        case 2: world.faded_in = 0x100; break;
+        case 3: world.first_aim = 0x101; break;
+        case 4: lab.driver = stranger; break;
+        case 5: world.dead = 0x101; break;
+        }
+        tick();
+        CHECK(!jets.visible() && lab.calls[0] == i + 1);
+        world.frame = .025f;
+        world.gameplay = world.faded_in = 0x101;
+        world.first_aim = world.dead = 0x100;
+        lab.driver = player;
+        tick();
+        CHECK(jets.visible() && lab.sample.pose.steer_rad == .875f);
+    }
+    lab.driver = {};
+    tick(true);
+    CHECK(jets.visible() && !lab.sample.pose.steer_rad && !lab.calls[2]);
+    jets.tick(renderer, {}, 0.f, world.ms);
+    CHECK(!jets.visible() && lab.calls[0] == 7);
 }
 
 void rocket_current_chassis() {
@@ -4279,6 +4340,7 @@ float corner(uint64_t model, float angle, float travel) {
 int main() {
     fan_deck_calibration();
     rocket_pods();
+    rocket_focus();
     rocket_current_chassis();
     daylight_samples();
     daylight_requires_current_exterior();

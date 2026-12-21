@@ -4,9 +4,10 @@
 // the current player. No character lookup by proximity, save edits or retries
 // on later ticks. The game can still save what the player is wearing.
 namespace jason {
-struct Item { uint32_t id, variant; };
+enum class Layer { unknown, shirt, jacket, legs, shoes, hat, eyewear, chain, watch, gloves };
+struct Item { uint32_t id, variant; Layer layer; uint8_t mix_key; };
 inline constexpr Item items[] = {
-#define VV_JASON_ITEM(id, variant, category, label) {id, variant},
+#define VV_JASON_ITEM(id, variant, layer, key, label) {id, variant, Layer::layer, key},
 #include "jason_items.hpp"
 #undef VV_JASON_ITEM
 };
@@ -21,13 +22,40 @@ constexpr const Item* find_item(uint32_t id) {
     for (const auto& item : items) if (item.id == id) return &item;
     return nullptr;
 }
+// Op 57 still carries one 32-bit selection. A mix is 0x4A followed by
+// three catalog keys in top, bottoms, shoes order. Older plugins reject
+// unknown IDs without touching the player.
+constexpr uint32_t mix_prefix = 0x4A;
+constexpr unsigned slot(Layer layer) {
+    if (layer == Layer::shirt || layer == Layer::jacket) return 0;
+    if (layer == Layer::legs) return 1;
+    if (layer == Layer::shoes) return 2;
+    return 3;
+}
+constexpr const Item* mix_piece(uint8_t key, unsigned index) {
+    for (const auto& item : items)
+        if (key && item.mix_key == key && slot(item.layer) == index) return &item;
+    return nullptr;
+}
 constexpr bool valid_looks() {
+    bool keys[256]{};
+    for (const auto& item : items) {
+        if ((item.id >> 24) == mix_prefix || item.layer == Layer::unknown ||
+            (slot(item.layer) < 3) != (item.mix_key != 0)) return false;
+        if (item.mix_key) {
+            if (keys[item.mix_key]) return false;
+            keys[item.mix_key] = true;
+        }
+    }
     for (const auto& look : looks) {
-        if (!look.id || find_item(look.id)) return false;
+        if (!look.id || (look.id >> 24) == mix_prefix || find_item(look.id)) return false;
         unsigned matches = 0;
         for (const auto& other : looks) if (other.id == look.id) ++matches;
         if (matches != 1) return false;
-        for (const auto id : look.parts) if (!find_item(id)) return false;
+        for (unsigned i = 0; i < 3; ++i) {
+            const Item* part = find_item(look.parts[i]);
+            if (!part || slot(part->layer) != i) return false;
+        }
     }
     return true;
 }
@@ -176,7 +204,14 @@ public:
         const Item* selected[3]{};
         unsigned count = 0;
         if (r.value) {
-            if (auto* single = find_item(uint32_t(r.value))) {
+            if ((r.value >> 24) == mix_prefix) {
+                for (unsigned i = 0; i < 3; ++i) {
+                    const auto key = static_cast<uint8_t>(r.value >> (16 - 8*i));
+                    const auto* piece = mix_piece(key, i);
+                    if (!piece) return 5;
+                    selected[count++] = piece;
+                }
+            } else if (auto* single = find_item(uint32_t(r.value))) {
                 selected[count++] = single;
             } else {
                 for (const auto& look : looks) if (look.id == r.value) {

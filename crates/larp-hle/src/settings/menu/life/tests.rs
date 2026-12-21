@@ -997,7 +997,7 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert!(s.menu.life.page == PageLife::Clothes);
     let menu = options(&s.menu.life, None);
     assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
-        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Restore starting outfit", "Mandy's outfits",
+        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit", "Mandy's outfits",
     ]);
     for row in &menu {
         assert!(row.1.len() <= 25 && wrap(&row.3, 74).len() <= 3);
@@ -1017,6 +1017,18 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
         assert!(s.menu.note.is_none() && visor::status().contains(label));
         act_on(&mut s, DOWN);
     }
+    // The preset and the accessory both changed, but only these three
+    // independent selections should appear in the mix.
+    let mixed = options(&s.menu.life, None);
+    assert!(mixed[5].3.starts_with("Red Racing Jacket + Slim Black Jeans + Black Slides."));
+    assert!(mixed[5].3.contains("Keeps the shirt underneath."));
+    act_on(&mut s, LEFT);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    act_on(&mut s, CONFIRM);
+    let mix = visor::poll(1, 0, 0);
+    assert_eq!((mix.op, mix.value, mix.flags, mix.reserved), (57, 0x4A0C_0E24, 0, 0));
+    assert_eq!(visor::poll(1, mix.id, 1).id, 0);
+    act_on(&mut s, DOWN);
     act_on(&mut s, CONFIRM);
     let restore = visor::poll(1, 0, 0);
     assert_eq!((restore.op, restore.value, restore.flags, restore.reserved), (57, 0, 0, 0));

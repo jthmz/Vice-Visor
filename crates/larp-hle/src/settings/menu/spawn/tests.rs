@@ -109,6 +109,7 @@ fn all_positions_and_option_ranges_fit() {
                         }
                         3
                     }
+                    UNDO_LEAD => 1,
                     LEAD.. => [2, 9, 3, 9, 3, 3, 3][(op - LEAD) as usize],
                     SCENE if page == WORLD => TRIPS.len(),
                     SCENE.. if shelf == Shelf::Trip((op - SCENE) as usize) => 1,
@@ -591,7 +592,7 @@ fn offline_menu_to_plugin_and_back() {
     {
         let lock = state();
         let s = lock.as_ref().unwrap();
-        assert!(super::keys(&s.menu.spawn).contains("F unpin model"));
+        assert!(super::keys(&s.menu.spawn, RIDE).contains("F unpin model"));
         assert!(pad_keys(s).contains("Y Unpin model"));
     }
     // The same action from the controller unpins the inspected model,
@@ -861,6 +862,7 @@ fn offline_menu_to_plugin_and_back() {
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
         (50, "Run-up saved"), (1, "Run-up reached"),
+        (1, "Return"), (1, "Return"),
     ].into_iter().enumerate() {
         if i != 0 { press(DOWN); }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
@@ -878,6 +880,8 @@ fn offline_menu_to_plugin_and_back() {
             8 => &[(59, "Queue a map stop"), (48, "landing")],
             10 => &[(44, "Stand still on foot"), (5, "matching plugin")],
             11 => &[(47, "Mark jump run-up"), (48, "landing"), (39, "Restore original")],
+            12 => &[(44, "Stand still"), (48, "landing"), (49, "cancelled")],
+            13 => &[(46, "Return unlocks"), (48, "landing"), (39, "Restore original")],
             _ => &[],
         };
         for &(code, reason) in refusals {
@@ -961,6 +965,49 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(poll().id, 0);
     keys(&[CONFIRM, CONFIRM, BACK, BACK]); // Index, Grayson, index, World.
     assert_eq!(world(), (9, None));
+    // Draft a private scene and save it without touching live story time.
+    keys(&[DOWN, CONFIRM]);
+    assert_eq!(world(), (0, Some((10, WorldView::MyScenes))));
+    keys(&[CONFIRM, RIGHT, CONFIRM, DOWN, CONFIRM, LEFT, LEFT, CONFIRM]); // 19:00, Max thunderstorm
+    keys(&[DOWN, DOWN, DOWN, CONFIRM, BACK]); // Review an empty slot, cancel.
+    let scenes = root.join("ram-assist").join("world-scenes.txt");
+    assert!(!scenes.exists());
+    keys(&[CONFIRM, CONFIRM]);
+    assert_eq!(Browser::load(&ini).scenes.rows()[4].value, "19:00 / Max thunderstorm");
+    assert_eq!(poll().id, 0);
+    // A direction combined with confirm cannot apply a storm or delete a slot.
+    keys(&[CONFIRM, LEFT | CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(0));
+    keys(&[LEFT, RIGHT | CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(3));
+    keys(&[TOGGLE, TOGGLE]); // Closing F10 cancels the pending deletion.
+    assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
+    assert_eq!(Browser::load(&ini).scenes.rows()[4].value, "19:00 / Max thunderstorm");
+    keys(&[CONFIRM, BACK]); // Cancel the storm warning.
+    assert_eq!(poll().id, 0);
+    #[cfg(debug_assertions)]
+    preview("world-my-scenes");
+    keys(&[CONFIRM, CONFIRM]);
+    let hour = poll();
+    assert_eq!((hour.op, hour.value), (20, 19));
+    assert_eq!(poll().id, 0); // No weather before clock acknowledgement.
+    let storm = visor::poll(1, hour.id, 1);
+    assert_eq!((storm.op, storm.value), (21, 7));
+    ack(storm, 21);
+    keys(&[UP, CONFIRM, CONFIRM]);
+    let release = poll();
+    assert_eq!((release.op, release.value), (21, 0));
+    ack(release, 21);
+    keys(&[UP, CONFIRM, CONFIRM]); // Apply draft, but the game declines the hour.
+    let hour = poll();
+    assert_eq!((hour.op, hour.value), (20, 19));
+    assert_eq!(visor::poll(1, hour.id, 5).id, 0);
+    assert_eq!(poll().id, 0);
+    press(BACK);
+    assert_eq!(world(), (10, None));
+    keys(&[CONFIRM, PREV_PAGE, NEXT_PAGE]);
+    assert_eq!(world(), (10, None));
+    fs::remove_file(scenes).unwrap();
     press(DOWN); // Back to Weather.
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
@@ -1052,9 +1099,12 @@ fn offline_menu_to_plugin_and_back() {
     fs::write(&plugin, []).unwrap();
     fs::write(&swap, before).unwrap();
     assert_eq!(lead::path().as_ref(), Some(&swap));
+    let lead_rows = || super::lead_rows(state().as_ref().unwrap().menu.spawn.lead_undo.as_ref());
+    assert_eq!(lead_rows().last().unwrap().name, "Undo character settings");
+    assert!(matches!(lead_rows().last().unwrap().action, Action::Unavailable));
     // An identical INI in another directory is still a different file.
     let other = root.join("other").join(lead::FILE);
-    assert_eq!(set_lead(Some((other, before.into())), 0, 1), LEAD_CHANGED);
+    assert_eq!(set_lead(Some((other, before.into())), 0, 1, &mut None), LEAD_CHANGED);
     keys(&[DOWN, CONFIRM, RIGHT, BACK]);
     assert!(state().as_ref().unwrap().menu.spawn.lead_edit.is_none());
     assert_eq!(fs::read_to_string(&swap).unwrap(), before);
@@ -1071,6 +1121,22 @@ fn offline_menu_to_plugin_and_back() {
     fs::write(&swap, before).unwrap();
     keys(&[CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(fs::read_to_string(&swap).unwrap(), before.replace("off", "on"));
+    // Reviewing and cancelling do not write. Selecting the same lead again
+    // keeps the undo point. Restoring Lucia removes the Jason shortcut.
+    keys(&[CONFIRM, CONFIRM]);
+    assert_eq!(lead_rows().last().unwrap().value, "Lucia");
+    keys(&[DOWN; 8]);
+    keys(&[CONFIRM, BACK]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), before.replace("off", "on"));
+    keys(&[CONFIRM, CONFIRM]);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), before);
+    assert_eq!(state().as_ref().unwrap().menu.cursor[PLAYER], 18);
+    assert_eq!(lead_rows().last().unwrap().value, "Nothing to undo");
+    press(CONFIRM);
+    assert!(!state().as_ref().unwrap().menu.spawn.busy());
+    assert_eq!(poll().id, 0);
+    keys(&[UP; 7]);
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
     keys(&[DOWN, DOWN, DOWN, CONFIRM]);
     let roll = state().as_ref().unwrap().menu.spawn.choice.unwrap();
     assert_ne!(roll, 0);
@@ -1083,7 +1149,8 @@ fn offline_menu_to_plugin_and_back() {
     let own = "mod = on\nlucia = mandy\nlucia_clothes = off\nlucia_look = 2 ; keep\n";
     fs::write(&swap, own).unwrap();
     assert_eq!(lead_rows()[lead::BEACH_ROW].value, "Outside beachwear");
-    assert!(matches!(lead_rows().last().unwrap().action, Action::JasonClothes));
+    assert!(matches!(lead_rows()[7].action, Action::JasonClothes));
+    assert_eq!(lead_rows().last().unwrap().value, "Settings changed");
     keys(&[CONFIRM, LEFT]);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(2));
     #[cfg(debug_assertions)]
@@ -1142,6 +1209,18 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(fs::read_to_string(&swap).unwrap(), external);
     assert_eq!(poll().id, 0);
+    // Undo only the most recent wardrobe edit. Even an unrelated comment
+    // from the launcher must stop a pending confirmation.
+    assert_eq!(lead_rows().last().unwrap().value, "Own + game gear");
+    keys(&[DOWN; 6]);
+    press(CONFIRM);
+    let launcher = format!("{external}; launcher\n");
+    fs::write(&swap, &launcher).unwrap();
+    press(CONFIRM);
+    assert_eq!(fs::read_to_string(&swap).unwrap(), launcher);
+    assert_eq!(state().as_ref().unwrap().menu.note.as_deref(), Some(LEAD_CHANGED));
+    assert!(!state().as_ref().unwrap().menu.spawn.busy());
+    keys(&[UP; 6]);
     keys(&[DOWN, DOWN]);
     fs::write(&swap, &disabled).unwrap();
     check_life_fitting(&swap);
