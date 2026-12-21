@@ -212,7 +212,14 @@ struct Session {
             stop();
             return;
         }
-        if (restore_attempts_ || !focused() || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) {
+        if (!restore_attempts_ && !focused()) {
+            // Keep the normal restore. Trace only a previously masked ride,
+            // once per sampled gap, until its next confirmed mounted pose.
+            trace_ride_gap("window focus lost", now_ms);
+            suspend();
+            return;
+        }
+        if (restore_attempts_ || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) {
             ride_gap_.pending = false;
             suspend();
             return;
@@ -1017,7 +1024,7 @@ private:
         unsigned count = 0;
         bool pending = false;
     } ride_gap_{};
-    // Measure from a rejected mounted camera or pose to the next mask
+    // Measure from a lost foreground, camera or pose to the next mask
     // receipt. This does not measure how long the donor was visible.
     void trace_ride_gap(const char* reason, uint64_t now) {
         auto& gap = ride_gap_;

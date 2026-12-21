@@ -696,7 +696,8 @@ fn model_rows(bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>
 }
 
 fn fitting_status(
-    bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>, other: Option<Bike>, solo_available: bool,
+    bike: Bike, mode: Result<Mode, &'static str>, live: Option<Status>, other: Option<Bike>,
+    solo_available: bool, focused: bool,
 ) -> String {
     match live {
         None => other.map_or_else(visor::status, |active| {
@@ -706,7 +707,9 @@ fn fitting_status(
             let original = donor(bike).map_or("Stock bike", |build| build.model.name);
             format!("{original} visible   /   Original model")
         }
-        Some(v) if !v.observed && mode == Ok(Mode::Manual) => "Waiting for a clear view and an empty bike".into(),
+        Some(v) if !v.observed && !focused => "Return to the game window to resume the model".into(),
+        Some(v) if !v.observed && !v.trial && mode == Ok(Mode::Manual) =>
+            "Waiting for a clear view and an empty bike".into(),
         Some(v) if !v.observed => "Waiting for the bike in your camera view".into(),
         Some(v) if !v.trial && !v.stationary => "Park and get off to continue fitting".into(),
         Some(v) if v.occluded => "Model out of view   /   Try a clear side angle".into(),
@@ -761,7 +764,8 @@ pub(super) fn show(s: &State, bike: Bike) {
     let status = if mounting {
         "Left / Right to choose how to get on".into()
     } else {
-        fitting_status(bike, mode, live, other, solo_available)
+        let focused = live.is_none_or(|v| v.observed || v.stock) || crate::modules::gameinput::travel_focused();
+        fitting_status(bike, mode, live, other, solo_available, focused)
     };
     let row = s.menu.cursor[GARAGE];
     let help = match (row, live) {
@@ -1409,7 +1413,11 @@ mod tests {
                 let description = pack_description(bike, mode);
                 assert!(description.contains(label) && !description.contains(original));
                 let mut live = Status { trial: true, ..parked() };
-                let status = |v| fitting_status(bike, mode, Some(v), None, true);
+                let status = |v| fitting_status(bike, mode, Some(v), None, true, true);
+                let missing = Status { observed: false, drawing: false, stationary: false, ..live };
+                assert_eq!(fitting_status(bike, mode, Some(missing), None, true, false),
+                    "Return to the game window to resume the model");
+                assert_eq!(status(missing), "Waiting for the bike in your camera view");
                 assert_eq!(model_rows(bike, mode, Some(live), false)[4].1, label);
                 assert_eq!(status(live), format!("{label}   /   Ready to ride"));
                 live.stationary = false;
