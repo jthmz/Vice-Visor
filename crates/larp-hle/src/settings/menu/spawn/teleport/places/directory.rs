@@ -92,6 +92,25 @@ pub(in crate::settings::menu) fn landmark_index() -> impl Iterator<
         .map(|p| (p.id, p.name, GROUPS[p.group].1, p.district, p.area))
 }
 
+// Keep new or story-specific listings (including Jason's house, L266)
+// out of Life until reviewed. A second flag can qualify "enterable".
+fn house_lead(p: &Landmark) -> bool {
+    const REVIEWED: &[&str] = &[
+        "L179", "L744", "L228", "L226", "L4", "L2266", "L1383", "L182", "L221",
+        "L10", "L208", "L1539", "L461", "L192", "L8", "L9", "L193", "L231",
+    ];
+    p.flags == "enterable" && GROUPS[p.group].0 == "Homes & Apartments" && REVIEWED.contains(&p.id)
+}
+
+/// Approximate map leads in directory order. Ignore the zero height.
+/// Only a live walk can establish a usable door and room.
+pub(in crate::settings::menu) fn house_leads() -> impl Iterator<Item = (&'static str, [f32; 3])> {
+    FIXES
+        .iter()
+        .filter(|p| house_lead(p))
+        .map(|p| (p.name, p.point))
+}
+
 pub(super) struct Directory {
     group: usize,
     order: Vec<usize>,
@@ -213,6 +232,41 @@ impl Directory {
 mod tests {
     use super::*;
     use crate::settings::menu::wrap;
+
+    #[test]
+    fn residential_leads_keep_directory_names_and_horizontal_positions() {
+        let leads: Vec<_> = house_leads().collect();
+        assert_eq!(leads.len(), 18);
+        let mut names = std::collections::HashSet::new();
+        for (name, point) in leads {
+            assert!(names.insert(name));
+            let p = FIXES.iter().find(|p| p.point == point).unwrap();
+            assert_eq!((p.name, p.flags, point[2]), (name, "enterable", 0.0));
+            assert_eq!(GROUPS[p.group].0, "Homes & Apartments");
+            assert_ne!(p.id, "L266");
+        }
+    }
+
+    #[test]
+    fn housing_requires_a_reviewed_residence_with_no_qualifying_flags() {
+        let mut p = parse("L179|1|2|R|D|Homes & Apartments|enterable|Home|A").unwrap();
+        assert!(house_lead(&p));
+        for flags in [
+            "",
+            "closed",
+            "enterable,unconfirmed",
+            "closed,enterable",
+            "locked",
+        ] {
+            p.flags = flags;
+            assert!(!house_lead(&p));
+        }
+        p.flags = "enterable";
+        p.id = "L9999";
+        assert!(!house_lead(&p));
+        let shop = parse("L179|1|2|R|D|Shops|enterable|Shop|A").unwrap();
+        assert!(!house_lead(&shop));
+    }
 
     #[test]
     fn all_map_rows_have_an_id_category_and_readable_details() {

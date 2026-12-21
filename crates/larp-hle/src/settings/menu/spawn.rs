@@ -9,7 +9,7 @@ pub(super) mod shop;
 mod shop_labels;
 mod storm;
 mod teleport;
-pub(super) use teleport::landmark_index;
+pub(super) use teleport::{house_leads, landmark_index};
 #[cfg(test)]
 mod tests;
 mod trips;

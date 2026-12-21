@@ -2636,3 +2636,64 @@ fn life_back_returns_to_the_selected_row_with_or_without_studio() {
         assert!(options(&s.menu.life, None)[s.menu.cursor[LIFE]].4 == Pick::Go(PageLife::Wallet));
     }
 }
+
+#[test]
+fn house_hunt_is_a_free_compass_and_preserves_the_deed_cursor() {
+    let mut s = state_for(&std::env::temp_dir().join("vv-life-scout/settings.ini"));
+    s.menu.life = Life::default();
+    s.menu.page = LIFE;
+    s.menu.open = true;
+    jump(&mut s, PageLife::Homes, 2);
+    let before = s.menu.life.book.clone();
+    let [x, y, _] = spawn::house_leads().next().unwrap().1;
+    let here = Some(([x, y, 8.], 1, Some(false)));
+    act_at(&mut s, PIN, here);
+    assert!(s.menu.life.hunt.is_some());
+    assert!(keys(&s, true).contains("Guide"));
+    act_at(&mut s, CONFIRM, here);
+    assert!(!s.menu.open);
+    assert!(s.menu.life.walk_hint().unwrap().contains("door"));
+    assert!(s.menu.life.pending.is_none() && s.menu.life.tour.is_none());
+    s.menu.open = true;
+    act_at(&mut s, BACK, here);
+    assert!(s.menu.life.hunt.is_none() && s.menu.life.walk_hint().is_none());
+    assert!(s.menu.life.page == PageLife::Homes);
+    assert_eq!(s.menu.cursor[LIFE], 2);
+    assert_eq!(s.menu.life.book, before);
+    act_at(&mut s, CONFIRM, here);
+    assert!(s.menu.life.tour.is_some());
+    act_at(&mut s, PIN, here);
+    assert!(s.menu.life.hunt.is_none() && s.menu.life.tour.is_some());
+}
+
+#[test]
+fn house_hunt_handles_expiry_missing_samples_and_local_only_checkpoints() {
+    let root = std::env::temp_dir().join(format!("vv-scout-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let dir = root.join("ram-assist");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("checkpoints.txt");
+    fs::write(&file, "Far|103|35|40\nMy street|10|35|14\nInvalid|2|6|9999\n").unwrap();
+    let path = root.join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.routes.reload(&path);
+    s.menu.life = Life::default();
+    s.menu.page = LIFE;
+    jump(&mut s, PageLife::Homes, 0);
+    act_at(&mut s, PIN, foot(0.));
+    act_at(&mut s, PIN, foot(0.));
+    act_at(&mut s, CONFIRM, foot(0.));
+    let now = Instant::now();
+    let h = s.menu.life.hunt.as_mut().unwrap();
+    assert!(h.hint().unwrap().contains("door"));
+    h.track(now, || Some((now - Duration::from_secs(3), foot(103.).unwrap())));
+    assert!(h.hint().unwrap().contains("Waiting"));
+    h.track(now + Duration::from_secs(1), || Some((now, foot(103.).unwrap())));
+    assert!(h.hint().unwrap().contains("west"));
+    h.track(now + Duration::from_secs(901), || unreachable!());
+    assert!(h.hint().is_none());
+    assert!(!Life::path(&path).exists());
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(dir).unwrap();
+    fs::remove_dir(root).unwrap();
+}

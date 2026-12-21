@@ -1,7 +1,7 @@
 //! Nearby places is read-only. The main Teleport page separately offers
 //! reviewed jumps to the fixed street and hotel references, never imports.
 mod directory;
-pub(in crate::settings::menu) use directory::landmark_index;
+pub(in crate::settings::menu) use directory::{house_leads, landmark_index};
 use super::{Action, Item, OP};
 use crate::settings::menu::{
     CONFIRM, DOWN, LEFT, PIN, RIGHT, State, UP, VISIBLE, extra_panel_at, life, routes::Routes,

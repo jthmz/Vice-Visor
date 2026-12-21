@@ -3,7 +3,7 @@
 use super::{Action, Item};
 
 mod places;
-pub(in crate::settings::menu) use places::landmark_index;
+pub(in crate::settings::menu) use places::{house_leads, landmark_index};
 pub(super) use places::Places;
 
 pub(super) const OP: u32 = 55;

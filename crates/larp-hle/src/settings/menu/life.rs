@@ -7,6 +7,7 @@ mod clothes;
 mod creator;
 mod gigs;
 mod homes;
+mod hunt;
 mod outfits;
 mod shop;
 pub(super) use shop::{focus_styled, styled_names};
@@ -588,6 +589,7 @@ pub(super) struct Life {
     fitting: Option<studio::TryOn>,
     undo_warning: Option<&'static str>,
     tour: Option<Tour>,
+    hunt: Option<hunt::Hunt>,
     guide: Option<walk::HomeGuide>,
     starter: Option<starter::Guide>,
     letter: Option<usize>,
@@ -772,6 +774,7 @@ impl Life {
         };
         self.commit(file, book)?;
         if matches!(a, Action::Profile(_) | Action::Deed(..) | Action::Home(_)) {
+            self.hunt = None;
             self.tour = None;
             self.guide = None;
             self.starter = None;
@@ -801,6 +804,7 @@ pub(super) fn directory(l: &Life) -> Vec<&'static str> {
 pub(super) fn focus_today(s: &mut State, at: usize) {
     s.menu.page = LIFE;
     // Locating a command does not abandon an active tour or starter walk.
+    s.menu.life.hunt = None;
     s.menu.life.page = PageLife::Today;
     s.menu.cursor[LIFE] = at;
     s.menu.top[LIFE] = 0;
@@ -1095,6 +1099,7 @@ pub(super) fn close_editor(s: &mut State) {
 }
 fn jump(s: &mut State, page: PageLife, at: usize) {
     s.menu.life.cancel();
+    s.menu.life.hunt = None;
     if page != PageLife::Homes {
         s.menu.life.tour = None;
         s.menu.life.starter = None;
@@ -1214,6 +1219,9 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             scroll_after_action(s);
         }
         return;
+    }
+    if page == PageLife::Homes && (l.hunt.is_some() || a & PIN != 0) {
+        return hunt::act(s, a, loc);
     }
     if page == PageLife::SavedOutfits && a & BACK != 0 {
         let source = l.outfits.source;
@@ -1402,6 +1410,16 @@ fn scroll_after_action(s: &mut State) {
 }
 pub(super) fn keys(s: &State, pad: bool) -> &'static str {
     let l = &s.menu.life;
+    if l.page == PageLife::Homes && !l.busy() {
+        if l.hunt.is_some() {
+            return if pad { "Up/Down Browse   A Guide/stop   Y List   B Homes" }
+                else { "Up/Down browse   Enter guide/stop   F list   Esc homes" };
+        }
+        if l.tour.is_none() && l.guide.is_none() && l.starter.is_none() {
+            return if pad { "Up/Down Move   A Select   Y House hunt   B Back   LB/RB Tabs" }
+                else { "Up/Down move   Enter select   F house hunt   Esc back" };
+        }
+    }
     if l.page == PageLife::Store {
         return shop::keys(s.menu.cursor[LIFE], pad);
     }
@@ -1532,7 +1550,7 @@ pub(super) fn decorate(s: &State, spans: &mut Vec<Span>) {
                 spans.push(span(133 + j as u16, section.label(), tone));
             }
         }
-    } else if l.page == PageLife::Homes {
+    } else if l.page == PageLife::Homes && l.hunt.is_none() {
         let (stage, amount) = l.sign(at, visor::life_site());
         spans.push(span(128, stage, Tone::Dim));
         spans.push(span(129, amount, Tone::Dim));
@@ -1549,6 +1567,9 @@ pub(super) fn show(s: &State) {
     }
     if let Some(d) = &l.draft {
         return creator::show(s, d);
+    }
+    if let Some(hunt) = &l.hunt {
+        return hunt.show(s, loc);
     }
     let lines = options(l, loc);
     let title = if l.page == PageLife::Store {
