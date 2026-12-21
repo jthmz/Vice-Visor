@@ -294,10 +294,10 @@ void story() {
         }
         if (r.id) {
             // A clothing check, like travel, must not interrupt the bike chain.
-            const bool check_mix = (r.op == 57 || r.op == jason::mandy_op) &&
+            const bool clothing_check = (r.op == 57 || r.op == jason::mandy_op) &&
                 (r.flags == jason::check_mix || r.flags == jason::check_store);
             const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop)
-                : check_mix ? !bikes.active()
+                : clothing_check ? !bikes.active()
                 : r.op == guests::invite || r.op == guests::switch_check || r.op == guests::orders ||
                   spotlight::handles(r.op) || bikes.before_request(r.op);
             done = r.id;
@@ -308,7 +308,7 @@ void story() {
             if (r.op == 10 && result == 1 && broken_ride.valid()) bikes.repair_chain(p);
             const bool fan = r.op == 1 && (r.flags & visor::Controls::fan_spawn) && (r.flags & 16);
             if (r.op == 32 || r.op == 13 || fan) report(local_player(), controls, vitals);
-            char status[100]{};
+            char status[128]{};
             if (r.op == 67 && r.value == 1 && result == visor::PhotoClock::arming) {
                 photo_request = r.id;
                 done = 0;
@@ -334,12 +334,8 @@ void story() {
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
             else if (fan && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 1 / result 1 / FAN-E 72V armed / 68 mph assist", r.id);
-            else if (r.op == jason::mandy_op)
-                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 62 / result %d / Mandy %08X / %s",
-                              r.id, result, static_cast<unsigned>(r.value), check_mix ? "check" : r.value ? "wear" : "restore");
-            else if (r.op == 57)
-                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 57 / result %d / Jason %08X",
-                              r.id, result, static_cast<unsigned>(r.value));
+            else if (r.op == 57 || r.op == jason::mandy_op)
+                jason::format_result(status, sizeof(status), r, result);
             else if (r.op == 1 || r.op == 41)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action %u / result %d / vehicle %llu ms / %016llX",
                               r.id, r.op, result, static_cast<unsigned long long>(GetTickCount64() - started),

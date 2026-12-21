@@ -36,7 +36,18 @@ constexpr const Item* find_item(uint32_t id, bool mandy = false) {
 // Quick mixes keep the original 0x4A prefix and three single-byte keys.
 constexpr uint32_t mix_prefix = 0x4A;
 // Earlier builds reject every nonzero flag. Never retry a check as a wear.
+// check_store accepts a single allowlisted garment from Quick or More store items.
 constexpr uint32_t check_mix = 1, check_store = 2;
+
+inline void format_result(char* line, size_t size, const Request& r, int result) {
+    const char* action = (r.flags == check_mix || r.flags == check_store) ? "check"
+        : r.flags ? "invalid" : r.value ? "wear" : "restore";
+    // Expanded mixes carry the catalog tag and top in the upper 32 bits.
+    // Keep the eight-digit spelling of Quick IDs for existing log readers.
+    std::snprintf(line, size, "Vice Visor / request %u / action %u / result %d / %s %0*llX / %s",
+        r.id, r.op, result, r.op == mandy_op ? "Mandy" : "Jason",
+        r.value > UINT32_MAX ? 16 : 8, static_cast<unsigned long long>(r.value), action);
+}
 constexpr unsigned slot(Layer layer) {
     if (layer == Layer::shirt || layer == Layer::jacket) return 0;
     if (layer == Layer::legs) return 1;
@@ -286,7 +297,6 @@ public:
                     selected[count++] = piece;
                 }
             } else if (auto* single = find_item(uint32_t(r.value), mandy_)) {
-                if (check) return 5;
                 selected[count++] = single;
             } else if (auto* garment = find_store(uint32_t(r.value), mandy_)) {
                 selected[count++] = garment;

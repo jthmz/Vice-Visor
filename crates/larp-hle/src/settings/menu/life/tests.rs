@@ -1164,6 +1164,22 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert!(s.menu.life.page == PageLife::Clothes);
         assert_eq!(s.menu.life.mandy_store, mandy);
         let quick = s.menu.life.clothes;
+        if !mandy { browse(&mut s, &[DOWN]); }
+        let top = &options(&s.menu.life, None)[s.menu.cursor[LIFE]];
+        let Pick::Dress(id, _) = top.4 else { panic!("missing Quick top") };
+        assert!(keys(&s, true).contains("Y Check") && keys(&s, false).contains("F Check"));
+        assert_eq!(request(&mut s, PIN | CONFIRM, 2, 74), u64::from(id));
+        assert!(visor::status().contains("refused"));
+        // A fresh Wear press while Check remains held must not equip the piece.
+        assert!(poll_devices(&mut s, 0, PIN, mandy, true, &[], [0; BACK_PADS]));
+        let req = visor::poll(1, 0, 0);
+        assert_eq!((req.op, req.value, req.flags, req.reserved), (op, u64::from(id), 2, 0));
+        assert_eq!(visor::poll(1, req.id, 1).id, 0);
+        assert!(visor::status().contains("unchanged"));
+        pad(&mut s, PIN | CONFIRM);
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        assert_eq!(s.menu.life.clothes, quick);
+        if !mandy { browse(&mut s, &[UP]); }
         browse(&mut s, &[UP, UP, UP, CONFIRM]);
         assert!(s.menu.life.page == PageLife::Store);
         let rows = options(&s.menu.life, None);
@@ -1530,6 +1546,11 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
             assert_eq!((req.op, req.value, req.flags), (57, 0x4A0C_0E1B, 1));
             assert_eq!(visor::poll(1, req.id, 5).id, 0);
             assert!(visor::status().contains("unavailable"));
+        } else {
+            let req = visor::poll(1, 0, 0);
+            assert_eq!((req.op, req.value, req.flags, req.reserved), (57, u64::from(id), 2, 0));
+            assert_eq!(visor::poll(1, req.id, 5).id, 0);
+            assert!(visor::status().contains("matching"));
         }
         assert_eq!(visor::poll(1, 0, 0).id, 0);
         act_on(&mut s, CONFIRM);
@@ -1642,9 +1663,11 @@ fn check_mandy_store(s: &mut State, config: &Path, original: &str) {
         original.replace("lucia_clothes = off", "lucia_clothes = on"),
     ] {
         fs::write(config, &disabled).unwrap();
-        act_on(s, CONFIRM);
-        assert!(s.menu.note.as_deref().unwrap().contains("Player > Mandy wears > Own + game gear"));
-        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        for button in [PIN, CONFIRM] {
+            act_on(s, button);
+            assert!(s.menu.note.as_deref().unwrap().contains("Player > Mandy wears > Own + game gear"));
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
         assert_eq!(fs::read_to_string(config).unwrap(), disabled);
     }
     fs::write(config, original).unwrap();
@@ -1662,7 +1685,11 @@ fn check_mandy_store(s: &mut State, config: &Path, original: &str) {
         assert_eq!(fs::read_to_string(config).unwrap(), original);
     };
     request(s, CONFIRM, 0xC7FF_B6A3, 0);
-    for _ in 0..4 { act_on(s, DOWN); }
+    for line in &menu[..4] {
+        let Pick::Dress(id, _) = line.4 else { panic!("missing Mandy item") };
+        request(s, PIN | CONFIRM, u64::from(id), 2);
+        act_on(s, DOWN);
+    }
     request(s, PIN | CONFIRM, 0x4A01_51A1, 1);
     request(s, CONFIRM, 0x4A01_51A1, 0);
     act_on(s, DOWN);

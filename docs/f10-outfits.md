@@ -10,6 +10,8 @@ To browse by controller, highlight **Life → Change clothes**. Press **F / Y / 
 
 ## Preview, check and wear
 
+In the Quick wardrobe, choose an individual top, bottom, pair of shoes or extra. Press **F / Y / Triangle** to check that item on a temporary copy. Press **Enter / A / Cross** separately to wear it. Passing the check means the game accepted the item. Look at your character to check fit and visibility.
+
 Stand on foot as the person you want to dress. For Mandy, first set **Player → Mandy wears → Own + game gear**.
 
 | Highlight | Action | Keyboard | Xbox | PlayStation |

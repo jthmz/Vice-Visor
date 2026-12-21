@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cwchar>
 #include <initializer_list>
 #include <map>
@@ -443,6 +444,51 @@ void mandy_wardrobe() {
     CHECK(use(0) == 73);
 }
 
+void quick_piece_checks() {
+    const auto exercise = [](bool mandy, const auto& items, uint32_t other) {
+        w = {};
+        if (mandy) { w.who = 0xD058819F; w.model = 0x95460BFDB3907738ull; }
+        jason::Session s(mandy);
+        const auto use = [&](uint64_t value, uint32_t flags = 2) {
+            return s.apply({1, mandy ? 62u : 57u, value, flags, 0}, w.player);
+        };
+        const auto id = items[0].id;
+        CHECK(use(other) == 5 && use((1ull << 32) | id) == 5 && use(id, 1) == 5);
+        CHECK(!w.allocations);
+        for (const auto& piece : items) {
+            CHECK(use(piece.id) == 1 && w.parts.size() == 1);
+            CHECK(w.last_pair == ((uint64_t(piece.variant) << 32) | piece.id));
+            CHECK(w.outfits.empty() && w.wearing == original);
+        }
+        CHECK(!w.starts && !w.commits && !w.writes && use(0, 0) == 73);
+        CHECK(use(id, 0) == 1);
+        const auto held = w.outfits;
+        const auto worn = w.wearing;
+        w.refuse_item = true;
+        CHECK(use(items[1].id) == 74);
+        w.refuse_item = false;
+        CHECK(use(items[1].id) == 1 && w.outfits == held && w.wearing == worn);
+        CHECK(w.writes == 1 && w.starts == 1 && w.commits == 1);
+        CHECK(use(0, 0) == 1 && w.wearing == original);
+        observe(s, 30);
+        CHECK(w.outfits.empty());
+    };
+    exercise(false, jason::items, jason::mandy_items[0].id);
+    exercise(true, jason::mandy_items, jason::items[0].id);
+}
+
+void clothing_logs() {
+    char line[128]{};
+    jason::format_result(line, sizeof(line), {7, 57, 0x4D01'0001'0378'04B6ull, 1, 0}, 1);
+    CHECK(std::strcmp(line, "Vice Visor / request 7 / action 57 / result 1 / Jason 4D010001037804B6 / check") == 0);
+    jason::format_result(line, sizeof(line), {8, 62, 0x4D02'0001'0285'036Cull, 0, 0}, 1);
+    CHECK(std::strcmp(line, "Vice Visor / request 8 / action 62 / result 1 / Mandy 4D0200010285036C / wear") == 0);
+    jason::format_result(line, sizeof(line), {9, 62, 0x0161CA1Eu, 2, 0}, 74);
+    CHECK(std::strcmp(line, "Vice Visor / request 9 / action 62 / result 74 / Mandy 0161CA1E / check") == 0);
+    jason::format_result(line, sizeof(line), {10, 57, 0, 0, 0}, 1);
+    CHECK(std::strcmp(line, "Vice Visor / request 10 / action 57 / result 1 / Jason 00000000 / restore") == 0);
+}
+
 void store_catalog() {
     std::set<uint32_t> ids;
     for (const auto& item : jason::items) CHECK(ids.insert(item.id).second);
@@ -475,7 +521,7 @@ void store_catalog() {
         CHECK(use(mix & ~(0xffffull << 32)) == 5 && use(mix | 0xffffull) == 5);
         CHECK(use((mix & ~0xffffull) | count, 1) == 5); // watch in shoes slot
         CHECK(use(mix, 2) == 5 && use(top, 1) == 5 && use(watch, 3) == 5);
-        CHECK(use(0, 2) == 5 && use(mandy ? 0xC7FFB6A3u : first, 2) == 5);
+        CHECK(use(0, 2) == 5 && use(UINT32_MAX, 2) == 5);
         CHECK(use(jason::looks[0].id, 2) == 5 && use(0x4A010D19, 2) == 5);
         CHECK(use(0x12C94970) == 5 && use(0xE044705E) == 5 && !w.allocations);
 
@@ -633,6 +679,8 @@ int main() {
     custom_mixes();
     expanded_mixes();
     mandy_wardrobe();
+    quick_piece_checks();
+    clothing_logs();
     store_catalog();
     check_mix();
     full_looks();

@@ -336,9 +336,9 @@ pub(super) fn rows(choices: &Choices, roll: Option<Roll>, mandy: bool) -> Vec<Li
             let Item { id, name, effect, .. } = items[at];
             let (product, color) = COLORS.get(&id).copied().unwrap_or((name, GROUPS[i]));
             let action = if mandy { "Mandy on foot, Own + game gear." } else { "Jason on foot." };
-            let help = format!("{} of {}. {product} / {color}. {effect} {action} {{studio}} skips 10. {{select}} wears it. Restore before saving.", at + 1, items.len());
+            let help = format!("{} of {}. {product} / {color}. {effect} {action} {{pin}} checks a copy. {{select}} wears it. Restore before saving.", at + 1, items.len());
             rows.push(Line(
-                GROUPS[i], format!("< {name} >"), "try",
+                GROUPS[i], format!("< {name} >"), "wear / check",
                 help,
                 Pick::Dress(id, name),
             ));
@@ -420,6 +420,10 @@ mod tests {
                 let lines = rows(&picks, None, false);
                 assert_eq!(lines[row].0, GROUPS[index]);
                 assert_eq!(lines[row].1, format!("< {label} >"));
+                assert_eq!(lines[row].2, "wear / check");
+                assert!(lines[row].3.contains("{pin} checks a copy"));
+                let help = Device::PlayStation.help(&lines[row].3);
+                assert!(super::super::wrap(&help, 74).len() <= 3, "{help}");
                 assert!(lines[row].4 == Pick::Dress(id, label));
                 cycle(&mut picks, row, true, false, false);
             }
@@ -464,6 +468,8 @@ mod tests {
             for item in group {
                 let lines = rows(&choices, Some([79; 3]), true);
                 assert_eq!(lines[i].0, GROUPS[i]);
+                assert_eq!(lines[i].2, "wear / check");
+                assert!(lines[i].3.contains("{pin} checks a copy"));
                 assert!(lines[i].4 == Pick::Dress(item.id, item.name));
                 assert!(lines[MIX_ROW - 1].3.contains(item.name) == (i < 3));
                 assert!(lines[RANDOM_ROW - 1].4 == Pick::Dress(0x4A50_A0F0, "your random outfit"));

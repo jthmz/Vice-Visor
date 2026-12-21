@@ -1252,6 +1252,14 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     let lines = options(l, loc);
     // Check wins over a simultaneous Wear. Never turn a check into an edit.
     let check_mix = whole && a & PIN != 0;
+    let quick_piece = page == PageLife::Clothes && (1..clothes::MIX_ROW).contains(&slot)
+        && lines.get(at).is_some_and(|line| matches!(line.4, Pick::Dress(id, _) if id != 0));
+    let check_piece = quick_piece && a & PIN != 0;
+    // A second button pressed while Check is still held must not equip
+    // the reviewed piece or submit a second check.
+    if quick_piece && a & CONFIRM != 0 && !check_piece && s.menu.held & PIN != 0 {
+        return;
+    }
     let save_mix = page == PageLife::SavedOutfits && a & PIN != 0;
     let outfits = l.has_editor() && a & PIN != 0
         && lines.get(at).is_some_and(|line| line.4 == Pick::Do(Wardrobe));
@@ -1263,7 +1271,7 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
         return spawn::review_mandy_gear(s);
     }
     let mandy_shortcut = dual_wardrobe && a & PIN != 0;
-    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix && !outfits && !save_mix && !mandy_shortcut) {
+    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix && !check_piece && !outfits && !save_mix && !mandy_shortcut) {
         return;
     }
     let Some(line) = lines.get(at) else {
@@ -1309,6 +1317,8 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
                 let (id, flags, label) = if check_mix {
                     let Some(mix) = clothes::check_id(id) else { return };
                     (mix, visor::CHECK_MIX, "Checking all three on a copy")
+                } else if check_piece {
+                    (id, visor::CHECK_STORE, "Checking one piece on a copy")
                 } else {
                     (id, 0, label)
                 };
@@ -1430,9 +1440,9 @@ pub(super) fn keys(s: &State, pad: bool) -> &'static str {
     }
     if l.page == PageLife::Clothes && slot < clothes::MIX_ROW {
         return if pad {
-            "Up/Down Move   Left/Right Item   RT Skip 10   A Wear   B Back"
+            "Left/Right Item   RT Skip 10   Y Check   A Wear   B Back"
         } else {
-            "Up/Down move   Left/Right item   V skip 10   Enter wear   Esc back"
+            "Left/Right item   V skip 10   F Check   Enter wear   Esc back"
         };
     }
     if l.page == PageLife::Clothes && slot == clothes::MIX_ROW {
