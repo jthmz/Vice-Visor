@@ -34,9 +34,16 @@ pub(super) fn ride_plate(look: Look, plate: super::nameplate::Plate) -> Option<P
     Some(c.finish())
 }
 
-pub(super) fn checking_plate(look: Look) -> Option<Picture> {
+pub(super) fn checking_plate(look: Look, bike: crate::emoto::Bike) -> Option<Picture> {
+    use crate::emoto::Bike;
     let mut c = Canvas::condensed(look, RIDE_SIZE.0, RIDE_SIZE.1)?;
-    emoto::header(&mut c, "VICE VISOR", "CHECKING VIEW", [91, 240, 221]);
+    // F10 already displays the seat check. A second set of letters
+    // interpolates into the bike name when frame generation is active.
+    if matches!(bike, Bike::Light | Bike::Ultra) {
+        emoto::backdrop(&mut c, emoto::colors(bike).1);
+    } else {
+        emoto::header(&mut c, "VICE VISOR", "CHECKING VIEW", [91, 240, 221]);
+    }
     Some(c.finish())
 }
 

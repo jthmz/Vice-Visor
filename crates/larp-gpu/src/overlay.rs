@@ -1442,26 +1442,28 @@ mod copy {
     fn prepare_ride(host: &crate::host::Host, output: Output, texel: Texel, look: Look, anchor: Anchor,
                     notice: super::nameplate::Header) -> Option<Prepared> {
         use super::nameplate::Header;
-        let plate = match notice {
-            Header::Mounted(n) => Some(n.plate),
-            Header::Checking(_) if notice.valid() => None,
+        let (bike, mounted) = match notice {
+            Header::Mounted(n) => (n.plate.bike, true),
+            Header::Checking(check) if notice.valid() => (check.bike, false),
             Header::Checking(_) => return None,
         };
         // Ride plates are already laid out. Keep their cache separate from
         // source panels which must reflow around the performance advisor.
-        static RIDE: Mutex<Option<(Output, Option<super::nameplate::Plate>, Prepared)>> = Mutex::new(None);
+        // The pending background uses the bike's paint. Keep it distinct
+        // from both the previous bike and the subsequent lettered card.
+        static RIDE: Mutex<Option<(Output, crate::emoto::Bike, bool, Prepared)>> = Mutex::new(None);
         let mut drawn = RIDE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((last, key, cached)) = &*drawn
-            && *last == output && *key == plate
+        if let Some((last, key, named, cached)) = &*drawn
+            && *last == output && *key == bike && *named == mounted
         {
             return Some(cached.clone());
         }
-        let picture = match plate {
-            Some(p) => super::visor::ride_plate(look, p)?,
-            None => super::visor::checking_plate(look)?,
+        let picture = match notice {
+            Header::Mounted(n) => super::visor::ride_plate(look, n.plate)?,
+            Header::Checking(_) => super::visor::checking_plate(look, bike)?,
         };
         let ready = prepare(host, &picture, output, texel, anchor)?;
-        *drawn = Some((output, plate, ready.clone()));
+        *drawn = Some((output, bike, mounted, ready.clone()));
         Some(ready)
     }
 
