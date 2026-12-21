@@ -31,6 +31,7 @@ on:
       - 'crates/larp-gpu/src/rt.rs'
       - 'crates/larp-gpu/src/pipeline/manifest.rs'
       - 'crates/larp-gpu/src/dlssfg.rs'
+      - 'crates/larp-gpu/src/overlay/ride_slot.rs'
       - 'crates/larp-gpu/src/overlay/visor/emoto.rs'
       - 'crates/larp-gpu/src/overlay/visor.rs'
       - 'crates/larp-gpu/src/overlay/visor/fitting.rs'
