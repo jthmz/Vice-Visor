@@ -1,8 +1,10 @@
 # Install Vice Visor on Windows
 
-**Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update**. You can leave **Advanced** closed. No source build is needed for regular Play.
+**[Download Vice Visor 0.4.4 setup ZIP · Windows x64 · 3.8 MiB](https://jthmz.github.io/Vice-Visor/setup/Vice-Visor-0.4.4-setup.zip)** · [First install](#first-time) · [Verify the ZIP](#verify-the-setup-zip) · [Release notes and source](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4)
 
-**First time?** Get the [latest Vice Visor release](https://github.com/jthmz/Vice-Visor/releases/latest) for Windows x64. Each release lists separate game and dashboard versions. Vice Visor **0.4.4** pairs dashboard **1.2.6** with VODKA **0.7.6**. Americas Launcher manages its own VODKA build separately.
+This smaller package contains the installer and launcher files from **0.4.4**. Setup downloads the signed stable runner and story plugin over the internet. The **0.4.4** release pairs dashboard **1.2.6** with VODKA **0.7.6**. Americas Launcher manages its own VODKA build separately.
+
+**Already playing?** Close VODKA and open **Vice Visor → Updates → Check for updates**. Review the offer and select **Install update** if offered. You can leave **Advanced** closed. No source build is needed for regular Play.
 
 > **Check the game version on the Story mode card.** Vice Life and the controller shortcut arrived in 0.4.0. On 0.3.1, press **F10** and update the game through the dashboard to get both features.
 
@@ -12,14 +14,26 @@
 
 Vice Visor uses your existing **Windows x64 Americas Launcher** installation and your own game files. The story controls target **offline build 1.0.2.1**. Launch VODKA normally once to make sure your game path and runtimes work. Close the game before changing mods. Back up your saves and any custom builds you want to keep.
 
-1. **Check ViceHook.** Setup requires the official [ViceHook 0.9.0 Windows x64 release](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). If you already have its `ViceHook.dll` in the runner's `mods` folder, skip to step 2. Otherwise verify the ZIP using the hashes below. Put only its `bin\ViceHook.dll` in `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`. Create the `mods` folder if necessary. The installer never downloads a runtime or a game.
-2. **Extract the release file `Vice-Visor-0.4.4-source.zip`** under [Latest release → Assets](https://github.com/jthmz/Vice-Visor/releases/latest). Look for `Install Vice Visor.cmd` in the extracted folder. This script prepares the dashboard and downloads the compiled game tools.
+1. **Check ViceHook.** Setup requires the official [ViceHook 0.9.0 Windows x64 release](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0). If you already have its `ViceHook.dll` in the runner's `mods` folder, skip to step 2. Otherwise [verify the ViceHook ZIP and DLL](#verify-vicehook-090). Put only its `bin\ViceHook.dll` in `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`. Create the `mods` folder if necessary. The installer never downloads a runtime or a game.
+2. **Extract the setup ZIP.** Download [Vice-Visor-0.4.4-setup.zip](https://jthmz.github.io/Vice-Visor/setup/Vice-Visor-0.4.4-setup.zip). In File Explorer, right-click it and choose **Extract All**. Open the extracted `Vice-Visor-0.4.4-setup` folder. Leave `Install Vice Visor.cmd` beside its supporting folders.
 3. **Double-click Install Vice Visor.cmd.** Run as the same Windows user who configured Americas Launcher. The installer checks the game path and ViceHook file, fetches the latest signed stable release, backs up the previous runner and plugin, then creates a **Vice Visor** desktop shortcut. Internet access is needed for the release download. You can close the console when it says **Ready**.
-4. **Open Vice Visor** on the desktop and choose **Play Vice Visor** if the dashboard appears. Press **F10** for the menu and **F9** for live memory and FPS. [Try the story controls](spawn.md).
+4. **Open Vice Visor** on the desktop and choose **Play Vice Visor**. Load offline story mode. Press **F10** for the menu and **F9** for live memory and FPS. [Try the story controls](spawn.md).
 
 This uses the .NET Framework 4 compiler built into supported Windows installations. No Rust, Visual Studio, Git or administrator rights are needed. The game stays closed throughout setup.
 
 **Once you see F9**, use the [GTA 6 FPS and stutter guide](gta-6-fps-larp-vodka-americas-launcher.md) to read your 1% low and test one setting at a time.
+
+## Verify the setup ZIP
+
+`Vice-Visor-0.4.4-setup.zip` is **3,984,632 bytes**. To check your copy before extraction, run this command in PowerShell from your download folder.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Vice-Visor-0.4.4-setup.zip
+```
+
+The complete SHA-256 value should match `248b9fddfa5852de355a016d00c9887b61a4949b66de34fe6e68c549681c5c8a` regardless of letter case. If it differs, discard that copy and download it again.
+
+**Need the full project?** Choose `Vice-Visor-0.4.4-source.zip` under [0.4.4 release assets](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4) for the runner source, developer scripts and build files. The checksum above applies only to the smaller setup ZIP.
 
 ## What changes
 
@@ -34,7 +48,7 @@ Setup creates a single **Vice Visor** desktop shortcut. It backs up the old, unm
 
 The installer uses Windows’ built-in .NET tools and the public release key bundled with the source. Signed downloads come in two sets. `vice-visor.json` verifies `vodka.exe` and `ViceVisor.asi` together. `launcher.json` verifies `ViceVisor-Launch.exe` independently. The release also supplies source and third-party notices.
 
-**Still using the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once](desktop-updates.md#install-the-shortcut) from the latest release ZIP. Newer launchers check for [signed dashboard updates](desktop-updates.md#dashboard-updates) in the background. Reopen the shortcut with VODKA closed to apply a staged update.
+**Still using the original 0.3.1 shortcut?** Launchers older than 1.1.0 only update the game pair. [Install the dashboard once](desktop-updates.md#install-the-shortcut) using the `scripts` folder in the full source ZIP. Newer launchers check for [signed dashboard updates](desktop-updates.md#dashboard-updates) in the background. Reopen the shortcut with VODKA closed to apply a staged update.
 
 ## Using the new dashboard
 

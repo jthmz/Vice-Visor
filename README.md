@@ -2,7 +2,11 @@
 
 [![Visit the Vice Visor player site · One-eyed pixel mascot and chrome lettering above a neon sunset skyline](docs/art/vice-visor-arcade.png)](https://gtavicevisor.com/)
 
-**[Download the latest stable build](https://github.com/jthmz/Vice-Visor/releases/latest)** · [Windows setup](#install-with-americas-launcher-on-windows) · [Try F9 and F10 in your browser](https://gtavicevisor.com/#tools) · [Get the dashboard](#the-vice-visor-launcher) · [Create a resident](#vice-life-studio) · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)
+**[Download Vice Visor 0.4.4 setup ZIP · Windows x64 · 3.8 MiB](https://jthmz.github.io/Vice-Visor/setup/Vice-Visor-0.4.4-setup.zip)** · [Install guide](#install-with-americas-launcher-on-windows) · [Verify the ZIP](docs/install.md#verify-the-setup-zip) · [Release notes and full source](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4)
+
+Use your existing **Americas Launcher** installation and **ViceHook 0.9.0**. Choose **Extract All**, open the extracted folder and double-click `Install Vice Visor.cmd`. Setup downloads the signed stable runner and story plugin.
+
+[Try F9 and F10 in your browser](https://gtavicevisor.com/#tools) · [Get the dashboard](#the-vice-visor-launcher) · [Create a resident](#vice-life-studio) · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)
 
 **Press <kbd>F9</kbd> twice at the corner that always stutters.** See which frames took too long. Open <kbd>F10</kbd> to adjust traffic or put spare RAM to work on the drive back. In **Vice Life**, that same street could be where you buy your first place.
 
@@ -10,7 +14,7 @@ Vice Visor is [Joe Martin’s](https://github.com/jthmz) free, open source perfo
 
 [Windows street test](https://jthmz.github.io/Vice-Visor/street-test/) · [Community Pulse](https://jthmz.github.io/Vice-Visor/pulse/) · [Quick controls](#gta-6-story-mode-menu-and-hotkeys) · [Auto RAM Assist](#how-much-ram-should-i-give-it) · [Dream Garage](#after-hours-in-the-garage) · [E-Moto](#electric-division) · [Dual GPU](#two-graphics-cards-in-one-pc) · [Mods Manager](#install-mandy-love) · [Credits and coffee](#credits)
 
-> **[Vice Visor 0.4.4 for Windows](https://github.com/jthmz/Vice-Visor/releases/latest)** · Press **F10** or hold **Menu / Options** for 0.6 seconds. Try [E-Moto](docs/e-moto.md), [Night cases](docs/night-cases.md) or a [free home tour](docs/vice-life.md#find-your-place). The full wardrobe and dedicated Vice Life world need separate setup.
+> **[Vice Visor 0.4.4 release notes](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4)** · Press **F10** or hold **Menu / Options** for 0.6 seconds. Try [E-Moto](docs/e-moto.md), [Night cases](docs/night-cases.md) or a [free home tour](docs/vice-life.md#find-your-place). The full wardrobe and dedicated Vice Life world need separate setup.
 
 **Four electric bikes, one menu.** Open **F10 → Spawn → E-Moto** for the **Surron Light Bee X**, **Ultra Bee**, **Volta 72** and **Ember MX**. All four models ship inside the game runner for regular Play and [Mandy mode](docs/mods-manager.md#switch-between-lucia-and-mandy). Already playing? Close VODKA and choose [Updates → Check for updates](docs/desktop-updates.md). Reopen the shortcut after the dashboard update finishes.
 
@@ -63,11 +67,12 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [o
 
 ## Which download do I need?
 
-**For riders** · [Download Vice Visor for Windows](https://gtavicevisor.com/#download) for all four electric bikes in 0.4.4. The runner includes the converted ride packs. [Compare the Light Bee X and Ultra Bee](https://gtavicevisor.com/#bee-showroom) in the web showroom. The separate [E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto) offers stock-bike presets, design notes and creator tools.
+**For riders** · [Download the Windows setup ZIP](https://jthmz.github.io/Vice-Visor/setup/Vice-Visor-0.4.4-setup.zip) for all four electric bikes in 0.4.4. The runner includes the converted ride packs. [Compare the Light Bee X and Ultra Bee](https://gtavicevisor.com/#bee-showroom) in the web showroom. The separate [E-Moto project](https://github.com/jthmz/Vice-Visor-EMoto) offers stock-bike presets, design notes and creator tools.
 
 | What you want | Where to start |
 | --- | --- |
-| **Play tonight** | [Install Vice Visor](docs/install.md) for F9, F10, RAM Assist, Dream Garage, Animal Storm, Vice Life and experimental Dual GPU. Setup downloads the compiled game tools. |
+| **Play tonight** | [Get the 0.4.4 setup ZIP](https://jthmz.github.io/Vice-Visor/setup/Vice-Visor-0.4.4-setup.zip) and follow the [Windows install guide](docs/install.md). Setup downloads the signed game tools. |
+| **Inspect or build the source** | Find `Vice-Visor-0.4.4-source.zip` in the [0.4.4 release assets](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4). See [Build this fork](#build-this-fork). |
 | **Update an existing copy** | Close VODKA. In the Windows dashboard choose **Updates → Check for updates** and confirm **Install update** if offered. Use **Advanced** only for developer builds. |
 | **Get the dashboard** | The launcher has its own signed update. If your old shortcut skips the dashboard, [install it once](#the-vice-visor-launcher). |
 | **Edit a character in 3D on a separate save** | [Set up Vice Life Studio](docs/vice-life-research.md#install-a-local-studio) on VODKA 0.7.3 with separately obtained Modmee and VISE. Create your resident **in the game**. |
@@ -79,9 +84,9 @@ The Ultra Bee logged **0–60 mph in 2.02 seconds** on the final start in the [o
 You need a working Windows x64 installation of Americas Launcher. The story controls target **offline game build 1.0.2.1**. Launch VODKA once, close it, then back up your saves and any custom runner or plugins.
 
 1. **Check ViceHook.** For the full installer, get [ViceHook 0.9.0](https://github.com/0x000NULL/vicehook/releases/tag/v0.9.0) separately. [Verify the ZIP and DLL](docs/install.md#verify-vicehook-090). Put only `bin\ViceHook.dll` in the `mods` folder beside `vodka.exe`.
-2. **Extract the setup ZIP.** In [Latest release → Assets](https://github.com/jthmz/Vice-Visor/releases/latest), download the Vice Visor source ZIP containing `Install Vice Visor.cmd`. The installer fetches the signed runner and story plugin. No Rust toolchain or Git needed.
-3. **Double-click `Install Vice Visor.cmd`** as the Windows user who set up Americas Launcher. Setup checks both files against the signed manifest, backs up the previous runner and plugin, and creates the desktop shortcut.
-4. **Open Vice Visor** on your desktop and choose **Play Vice Visor**. Load offline story mode and tap **F9** for live readings.
+2. **Extract the setup ZIP.** Download [Vice-Visor-0.4.4-setup.zip](https://jthmz.github.io/Vice-Visor/setup/Vice-Visor-0.4.4-setup.zip). In File Explorer, right-click the ZIP and choose **Extract All**. Open the extracted `Vice-Visor-0.4.4-setup` folder. Keep the files together.
+3. **Double-click `Install Vice Visor.cmd`** as the Windows user who set up Americas Launcher. Stay online while setup downloads and verifies the signed stable runner and plugin. It backs up the previous pair and creates a desktop shortcut. Wait for **Ready**.
+4. **Open Vice Visor** on your desktop and choose **Play Vice Visor**. Load offline story mode. Tap **F9** for live readings or **F10** for the menu.
 
 Just here for the FPS counter? [Build the runner](#build-this-fork) for F9, RAM Assist and performance settings without ViceHook or the story plugin.
 
@@ -124,7 +129,7 @@ Click the **Vice Visor logo** at the top left to open the [player website](https
 
 **Already have a dashboard?** Choose **Updates → Check for updates**. Review the version and confirm **Install update**. Reopen the shortcut with VODKA closed to apply a staged dashboard update.
 
-**Upgrading a shortcut from before launcher 1.1.0?** Extract the [latest release ZIP](https://github.com/jthmz/Vice-Visor/releases/latest). Open PowerShell beside `Install Vice Visor.cmd` and install the dashboard once.
+**Upgrading a shortcut from before launcher 1.1.0?** For a dashboard-only install, extract `Vice-Visor-0.4.4-source.zip` from the [full release assets](https://github.com/jthmz/Vice-Visor/releases/tag/vice-visor-v0.4.4). This package includes the `scripts` folder. Open PowerShell beside `Install Vice Visor.cmd` and install the dashboard once.
 
 ```powershell
 .\scripts\Install-ViceVisorShortcut.ps1
