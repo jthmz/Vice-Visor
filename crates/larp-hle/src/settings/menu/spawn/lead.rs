@@ -149,6 +149,7 @@ impl Undo {
     }
 
     pub(super) fn restore(&self, reviewed: Option<&super::LeadFile>) -> Result<(), &'static str> {
+        super::visor::ensure_lead_editable()?;
         if reviewed != Some(&self.written) || super::lead_file().as_ref() != Some(&self.written) {
             return Err(super::LEAD_CHANGED);
         }

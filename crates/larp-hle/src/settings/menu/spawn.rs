@@ -269,7 +269,7 @@ const HOURS: &[&str] = &[
 // every scene or a single trip's own. LEAD + n is a line of the Mandy Love
 // mod's settings file. NOW sends this PC's hour as the game clock.
 const PLACE: u32 = 100;
-const DISMISS_GUEST: u32 = 62; // UI only, op 59 with value 0 on the wire.
+const DISMISS_GUEST: u32 = 64; // UI only, op 59 with value 0 on the wire.
 const RETURN_LEAD: u32 = 63; // UI only, op 61 with value 0.
 fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
     [
@@ -371,6 +371,7 @@ pub(super) struct Fitting {
 
 impl Fitting {
     pub(super) fn open() -> Result<Self, &'static str> {
+        visor::ensure_lead_editable()?;
         let file = lead_file().ok_or(LEAD_MISSING)?;
         let selected = lead::fitting(&file.1)?;
         Ok(Self { file, selected })
@@ -407,6 +408,7 @@ fn change_lead(
     row: usize,
     pick: usize,
 ) -> Result<&'static str, &'static str> {
+    visor::ensure_lead_editable()?;
     if lead_file().as_ref() != Some(&*file) {
         return Err(LEAD_CHANGED);
     }
@@ -815,6 +817,12 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 drive,
                 b.night.entry(),
                 b.scenes.entry(),
+                Item {
+                    name: "Photo clock",
+                    value: "Check / hold / resume".into(),
+                    help: "Hold the current light for up to 10 minutes in free roam. Movement continues. Resume here to end early. Setting a new time also ends the hold.",
+                    action: Action::Option(visor::PHOTO_CLOCK, &["Resume clock", "Hold for photos", "Check clock"]),
+                },
             ];
         }
         PLAYER => {
@@ -891,6 +899,23 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
             .into_iter()
             .chain(cast_trial_rows(std::env::var("VICE_VISOR_CAST_PREVIEW").as_deref() == Ok("1")))
             .chain(lead_rows(b.lead_undo.as_ref()))
+            .chain([
+                Item {
+                    name: "Wanted level",
+                    value: "Read / clear / 1-6".into(),
+                    help: "Check stars first, or choose Clear or a new level. Confirm to send one request. The story can reject or change it. No permanent police override.",
+                    action: Action::Option(visor::WANTED, &[
+                        "Clear wanted level", "1 star", "2 stars", "3 stars",
+                        "4 stars", "5 stars", "6 stars", "Check current level",
+                    ]),
+                },
+                Item {
+                    name: "Player stats",
+                    value: "Health / armor / stars".into(),
+                    help: "Check your current health, equipped armor and wanted stars. Select again to refresh. This never heals you or changes your wanted level.",
+                    action: Action::Option(visor::PLAYER_STATS, &["Check current stats"]),
+                },
+            ])
             .collect();
         }
         _ => {}
@@ -1137,8 +1162,9 @@ pub(super) fn act(s: &mut State, a: u32) {
                     }
                     Err(error) => error,
                 }.into());
-                // Restoring Lucia or Mandy can remove or add Jason's shortcut.
-                s.menu.cursor[PLAYER] = items(b, PLAYER).len() - 1;
+                // Restoring a lead can resize the list above the Undo row.
+                s.menu.cursor[PLAYER] = items(b, PLAYER).iter()
+                    .position(|item| item.name == "Undo character settings").unwrap_or(0);
                 scroll(s);
                 life::refresh_mandy(s);
                 return;
@@ -1395,6 +1421,8 @@ pub(super) fn act(s: &mut State, a: u32) {
                     _ => 12,
                 },
                 38 => b.last_set,
+                visor::WANTED => 7, // Default to read-only even after an edit.
+                visor::PHOTO_CLOCK => 2,
                 visor::STORY_GUEST => b.last_guest,
                 _ => 0,
             })

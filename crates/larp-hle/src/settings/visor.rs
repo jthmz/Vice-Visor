@@ -45,8 +45,40 @@ pub(super) const STORY_CASH: u32 = 58;
 pub(super) const STORY_GUEST: u32 = 59;
 pub(super) const PARTNER: u32 = 60;
 pub(super) const CAST_PREVIEW: u32 = 61;
+pub(super) const WANTED: u32 = 65;
+pub(super) const PLAYER_STATS: u32 = 66;
+pub(super) const PHOTO_CLOCK: u32 = 67;
+
+fn player_report(op: u32, requested: u64, result: i32) -> String {
+    if result == 7 { return "Player unavailable. Wait for free roam.".into(); }
+    if matches!(result, 2 | 5) { return "Check the game and Vice Visor plugin versions.".into(); }
+    if op == WANTED {
+        if (100..=106).contains(&result) {
+            let stars = result - 100;
+            if requested == 7 || requested == stars as u64 {
+                return match stars {
+                    0 => "No wanted stars.".into(),
+                    1 => "Wanted level / 1 star".into(),
+                    _ => format!("Wanted level / {stars} stars"),
+                };
+            }
+        }
+        return "Wanted level unconfirmed. Check current level before retrying.".into();
+    }
+    let [hp, armor, stars, tag] = result.to_le_bytes();
+    if tag != 1 || hp > 100 || (armor > 100 && armor != 255) || stars > 6 {
+        return "Stats unavailable. Try again in free roam.".into();
+    }
+    let vest = if armor == 255 { "no vest".into() } else { format!("armor {armor}%") };
+    let unit = if stars == 1 { "star" } else { "stars" };
+    format!("Health {hp}% / {vest} / {stars} {unit}")
+}
 
 impl Request {
+    fn starts_guest_trial(self) -> bool {
+        self.op == CAST_PREVIEW && self.value != 0
+    }
+
     fn restore_only(self) -> bool {
         self.op == 54 || (self.op == CAST_PREVIEW && self.value == 0 && self.flags == 0 && self.reserved == 0)
     }
@@ -122,6 +154,17 @@ pub(super) struct Inspection {
     pub parts: Vec<(u32, u32)>,
 }
 
+// The guest trial's deadline only requests a return. The plugin can remain
+// in control of the guest after 15 seconds if the handoff fails.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum GuestTrial {
+    #[default]
+    Off,
+    Armed,
+    AwaitScene,
+    AwaitLife,
+}
+
 #[derive(Default)]
 struct Link {
     last: Option<Instant>,
@@ -129,6 +172,7 @@ struct Link {
     bike_done: Option<(u32, i32)>,
     mount_done: Option<(u32, i32)>,
     partner_ready: Option<(u32, Instant)>,
+    guest_trial: GuestTrial,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -144,6 +188,26 @@ struct Link {
 }
 
 impl Link {
+    fn lead_locked(&self) -> bool {
+        self.guest_trial != GuestTrial::Off
+            || self.work.as_ref().is_some_and(|p| p.request.starts_guest_trial())
+    }
+
+    fn publish_scene(&mut self, bays: u32, live: u32, pending: u32, now: Instant) {
+        self.scene = (bays <= 7 && live.saturating_add(pending) <= 6)
+            .then_some((now, bays, live, pending));
+        if self.guest_trial != GuestTrial::Off {
+            self.guest_trial = if self.guest_trial == GuestTrial::AwaitScene
+                && self.scene.is_some() && self.last.is_some_and(|poll| poll <= now)
+                && self.unavailable(now).is_none()
+            {
+                GuestTrial::AwaitLife
+            } else {
+                GuestTrial::Armed
+            };
+        }
+    }
+
     fn publish_life(&mut self, at: [f32; 3], mode: u32, site: u32, now: Instant) {
         // Only an on-foot V2 sample can establish an entrance or room.
         // A V1, unsupported, or loading sample must erase any prior signal.
@@ -158,6 +222,19 @@ impl Link {
             && matches!(mode, 1..=3)
             && at.iter().all(|v| v.is_finite() && v.abs() <= 100_000.0))
         .then_some((now, (at, mode, inside)));
+        if self.guest_trial != GuestTrial::Off {
+            // plugin.cpp emits scene then Life on a normal tick. It skips
+            // both while the guest return is armed. Neither alone suffices.
+            if self.guest_trial == GuestTrial::AwaitLife && self.life.is_some()
+                && self.scene.is_some_and(|(sent, ..)| sent <= now)
+                && (site == 0 || (mode == 1 && site <= 2))
+            {
+                self.guest_trial = GuestTrial::Off;
+            } else {
+                self.guest_trial = GuestTrial::Armed;
+                self.life = None;
+            }
+        }
     }
 
     fn life_site(&self, now: Instant) -> Option<LifeSite> {
@@ -187,8 +264,8 @@ impl Link {
                 // Loading a guest model and verifying visibility can take
                 // several seconds. Never allow a second invite in that window.
                 LIMIT
-            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST)
-                || (p.request.op == CAST_PREVIEW && p.request.value != 0) {
+            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST | WANTED | PLAYER_STATS)
+                || p.request.starts_guest_trial() {
                 if p.sent { FRESH } else { Duration::from_millis(350) }
             } else if p.sent { LIMIT } else { FRESH };
             if age > limit {
@@ -314,6 +391,15 @@ impl Link {
 
     fn exchange(&mut self, state: u32, done: u32, result: i32, now: Instant) -> Request {
         self.expire(now);
+        if self.guest_trial != GuestTrial::Off {
+            // Never carry half a report over to a later tick, accept a
+            // pre-start sample or count a reply as a normal idle poll.
+            self.guest_trial = if state == 1 && done == 0 && self.work.is_none() {
+                GuestTrial::AwaitScene
+            } else {
+                GuestTrial::Armed
+            };
+        }
         self.state = state;
         self.last = Some(now);
         if state != 1 {
@@ -360,6 +446,11 @@ impl Link {
                 if p.request.op == PARTNER {
                     self.partner_ready = (state == 1 && result == 1).then_some((p.request.id, now));
                 }
+                if p.request.op == CAST_PREVIEW && p.request.restore_only()
+                    && matches!(state, 1 | 3) && matches!(result, 1 | 86 | 88)
+                {
+                    self.guest_trial = GuestTrial::Off;
+                }
                 let fan_ride = p.request.op == 1 && p.request.flags & FAN_RIDE != 0;
                 if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning
                     || (fan_ride && matches!(result, 41 | 42 | 44))) {
@@ -378,6 +469,18 @@ impl Link {
                 let rocket = road || (p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF));
                 self.message = match result {
                     84 => "Guest trial active. Choose Player > Return to lead.".into(),
+                    code if matches!(p.request.op, WANTED | PLAYER_STATS) =>
+                        player_report(p.request.op, p.request.value, code),
+                    code if p.request.op == PHOTO_CLOCK => match code {
+                        1 if p.request.value == 0 => "Photo hold off. F10 leaves the clock alone.",
+                        1 if p.request.value == 1 => "Photo light held for up to 10 min. Resume clock ends it early.",
+                        91 => "Photo hold off.",
+                        92 => "Photo hold active. Use Resume clock to end early.",
+                        93 => "The game already paused the clock. Left it alone.",
+                        94 => "Clock change unconfirmed. Check game time.",
+                        2 | 5 => "Photo clock needs a supported build and plugin.",
+                        _ => "Wait for free roam before holding the clock.",
+                    }.into(),
                     code if p.request.op == CAST_PREVIEW => match code {
                         1 if p.request.value == 0 => "Control returned to the original story lead.",
                         1 => "Guest trial started. Return to lead ends it early.",
@@ -531,7 +634,7 @@ impl Link {
                     59 if p.request.op == 55 => "Queue a map stop first. Set a marker on a nearby street.".into(),
                     60 if p.request.op == 55 => "That marker is already last in your queue.".into(),
                     61 if p.request.op == 55 => "Map tracking unavailable. Use Map waypoint to jump manually.".into(),
-                    62 if p.request.op == 55 => "Stop auto jump before adding your own stops.".into(),
+                    62 if p.request.op == 55 => "Stop auto jump first, then try this action.".into(),
                     1 if p.request.op == 53 => format!("{} parked.", p.label),
                     64 if p.request.op == 54 => "Bike changed or occupied. Step off and try again.".into(),
                     1 if p.request.op == 54 => "Original bike restored. Session fit cleared.".into(),
@@ -661,6 +764,11 @@ impl Link {
                 self.message = "Player unavailable. Request cancelled.".into();
             } else {
                 p.sent = true;
+                if p.request.starts_guest_trial() {
+                    self.guest_trial = GuestTrial::Armed;
+                    self.life = None;
+                    self.scene = None;
+                }
                 return p.request;
             }
         }
@@ -669,6 +777,18 @@ impl Link {
 }
 
 static LINK: LazyLock<Mutex<Link>> = LazyLock::new(|| Mutex::new(Link::default()));
+
+pub(super) fn ensure_lead_editable() -> Result<(), &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    if link.work.as_ref().is_some_and(|p| p.request.starts_guest_trial()) {
+        link.expire(Instant::now());
+    }
+    if link.lead_locked() {
+        Err("Guest trial active. Choose Player > Return to lead.")
+    } else {
+        Ok(())
+    }
+}
 
 fn mount_message(code: i32) -> &'static str {
     match code {
@@ -884,9 +1004,8 @@ pub fn publish_protection(god: u32) {
 }
 
 pub fn publish_scene(bays: u32, live: u32, pending: u32) {
-    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
-    link.scene = (bays <= 7 && live.saturating_add(pending) <= 6)
-        .then(|| (Instant::now(), bays, live, pending));
+    LINK.lock().unwrap_or_else(|e| e.into_inner())
+        .publish_scene(bays, live, pending, Instant::now());
 }
 
 /// One local story sample. 0 clears it, 1 is on foot, 2 driving, 3 other.
@@ -1276,8 +1395,91 @@ mod tests {
         link.exchange(1, sent.id, 1, late);
         assert!(link.message.contains("original story lead"));
         link.submit(start, None, "Trial", late).unwrap();
+        assert!(link.lead_locked());
         assert_eq!(link.exchange(1, 0, 0, late + Duration::from_millis(400)).id, 0);
-        assert!(link.work.is_none());
+        assert!(link.work.is_none() && !link.lead_locked());
+    }
+
+    #[test]
+    fn guest_trial_requires_a_fresh_normal_tick_for_automatic_return() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        let at = [5., 6., 7.];
+        let normal = |link: &mut Link, now| {
+            link.publish_scene(1, 0, 0, now);
+            link.publish_life(at, 1, 1, now);
+        };
+        let start = Request { op: CAST_PREVIEW, value: 1, ..Request::default() };
+        link.exchange(1, 0, 0, now);
+        normal(&mut link, now);
+        link.submit(start, None, "Trial", now).unwrap();
+        assert!(link.lead_locked());
+        let ticket = link.exchange(1, 0, 0, now).id;
+        assert!(link.life_site(now).is_none() && link.scene(now).is_none());
+        normal(&mut link, now); // A start tick cannot be a normal reporting tick.
+        assert!(link.lead_locked());
+        link.exchange(1, ticket, 1, now);
+        normal(&mut link, now); // Nor can the acknowledgement itself unlock.
+        assert!(link.lead_locked());
+
+        let later = now + Duration::from_secs(20);
+        link.exchange(1, 0, 0, later);
+        normal(&mut link, now); // Earlier sample arriving after a newer poll.
+        assert!(link.lead_locked());
+        link.exchange(1, 0, 0, later);
+        link.publish_life(at, 1, 0, later); // No scene for this tick.
+        assert!(link.lead_locked());
+        link.exchange(1, 0, 0, later);
+        link.publish_scene(1, 0, 0, later);
+        link.exchange(1, 0, 0, later);
+        link.publish_life(at, 1, 0, later); // Split across two polls.
+        assert!(link.lead_locked());
+        link.exchange(1, 0, 0, later);
+        link.publish_scene(1, 5, 2, later);
+        link.publish_life(at, 1, 1, later);
+        assert!(link.lead_locked());
+        for (position, mode, site) in [([f32::NAN; 3], 1, 1), (at, 0, 0), (at, 1, 9)] {
+            link.exchange(1, 0, 0, later);
+            link.publish_scene(1, 0, 0, later);
+            link.publish_life(position, mode, site, later);
+            link.publish_life(at, 1, 1, later);
+            assert!(link.lead_locked() && link.life_site(later).is_none());
+        }
+        link.exchange(3, 0, 0, later);
+        normal(&mut link, later);
+        assert!(link.lead_locked());
+        link.exchange(1, 0, 0, later);
+        normal(&mut link, later + FRESH + Duration::from_millis(1));
+        assert!(link.lead_locked());
+        let fresh = later + Duration::from_secs(4);
+        link.exchange(1, 0, 0, fresh);
+        normal(&mut link, fresh);
+        assert!(!link.lead_locked() && link.life_site(fresh).is_some());
+    }
+
+    #[test]
+    fn guest_trial_missing_start_reply_and_return_failures_stay_locked() {
+        let now = Instant::now();
+        let back = Request { op: CAST_PREVIEW, ..Request::default() };
+        for success in [1, 86, 88] {
+            let mut link = Link::default();
+            link.exchange(1, 0, 0, now);
+            link.submit(Request { value: 1, ..back }, None, "Trial", now).unwrap();
+            let start = link.exchange(1, 0, 0, now).id;
+            let late = now + Duration::from_secs(25);
+            link.exchange(3, start, 1, late); // Stale start reply.
+            assert!(link.work.is_none() && link.lead_locked());
+            link.submit(back, None, "Return", late).unwrap();
+            let first = link.exchange(3, 0, 0, late).id;
+            link.exchange(3, first + 1, 1, late);
+            assert!(link.lead_locked());
+            link.exchange(3, first, 87, late);
+            assert!(link.lead_locked());
+            link.submit(back, None, "Return", late).unwrap();
+            let second = link.exchange(3, 0, 0, late).id;
+            link.exchange(3, second, success, late);
+            assert!(!link.lead_locked());
+        }
     }
 
     #[test]
@@ -1307,6 +1509,17 @@ mod tests {
         assert!(link.submit(req, None, "Partner", ready).is_err());
         link.exchange(1, invite, 1, ready);
         assert!(link.message.contains("Cal joined"));
+    }
+
+    #[test]
+    fn player_reports_require_verified_stars_and_well_formed_stats() {
+        assert!(player_report(WANTED, 1, 101).ends_with("1 star"));
+        assert!(player_report(WANTED, 6, 103).contains("unconfirmed"));
+        assert!(player_report(WANTED, 7, 100).contains("No wanted stars"));
+        assert_eq!(player_report(PLAYER_STATS, 0, 0x0106_2564), "Health 100% / armor 37% / 6 stars");
+        for invalid in [0x0000_0001, 0x0107_0000, 0x0104_ff65, 0x0104_6570, -1] {
+            assert!(player_report(PLAYER_STATS, 0, invalid).contains("unavailable"));
+        }
     }
 
     #[test]

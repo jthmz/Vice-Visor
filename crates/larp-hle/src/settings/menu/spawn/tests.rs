@@ -84,6 +84,9 @@ fn all_positions_and_option_ranges_fit() {
                         1
                     }
                     33..=37 | 39 => 1,
+                    visor::WANTED => 8,
+                    visor::PLAYER_STATS => 1,
+                    visor::PHOTO_CLOCK => 3,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -468,6 +471,26 @@ fn check_life_fitting(swap: &Path) {
     assert!(fitting.wear(OUTFITS.len()).is_err());
     assert_eq!(fitting.selected(), original);
     assert_eq!(fs::read_to_string(swap).unwrap(), initial);
+
+    // The guest guard must protect direct INI writes as well as the plugin
+    // mailbox, including an already-open fitting and a previously reviewed undo.
+    let mut file = lead_file().unwrap();
+    let undo = lead::Undo::capture(initial.replace("look = 6", "look = 1"), file.clone(), 1).unwrap();
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    visor::submit(visor::CAST_PREVIEW, 1, 0, "Trial").unwrap();
+    assert!(change_lead(&mut file, 0, 0).unwrap_err().contains("Return to lead"));
+    let start = visor::poll(1, 0, 0);
+    assert_eq!(start.op, visor::CAST_PREVIEW);
+    assert_eq!(visor::poll(1, start.id, 1).id, 0);
+    assert!(Fitting::open().is_err());
+    assert!(fitting.wear(1).unwrap_err().contains("Return to lead"));
+    assert!(undo.restore(Some(&file)).unwrap_err().contains("Return to lead"));
+    assert_eq!(fitting.selected(), original);
+    assert_eq!(fs::read_to_string(swap).unwrap(), initial);
+    visor::submit(visor::CAST_PREVIEW, 0, 0, "Return").unwrap();
+    let back = visor::poll(1, 0, 0);
+    assert_eq!((back.op, back.value), (visor::CAST_PREVIEW, 0));
+    assert_eq!(visor::poll(1, back.id, 1).id, 0);
 
     for index in [1, 8, 0, original] {
         fitting.wear(index).unwrap();
@@ -1049,6 +1072,21 @@ fn offline_menu_to_plugin_and_back() {
     keys(&[CONFIRM, PREV_PAGE, NEXT_PAGE]);
     assert_eq!(world(), (10, None));
     fs::remove_file(scenes).unwrap();
+    keys(&[DOWN, CONFIRM, CONFIRM]);
+    let check = poll();
+    assert_eq!((check.op, check.value), (67, 2));
+    visor::poll(1, check.id, 91);
+    assert!(visor::status().contains("running"));
+    keys(&[CONFIRM, LEFT, CONFIRM]);
+    let hold = poll();
+    assert_eq!((hold.op, hold.value), (67, 1));
+    visor::poll(1, hold.id, 1);
+    assert!(visor::status().contains("held"));
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    let release = poll();
+    assert_eq!((release.op, release.value), (67, 0));
+    visor::poll(1, release.id, 1);
+    assert!(visor::status().contains("off"));
     press(DOWN); // Back to Weather.
     keys(&[RIGHT, CONFIRM, RIGHT, CONFIRM]);
     assert_eq!(page(), PLAYER);
@@ -1277,7 +1315,7 @@ fn offline_menu_to_plugin_and_back() {
     // Undo only the most recent wardrobe edit. Even an unrelated comment
     // from the launcher must stop a pending confirmation.
     assert_eq!(lead_rows().last().unwrap().value, "Own + game gear");
-    keys(&[DOWN; 6]);
+    keys(&[DOWN; 7]);
     press(CONFIRM);
     let launcher = format!("{external}; launcher\n");
     fs::write(&swap, &launcher).unwrap();
@@ -1285,7 +1323,24 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(fs::read_to_string(&swap).unwrap(), launcher);
     assert_eq!(state().as_ref().unwrap().menu.note.as_deref(), Some(LEAD_CHANGED));
     assert!(!state().as_ref().unwrap().menu.spawn.busy());
-    keys(&[UP; 6]);
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let read = poll();
+    assert_eq!((read.op, read.value), (65, 7));
+    assert_eq!(visor::poll(1, read.id, 103).id, 0);
+    assert!(visor::status().contains("3 stars"));
+    keys(&[CONFIRM, RIGHT, CONFIRM]);
+    let clear = poll();
+    assert_eq!((clear.op, clear.value), (65, 0));
+    assert_eq!(visor::poll(1, clear.id, 107).id, 0);
+    assert!(visor::status().contains("unconfirmed"));
+    keys(&[DOWN, CONFIRM, CONFIRM]);
+    let stats = poll();
+    assert_eq!((stats.op, stats.value), (66, 0));
+    assert_eq!(visor::poll(1, stats.id, 0x0103_ff5a).id, 0);
+    assert!(visor::status().contains("90%") && visor::status().contains("no vest"));
+    keys(&[UP; 9]);
     keys(&[DOWN, DOWN]);
     fs::write(&swap, &disabled).unwrap();
     check_life_fitting(&swap);

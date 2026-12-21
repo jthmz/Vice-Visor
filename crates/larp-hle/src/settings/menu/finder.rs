@@ -168,6 +168,10 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "teleport to waypoint",
         ],
         "Teleport" => &["TP", "fast travel"],
+        "Wanted level" => &["wanted stars", "cops", "clear police", "clear wanted", "six stars"],
+        "Player stats" => &["vitals", "health and armor", "health meter", "self stats", "armour"],
+        "Next objective" => &["next mission", "next GPS route", "auto objective"],
+        "Photo clock" => &["freeze time", "hold time", "clock lock", "freeze clock", "resume clock", "pause time"],
         "Current objective" => &[
             "objective", "live objective", "mission", "mission marker", "mission waypoint",
             "teleport to objective", "TP objective", "GPS route",

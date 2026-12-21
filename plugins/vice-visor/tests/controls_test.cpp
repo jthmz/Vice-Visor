@@ -36,6 +36,9 @@ struct Scene {
     Vehicle ride{}, parked{}, deleted{};
     bool is_vehicle = true, allow_parts = true;
     int calls = 0, hour = -1, lights = -1;
+    int minute = 0, second = 0, ms_per_minute = 5000;
+    bool paused = false, reject_time = false, cutscene = false, loading = false, switching = false;
+    unsigned time_writes = 0;
     bool fixed = false, washed = false;
     float body = 0, engine = 0, tank = 0, speed = 0;
     float throttle = 0, brake = 0, handbrake = 0, exit_control = 0, steer = 0, lean = 0;
@@ -269,6 +272,10 @@ void logLine(const char* text) { scene.logs.emplace_back(text); }
 bool nativeExists(uint64_t hash) {
     if (hash == scene.missing_native) return false;
     switch (hash) {
+    case 0xE140157F368C1995ull: case 0x04D21127C5AD3A60ull:
+    case 0x3D4E6E6637D30DF7ull: case 0x47DC2440B1E9DDCEull: case 0x9D4A0F7F49EFE541ull:
+    case 0x9AFE13AD1B3472EDull: case 0x6471F11FF69D8A77ull: case 0x6F9A64F38E2B40A7ull:
+    case 0xAD6886E212DF34E0ull: case 0x5729033625EDA6F2ull: return true;
     case 0xAD41E5E73182066Bull: case 0xACD84A9C13C36472ull:
     case 0x4C80A64DFE011982ull: case 0xA7E3A4AAB81B1688ull: return true;
     case 0x5ACC207E04945AEFull: case 0x60ED09180606D50Bull: case 0x582C0998B0981713ull:
@@ -290,6 +297,10 @@ bool nativeExists(uint64_t hash) {
     return scene.can_read_model;
 }
 namespace vh {
+template<class T> T invoke(uint64_t hash) {
+    CHECK(hash == 0xE140157F368C1995ull && nativeExists(hash));
+    return scene.paused ? 0x180 : 0x100;
+}
 template<class T> T invoke(uint64_t hash, Vehicle car, bool relative) {
     scene.check_car(car);
     CHECK(hash == 0x95BE623A0D24F67Eull && !relative && nativeExists(hash));
@@ -323,9 +334,24 @@ template<class T> T invoke(uint64_t hash, uint32_t item, int32_t* r, int32_t* g,
     return true;
 }
 }
+namespace AUDIO { int _0x5729033625EDA6F2() { return scene.cutscene ? 0x101 : 0x100; } }
+namespace DLC { int GET_IS_LOADING_SCREEN_ACTIVE() { return scene.loading ? 0x101 : 0x100; } }
+namespace STREAMING { int IS_PLAYER_SWITCH_IN_PROGRESS() { return scene.switching ? 0x101 : 0x100; } }
+namespace PLAYER { Ped PLAYER_PED_ID() { return scene.player; } }
 namespace CLOCK {
+int GET_CLOCK_HOURS() { return scene.hour; }
+int GET_CLOCK_MINUTES() { return scene.minute; }
+int GET_CLOCK_SECONDS() { return scene.second; }
+int GET_MILLISECONDS_PER_GAME_MINUTE() { return scene.ms_per_minute; }
 void SET_CLOCK_TIME(int hour, int minute, int second, bool flag) {
-    ++scene.calls; CHECK(minute == 0 && second == 0 && !flag); scene.hour = hour;
+    CHECK(!flag && !scene.paused && !scene.loading && !scene.cutscene && !scene.switching);
+    CHECK(hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60);
+    ++scene.calls;
+    ++scene.time_writes;
+    if (scene.reject_time) return;
+    scene.hour = hour;
+    scene.minute = minute;
+    scene.second = second;
 }
 }
 namespace MISC {
@@ -386,7 +412,7 @@ void reject_bad_commands() {
     CHECK(c.apply(999, 0, joe) == 2);
     constexpr struct { uint32_t op, count; } cases[] = {
         {10, 1}, {11, 1}, {12, 9}, {13, 8}, {14, 2}, {15, 6}, {16, 4}, {17, 8}, {18, 14}, {19, 9},
-        {20, 24}, {21, 8}, {22, 3}, {30, 3}, {31, 4}
+        {20, 24}, {21, 8}, {22, 3}, {30, 3}, {31, 4}, {67, 3}
     };
     for (auto entry : cases) {
         CHECK(c.apply(entry.op, entry.count, joe) == 5);
@@ -2981,6 +3007,115 @@ void world_and_appearance() {
     CHECK(!c.active());
 }
 
+void photo_clock() {
+    auto setup = [](Controls& c) {
+        scene = {};
+        scene.hour = 18;
+        scene.minute = 43;
+        scene.second = 12;
+        scene.on_wait = +[](unsigned) { scene.second += 2; };
+        c.bind_weather(weather_bridge);
+    };
+    auto step = [](Controls& c) {
+        scene.now += 200;
+        scene.second += 2;
+        c.tick(scene.player);
+    };
+    Controls c;
+    scene = {};
+    CHECK(c.apply(67, 1, joe) == 2 && !scene.waits && !scene.time_writes);
+    CHECK(c.apply(67, 2, joe) == 2 && c.apply(67, 0, joe) == 1);
+    setup(c);
+    CHECK(c.apply(67, 2, joe) == 91 && !scene.waits && !scene.time_writes);
+    CHECK(c.apply(67, 1, joe) == 1 && scene.waits == 1 && !scene.time_writes);
+    CHECK(c.apply(67, 2, joe) == 92 && !scene.time_writes && !c.active());
+    step(c);
+    CHECK(scene.hour == 18 && scene.minute == 43 && scene.second == 14 && scene.time_writes == 1);
+    CHECK(c.apply(67, 2, joe) == 92 && scene.time_writes == 1 && !scene.paused);
+    CHECK(c.apply(67, 0, joe) == 1 && c.apply(67, 2, joe) == 91);
+    step(c);
+    CHECK(scene.second == 16 && scene.time_writes == 1 && scene.pulses.empty());
+    scene.atmosphere = 3; // Rain Fix explicitly off is still free roam.
+    CHECK(c.apply(67, 1, joe) == 1);
+    CHECK(c.apply(20, 24, joe) == 5 && c.apply(67, 2, joe) == 92);
+    CHECK(c.apply(20, 7, joe) == 1 && scene.hour == 7 && !scene.minute && !scene.second);
+    step(c);
+    CHECK(scene.second == 2 && c.apply(67, 2, joe) == 91 && scene.time_writes == 2);
+
+    for (auto key : {0xE140157F368C1995ull, 0x04D21127C5AD3A60ull, 0x3D4E6E6637D30DF7ull,
+                     0x47DC2440B1E9DDCEull, 0x9D4A0F7F49EFE541ull, 0x9AFE13AD1B3472EDull,
+                     0x5729033625EDA6F2ull, 0x6F9A64F38E2B40A7ull, 0xAD6886E212DF34E0ull,
+                     0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull, 0x6471F11FF69D8A77ull}) {
+        setup(c);
+        scene.missing_native = key;
+        CHECK(c.apply(67, 1, joe) == 2 && !scene.waits && !scene.time_writes);
+    }
+    setup(c);
+    scene.paused = true;
+    CHECK(c.apply(67, 1, joe) == 93 && c.apply(67, 2, joe) == 93);
+    CHECK(c.apply(67, 0, joe) == 1 && scene.paused && !scene.waits && !scene.time_writes);
+    scene.paused = false;
+    scene.atmosphere = 0;
+    CHECK(c.apply(67, 1, joe) == 2);
+    scene.atmosphere = 2;
+    CHECK(c.apply(67, 1, joe) == 71 && !scene.waits);
+    scene.atmosphere = 1;
+    scene.cutscene = true;
+    CHECK(c.apply(67, 1, joe) == 71 && !scene.waits);
+    scene.cutscene = false;
+    scene.on_wait = nullptr;
+    CHECK(c.apply(67, 1, joe) == 94 && !scene.time_writes); // Never claim a stopped clock.
+    scene.on_wait = +[](unsigned) { scene.second += 2; scene.cutscene = true; };
+    CHECK(c.apply(67, 1, joe) == 71 && !scene.time_writes);
+    scene.cutscene = false;
+    scene.on_wait = +[](unsigned) { scene.second += 2; scene.player = other; };
+    CHECK(c.apply(67, 1, joe) == 71 && !scene.time_writes);
+
+    for (void (*interrupt)() : {
+            +[]{ scene.atmosphere = 2; }, +[]{ scene.atmosphere = 0; },
+            +[]{ scene.player = other; }, +[]{ scene.player = {}; },
+            +[]{ scene.gameplay = false; }, +[]{ scene.faded = true; },
+            +[]{ scene.loading = true; }, +[]{ scene.switching = true; },
+            +[]{ scene.cutscene = true; }, +[]{ scene.paused = true; },
+            +[]{ scene.hour++; }, +[]{ scene.second = 5; }, +[]{ scene.minute = 60; },
+            +[]{ scene.ms_per_minute = 6000; }, +[]{ scene.now += 1100; },
+            +[]{ scene.missing_native = 0x04D21127C5AD3A60ull; }}) {
+        setup(c);
+        CHECK(c.apply(67, 1, joe) == 1);
+        interrupt();
+        step(c);
+        CHECK(!scene.time_writes);
+        // Return to clean free roam without rebinding or arming again.
+        // An interrupted hold must not reappear when play resumes.
+        const auto now = scene.now;
+        scene = {};
+        scene.now = now;
+        scene.hour = 18; scene.minute = 43; scene.second = 14;
+        CHECK(c.apply(67, 2, joe) == 91);
+        step(c);
+        CHECK(c.apply(67, 2, joe) == 91 && !scene.time_writes);
+    }
+    setup(c);
+    CHECK(c.apply(67, 1, joe) == 1);
+    scene.reject_time = true;
+    step(c);
+    step(c);
+    CHECK(c.apply(67, 2, joe) == 91 && scene.time_writes == 1);
+    setup(c);
+    scene.hour = 23; scene.minute = 59; scene.second = 57;
+    CHECK(c.apply(67, 1, joe) == 1);
+    scene.hour = scene.minute = scene.second = 0;
+    scene.now += 200;
+    c.tick(joe);
+    CHECK(!scene.time_writes && c.apply(67, 2, joe) == 91);
+    setup(c);
+    CHECK(c.apply(67, 1, joe) == 1);
+    for (int i = 1; i < 3000; ++i) step(c);
+    CHECK(scene.time_writes == 2999 && c.apply(67, 2, joe) == 92);
+    step(c); // Exactly ten minutes after confirmation.
+    CHECK(scene.time_writes == 2999 && c.apply(67, 2, joe) == 91 && !scene.paused);
+}
+
 void weather_guardrails() {
     scene = {};
     Controls unbound;
@@ -3282,6 +3417,7 @@ int main() {
     bound_power_to_live_rides();
     service_and_parts();
     world_and_appearance();
+    photo_clock();
     weather_guardrails();
     max_thunderstorm();
     storm_ownership();

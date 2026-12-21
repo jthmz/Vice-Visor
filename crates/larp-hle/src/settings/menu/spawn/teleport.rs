@@ -39,7 +39,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
         Item {
             name: "Map waypoint",
             value: "Nearby safe ground".into(),
-            help: "Set your own marker on an open street and close the map. For the game's GPS route, press Up twice for Current objective. Up once arms a different route after confirmation.",
+            help: "Set your own marker on an open street and close the map. For the game's GPS route, press Up twice for Current objective or once for Next objective.",
             action: Action::Option(OP, &["Go to waypoint?"]),
         },
         Item {
@@ -137,7 +137,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
         Item {
             name: "Next objective",
             value: if auto == 3 { "Armed / 2 min limit" } else { "Once / 2 min limit" }.into(),
-            help: "Confirm in outdoor free roam on foot. Stand still for 1 sec when a new GPS route appears. One try in 2 min. Stop auto jump or open the map to cancel. Avoid missions.",
+            help: "Confirm on foot in outdoor free roam. One try in 2 min for a new GPS destination at least 15 m from the old one. Stand still for 1 sec. Use Stop auto jump or open the map to cancel.",
             action: Action::Option(OP, &["Arm next objective?"]),
         },
     ]

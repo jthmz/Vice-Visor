@@ -8,6 +8,7 @@
 #include "scooter_road.hpp"
 #include "bike_cvt.hpp"
 #include "weather.hpp"
+#include "photo_clock.hpp"
 
 // Include after ViceHook 0.9.0 main.h and natives.h. Call on the script fiber.
 // Part catalog and example parameters from 0x000NULL/vicehook v0.9.0,
@@ -189,7 +190,7 @@ struct Controls {
         return static_cast<unsigned>(owner_ == player ? power_for(car) : Tune::Normal);
     }
 
-    void bind_weather(StoryWeather::Bridge bridge) { sky_.bind(bridge); }
+    void bind_weather(StoryWeather::Bridge bridge) { sky_.bind(bridge); clock_.bind(bridge); }
 
     // The menu sends a selection index. Acknowledging a void SDK operation
     // means it was issued. The game may still override it during a scene.
@@ -202,8 +203,11 @@ struct Controls {
             return vehicle_action(op, value, player);
         case 20:
             if (value >= 24) return 5;
+            clock_.stop(); // Manual hour changes, including saved scenes, take priority.
             CLOCK::SET_CLOCK_TIME(static_cast<int>(value), 0, 0, FALSE);
             return 1;
+        case 67:
+            return clock_.apply(value, player);
         case 21:
             return sky_.apply(value, player);
         case 22:
@@ -231,6 +235,7 @@ struct Controls {
     void tick(Ped player, Vehicle ultra_trial = {}, Vehicle light_trial = {}, Vehicle ember_session = {},
               Vehicle broken_ride = {}) {
         sky_.tick(player);
+        clock_.tick(player);
         if (report_.request) report_.inspect(player);
         select_player(player);
         tires_.tick();
@@ -396,6 +401,7 @@ struct Controls {
 
 private:
     StoryWeather sky_{};
+    PhotoClock clock_{};
     PaintReport report_{};
     StreetTires tires_{};
     Vehicle tracked_{};
@@ -525,6 +531,7 @@ private:
     }
     void select_player(Ped player) {
         if (owner_ == player) return;
+        clock_.stop();
         owner_ = player;
         mount_ = {};
         tires_ = {};

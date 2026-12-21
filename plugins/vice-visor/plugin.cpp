@@ -26,6 +26,7 @@ Ped local_player() {
 #include "loadouts.hpp"
 #include "scenes.hpp"
 #include "guests.hpp"
+#include "spotlight.hpp"
 #include "life.hpp"
 #include "jason_stream.hpp"
 #include "jason.hpp"
@@ -137,6 +138,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
     if (r.op == jason::mandy_op) return mandy_clothes.apply(r, p);
     if (r.op == guests::invite || r.op == guests::switch_check)
         return guests_session.apply(r, p, bikes.active());
+    if (spotlight::handles(r.op)) return spotlight::apply(r, p);
     if (r.op == story_cash::op) {
         // Keep all other menu actions usable if the cash export is absent.
         const auto hook = GetModuleHandleW(L"ViceHook.dll");
@@ -284,7 +286,8 @@ void story() {
             const bool check_mix = (r.op == 57 || r.op == jason::mandy_op) && r.flags == jason::check_mix;
             const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop)
                 : check_mix ? !bikes.active()
-                : r.op == guests::invite || r.op == guests::switch_check || bikes.before_request(r.op);
+                : r.op == guests::invite || r.op == guests::switch_check ||
+                  spotlight::handles(r.op) || bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();
             const bool power_request = r.op == 13 || r.op == 22;
