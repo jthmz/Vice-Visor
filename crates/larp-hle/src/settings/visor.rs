@@ -36,7 +36,8 @@ pub(super) const ROCKET_STREET: u64 = 0x107;
 pub(super) const ROCKET_GRIP: u64 = 0x108;
 // A catalog item, preset or mix in the low word, or zero to restore.
 pub(super) const JASON_CLOTHES: u32 = 57;
-// Op 57 only. Older plugins reject nonzero flags before touching an outfit.
+pub(super) const MANDY_CLOTHES: u32 = 62;
+// Clothing ops only. Older plugins reject unknown actions or nonzero flags.
 pub(super) const CHECK_MIX: u32 = 1;
 // One explicit invocation of ViceHook's fixed story cash cheat. No amount
 // parameter, background deposits, or changes to the separate Life wallet.
@@ -440,6 +441,23 @@ impl Link {
                         46 if road => "Cut flight jets first. Then choose Road rockets.".into(),
                         46 => "Turn Road rockets off before arming flight.".into(),
                         _ => "Jet change unconfirmed. Check your ride and F9.".into(),
+                    },
+                    code if p.request.op == MANDY_CLOTHES => match code {
+                        1 if p.request.flags == CHECK_MIX => "All three fit the copy. Mandy's clothes are unchanged.".into(),
+                        1 if p.request.value == 0 => "Game accepted Mandy's starting outfit. Check her clothes.".into(),
+                        1 => format!("Game accepted {}. Check Mandy's outfit.", p.label),
+                        2 | 5 => "Update Vice Visor and check Mandy Love in Mods.".into(),
+                        7 => "Wait for free play and move to wake the camera.".into(),
+                        39 => "End the bike trial before changing clothes.".into(),
+                        71 => "Switch to Mandy on foot. Jason has his own clothes.".into(),
+                        72 => "Stand on foot as Mandy and try again.".into(),
+                        73 => "Nothing to restore. Wear an item first.".into(),
+                        74 => "Game refused the look. Choose another or restore.".into(),
+                        75 => "Could not copy Mandy's outfit. Try again in free play.".into(),
+                        78 => "Choose another top.".into(),
+                        79 => "Choose another pair of bottoms.".into(),
+                        80 => "Choose another pair of shoes.".into(),
+                        _ => "Mandy's change is unconfirmed. Check her outfit.".into(),
                     },
                     code if p.request.op == JASON_CLOTHES && p.request.flags == CHECK_MIX => match code {
                         1 => "Last check accepted all three on a copy. Jason's outfit is unchanged.".into(),

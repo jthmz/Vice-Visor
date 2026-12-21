@@ -33,6 +33,9 @@ const PICKS: &[&str] = &[
     "Switch character",
     "Current objective",
     "Story guest",
+    "Mandy store clothes",
+    "Jason's clothes",
+    "Random outfit",
     "Surron / Light Bee X",
     "Surron / Ultra Bee",
     "My scenes",
@@ -40,7 +43,6 @@ const PICKS: &[&str] = &[
     "E-Moto",
     "Map waypoint",
     "Mandy's outfit",
-    "Jason's clothes",
     "Weapon sets",
     "Weather",
     "Night cases",
@@ -94,28 +96,51 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Bike CVT" => &["bike speed", "speed limiter"],
         "Change clothes" => &[
             "clothes",
+            "clothing",
+            "outfits",
             "dress up",
             "wardrobe",
             "change outfit",
             "Lucia clothes",
         ],
         "Wardrobe" => &["change clothes", "outfits"],
+        "Random outfit" => &["random clothes", "shuffle outfit", "randomize clothes"],
+        "Mandy store clothes" => &[
+            "store clothes",
+            "store items",
+            "shop clothes",
+            "Mandy clothes",
+            "Mandy wardrobe",
+            "Mandy mix",
+            "random outfit",
+            "random clothes",
+            "shuffle outfit",
+            "Mandy random outfit",
+            "restore Mandy outfit",
+        ],
         "Jason's clothes" => &[
             "Jason clothes",
             "Jason outfit",
+            "Jason outfits",
             "Jason wardrobe",
             "Jason mix",
+            "random outfit",
+            "random clothes",
+            "shuffle outfit",
+            "Jason random outfit",
             "Wear my mix",
             "restore starting outfit",
         ],
-        "Play Lucia as" => &[
-            "play as Mandy",
-            "Mandy Love",
-            "swap model",
-            "change character",
+        "Play Lucia as" => &["play as Mandy", "Mandy Love", "swap model"],
+        "Mandy's outfit" => &[
+            "Mandy outfit",
+            "Mandy outfits",
+            "Mandy clothes",
+            "Mandy wardrobe",
+            "Mandy presets",
         ],
-        "Mandy's outfit" => &["Mandy outfit", "Mandy clothes", "Mandy wardrobe"],
-        "Mandy wears" => &["helmet", "headgear", "Mandy helmet"],
+        "Shuffle Mandy outfit" => &["shuffle Mandy presets", "Mandy preset shuffle"],
+        "Mandy wears" => &["helmet", "headgear", "Mandy helmet", "Own + game gear"],
         "Undo character settings" => &["undo Mandy", "restore Mandy"],
         "God Mode" => &["invincible", "infinite health"],
         "Add story cash" => &["cash", "money", "BuckMe", "add money"],
@@ -143,11 +168,18 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "teleport to waypoint",
         ],
         "Teleport" => &["TP", "fast travel"],
-        "Current objective" => &["objective", "mission", "teleport to objective", "TP objective", "GPS route"],
-        "Switch character" => &["swap", "switch player", "swap character", "partner", "switch to Jason", "switch to Lucia"],
+        "Current objective" => &[
+            "objective", "live objective", "mission", "mission marker", "mission waypoint",
+            "teleport to objective", "TP objective", "GPS route",
+        ],
+        "Switch character" => &[
+            "swap", "character swap", "change character", "switch player", "swap character",
+            "partner", "switch to Jason", "switch to Lucia",
+        ],
         "Play as guest" => &["play as npc", "guest trial", "become guest"],
         "Return to lead" => &["return to player", "end guest trial", "restore character"],
         "Story guest" => &["story cast", "companion", "guest", "Cal", "Raul", "Boobie Ike", "Brian Heder", "DreQuan", "Bae Luxe", "Roxy", "Chester", "Shanese", "Vicki", "Ricky Miller"],
+        "Dismiss guest" => &["remove guest", "dismiss companion", "stop following"],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
         "Night cases" => &["paranormal", "mystery", "clues", "cemetery"],
@@ -169,6 +201,9 @@ impl Entry {
         let tags = match (section, parent, label) {
             (Rides, "E-Moto", _) => "ride bike bikes ebike dirtbike electric motorcycle",
             (Models, "Motorcycles", _) => "bike motorbike",
+            (People, _, "Mandy store clothes" | "Jason's clothes") => {
+                "tops bottoms shoes extras accessories"
+            }
             (Life, _, "Change clothes") => "jason mandy",
             (World, "Teleport", _) => "tp",
             _ => "",
@@ -222,9 +257,14 @@ impl Entry {
             "Change clothes" => {
                 "Use your current character. There’s no need to create a resident just to change an outfit."
             }
-            "Jason's clothes" => {
-                "In Mandy mode, play as Jason on foot. Choose a top, bottoms and shoes. Wear my mix applies them together."
+            "Mandy store clothes" => {
+                "On foot as Mandy, use Own + game gear. Open and press Up for Random outfit. Restore before saving or changing presets."
             }
+            "Jason's clothes" => {
+                "On foot as Jason, pick a look or mix pieces. Open and press Up for Random outfit. Restore before saving."
+            }
+            "Random outfit" => "Try new clothes on Lucia or Jason. Your face, hair and Life profile stay the same.",
+            "Shuffle Mandy outfit" => "Roll one of Mandy’s presets. Restore any store clothes first.",
             "Undo character settings" => {
                 "Undo your last Player edit to Mandy Love. Changes from the launcher are protected."
             }
@@ -590,7 +630,7 @@ impl Finder {
             (
                 "Try a shorter name or switch to All. Clear your search to browse every category."
                     .into(),
-                "Try helmet, money, teleport or Light Bee.",
+                "Try outfits, character swap, live objective or Light Bee.",
             )
         };
         rows.push(rule());

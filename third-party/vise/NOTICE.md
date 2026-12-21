@@ -1,6 +1,7 @@
-# Jason’s clothing catalog
+# Clothing catalogs
 
-Vice Visor’s [Jason catalog](../../plugins/vice-visor/jason_items.hpp) uses 48 garment IDs
+Vice Visor’s [Jason catalog](../../plugins/vice-visor/jason_items.hpp) uses 96 garment IDs
+and the [Mandy catalog](../../plugins/vice-visor/mandy_items.hpp) uses 304
 from [VISE 0.5.2](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/wardrobe_catalog_data.hpp).
 Vice Visor groups the garments into four categories and shortens the labels for the game menu.
 The [clothing layer rules](../../plugins/vice-visor/jason_layers.hpp) use the corresponding

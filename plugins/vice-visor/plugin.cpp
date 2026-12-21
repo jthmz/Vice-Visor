@@ -53,6 +53,7 @@ SceneReport scene_report = nullptr;
 visor::StoryWeather::Bridge weather_bridge = nullptr;
 life::Reporter life_report;
 jason::Session clothes;
+jason::Session mandy_clothes{true};
 guests::Session guests_session;
 story_cash::Session cash;
 travel::Session travel_session;
@@ -133,6 +134,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
              scene::Scenes& scenes) {
     if (r.op == 53 || r.op == 54 || r.op == 56) return bikes.apply(r, p);
     if (r.op == 57) return clothes.apply(r, p);
+    if (r.op == jason::mandy_op) return mandy_clothes.apply(r, p);
     if (r.op == guests::invite || r.op == guests::switch_check)
         return guests_session.apply(r, p, bikes.active());
     if (r.op == story_cash::op) {
@@ -239,6 +241,7 @@ void story() {
         if (!audition) {
             travel_session.observe(p);
             clothes.observe(p);
+            mandy_clothes.observe(p);
             guests_session.observe(p);
         }
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
@@ -278,7 +281,7 @@ void story() {
         }
         if (r.id) {
             // A clothing check, like travel, must not interrupt the bike chain.
-            const bool check_mix = r.op == 57 && r.flags == jason::check_mix;
+            const bool check_mix = (r.op == 57 || r.op == jason::mandy_op) && r.flags == jason::check_mix;
             const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop)
                 : check_mix ? !bikes.active()
                 : r.op == guests::invite || r.op == guests::switch_check || bikes.before_request(r.op);
@@ -312,6 +315,9 @@ void story() {
                               r.id, r.value == 3 ? "Smooth " : r.value == 4 ? "Burst " : "", controls.power_multiplier());
             else if (fan && result == 1)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 1 / result 1 / FAN-E 72V armed / 68 mph assist", r.id);
+            else if (r.op == jason::mandy_op)
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 62 / result %d / Mandy %08X / %s",
+                              r.id, result, static_cast<unsigned>(r.value), check_mix ? "check" : r.value ? "wear" : "restore");
             else if (r.op == 57)
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 57 / result %d / Jason %08X",
                               r.id, result, static_cast<unsigned>(r.value));

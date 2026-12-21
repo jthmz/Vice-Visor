@@ -566,7 +566,8 @@ pub(super) struct Life {
     story_editor: bool,
     bike_lab: bool,
     mandy: bool,
-    clothes: clothes::Choices,
+    clothes: [clothes::Selection; 2],
+    mandy_store: bool,
     life_story: bool,
     welcome: bool,
     welcome_since: Option<Instant>,
@@ -769,6 +770,7 @@ impl Life {
 #[derive(PartialEq)]
 enum Pick {
     Go(PageLife),
+    OtherWardrobe,
     Do(Action),
     Dress(u32, &'static str),
     View(usize),
@@ -799,7 +801,10 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
     let (job, _, meters, _) = CAREERS[p.work];
     let at_home = p.home(loc).ok();
     match page{
-        Clothes => clothes::rows(&l.clothes),
+        Clothes => {
+            let selection = &l.clothes[usize::from(l.mandy_store)];
+            clothes::rows(&selection.choices, selection.random, l.mandy_store)
+        },
         Profiles=>(0..3).map(|i|{
             let other=&l.book.people[i];
             let label = if l.life_story { ["Resident 1", "Resident 2", "Resident 3"][i] } else { CAST[i] };
@@ -846,7 +851,7 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
                     Do(Wardrobe)));
             } else if l.mandy {
                 v.push(Line("Change clothes", "Jason & Mandy".into(), "open",
-                    "Playing as Mandy? Close F10, then {partner} to switch to Jason. On foot, return here to dress him. Mandy's outfits are in Player.".into(),
+                    "Open for Jason's wardrobe. Press Up twice for Mandy store clothes. To switch to Jason, close F10, then {partner}.".into(),
                     Go(Clothes)));
             }
             if l.has_editor() {
@@ -921,12 +926,25 @@ pub(super) fn jason_summary() -> String {
 }
 
 pub(super) fn open_jason_clothes(s: &mut State) {
+    open_clothes(s, false);
+}
+
+pub(super) fn open_mandy_clothes(s: &mut State) {
+    open_clothes(s, true);
+}
+
+fn open_clothes(s: &mut State, mandy: bool) {
     refresh_mandy(s);
     if !s.menu.life.mandy || s.menu.life.busy() {
         s.menu.note = Some("Open Life > Change clothes in free play.".into());
         return;
     }
     s.menu.page = LIFE;
+    s.menu.life.mandy_store = mandy;
+    let selection = &mut s.menu.life.clothes[usize::from(mandy)];
+    if selection.random.is_none() {
+        selection.random = clothes::shuffle(None, mandy);
+    }
     jump(s, PageLife::Clothes, 0);
 }
 
@@ -1128,13 +1146,22 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     if page != PageLife::Today && a & BACK != 0 {
         return today(s, Pick::Go(page));
     }
-    if page == PageLife::Clothes && a & (LEFT | RIGHT) != 0 {
-        clothes::cycle(&mut l.clothes, at, a & RIGHT != 0);
+    let mandy = l.mandy_store;
+    let slot = clothes::slot(at, mandy);
+    if page == PageLife::Clothes && a & (LEFT | RIGHT | STUDIO_KEY) != 0 {
+        let selection = &mut l.clothes[usize::from(mandy)];
+        if slot == clothes::RANDOM_ROW && a & (LEFT | RIGHT) != 0 {
+            selection.random = clothes::shuffle(selection.random, mandy);
+            s.menu.note = Some("New random outfit. Check it or wear it on foot.".into());
+        } else if slot < clothes::MIX_ROW {
+            clothes::cycle(&mut selection.choices, slot, a & RIGHT != 0, mandy, a & STUDIO_KEY != 0);
+        }
         return;
     }
     let lines = options(l, loc);
     // Check wins over a simultaneous Wear. Never turn a check into an edit.
-    let check_mix = page == PageLife::Clothes && matches!(at, 0 | clothes::MIX_ROW) && a & PIN != 0;
+    let check_mix = page == PageLife::Clothes
+        && matches!(slot, 0 | clothes::MIX_ROW | clothes::RANDOM_ROW) && a & PIN != 0;
     let outfits = l.has_editor() && a & PIN != 0
         && lines.get(at).is_some_and(|line| line.4 == Pick::Do(Wardrobe));
     if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix && !outfits) {
@@ -1168,10 +1195,13 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             scroll(s);
         }
         Pick::Go(PageLife::Clothes) => open_jason_clothes(s),
+        Pick::OtherWardrobe => open_clothes(s, !mandy),
         Pick::Dress(id, label) => {
             refresh_mandy(s);
             if !s.menu.life.mandy {
                 s.menu.note = Some("Mandy Love is off. Check your Player settings.".into());
+            } else if mandy && !spawn::mandy_gear_active() {
+                s.menu.note = Some("For Mandy store clothes, select Player > Mandy wears > Own + game gear.".into());
             } else {
                 let (id, flags, label) = if check_mix {
                     let Some(mix) = clothes::check_id(id) else { return };
@@ -1179,7 +1209,8 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
                 } else {
                     (id, 0, label)
                 };
-                s.menu.note = visor::submit(visor::JASON_CLOTHES, u64::from(id), flags, label)
+                let op = if mandy { visor::MANDY_CLOTHES } else { visor::JASON_CLOTHES };
+                s.menu.note = visor::submit(op, u64::from(id), flags, label)
                     .err().map(String::from);
             }
         }
@@ -1248,18 +1279,33 @@ pub(super) fn keys(s: &State, pad: bool) -> &'static str {
             "Up/Down move   Enter clothes   F outfits   Esc back   Left/Right tabs"
         };
     }
-    if l.page == PageLife::Clothes && s.menu.cursor[LIFE] == 0 {
+    let slot = clothes::slot(s.menu.cursor[LIFE], l.mandy_store);
+    if l.page == PageLife::Clothes && slot == 0 {
         return if pad {
             "Up/Down Move   Left/Right Outfit   Y Check   A Wear   B Back"
         } else {
             "Up/Down move   Left/Right outfit   F Check   Enter wear   Esc back"
         };
     }
-    if l.page == PageLife::Clothes && s.menu.cursor[LIFE] == clothes::MIX_ROW {
+    if l.page == PageLife::Clothes && slot < clothes::MIX_ROW {
+        return if pad {
+            "Up/Down Move   Left/Right Item   RT Skip 10   A Wear   B Back"
+        } else {
+            "Up/Down move   Left/Right item   V skip 10   Enter wear   Esc back"
+        };
+    }
+    if l.page == PageLife::Clothes && slot == clothes::MIX_ROW {
         return if pad {
             "Up/Down Move   Y Check my mix   A Wear   B Back"
         } else {
             "Up/Down move   F Check my mix   Enter wear   Esc back"
+        };
+    }
+    if l.page == PageLife::Clothes && slot == clothes::RANDOM_ROW {
+        return if pad {
+            "Up/Down Move   Left/Right Shuffle   Y Check   A Wear   B Back"
+        } else {
+            "Up/Down move   Left/Right shuffle   F Check   Enter wear   Esc back"
         };
     }
     if l.portrait_before.is_some() || l.page == PageLife::Clothes {
@@ -1354,7 +1400,9 @@ pub(super) fn show(s: &State) {
         return creator::show(s, d);
     }
     let lines = options(l, loc);
-    let title = if l.page == PageLife::Clothes {
+    let title = if l.page == PageLife::Clothes && l.mandy_store {
+        "Mandy store clothes   /   Needs Own + game gear".into()
+    } else if l.page == PageLife::Clothes {
         "Change clothes   /   Jason & Mandy".into()
     } else if l.page == PageLife::Gigs {
         format!("Side gigs   /   {}   /   ${}", p.person.name, homes::money(p.cash))

@@ -153,7 +153,9 @@ uint64_t call(uint64_t key, uint64_t low, uint32_t high) {
 uint64_t call(uint64_t key, Ped p, uint64_t low, uint32_t high, bool option) {
     CHECK(key == 0x33E80177B03DA5B6ull && !option && w.ready);
     CHECK(low == token_low() && high == token_high && w.outfits.count(w.pending));
-    CHECK(!(p != w.player) && w.who == 0x072B3FF4 && w.model == 0xFBF1DAE41545B75Dull);
+    CHECK(!(p != w.player));
+    CHECK((w.who == 0x072B3FF4 && w.model == 0xFBF1DAE41545B75Dull) ||
+          (w.who == 0xD058819F && (w.model == 0x6B13B6B43F959856ull || w.model == 0x95460BFDB3907738ull)));
     CHECK(w.foot && !w.entering && !w.loading && !w.switching && !w.dying);
     CHECK(w.mandy && !w.vise && !w.editor && !w.core);
     ++w.commits;
@@ -224,6 +226,9 @@ void restore() {
     w = {};
     jason::Session s;
     for (const auto& piece : jason::items) {
+        CHECK(jason::find_item(piece.id) == &piece);
+        if (piece.mix_key)
+            CHECK(jason::mix_piece(piece.mix_key, jason::slot(piece.layer)) == &piece);
         CHECK(piece.id && run(s, piece.id) == 1);
         CHECK(w.last_pair == (uint64_t(piece.variant) << 32 | piece.id));
         CHECK(w.wearing == w.last_pair && w.outfits.size() == 2 && w.outfits.at(0) == original);
@@ -371,6 +376,73 @@ void custom_mixes() {
     CHECK(w.outfits.empty());
 }
 
+void expanded_mixes() {
+    w = {};
+    jason::Session s;
+    // The appended keys sit outside the three original key ranges. Each
+    // layer still has to resolve in Jason's own catalog before capture.
+    constexpr uint32_t mix = 0x4A25313D;
+    CHECK(run(s, 0x4A31253D) == 5 && run(s, 0x4A253149) == 5);
+    CHECK(run(s, 0xC7FFB6A3) == 5 && !w.allocations); // Mandy's 777 Crop Top
+    CHECK(s.apply({1, 57, mix, 1, 0}, w.player) == 1);
+    CHECK(w.outfits.empty() && w.wearing == original && !w.writes && !w.starts);
+    CHECK(w.parts.size() == 3 && uint32_t(w.parts[0]) == 0x2EE206EE &&
+          uint32_t(w.parts[1]) == 0x1B3B55D9 && uint32_t(w.parts[2]) == 0x64C3DC17);
+    const auto checked = w.parts;
+    CHECK(run(s, mix) == 1 && w.parts == checked && w.writes == 1);
+    const auto held = w.outfits;
+    w.fail_insert = w.inserted + 3;
+    CHECK(run(s, 0x4A303C48) == 74 && w.outfits == held && w.writes == 1);
+    CHECK(run(s, 0x4A303C48) == 1 && w.writes == 2);
+    CHECK(w.parts.size() == 3 && uint32_t(w.parts[0]) == 0x8BB119A8 &&
+          uint32_t(w.parts[1]) == 0xF06DC5BF && uint32_t(w.parts[2]) == 0x6B85BEC6);
+    CHECK(run(s, 0) == 1 && w.wearing == original);
+    observe(s, 30);
+    CHECK(w.outfits.empty());
+}
+
+void mandy_wardrobe() {
+    w = {};
+    jason::Session m(true), j;
+    constexpr uint32_t mix = 0x4A0151A1, end = 0x4A50A0F0;
+    const auto use = [&](uint32_t choice, uint32_t flags = 0) {
+        m.observe(w.player);
+        return m.apply({1, 62, choice, flags, 0}, w.player);
+    };
+    CHECK(use(mix) == 71 && !w.allocations);
+    CHECK(m.apply({1, 57, mix, 0, 0}, w.player) == 5);
+    CHECK(j.apply({1, 62, mix, 0, 0}, w.player) == 5);
+    w.who = 0xD058819F;
+    CHECK(use(mix) == 71); // A stale Jason body is never Mandy.
+    w.model = 0x6B13B6B43F959856ull;
+    CHECK(use(first) == 5 && use(jason::looks[0].id) == 5);
+    CHECK(use(0x4A0151A0) == 5 && use(0x4A5101A1) == 5);
+    CHECK(use(0, 1) == 5 && use(mix, 2) == 5 && !w.allocations);
+    CHECK(use(mix, 1) == 1 && w.outfits.empty() && !w.writes);
+    CHECK(w.parts.size() == 3 && uint32_t(w.parts[0]) == 0xC7FFB6A3 &&
+          uint32_t(w.parts[1]) == 0x0161CA1E && uint32_t(w.parts[2]) == 0x67529CC3);
+    CHECK(use(0) == 73 && use(end) == 1);
+    const auto before = w.outfits;
+    w.fail_insert = w.inserted + 2;
+    CHECK(use(mix, 1) == 79 && w.outfits == before && w.writes == 1);
+    w.fail_insert = w.inserted + 3;
+    CHECK(use(mix) == 74 && w.writes == 1 && w.outfits == before);
+    for (const auto& piece : jason::mandy_items) {
+        CHECK(!jason::find_item(piece.id) && jason::find_item(piece.id, true) == &piece);
+        CHECK(use(piece.id) == 1 && w.last_pair == ((uint64_t(piece.variant) << 32) | piece.id));
+    }
+    CHECK(use(0) == 1 && w.wearing == original);
+    observe(m, 30);
+    CHECK(w.outfits.empty());
+    w.model = 0x95460BFDB3907738ull;
+    CHECK(use(mix) == 1);
+    w.during_wait = [] { w.model = 0x6B13B6B43F959856ull; };
+    w.delay = w.waits + 2;
+    const auto count = w.writes;
+    CHECK(use(end) == 71 && w.outfits.empty() && count == w.writes);
+    CHECK(use(0) == 73);
+}
+
 void check_mix() {
     w = {};
     jason::Session s;
@@ -500,6 +572,8 @@ int main() {
     conflicts();
     failed_first_edit();
     custom_mixes();
+    expanded_mixes();
+    mandy_wardrobe();
     check_mix();
     full_looks();
     transitions();

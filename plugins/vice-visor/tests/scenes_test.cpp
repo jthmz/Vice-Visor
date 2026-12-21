@@ -8,6 +8,7 @@
 #include <cwchar>
 #include <initializer_list>
 #include <limits>
+#include <string>
 #include <type_traits>
 
 #define CHECK(x) do { if (!(x)) { \
@@ -115,7 +116,12 @@ unsigned GetEnvironmentVariableW(const wchar_t* key, wchar_t* out, unsigned n) {
     out[0] = game.opt_in == 2 ? L'0' : L'1';
     return game.opt_in == 2 ? 1 : game.opt_in;
 }
-void logLine(const char*) {}
+std::string cast_log;
+void logLine(const char* line) {
+    cast_log += line;
+    cast_log += '\n';
+}
+bool logged(const char* text) { return cast_log.find(text) != std::string::npos; }
 Ped local_player() { return game.me; }
 namespace PLAYER {
 Ped PLAYER_PED_ID() { return game.me; }
@@ -353,22 +359,34 @@ void lead_readiness() {
     constexpr Request check{1, 60, 0, 0, 0};
     const auto probe = [&] { return session.apply(check, game.me, false); };
     game = {};
+    cast_log.clear();
     CHECK(probe() == 1);
+    CHECK(cast_log.empty());
     game.lead = 0xD058819Fu;
     CHECK(probe() == 1);
+    // A normal gesture is left to the game, even if a direct handoff
+    // would fail its control, active swap or protagonist checks.
     game.lead = 0;
-    CHECK(probe() == 7);
+    game.control = false;
+    game.swapping = true;
+    CHECK(probe() == 1 && cast_log.empty());
+    for (auto key : {0xBF3072E0CFFAE89Eull, 0xDDDB538E4C474272ull, 0x6BB683FC651CCE47ull}) {
+        game.unavailable = key;
+        CHECK(probe() == 1 && cast_log.empty());
+    }
     CHECK(session.apply(check, game.me, true) == 39);
     CHECK(session.apply({0, 60, 0, 0, 0}, game.me, false) == 5);
     CHECK(session.apply({1, 60, 1, 0, 0}, game.me, true) == 5);
     CHECK(session.apply({1, 60, 0, 1, 0}, game.me, false) == 5);
     CHECK(session.apply({1, 60, 0, 0, 1}, game.me, false) == 5);
     game = {};
-    for (auto* value : {&game.camera, &game.faded_in, &game.playing, &game.control,
+    for (auto* value : {&game.camera, &game.faded_in, &game.playing,
                         &game.teleporting, &game.ragdoll, &game.switching, &game.loading,
-                        &game.movie, &game.swapping, &game.dying}) {
+                        &game.movie, &game.dying}) {
         *value = !*value;
+        cast_log.clear();
         CHECK(probe() == 7);
+        CHECK(logged("blocked"));
         *value = !*value;
     }
     game.frame = 0.f;
@@ -383,9 +401,11 @@ void lead_readiness() {
     CHECK(probe() == 4);
     game.foot = true;
     CHECK(session.apply(check, replacement, false) == 7);
-    game.unavailable = 0xBF3072E0CFFAE89Eull;
+    game.unavailable = 0xAD6886E212DF34E0ull;
+    cast_log.clear();
     CHECK(probe() == 7);
-    CHECK(!game.spawns && !game.deletes && !game.follows && !game.requests && !game.waits);
+    CHECK(logged("switch / missing native AD6886E212DF34E0"));
+    CHECK(!game.changes && !game.spawns && !game.deletes && !game.follows && !game.requests && !game.waits);
 }
 
 struct GuestRun {
@@ -414,7 +434,23 @@ void audition_guards() {
     CHECK(x.audition(1, true) == 39 && x.audition(1, false, true) == 7);
     game.unavailable = 0x0AB768C90340657Cull;
     CHECK(x.audition() == 2);
+    for (auto key : {0xBF3072E0CFFAE89Eull, 0xDDDB538E4C474272ull, 0x6BB683FC651CCE47ull}) {
+        game.unavailable = key;
+        cast_log.clear();
+        CHECK(x.audition() == 7 && logged("preview / missing native"));
+    }
     game.unavailable = 0;
+    game.lead = 0;
+    CHECK(x.audition() == 7 && logged("blocked identity") && logged("model=FBF1DAE41545B75D"));
+    game.lead = 0x072B3FF4u;
+    game.swapping = true;
+    CHECK(x.audition() == 7 && logged("blocked swap"));
+    game.swapping = false;
+    game.control = false;
+    cast_log.clear();
+    CHECK(x.audition() == 7 && logged("blocked control") && logged("BF3072E0CFFAE89E(0)=00000100"));
+    CHECK(logged("DDDB538E4C474272()=00000100") && logged("identity=072B3FF4"));
+    game.control = true;
     game.story = replacement;
     CHECK(x.audition() == 7);
     game.story = joe;
@@ -422,23 +458,29 @@ void audition_guards() {
     CHECK(x.audition() == 4);
     game.foot = true;
     game.lead_speed = .35f;
+    cast_log.clear();
     CHECK(x.audition() == 7);
+    CHECK(logged("blocked lead speed="));
     game.lead_speed = std::numeric_limits<float>::quiet_NaN();
     CHECK(x.audition() == 7);
     game.lead_speed = 0;
     game.lead_visible = false;
     CHECK(x.audition() == 7);
+    CHECK(logged("blocked script visibility") && logged("visible=00000100 script=00000100 render=00000101"));
     game.lead_visible = true;
     auto& e = game.get(game.following);
-    for (auto* value : {&game.phone, &game.aiming, &game.armed, &game.melee, &game.control,
+    for (auto* value : {&game.phone, &game.aiming, &game.armed, &game.melee,
                         &game.saving, &game.queued, &game.guest_off_foot, &game.guest_dead,
                         &game.camera, &game.loading, &e.ready, &e.visible}) {
         *value = !*value;
+        cast_log.clear();
         CHECK(x.audition() == 7);
+        CHECK(logged("blocked"));
         *value = !*value;
     }
     e.at.x += 9.f;
     CHECK(x.audition() == 7);
+    CHECK(logged("blocked guest distance="));
     e.at.x -= 9.f;
     game.persistent = e.ref;
     CHECK(x.audition() == 82);
@@ -457,11 +499,15 @@ void audition_return() {
     CHECK(x.send(5) == 1);
     const auto guest = game.following;
     game.refuse_switch = game.pretend_success = true;
+    cast_log.clear();
     CHECK(x.audition() == 85 && game.me == joe && !x.session.previewing());
+    CHECK(logged("result=85 handoff=") && logged("remaining=0ms"));
     game.refuse_switch = false;
     game.lead_visible = false;
     game.lead_script_visible = true;
+    cast_log.clear();
     CHECK(x.audition() == 1 && game.me == guest && x.session.previewing());
+    CHECK(logged("result=1 handoff=16ms remaining=14984ms"));
     x.session.observe(game.me); // never prune the controlled guest
     CHECK(x.send(0) == 84 && x.send(2) == 84 && x.audition() == 84);
     CHECK(x.session.apply({1, 60, 0, 0, 0}, game.me, false) == 84);
@@ -499,7 +545,9 @@ void audition_deadline() {
             case 8: game.me = joe; break; // game handed the lead back
             case 9: game.guest_dead = true; break;
         }
+        cast_log.clear();
         const int status = x.session.watch_preview();
+        CHECK(cast_log.empty());
         CHECK((status == 1 || status == 88) && game.me == joe && !x.session.previewing());
         CHECK(game.changes == (i == 8 ? 1u : 2u) && !game.deletes && x.audition(0) == 86);
     }

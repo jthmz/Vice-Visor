@@ -23,6 +23,7 @@ $required = @(
     'crates/larp-hle/src/settings/menu/life/clothes.rs',
     'crates/larp-gpu/src/overlay/visor/motors/fleet.rs',
     'plugins/vice-visor/jason.hpp', 'plugins/vice-visor/jason_items.hpp', 'plugins/vice-visor/jason_layers.hpp',
+    'plugins/vice-visor/mandy_items.hpp',
     'plugins/vice-visor/jason_looks.hpp', 'plugins/vice-visor/jason_stream.hpp', 'plugins/vice-visor/tests/jason_test.cpp',
     'plugins/vice-visor/story_cash.hpp', 'plugins/vice-visor/tests/story_cash_test.cpp',
     'plugins/vice-visor/marina.hpp', 'plugins/vice-visor/tests/marina_test.cpp',

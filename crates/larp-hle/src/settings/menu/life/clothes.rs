@@ -1,4 +1,4 @@
-//! Jason's choices in the Mandy Love session. Browsing never dresses the player.
+//! Independent Jason and Mandy selections. Browsing never dresses the player.
 use super::{Action, Line, Pick, step};
 use std::sync::LazyLock;
 
@@ -10,11 +10,31 @@ const LOOKS_SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../plugins/vice-visor/jason_looks.hpp"
 ));
+const MANDY_SOURCE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../plugins/vice-visor/mandy_items.hpp"
+));
 const GROUPS: [&str; 4] = ["Tops", "Bottoms", "Shoes", "Extras"];
 // First row is a complete outfit. The four single-item rows stay independent.
 pub(super) type Choices = [usize; GROUPS.len() + 1];
 pub(super) const MIX_ROW: usize = GROUPS.len() + 1;
-// Op 57 reserves 0x4A followed by top, bottoms and shoes keys in jason.hpp.
+// The random preview is last in each wardrobe. It never overwrites the
+// player's manual mix or advances on redraw, checking or wearing.
+pub(super) const RANDOM_ROW: usize = MIX_ROW + 4;
+pub(super) type Roll = [usize; 3];
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Selection {
+    pub(super) choices: Choices,
+    pub(super) random: Option<Roll>,
+}
+
+// Both lists use identical slots except that the Jason list starts with
+// his named presets. Mandy's existing presets stay in Player.
+pub(super) fn slot(row: usize, mandy: bool) -> usize {
+    row.saturating_add(usize::from(mandy))
+}
+
+// Ops 57 and 62 use 0x4A followed by their own top, bottoms and shoes keys.
 const MIX: u8 = 0x4A;
 // Stable top, bottoms and shoes keys from jason_items.hpp. These are named
 // combinations of existing pieces, so an installed mix-capable plugin can
@@ -55,6 +75,12 @@ struct Item<'a> {
 }
 type Catalog<'a> = [Vec<Item<'a>>; GROUPS.len()];
 static CATALOG: LazyLock<Option<Catalog<'static>>> = LazyLock::new(|| parse(SOURCE));
+static MANDY: LazyLock<Option<Catalog<'static>>> =
+    LazyLock::new(|| parse_items(MANDY_SOURCE, "VV_MANDY_ITEM("));
+
+fn catalog(mandy: bool) -> Option<&'static Catalog<'static>> {
+    if mandy { MANDY.as_ref() } else { CATALOG.as_ref() }
+}
 struct Look<'a> {
     id: u32,
     mix: u32,
@@ -68,6 +94,23 @@ static LOOKS: LazyLock<Option<Vec<Look<'static>>>> = LazyLock::new(|| {
 
 fn mix_id([top, legs, shoes]: [Item<'_>; 3]) -> u32 {
     u32::from_be_bytes([MIX, top.mix_key, legs.mix_key, shoes.mix_key])
+}
+
+// Pick each layer from its entire catalog, skipping only its last preview.
+// Sampling without retries also works if a category has just one item.
+fn draw(count: usize, previous: Option<usize>, sample: usize) -> usize {
+    if count == 1 { return 0; }
+    let next = sample % (count - usize::from(previous.is_some()));
+    next + usize::from(previous.is_some_and(|old| next >= old))
+}
+
+pub(super) fn shuffle(previous: Option<Roll>, mandy: bool) -> Option<Roll> {
+    use std::hash::{BuildHasher, RandomState};
+    let groups = catalog(mandy)?;
+    let seed = RandomState::new();
+    Some([0, 1, 2].map(|i| {
+        draw(groups[i].len(), previous.map(|roll| roll[i]), seed.hash_one(i) as usize)
+    }))
 }
 
 impl<'a> Look<'a> {
@@ -129,12 +172,16 @@ fn layer(kind: &str) -> Option<(usize, &'static str)> {
 
 // Never expose a partial menu if the two readers disagree.
 fn parse(source: &str) -> Option<Catalog<'_>> {
+    parse_items(source, "VV_JASON_ITEM(")
+}
+
+fn parse_items<'a>(source: &'a str, prefix: &str) -> Option<Catalog<'a>> {
     let mut groups = Catalog::default();
     let mut seen = std::collections::HashSet::new();
     let mut keys = std::collections::HashSet::new();
     for line in source.lines().map(str::trim) {
         if line.is_empty() || line.starts_with("//") { continue; }
-        let fields = line.strip_prefix("VV_JASON_ITEM(")?.strip_suffix("\")")?;
+        let fields = line.strip_prefix(prefix)?.strip_suffix("\")")?;
         let (id, fields) = fields.split_once(", ")?;
         let (variant, fields) = fields.split_once(", ")?;
         let (kind, fields) = fields.split_once(", ")?;
@@ -193,20 +240,20 @@ fn parse_looks<'a>(source: &'a str, groups: &Catalog<'a>) -> Option<Vec<Look<'a>
     looks.iter().all(|look| names.insert(look.name) && mixes.insert(look.mix)).then_some(looks)
 }
 
-pub(super) fn cycle(choices: &mut Choices, row: usize, forward: bool) {
+pub(super) fn cycle(choices: &mut Choices, row: usize, forward: bool, mandy: bool, skip: bool) {
     let len = if row == 0 {
         LOOKS.as_ref().map(Vec::len)
     } else {
-        CATALOG.as_ref().and_then(|groups| groups.get(row - 1)).map(Vec::len)
+        catalog(mandy).and_then(|groups| groups.get(row - 1)).map(Vec::len)
     };
     if let Some(len) = len {
-        choices[row] = step(choices[row], len, forward);
+        choices[row] = if skip { (choices[row] + 10) % len } else { step(choices[row], len, forward) };
     }
 }
 
-pub(super) fn rows(choices: &Choices) -> Vec<Line> {
-    let mut rows = Vec::with_capacity(GROUPS.len() + 4);
-    if let (Some(groups), Some(looks)) = (CATALOG.as_ref(), LOOKS.as_ref()) {
+pub(super) fn rows(choices: &Choices, roll: Option<Roll>, mandy: bool) -> Vec<Line> {
+    let mut rows = Vec::with_capacity(RANDOM_ROW + 1);
+    if !mandy && let Some(looks) = LOOKS.as_ref() {
         let look = &looks[choices[0]];
         rows.push(Line(
             "Jason's outfit", format!("< {} >", look.name), "wear / check",
@@ -214,6 +261,10 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
                 choices[0] + 1, looks.len(), look.pieces.join(", "), look.effect),
             Pick::Dress(look.id, look.name),
         ));
+    }
+    let groups = catalog(mandy).filter(|_| mandy || LOOKS.is_some());
+    let who = if mandy { "Mandy" } else { "Jason" };
+    if let Some(groups) = groups {
         for (i, items) in groups.iter().enumerate() {
             let at = choices[i + 1];
             let Item { id, name, effect, .. } = items[at];
@@ -222,31 +273,67 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
             } else {
                 "Extras are separate from Wear my mix."
             };
+            let help = if mandy {
+                format!("{} of {}. {effect} {{studio}} skips 10. {{select}} wears this piece. Mandy on foot, Own + game gear. Restore before saving or changing presets.", at + 1, items.len())
+            } else {
+                format!("Jason on foot   /   {} of {}. {effect} {hint} {{studio}} skips 10. {{select}} wears this item. Story saves may keep it.", at + 1, items.len())
+            };
             rows.push(Line(
                 GROUPS[i], format!("< {name} >"), "try",
-                format!("Jason on foot   /   {} of {}. {effect} {hint} Press {{select}} to wear just this item. Story saves may keep it.", at + 1, items.len()),
+                help,
                 Pick::Dress(id, name),
             ));
         }
         let [top, legs, shoes] = [0, 1, 2].map(|i| groups[i][choices[i + 1]]);
         let mix = mix_id([top, legs, shoes]);
+        let help = if mandy {
+            format!("{} + {} + {}. Mandy on foot, Own + game gear. {{pin}} checks a copy. {{select}} wears all three. Restore before saving or changing presets.",
+                top.name, legs.name, shoes.name)
+        } else {
+            format!("{} + {} + {}. {} On foot as Jason, {{pin}} checks all three on a copy. {{select}} wears them. Story saves may keep the outfit.",
+                top.name, legs.name, shoes.name, top.effect)
+        };
         rows.push(Line(
             "Wear my mix", "Top + bottoms + shoes".into(), "wear / check",
-            format!("{} + {} + {}. {} On foot as Jason, {{pin}} checks all three on a copy. {{select}} wears them. Story saves may keep the outfit.",
-                top.name, legs.name, shoes.name, top.effect),
+            help,
             Pick::Dress(mix, "your three-piece mix"),
         ));
         rows.push(Line(
-            "Restore starting outfit", "Jason".into(), "restore",
-            "Return to what Jason wore before your first change. Restore before switching characters or loading a save.".into(),
+            "Restore starting outfit", who.into(), "restore",
+            format!("Return to what {who} wore before your first change. Restore before saving, changing presets, switching characters or loading a save."),
             Pick::Dress(0, "starting outfit"),
         ));
     }
     rows.push(Line(
-        "Mandy's outfits", "Player options".into(), "open",
-        "In Player, set Mandy wears to Fixed outfit or Own + game gear to use her nine presets.".into(),
+        "Mandy's outfits", "Presets + shuffle".into(), "open",
+        "In Player, choose Mandy's outfit or Shuffle Mandy outfit. Restore store clothes first. Her nine presets use Fixed outfit or Own + game gear.".into(),
         Pick::Do(Action::Wardrobe),
     ));
+    rows.push(if mandy {
+        Line("Jason's clothes", summary(), "open",
+            "Browse Jason's wardrobe without switching characters. Restore Mandy's outfit before leaving her.".into(), Pick::OtherWardrobe)
+    } else {
+        let count = MANDY.as_ref().map_or_else(
+            || "Catalog unavailable".to_owned(),
+            |items| format!("{} items", items.iter().map(Vec::len).sum::<usize>()),
+        );
+        Line("Mandy store clothes", count, "open",
+            "Browse Mandy's store items and random outfits. To wear them, stand on foot as Mandy and set Player > Mandy wears to Own + game gear. Restore before saving or changing presets.".into(), Pick::OtherWardrobe)
+    });
+    if let (Some(groups), Some(roll)) = (groups, roll) {
+        let [top, legs, shoes] = [0, 1, 2].map(|i| groups[i][roll[i]]);
+        let hint = if mandy {
+            "Mandy on foot, Own + game gear. Restore before saving or changing presets."
+        } else {
+            "Jason on foot. Story saves may keep it."
+        };
+        rows.push(Line(
+            "Random outfit", format!("< {} >", top.name), "wear / check",
+            format!("{} + {} + {}. Left/Right reshuffles. {{pin}} checks a copy. {{select}} wears it. {hint}",
+                top.name, legs.name, shoes.name),
+            Pick::Dress(mix_id([top, legs, shoes]), "your random outfit"),
+        ));
+    }
     rows
 }
 
@@ -259,39 +346,93 @@ mod tests {
     fn all_four_groups_wrap_independently_and_keep_the_exact_item_id() {
         let groups = CATALOG.as_ref().expect("invalid shared Jason catalog");
         let mut picks = Choices::default();
-        assert_eq!(groups.each_ref().map(Vec::len), [12; 4]);
+        assert!(groups.iter().all(|items| items.len() >= 12));
         for (index, items) in groups.iter().enumerate() {
             let row = index + 1;
-            cycle(&mut picks, row, false);
+            cycle(&mut picks, row, false, false, false);
             assert_eq!(picks[row], items.len() - 1);
-            cycle(&mut picks, row, true);
+            cycle(&mut picks, row, true, false, false);
             for &Item { id, name: label, .. } in items {
-                let lines = rows(&picks);
+                let lines = rows(&picks, None, false);
                 assert_eq!(lines[row].0, GROUPS[index]);
                 assert_eq!(lines[row].1, format!("< {label} >"));
                 assert!(lines[row].4 == Pick::Dress(id, label));
-                cycle(&mut picks, row, true);
+                cycle(&mut picks, row, true, false, false);
             }
             assert_eq!(picks, Choices::default());
         }
-        cycle(&mut picks, GROUPS.len() + 1, true);
+        cycle(&mut picks, GROUPS.len() + 1, true, false, false);
         assert_eq!(picks, Choices::default());
+    }
+
+    #[test]
+    fn shuffle_can_reach_every_piece_and_never_repeats_the_previous_layer() {
+        assert_eq!(draw(1, Some(0), 0), 0);
+        let groups = CATALOG.as_ref().unwrap();
+        for group in &groups[..3] {
+            let n = group.len();
+            assert!((0..n).all(|i| draw(n, None, i) == i));
+            for last in 0..n {
+                let choices = (0..n - 1).map(|i| draw(n, Some(last), i));
+                assert!(choices.eq((0..n).filter(|&i| i != last)));
+            }
+        }
+        for mandy in [false, true] {
+            let groups = catalog(mandy).unwrap();
+            let mut roll = shuffle(None, mandy).unwrap();
+            for _ in 0..128 {
+                let previous = roll;
+                roll = shuffle(Some(previous), mandy).unwrap();
+                for i in 0..3 {
+                    assert_ne!(previous[i], roll[i]);
+                    assert!(roll[i] < groups[i].len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mandy_store_rows_wrap_and_map_every_item_to_the_correct_slot() {
+        let groups = MANDY.as_ref().expect("invalid Mandy catalog");
+        assert_eq!(groups.each_ref().map(Vec::len), [80, 80, 80, 64]);
+        let mut choices = Choices::default();
+        for (i, group) in groups.iter().enumerate() {
+            for item in group {
+                let lines = rows(&choices, Some([79; 3]), true);
+                assert_eq!(lines[i].0, GROUPS[i]);
+                assert!(lines[i].4 == Pick::Dress(item.id, item.name));
+                assert!(lines[MIX_ROW - 1].3.contains(item.name) == (i < 3));
+                assert!(lines[RANDOM_ROW - 1].4 == Pick::Dress(0x4A50_A0F0, "your random outfit"));
+                for line in &lines {
+                    assert!(line.1.len() <= 25);
+                    let help = Device::PlayStation.help(&line.3);
+                    assert!(super::super::wrap(&help, 74).len() <= 3, "{help}");
+                }
+                cycle(&mut choices, slot(i, true), true, true, false);
+            }
+            assert_eq!(choices, Choices::default());
+        }
     }
 
     #[test]
     fn every_mix_previews_exactly_the_three_requested_layers() {
         let groups = CATALOG.as_ref().unwrap();
         let mut seen = std::collections::HashSet::new();
-        let defaults = rows(&Choices::default());
+        let defaults = rows(&Choices::default(), None, false);
         assert!(defaults[5].3.starts_with("White Crew Tee + Indigo Jeans + White Sneakers."));
         assert!(defaults[5].3.contains("Removes jackets and coats."));
         assert!(defaults[5].4 == Pick::Dress(0x4A01_0D19, "your three-piece mix"));
         for (i, top) in groups[0].iter().enumerate() {
             for (j, legs) in groups[1].iter().enumerate() {
                 for (k, shoes) in groups[2].iter().enumerate() {
-                    let lines = rows(&[4, i, j, k, 6]);
+                    let lines = rows(&[4, i, j, k, 6], Some([i, j, k]), false);
                     let mix = &lines[5];
                     let Pick::Dress(id, _) = mix.4 else { panic!("missing mix") };
+                    let random = &lines[RANDOM_ROW];
+                    assert!(random.4 == Pick::Dress(id, "your random outfit"));
+                    assert_eq!(random.1, format!("< {} >", top.name));
+                    assert!(random.1.len() <= 25);
+                    assert!(random.3.starts_with(&format!("{} + {} + {}.", top.name, legs.name, shoes.name)));
                     assert!(seen.insert(id));
                     assert_eq!(id.to_be_bytes(), [0x4A, top.mix_key, legs.mix_key, shoes.mix_key]);
                     assert!(mix.3.starts_with(&format!("{} + {} + {}. {}", top.name, legs.name, shoes.name, top.effect)));
@@ -302,11 +443,14 @@ mod tests {
                         let help = device.help(&mix.3);
                         assert!(help.contains(&format!("{key} checks all three on a copy.")));
                         assert!(super::super::wrap(&help, 74).len() <= 3);
+                        let help = device.help(&random.3);
+                        assert!(help.contains(&format!("{key} checks a copy.")));
+                        assert!(super::super::wrap(&help, 74).len() <= 3, "{help}");
                     }
                 }
             }
         }
-        assert_eq!(seen.len(), 1728);
+        assert_eq!(seen.len(), groups[..3].iter().map(Vec::len).product::<usize>());
     }
 
     #[test]
@@ -314,16 +458,16 @@ mod tests {
         let looks = LOOKS.as_ref().unwrap();
         let groups = CATALOG.as_ref().unwrap();
         assert_eq!(looks.len(), 36);
-        assert_eq!(summary(), "36 outfits / 48 items");
+        assert_eq!(summary(), format!("36 outfits / {} items", groups.iter().flatten().count()));
         assert_eq!(check_id(0), None);
         assert!(groups.iter().flatten().all(|item| check_id(item.id).is_none()));
         let mut checked = std::collections::HashSet::new();
         let mut picks = Choices::default();
-        cycle(&mut picks, 0, false);
+        cycle(&mut picks, 0, false, false, false);
         assert_eq!(picks[0], looks.len() - 1);
-        cycle(&mut picks, 0, true);
+        cycle(&mut picks, 0, true, false, false);
         for (n, look) in looks.iter().enumerate() {
-            let lines = rows(&picks);
+            let lines = rows(&picks, None, false);
             assert!(lines[0].4 == Pick::Dress(look.id, look.name));
             assert!(lines[0].3.contains(&look.pieces.join(", ")));
             assert!(lines[0].1.len() <= 25);
@@ -340,7 +484,7 @@ mod tests {
                 let picked = groups[i].iter().find(|item| item.mix_key == key).unwrap();
                 assert_eq!(picked.name, look.pieces[i]);
             }
-            cycle(&mut picks, 0, true);
+            cycle(&mut picks, 0, true, false, false);
         }
         assert_eq!(picks, Choices::default());
         for invalid in [

@@ -12,13 +12,13 @@ constexpr Layer layer_for(uint32_t id) {
 
 // Only the disposable copy, before inserting the replacement. An absent tag
 // is normal. Never clear the base body, full outfits, armor or generic extras.
-inline void clear_conflicts(uint32_t working, uint32_t piece_id) {
+inline void clear_layer(uint32_t working, Layer layer) {
     if ((working & 0xffffu) == 0xffffu) return;
     const auto drop = [working](uint32_t base, uint32_t alt, uint32_t proxy) {
         const uint32_t tags[] = {base, alt, proxy};
         for (auto tag : tags) (void)vh::invoke<bool>(remove_tag, working, tag);
     };
-    switch (layer_for(piece_id)) {
+    switch (layer) {
     case Layer::shirt:
         drop(0xB7174333, 0x2530336D, 0x1D36A415); // tees
         drop(0x3F50F104, 0xCDC8E407, 0xC18815D6); // tanks
@@ -54,4 +54,7 @@ inline void clear_conflicts(uint32_t working, uint32_t piece_id) {
     case Layer::gloves: drop(0xEABE0032, 0xBF41715D, 0x8947A41C); break;
     case Layer::unknown: break;
     }
+}
+inline void clear_conflicts(uint32_t working, uint32_t piece_id) {
+    clear_layer(working, layer_for(piece_id));
 }

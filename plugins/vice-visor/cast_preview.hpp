@@ -29,23 +29,26 @@ class Preview {
         for (auto key : keys) if (!nativeExists(key)) return false;
         return supported();
     }
-    static bool quiet() {
+    static bool quiet(const char* scope = nullptr) {
         // VISE sdk/include/vise_natives.hpp and Modmee 0.31.21 bodyswap.inc.
         // Read only. The second call has a different label in ViceHook.
-        return !vh::invoke<bool>(0xF5B05E48C919637Eull) &&
-               !vh::invoke<bool>(0x0F62045B14D3B3B1ull) &&
-               !(PLAYER::IS_PLAYER_FREE_AIMING(0) & 0xff);
+        return gate(scope, "saving F5B05E48C919637E()", vh::invoke<BOOL>(0xF5B05E48C919637Eull)) &&
+               gate(scope, "queued 0F62045B14D3B3B1()", vh::invoke<BOOL>(0x0F62045B14D3B3B1ull)) &&
+               gate(scope, "aiming(0)", PLAYER::IS_PLAYER_FREE_AIMING(0));
     }
-    static bool clear(Ped p) {
-        return (PED::IS_PED_ON_FOOT(p) & 0xff) && !(PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) &&
-               !(PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) && !(PED::IS_PED_RAGDOLL(p) & 0xff) &&
-               !(PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE) & 0xff) &&
-               !(WEAPON::IS_PED_ARMED(p, 7) & 0xff) && !(PED::IS_PED_IN_MELEE_COMBAT(p) & 0xff) &&
-               (PED::IS_PED_READY_TO_RENDER(p) & 0xff) &&
+    static bool clear(Ped p, const char* scope = nullptr) {
+        return gate(scope, "on foot(ped)", PED::IS_PED_ON_FOOT(p), true) &&
+               gate(scope, "entering(ped)", PED::IS_PED_GETTING_INTO_A_VEHICLE(p)) &&
+               gate(scope, "dying(ped,0)", PED::IS_PED_DEAD_OR_DYING(p, FALSE)) &&
+               gate(scope, "ragdoll(ped)", PED::IS_PED_RAGDOLL(p)) &&
+               gate(scope, "phone(ped,0)", PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE)) &&
+               gate(scope, "armed(ped,7)", WEAPON::IS_PED_ARMED(p, 7)) &&
+               gate(scope, "melee(ped)", PED::IS_PED_IN_MELEE_COMBAT(p)) &&
+               gate(scope, "render(ped)", PED::IS_PED_READY_TO_RENDER(p), true) &&
                // The player visibility bit can drop out. As in Teleport,
                // require the same actor's independent script flag then.
-               ((ENTITY::IS_ENTITY_VISIBLE(p) & 0xff) || (nativeExists(0x1880CDE50DEC38DBull) &&
-                   (ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(p) & 0xff)));
+               ((ENTITY::IS_ENTITY_VISIBLE(p) & 0xff) || (required(0x1880CDE50DEC38DBull, scope) &&
+                   gate(scope, "script visibility(ped)", ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(p), true)));
     }
     static bool nearby(Ped a, Ped b, float distance) {
         return scene::distance2(ENTITY::GET_ENTITY_COORDS(a, FALSE),
@@ -93,29 +96,65 @@ public:
 
     int start(Ped p, const scene::Owned& actor) {
         if (!supported_here()) return 2;
-        if (const int status = check_lead(p); status != 1) return status;
+        if (const int status = check_preview_lead(p); status != 1) return status;
         if (!ours(actor)) return 82;
         const float speed = ENTITY::GET_ENTITY_SPEED(p);
-        if (!(speed >= 0.f && speed < .35f) || !quiet() || !clear(p) || !clear(actor.ref) ||
-            !nearby(p, actor.ref, 8.f)) return 7;
         const auto identity = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
+        if (!(speed >= 0.f && speed < .35f)) {
+            char line[100]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / cast / preview / blocked lead speed=%g m/s", double(speed));
+            logLine(line);
+            return 7;
+        }
+        if (!quiet("preview")) return 7;
+        if (!clear(p, "preview lead")) {
+            diagnose_actor(p, "preview lead", identity);
+            return 7;
+        }
+        if (!clear(actor.ref, "preview guest")) {
+            diagnose_actor(actor.ref, "preview guest", 0);
+            return 7;
+        }
+        const float distance2 = scene::distance2(ENTITY::GET_ENTITY_COORDS(p, FALSE),
+                                                  ENTITY::GET_ENTITY_COORDS(actor.ref, FALSE));
+        if (!(distance2 <= 64.f)) {
+            char line[100]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / cast / preview / blocked guest distance=%g m", std::sqrt(double(distance2)));
+            logLine(line);
+            return 7;
+        }
         const auto model = vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, p);
-        if (!model || model == UINT64_MAX || !story_ped(identity, p)) return 7;
+        if (!model || model == UINT64_MAX || !story_ped(identity, p)) {
+            logLine(!model || model == UINT64_MAX ? "Vice Visor / cast / preview / blocked lead model"
+                : "Vice Visor / cast / preview / blocked persistent lead mismatch");
+            diagnose_actor(p, "preview lead", identity);
+            return 7;
+        }
         // Reserve the return path BEFORE asking the game for control. No
         // code may prune, dismiss or replace the guest until we clear it.
         lead_ = p;
         identity_ = identity;
         model_ = model;
-        deadline_ = GetTickCount64() + 15000;
+        const auto started = GetTickCount64();
+        deadline_ = started + 15000;
         const auto actual = handoff(p, actor.ref);
-        if (actual == actor.ref && local_player() == actor.ref && original()) return 1;
+        const auto report = [&](int status) {
+            const auto now = GetTickCount64();
+            const auto remaining = status == 1 && now < deadline_ ? deadline_ - now : 0;
+            char line[128]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / cast / preview / result=%d handoff=%llums remaining=%llums",
+                status, static_cast<unsigned long long>(now - started), static_cast<unsigned long long>(remaining));
+            logLine(line);
+            return status;
+        };
+        if (actual == actor.ref && local_player() == actor.ref && original()) return report(1);
         if (actual == lead_ && original() && story_ped(identity_, lead_)) {
             *this = {};
-            return 85;
+            return report(85);
         }
         // Missing or surprising readback. Keep the return path armed.
         deadline_ = 0;
-        return 87;
+        return report(87);
     }
 
     int back(scene::Owned& actor) {

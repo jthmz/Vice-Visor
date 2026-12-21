@@ -456,6 +456,7 @@ enum Action {
     AddNos,
     Life,
     JasonClothes,
+    MandyClothes,
     Movies,
     MovieBikes,
     Electric(larp_gpu::emoto::Bike, larp_gpu::emoto::Mode),
@@ -544,6 +545,10 @@ fn collection_item(now: Option<lead::Lead>, index: usize, group: &'static lead::
 
 // Mandy's shuffle and collections share her outfit setting. The separate
 // Jason shortcut opens Life without making a single change to Mandy.
+pub(super) fn mandy_gear_active() -> bool {
+    lead_file().is_some_and(|(_, text)| lead::active(&text) && lead::parse(&text).picks[2] == 1)
+}
+
 fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
     let file = lead_file();
     let now = file.as_ref().map(|(_, text)| lead::parse(text));
@@ -575,6 +580,12 @@ fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
         action: Action::Option(LEAD + 3, lead::LOOKS),
     }])
     .chain(lead::COLLECTIONS.iter().enumerate().map(|(i, group)| collection_item(now, i, group)))
+    .chain(active.then(|| Item {
+        name: "Mandy store clothes",
+        value: "304 items / random".into(),
+        help: "Mix store pieces or roll a random outfit. Stand on foot as Mandy and set Mandy wears to Own + game gear first. Restore before saving.",
+        action: Action::MandyClothes,
+    }))
     .chain(active.then(|| Item {
         name: "Jason's clothes",
         value: life::jason_summary(),
@@ -1321,6 +1332,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::Electric(bike, mode) => garage::ride_electric(s, bike, mode),
         Action::Life => { s.menu.page = LIFE; scroll(s); }
         Action::JasonClothes => life::open_jason_clothes(s),
+        Action::MandyClothes => life::open_mandy_clothes(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {

@@ -916,7 +916,7 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     let plugin = root.join("mandy-love.asi");
     let path = root.join("settings.ini");
     let file = Life::path(&path);
-    let original = "mod = on\nlucia = mandy\nlucia_look = 6\nlucia_clothes = off\n";
+    let original = "mod = on\nlucia = mandy\nlucia_look = 6\nwardrobe = on\nlucia_clothes = off\n";
     fs::write(&plugin, []).unwrap();
     fs::write(&config, original).unwrap();
     // This child already has its own mod directory and story mailbox.
@@ -997,11 +997,41 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert!(s.menu.life.page == PageLife::Clothes);
     let menu = options(&s.menu.life, None);
     assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
-        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit", "Mandy's outfits",
+        "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit", "Mandy's outfits", "Mandy store clothes", "Random outfit",
     ]);
     for row in &menu {
         assert!(row.1.len() <= 25 && wrap(&row.3, 74).len() <= 3);
     }
+    // One Up reaches the random preview. Shuffling never equips pieces or
+    // changes the preset or manual mix. Checking cannot advance the roll.
+    assert!(menu[7].3.contains("Shuffle Mandy outfit"));
+    act_on(&mut s, UP);
+    assert_eq!(s.menu.cursor[LIFE], clothes::RANDOM_ROW);
+    assert!(keys(&s, false).contains("Left/Right shuffle"));
+    assert!(keys(&s, true).contains("Y Check   A Wear"));
+    let mut last_roll = s.menu.life.clothes[0].random.unwrap();
+    for key in [RIGHT, LEFT] {
+        act_on(&mut s, key);
+        let roll = s.menu.life.clothes[0].random.unwrap();
+        assert!((0..3).all(|i| last_roll[i] != roll[i]));
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        let preview = options(&s.menu.life, None);
+        let Pick::Dress(id, _) = preview[clothes::RANDOM_ROW].4 else { panic!("missing preview") };
+        assert_eq!(id >> 24, 0x4A);
+        for (button, flags) in [(PIN | CONFIRM, 1), (CONFIRM, 0)] {
+            act_on(&mut s, button);
+            let req = visor::poll(1, 0, 0);
+            assert_eq!((req.op, req.value, req.flags, req.reserved), (57, u64::from(id), flags, 0));
+            assert_eq!(visor::poll(1, req.id, 1).id, 0);
+            assert_eq!(s.menu.life.clothes[0].random, Some(roll));
+            assert_eq!(s.menu.life.clothes[0].choices, clothes::Choices::default());
+            assert_eq!(fs::read_to_string(config).unwrap(), original);
+        }
+        last_roll = roll;
+    }
+    act_on(&mut s, DOWN);
+    assert_eq!(s.menu.cursor[LIFE], 0);
+    check_mandy_store(&mut s, config, original);
     // One step back reaches the newest outfit. Checking it must leave the
     // original look, independent mix, and Mandy settings alone.
     assert!(keys(&s, false).contains("F Check") && keys(&s, true).contains("Y Check"));
@@ -1015,7 +1045,7 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
         let req = visor::poll(1, 0, 0);
         assert_eq!((req.op, req.value, req.flags, req.reserved), (57, 0x4A06_1019, flags, 0));
         assert_eq!(visor::poll(1, req.id, 1).id, 0);
-        assert_eq!(s.menu.life.clothes, [35, 0, 0, 0, 0]);
+        assert_eq!(s.menu.life.clothes[0].choices, [35, 0, 0, 0, 0]);
         assert_eq!(fs::read_to_string(config).unwrap(), original);
     }
     act_on(&mut s, RIGHT);
@@ -1084,14 +1114,25 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert_eq!(s.menu.page, PLAYER);
     assert_eq!(s.menu.cursor[PLAYER], spawn::wardrobe_index(&s.menu.spawn));
     assert_eq!(visor::poll(1, 0, 0).id, 0);
-    // From Mandy's row, move through source, shuffle and all three collections.
+    // The store shortcut follows Mandy's three collections.
+    for _ in 0..6 { act_on(&mut s, DOWN); }
+    act_on(&mut s, CONFIRM);
+    assert!(s.menu.life.mandy_store && s.menu.life.page == PageLife::Clothes);
+    assert_eq!((s.menu.page, s.menu.cursor[LIFE]), (LIFE, 0));
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    for _ in 0..6 { act_on(&mut s, DOWN); }
+    act_on(&mut s, CONFIRM);
+    assert_eq!(s.menu.page, PLAYER);
+    assert_eq!(s.menu.cursor[PLAYER], spawn::wardrobe_index(&s.menu.spawn));
+    // From Mandy's row, move through source, shuffle, all three collections and store.
     // The Jason shortcut must open the page without dressing either character.
-    for _ in 0..6 {
+    for _ in 0..7 {
         act_on(&mut s, DOWN);
     }
     act_on(&mut s, CONFIRM);
     assert_eq!((s.menu.page, s.menu.cursor[LIFE]), (LIFE, 0));
     assert!(s.menu.life.page == PageLife::Clothes);
+    assert!(!s.menu.life.mandy_store);
     assert_eq!(visor::poll(1, 0, 0).id, 0);
     assert_eq!(fs::read_to_string(config).unwrap(), original);
     act_on(&mut s, BACK);
@@ -1115,6 +1156,67 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
         assert!(!s.menu.life.mandy);
         assert_eq!(options(&s.menu.life, None)[0].1, expected);
     }
+}
+
+// Runs in the fitting test's isolated controller process. Neither preview
+// nor switching catalogs may transfer a choice or touch the preset file.
+fn check_mandy_store(s: &mut State, config: &Path, original: &str) {
+    let jason = s.menu.life.clothes[0];
+    for button in [UP, UP, CONFIRM] { act_on(s, button); }
+    assert!(s.menu.life.mandy_store && s.menu.life.page == PageLife::Clothes);
+    let menu = options(&s.menu.life, None);
+    assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
+        "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit",
+        "Mandy's outfits", "Jason's clothes", "Random outfit",
+    ]);
+    assert!(menu[0].3.contains("Own + game gear") && menu[0].3.contains("Mandy on foot"));
+    assert!(menu[4].3.contains("777 Crop Top + Adorn Baggy Jeans + Ballet Flats"));
+    assert!(keys(s, true).contains("RT Skip 10"));
+    for disabled in [
+        original.replace("wardrobe = on", "wardrobe = off"),
+        original.replace("lucia_clothes = off", "lucia_clothes = on"),
+    ] {
+        fs::write(config, &disabled).unwrap();
+        act_on(s, CONFIRM);
+        assert!(s.menu.note.as_deref().unwrap().contains("Player > Mandy wears > Own + game gear"));
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        assert_eq!(fs::read_to_string(config).unwrap(), disabled);
+    }
+    fs::write(config, original).unwrap();
+    act_on(s, STUDIO_KEY | CONFIRM);
+    assert_eq!(s.menu.life.clothes[1].choices[1], 10);
+    for _ in 0..7 { act_on(s, STUDIO_KEY); }
+    assert_eq!(s.menu.life.clothes[1].choices[1], 0);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    let request = |s: &mut State, button, value, flags| {
+        act_on(s, button);
+        let req = visor::poll(1, 0, 0);
+        assert_eq!((req.op, req.value, req.flags, req.reserved), (62, value, flags, 0));
+        assert_eq!(visor::poll(1, req.id, 1).id, 0);
+        assert_eq!(s.menu.life.clothes[0], jason);
+        assert_eq!(fs::read_to_string(config).unwrap(), original);
+    };
+    request(s, CONFIRM, 0xC7FF_B6A3, 0);
+    for _ in 0..4 { act_on(s, DOWN); }
+    request(s, PIN | CONFIRM, 0x4A01_51A1, 1);
+    request(s, CONFIRM, 0x4A01_51A1, 0);
+    act_on(s, DOWN);
+    request(s, CONFIRM, 0, 0);
+    for _ in 0..3 { act_on(s, DOWN); }
+    let before = s.menu.life.clothes[1].random;
+    act_on(s, RIGHT);
+    let rolled = s.menu.life.clothes[1];
+    assert_ne!(before, rolled.random);
+    let rows = options(&s.menu.life, None);
+    let Pick::Dress(id, _) = rows[8].4 else { panic!("Mandy random outfit missing") };
+    request(s, PIN, u64::from(id), 1);
+    request(s, CONFIRM, u64::from(id), 0);
+    act_on(s, UP);
+    act_on(s, CONFIRM);
+    assert_eq!(s.menu.cursor[LIFE], 0);
+    assert!(!s.menu.life.mandy_store);
+    assert_eq!(s.menu.life.clothes, [jason, rolled]);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
 }
 
 #[test]

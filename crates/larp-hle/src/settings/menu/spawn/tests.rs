@@ -1182,7 +1182,7 @@ fn offline_menu_to_plugin_and_back() {
     // keeps the undo point. Restoring Lucia removes the Jason shortcut.
     keys(&[CONFIRM, CONFIRM]);
     assert_eq!(lead_rows().last().unwrap().value, "Lucia");
-    keys(&[DOWN; 8]);
+    keys(&[DOWN; 9]);
     keys(&[CONFIRM, BACK]);
     assert_eq!(fs::read_to_string(&swap).unwrap(), before.replace("off", "on"));
     keys(&[CONFIRM, CONFIRM]);
@@ -1206,7 +1206,8 @@ fn offline_menu_to_plugin_and_back() {
     let own = "mod = on\nlucia = mandy\nlucia_clothes = off\nlucia_look = 2 ; keep\n";
     fs::write(&swap, own).unwrap();
     assert_eq!(lead_rows()[lead::BEACH_ROW].value, "Outside beachwear");
-    assert!(matches!(lead_rows()[7].action, Action::JasonClothes));
+    assert!(matches!(lead_rows()[7].action, Action::MandyClothes));
+    assert!(matches!(lead_rows()[8].action, Action::JasonClothes));
     assert_eq!(lead_rows().last().unwrap().value, "Settings changed");
     keys(&[CONFIRM, LEFT]);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(2));

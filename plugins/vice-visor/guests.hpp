@@ -23,9 +23,45 @@ constexpr uint64_t models[] = {
     0x416789C687BFC390ull, // cs_ricky_miller
 };
 
+// Only an explicit check or trial start supplies a scope. Never log from
+// the per-frame watchdog. No entity handles or world coordinates in logs.
+inline bool gate(const char* scope, const char* name, int raw, bool expected = false) {
+    if (((raw & 0xff) != 0) == expected) return true;
+    if (scope) {
+        char line[160]{};
+        std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / blocked %s raw=%08X low=%u expected=%u",
+            scope, name, unsigned(raw), unsigned(raw & 0xff), unsigned(expected));
+        logLine(line);
+    }
+    return false;
+}
+
+inline bool required(uint64_t key, const char* scope) {
+    if (nativeExists(key)) return true;
+    if (scope) {
+        char line[128]{};
+        std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / missing native %016llX",
+            scope, static_cast<unsigned long long>(key));
+        logLine(line);
+    }
+    return false;
+}
+
+inline void diagnose_actor(Ped p, const char* scope, uint32_t identity) {
+    const auto model = nativeExists(0x6DEF2C9A2589560Cull)
+        ? vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, p) : 0ull;
+    const int visible = nativeExists(0x805BFB3500369134ull) ? ENTITY::IS_ENTITY_VISIBLE(p) : -1;
+    const int script = nativeExists(0x1880CDE50DEC38DBull) ? ENTITY::IS_ENTITY_VISIBLE_TO_SCRIPT(p) : -1;
+    const int render = nativeExists(0x273014C35F437051ull) ? PED::IS_PED_READY_TO_RENDER(p) : -1;
+    char line[180]{};
+    std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / identity=%08X model=%016llX visible=%08X script=%08X render=%08X",
+        scope, unsigned(identity), static_cast<unsigned long long>(model), unsigned(visible), unsigned(script), unsigned(render));
+    logLine(line);
+}
+
 // Names of the three unnamed ViceHook 0.9.0 natives follow VISE 0.5.2
-// sdk/include/vise_natives.hpp. The SDK groups them by hash, not function.
-inline bool gameplay_supported() {
+// sdk/include/vise_natives.hpp. The SDK groups them by hash.
+inline bool gameplay_supported(const char* scope = nullptr) {
     constexpr uint64_t checks[] = {
         0x6F9A64F38E2B40A7ull, 0xAD6886E212DF34E0ull, // loading, switch
         0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull, // gameplay camera, fade
@@ -34,33 +70,59 @@ inline bool gameplay_supported() {
         0x4C80A64DFE011982ull, 0xA8DDB87144F9D4D4ull, // on foot, entering
         0xA7E3A4AAB81B1688ull, 0x5729033625EDA6F2ull, // ragdoll, cutscene
     };
-    for (auto key : checks) if (!nativeExists(key)) return false;
+    for (auto key : checks) if (!required(key, scope)) return false;
     return true;
 }
 
-inline int ready(Ped p) {
-    if (!p.valid() || local_player() != p || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
-        (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff) ||
-        (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) || !(PLAYER::IS_PLAYER_PLAYING(0) & 0xff) ||
-        !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) || !(CAM::IS_SCREEN_FADED_IN() & 0xff) ||
-        (AUDIO::_0x5729033625EDA6F2() & 0xff) || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) ||
-        (PED::IS_PED_RAGDOLL(p) & 0xff)) return 7;
+inline int ready(Ped p, const char* scope = nullptr) {
+    if (!gate(scope, "valid player", p.valid(), true) ||
+        !gate(scope, "same player", local_player() == p, true) ||
+        !gate(scope, "loading()", DLC::GET_IS_LOADING_SCREEN_ACTIVE()) ||
+        !gate(scope, "switch()", STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) ||
+        !gate(scope, "teleport()", PLAYER::IS_PLAYER_TELEPORT_ACTIVE()) ||
+        !gate(scope, "playing(0)", PLAYER::IS_PLAYER_PLAYING(0), true) ||
+        !gate(scope, "gameplay camera()", CAM::IS_GAMEPLAY_CAM_RENDERING(), true) ||
+        !gate(scope, "faded in()", CAM::IS_SCREEN_FADED_IN(), true) ||
+        !gate(scope, "cutscene 5729033625EDA6F2()", AUDIO::_0x5729033625EDA6F2()) ||
+        !gate(scope, "dying(ped,0)", PED::IS_PED_DEAD_OR_DYING(p, FALSE)) ||
+        !gate(scope, "ragdoll(ped)", PED::IS_PED_RAGDOLL(p))) return 7;
     const float dt = MISC::GET_FRAME_TIME();
-    if (!std::isfinite(dt) || dt <= 0.f) return 7;
+    if (!std::isfinite(dt) || dt <= 0.f) {
+        if (scope) {
+            char line[100]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / blocked frame time=%g", scope, double(dt));
+            logLine(line);
+        }
+        return 7;
+    }
     return (PED::IS_PED_ON_FOOT(p) & 0xff) && !(PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ? 1 : 4;
 }
 
 // Read-only. The host may ask for a controller gesture on a fresh reply.
 // Story progression, availability of the partner and the switch itself
 // remain the game's decision. No direct change of lead or persistent ped.
-inline int check_lead(Ped p) {
-    if (!gameplay_supported() || !nativeExists(0x6BB683FC651CCE47ull) ||
-        !nativeExists(0xBF3072E0CFFAE89Eull) || !nativeExists(0xDDDB538E4C474272ull)) return 7;
-    if (int status = ready(p); status != 1) return status;
-    if (!(PLAYER::_0xBF3072E0CFFAE89E(0) & 0xff) || // IS_PLAYER_CONTROL_ON
-        (MISC::_0xDDDB538E4C474272() & 0xff)) return 7; // character swap active
+inline int check_switch(Ped p) {
+    return gameplay_supported("switch") ? ready(p, "switch") : 7;
+}
+
+// Only an audition transfers control directly. It must first establish
+// which protagonist to restore, even if the normal gesture is available.
+inline int check_preview_lead(Ped p) {
+    constexpr const char* scope = "preview";
+    if (!gameplay_supported(scope) || !required(0x6BB683FC651CCE47ull, scope) ||
+        !required(0xBF3072E0CFFAE89Eull, scope) || !required(0xDDDB538E4C474272ull, scope)) return 7;
+    if (int status = ready(p, scope); status != 1) return status;
+    const int control = PLAYER::_0xBF3072E0CFFAE89E(0);
+    const int swap = MISC::_0xDDDB538E4C474272();
     const auto lead = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
-    return lead == 0x072B3FF4u || lead == 0xD058819Fu ? 1 : 7;
+    if ((control & 0xff) && !(swap & 0xff) && (lead == 0x072B3FF4u || lead == 0xD058819Fu)) return 1;
+    char line[190]{};
+    std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / blocked %s / control BF3072E0CFFAE89E(0)=%08X swap DDDB538E4C474272()=%08X hash(0)=%08X",
+        scope, !(control & 0xff) ? "control" : (swap & 0xff) ? "swap" : "identity",
+        unsigned(control), unsigned(swap), unsigned(lead));
+    logLine(line);
+    diagnose_actor(p, scope, lead);
+    return 7;
 }
 
 inline bool supported() {
@@ -187,11 +249,15 @@ public:
                 opt_in[0] != L'1') return 83;
             if (!r.value) return 86;
             if (bike_active) return 39;
-            if (conflict || staged_.ref.valid()) return 7;
+            if (conflict || staged_.ref.valid()) {
+                logLine(conflict ? "Vice Visor / cast / preview / blocked active travel, storm or vitals"
+                                 : "Vice Visor / cast / preview / blocked guest cleanup");
+                return 7;
+            }
             if (p != owner_ || !guest_.ref.valid()) return 82;
             return preview_.start(p, guest_);
         }
-        if (r.op == switch_check) return r.value ? 5 : bike_active ? 39 : check_lead(p);
+        if (r.op == switch_check) return r.value ? 5 : bike_active ? 39 : check_switch(p);
         if (r.op != invite || r.value > sizeof models / sizeof *models) return 5;
         if (!r.value) return dismiss(true);
         if (bike_active) return 39;

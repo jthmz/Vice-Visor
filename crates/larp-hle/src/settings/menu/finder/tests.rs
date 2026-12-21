@@ -108,7 +108,9 @@ fn short_names_find_only_the_available_bikes_and_keep_section_filters() {
 #[test]
 fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
     let mut entries = Finder::open(&state_for_search(), &[]).entries;
-    entries.retain(|e| !matches!(e.label, "Wardrobe" | "Change clothes" | "Jason's clothes"));
+    entries.retain(|e| {
+        !matches!(e.label, "Wardrobe" | "Change clothes" | "Jason's clothes" | "Mandy store clothes")
+    });
     entries.push(Entry::new(
         "Change clothes",
         "Life",
@@ -128,6 +130,7 @@ fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
     let mut f = Finder::from_entries(f.entries, &[]);
     for (query, expected) in [
         ("clothes", "Change clothes"),
+        ("outfits", "Change clothes"),
         ("Jason", "Jason's clothes"),
         ("jason outfit", "Jason's clothes"),
         ("wear my mix", "Jason's clothes"),
@@ -144,15 +147,62 @@ fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
         ("teleport to waypoint", "Map waypoint"),
         ("tp", "Teleport"),
         ("tp objective", "Current objective"),
+        ("live objective", "Current objective"),
+        ("mission marker", "Current objective"),
         ("mission", "Current objective"),
         ("swap character", "Switch character"),
+        ("character swap", "Switch character"),
+        ("change character", "Switch character"),
         ("raul", "Story guest"),
         ("companion", "Story guest"),
+        ("dismiss companion", "Dismiss guest"),
         ("jump forward", "Teleport forward"),
     ] {
         assert_eq!(search(&mut f, query), Some(expected), "{query}");
     }
     assert_eq!(search(&mut f, "obwo"), None);
+}
+
+#[test]
+fn wardrobe_results_follow_the_live_profile_and_preserve_the_first_five_picks() {
+    let row = |label, section| Entry::new(label, "Player", section, TargetRow::Page(PLAYER, 0), "");
+    let mut f = Finder::from_entries(
+        vec![
+            row("Mandy's outfit", People),
+            row("Shuffle Mandy outfit", People),
+            row("Change clothes", Life),
+            row("Story guest", People),
+            row("Current objective", World),
+            row("Teleport", World),
+            row("Switch character", People),
+        ],
+        &[],
+    );
+    assert_eq!(search(&mut f, "store clothes"), None);
+    assert_eq!(search(&mut f, "random outfit"), None);
+    f.entries.push(row("Jason's clothes", People));
+    f.entries.push(row("Mandy store clothes", People));
+    let mut f = Finder::from_entries(f.entries, &[]);
+    let first: Vec<_> = f.entries.iter().take(6).map(|e| e.label).collect();
+    assert_eq!(first, [
+        "Change clothes", "Teleport", "Switch character", "Current objective",
+        "Story guest", "Mandy store clothes",
+    ]);
+    for (query, expected) in [
+        ("store items", "Mandy store clothes"),
+        ("mandy clothes", "Mandy store clothes"),
+        ("mandy shoes", "Mandy store clothes"),
+        ("random outfit", "Mandy store clothes"),
+        ("jason random outfit", "Jason's clothes"),
+        ("mandy outfits", "Mandy's outfit"),
+        ("mandy preset shuffle", "Shuffle Mandy outfit"),
+    ] {
+        assert_eq!(search(&mut f, query), Some(expected), "{query}");
+    }
+    f.filter = FILTERS.iter().position(|&(s, _)| s == Life).unwrap();
+    assert_eq!(search(&mut f, "store clothes"), None);
+    f.entries.push(row("Random outfit", Life));
+    assert_eq!(search(&mut f, "random clothes"), Some("Random outfit"));
 }
 
 #[test]

@@ -1,5 +1,6 @@
 #pragma once
 
+// Jason and Mandy share the collection transport, never the outfit handles.
 // Story thread only, in a Mandy Love session. One explicit selection dresses
 // the current player. No character lookup by proximity, save edits or retries
 // on later ticks. The game can still save what the player is wearing.
@@ -11,6 +12,12 @@ inline constexpr Item items[] = {
 #include "jason_items.hpp"
 #undef VV_JASON_ITEM
 };
+inline constexpr Item mandy_items[] = {
+#define VV_MANDY_ITEM(id, variant, layer, key, label) {id, variant, Layer::layer, key},
+#include "mandy_items.hpp"
+#undef VV_MANDY_ITEM
+};
+constexpr uint32_t mandy_op = 62;
 struct Look { uint32_t id, parts[3]; };
 inline constexpr Look looks[] = {
 #define VV_JASON_LOOK(id, name, top, bottom, shoes) {id, {top, bottom, shoes}},
@@ -18,8 +25,12 @@ inline constexpr Look looks[] = {
 #undef VV_JASON_LOOK
 };
 
-constexpr const Item* find_item(uint32_t id) {
-    for (const auto& item : items) if (item.id == id) return &item;
+constexpr const Item* find_item(uint32_t id, bool mandy = false) {
+    if (mandy) {
+        for (const auto& item : mandy_items) if (item.id == id) return &item;
+    } else {
+        for (const auto& item : items) if (item.id == id) return &item;
+    }
     return nullptr;
 }
 // Op 57 still carries one 32-bit selection. A mix is 0x4A followed by
@@ -34,21 +45,29 @@ constexpr unsigned slot(Layer layer) {
     if (layer == Layer::shoes) return 2;
     return 3;
 }
-constexpr const Item* mix_piece(uint8_t key, unsigned index) {
-    for (const auto& item : items)
+template<size_t N>
+constexpr const Item* from_group(const Item (&group)[N], uint8_t key, unsigned index) {
+    for (const auto& item : group)
         if (key && item.mix_key == key && slot(item.layer) == index) return &item;
     return nullptr;
 }
-constexpr bool valid_looks() {
+constexpr const Item* mix_piece(uint8_t key, unsigned index, bool mandy = false) {
+    return mandy ? from_group(mandy_items, key, index) : from_group(items, key, index);
+}
+template<size_t N>
+constexpr bool valid_items(const Item (&group)[N]) {
     bool keys[256]{};
-    for (const auto& item : items) {
-        if ((item.id >> 24) == mix_prefix || item.layer == Layer::unknown ||
+    for (const auto& item : group) {
+        if (!item.id || !item.variant || (item.id >> 24) == mix_prefix || item.layer == Layer::unknown ||
             (slot(item.layer) < 3) != (item.mix_key != 0)) return false;
         if (item.mix_key) {
             if (keys[item.mix_key]) return false;
             keys[item.mix_key] = true;
         }
     }
+    return true;
+}
+constexpr bool valid_looks() {
     for (const auto& look : looks) {
         if (!look.id || (look.id >> 24) == mix_prefix || find_item(look.id)) return false;
         unsigned matches = 0;
@@ -61,7 +80,8 @@ constexpr bool valid_looks() {
     }
     return true;
 }
-static_assert(valid_looks(), "Invalid Jason outfit references");
+static_assert(valid_items(items) && valid_looks(), "Invalid Jason outfit references");
+static_assert(valid_items(mandy_items), "Invalid Mandy garment keys");
 
 // ViceHook 0.9.0 lists these as unnamed natives. Signatures and pair order
 // follow VISE 0.5.2 plugins/vise-menu/src/natives.hpp and scarlett_runtime.cpp.
@@ -114,7 +134,9 @@ struct Collection {
 };
 
 class Session {
+    const bool mandy_;
     Ped owner_{};
+    uint64_t outfit_model_ = 0;
     uint32_t original_ = invalid;
     uint32_t streaming_ = invalid;
     unsigned ticks_left_ = 0;
@@ -145,16 +167,21 @@ class Session {
         if (valid(original_)) vh::invoke<void>(release, original_);
         original_ = invalid;
         owner_ = {};
+        outfit_model_ = 0;
     }
 
-    static int identity(Ped p) {
+    int identity(Ped p) const {
         if (!p.valid() || local_player() != p || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
             (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff) ||
             (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) return 7;
-        // The player_jason story hash and his actual 64-bit playable model
-        // must agree. The generated GET_ENTITY_MODEL wrapper loses 32 bits.
-        if (PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0) != 0x072B3FF4 ||
-            vh::invoke<uint64_t>(model_key, p) != 0xFBF1DAE41545B75Dull) return 71;
+        // The story slot and the full 64-bit playable model must agree.
+        // With Mandy Love the slot is still Lucia. Never dress a spawned guest.
+        const auto lead = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
+        if (lead != (mandy_ ? 0xD058819Fu : 0x072B3FF4u)) return 71;
+        const auto model = vh::invoke<uint64_t>(model_key, p);
+        if (mandy_ ? (model != 0x6B13B6B43F959856ull && model != 0x95460BFDB3907738ull)
+                   : model != 0xFBF1DAE41545B75Dull) return 71;
+        if (outfit_model_ && outfit_model_ != model) return 71;
         return 1;
     }
 
@@ -190,6 +217,8 @@ class Session {
     }
 
 public:
+    explicit Session(bool mandy = false) : mandy_(mandy) {}
+
     void observe(Ped p) {
         if (!active()) return;
         if (p != owner_ || !separate() || identity(p) != 1) {
@@ -200,7 +229,7 @@ public:
     }
 
     int apply(const Request& r, Ped p) {
-        if (r.op != 57 || r.reserved || r.value > UINT32_MAX) return 5;
+        if (r.op != (mandy_ ? mandy_op : 57u) || r.reserved || r.value > UINT32_MAX) return 5;
         const bool check = r.flags == check_mix;
         if (r.flags && (!check || (r.value >> 24) != mix_prefix)) return 5;
         // One request, one working collection and at most one wear. Never
@@ -211,13 +240,14 @@ public:
             if ((r.value >> 24) == mix_prefix) {
                 for (unsigned i = 0; i < 3; ++i) {
                     const auto key = static_cast<uint8_t>(r.value >> (16 - 8*i));
-                    const auto* piece = mix_piece(key, i);
+                    const auto* piece = mix_piece(key, i, mandy_);
                     if (!piece) return 5;
                     selected[count++] = piece;
                 }
-            } else if (auto* single = find_item(uint32_t(r.value))) {
+            } else if (auto* single = find_item(uint32_t(r.value), mandy_)) {
                 selected[count++] = single;
             } else {
+                if (mandy_) return 5;
                 for (const auto& look : looks) if (look.id == r.value) {
                     for (auto part : look.parts) selected[count++] = find_item(part);
                     break;
@@ -227,6 +257,8 @@ public:
         }
         if (!supported()) return 2;
         if (const int status = ready(p); status != 1) return status;
+        // Require the same model through the asynchronous load and restore.
+        if (!check && count && !active()) outfit_model_ = vh::invoke<uint64_t>(model_key, p);
         if (!count) {
             if (!valid(original_)) return 73;
             const int result = wear(p, original_);
@@ -239,7 +271,7 @@ public:
         // Only touch the disposable copy. If any insert fails, Jason keeps
         // the complete prior look, including head, body and accessories.
         for (unsigned i = 0; i < count; ++i)
-            clear_conflicts(working.id, selected[i]->id);
+            clear_layer(working.id, selected[i]->layer);
         for (unsigned i = 0; i < count; ++i) {
             const auto& piece = *selected[i];
             const uint64_t pair = (uint64_t(piece.variant) << 32) | piece.id;
