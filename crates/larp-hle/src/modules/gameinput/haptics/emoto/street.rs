@@ -26,8 +26,8 @@ static START_BLOCKS: AtomicU32 = AtomicU32::new(0);
 
 // Both 0.8.1 Bee starts had a mono lead and a field filling channels
 // 0–5 instead of the rear pair alone. Keep this short trim distinct
-// from the rear starter. It needs the complete field on every block
-// and leaves 30 dB more margin for quiet sends to remain detectable.
+// from the rear starter. It leaves 30 dB more margin for quiet sends
+// to remain detectable as the field fills in.
 const COLD_DB: i32 = -24;
 const COLD_GAIN: f32 = 0.06309573;
 const COLD_LIMIT: u32 = (QUARANTINE_MS * SAMPLES_PER_MS as u64 / FRAME as u64) as u32;
@@ -60,6 +60,8 @@ const GAP: u32 = 1 << 9;
 const OTHER_FIELD: u32 = 1 << 10;
 const EXPIRED: u32 = 1 << 11;
 const EARLY_PAIR: u32 = 1 << 12;
+const BEE_STAGGER: u32 = 1 << 13;
+const BEE_REAR_HOLD: u32 = 1 << 14;
 
 pub(super) fn take_start_blocks() -> u32 {
     let deeper = BEE_BLOCKS.swap(0, Ordering::Relaxed);
@@ -84,7 +86,9 @@ pub(super) fn take_start_blocks() -> u32 {
             dominant=has(DOMINANT), paired=has(PAIRED), normal=has(NORMAL),
             invalid_layout=has(INVALID_LAYOUT), invalid_rear=has(INVALID_REAR),
             conflict=has(CONFLICT), gap=has(GAP), other_field=has(OTHER_FIELD),
-            expired=has(EXPIRED), early_pair=has(EARLY_PAIR), "E-Moto Street onset observations"
+            expired=has(EXPIRED), early_pair=has(EARLY_PAIR),
+            bee_stagger=has(BEE_STAGGER), bee_rear_hold=has(BEE_REAR_HOLD),
+            "E-Moto Street onset observations"
         );
     }
     START_BLOCKS.swap(0, Ordering::Relaxed)
@@ -104,8 +108,10 @@ struct Starter {
 
 #[derive(Clone, Copy, Default)]
 struct ColdStart {
-    dominant: bool,
+    dominant_hits: u8,
+    fresh_bee: bool,
     last_field: Option<Instant>,
+    last_complete: Option<Instant>,
     paired: bool,
     blocks: u32,
     trim: BeeTrim,
@@ -261,6 +267,16 @@ impl Route {
         }
         if rear[0] <= 1e-10 || rear[1] <= 1e-10 || !recent(now, source, 28) {
             if s.allow_early && self.conflict.is_some_and(|t| recent(now, t, QUARANTINE_MS)) {
+                // A quiet send can dip below the meter floor at -54 dB.
+                // Only coast on an already verified Bee pair. A single
+                // side cannot start a fade or extend the 28 ms deadline.
+                if self.bee && s.active && s.paired && recent(now, source, 28)
+                    && s.last_pair.is_some_and(|t| recent(now, t, 28))
+                    && rear[0].max(rear[1]) > 1e-10
+                {
+                    self.note(BEE_REAR_HOLD);
+                    return;
+                }
                 // One rear channel can precede both. Never count a pair
                 // across that gap or retry an interrupted early fade.
                 s.paired = false;
@@ -363,9 +379,10 @@ impl Route {
         Some(gain)
     }
 
-    // Independent per-channel meter peaks in a 100 ms bin cannot prove
-    // simultaneous activity. Require it twice on the live mixer thread,
-    // with a fresh block from the same stereo source between observations.
+    // A 100 ms bin cannot prove simultaneous activity. Require a full
+    // six-channel block and an interleaved second response on the mixer.
+    // On a fresh Bee start one rear side can arrive or fade separately.
+    // Both observations still need all four fronts and a live rear send.
     fn cold_field(&mut self, now: Instant, front: [f32; 4], rear: [f32; 4]) {
         let (Some(cold), Some((_, source))) = (&mut self.cold, self.last) else { return };
         let active = front.iter().filter(|&&v| v > 1e-10).count();
@@ -375,17 +392,25 @@ impl Route {
             || cold.last_field.is_some_and(|t| !recent(now, t, 28))
         {
             self.cold = None;
-        } else if complete {
+        } else if complete || (cold.fresh_bee && active == 4 && rear[0].max(rear[1]) > 1e-10) {
             if cold.last_field.is_some_and(|t| source <= t) { return; }
-            cold.paired = cold.last_field.is_some();
+            if complete { cold.last_complete = Some(now); }
+            cold.paired = cold.last_field.is_some()
+                && cold.last_complete.is_some_and(|t| recent(now, t, 28));
+            if cold.blocks > 0 && !cold.paired {
+                self.cold = None;
+                return;
+            }
             cold.last_field = Some(now);
             if self.bee && cold.blocks >= 2 {
                 let weakest = front.into_iter().chain([rear[0], rear[1]]).fold(f32::INFINITY, f32::min);
                 cold.trim.observe(weakest, COLD_GAIN);
             }
-        } else if cold.last_field.is_some() || active == 4 || (active == 0 && rear[0] > 1e-10 && rear[1] > 1e-10) {
-            // A few front channels may arrive first. A front-only bed,
-            // rear-pair route or loss of a proven channel ends this try.
+        } else if cold.last_field.is_some() || (active == 4 && !cold.fresh_bee)
+            || (active == 0 && rear[0] > 1e-10 && rear[1] > 1e-10)
+        {
+            // The fronts may arrive first, but cannot arm the fade.
+            // A rear-only route or loss of a proven field ends this try.
             self.cold = None;
         }
     }
@@ -423,8 +448,12 @@ impl Route {
                 if lead.is_some() { self.note(RESUMED); }
                 if dominant { self.note(DOMINANT); }
                 if let Some((_, began)) = lead && i != 12 && !self.cold_blocked {
-                    self.cold = Some(ColdStart { dominant, ..ColdStart::default() });
-                    if !self.prior_front.is_some_and(|t| recent(began, t, QUARANTINE_MS)) {
+                    let fresh = !self.prior_front.is_some_and(|t| recent(began, t, QUARANTINE_MS));
+                    self.cold = Some(ColdStart {
+                        dominant_hits: u8::from(dominant), fresh_bee: self.bee && fresh,
+                        ..ColdStart::default()
+                    });
+                    if fresh {
                         self.front = Some(FrontStart {
                             began, dominant_hits: u8::from(dominant), left_first: false,
                             last_pair: None, pairs: 0, blocks: 0,
@@ -467,17 +496,30 @@ impl Route {
         if let Some(cold) = &mut self.cold {
             // Each source must have its own intervening field. No reuse
             // across missing callbacks, changes of slot or long pauses.
-            if !recent(now, tick, 28) || cold.last_field.is_some_and(|f| f <= tick || !recent(now, f, 28)) {
+            if !recent(now, tick, 28) || cold.last_field.is_some_and(|f| f <= tick || !recent(now, f, 28))
+                || (cold.blocks > 0 && !cold.last_complete.is_some_and(|f| recent(now, f, 28)))
+            {
                 self.cold = None;
             } else if quarantined {
+                // The imbalance can precede the field on the Ultra. Keep
+                // two distinct hits on this same uninterrupted source.
+                let previous = cold.dominant_hits;
+                cold.dominant_hits = previous.saturating_add(u8::from(dominant));
+                let qualified = if cold.fresh_bee { cold.dominant_hits >= 2 }
+                    else { previous > 0 && dominant };
                 if cold.blocks >= COLD_LIMIT {
                     self.cold = None;
-                } else if cold.paired && (cold.blocks > 0 || (cold.dominant && dominant)) {
+                } else if cold.paired && (cold.blocks > 0 || qualified)
+                    && cold.last_complete.is_some_and(|f| recent(now, f, 28))
+                {
                     let gain = cold.trim.step(COLD_GAIN, cold.blocks);
                     cold.blocks += 1;
+                    if cold.fresh_bee && (cold.last_complete != cold.last_field
+                        || (cold.blocks == 1 && !dominant))
+                    {
+                        self.note(BEE_STAGGER);
+                    }
                     return gain;
-                } else {
-                    cold.dominant |= dominant;
                 }
             }
         }
@@ -683,6 +725,95 @@ mod tests {
     const REAR: [f32; 4] = [0.004, 0.001, 0., 0.];
     const MONO_0: [f32; 4] = [0.004, 0., 0., 0.];
     const FRONT: [f32; 4] = [0.001, 0.001, 0., 0.];
+
+    #[test]
+    fn bee_imbalance_can_precede_the_full_field_without_waiting_for_normal_lock() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        // Synthetic mixer ordering consistent with the pier's 100 ms bins.
+        // A front-only block, a single rear side, then both in either order.
+        for (id, full_at) in [(71, 25), (77, 30)] {
+            let mut r = Route::default();
+            r.begin(1);
+            r.bee = true;
+            r.partial(id, zero, MONO_0);
+            for ms in (5..180).step_by(5) {
+                let gain = r.source(id, t(ms), ms <= 10);
+                let expected = if ms < 35 { Gain::Pass }
+                    else if ms == 35 { Gain::Ramp(1., COLD_GAIN) }
+                    else { Gain::Ramp(COLD_GAIN, COLD_GAIN) };
+                assert_eq!(gain, expected, "group {id} at {ms} ms");
+                assert!(!r.locked);
+                let mut block = [1.; FRAME];
+                attenuate(&mut block, gain);
+                let v = power(&block) * 1e-4;
+                let front = if ms < 15 { [0.; 4] } else if ms == 15 { MONO_0 } else { [v; 4] };
+                let rear = if ms < 25 { [0.; 4] }
+                    else if ms <= 30 && ms != full_at { [v, 0., 0., 0.] }
+                    else { [v, v, 0., 0.] };
+                r.field_block(t(ms + 1), front, rear);
+            }
+            assert_ne!(r.reported & BEE_STAGGER, 0);
+            assert_eq!(r.source(id, t(180), false), Gain::Ramp(COLD_GAIN, 0.));
+            assert_eq!(r.source(id, t(185), false), Gain::Silent);
+        }
+    }
+
+    #[test]
+    fn bee_start_rejects_traffic_missing_or_reused_fields_and_expired_rear_pairs() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for case in 0..10 {
+            let mut r = Route::default();
+            r.begin(1);
+            r.bee = case != 0;
+            if case == 1 { r.prior_front = Some(zero); }
+            r.partial(if case == 2 { 72 } else { 71 }, t(1), MONO_0);
+            for ms in (5..60).step_by(5) {
+                let mut other = [0.4; FRAME];
+                let id = if case == 3 && ms >= 15 { 74 } else { 71 };
+                let gain = r.source(id, t(ms), ms == 5 || (case != 4 && ms == 10));
+                attenuate(&mut other, gain);
+                let held = case == 9 && (25..45).contains(&ms);
+                assert_eq!(other[FRAME - 1], if held { 0.4 * COLD_GAIN } else { 0.4 },
+                    "case {case} at {ms} ms");
+                if ms < 15 { continue; }
+                let rear = match case {
+                    5 => [0.; 4],
+                    6 if ms % 10 == 0 => [0., 0.001, 0., 0.],
+                    6 => MONO_0, // no simultaneous rear pair
+                    7 => [0.001, 0.001, 0.1, 0.],
+                    8 if ms == 20 => continue,
+                    9 if ms > 15 => MONO_0, // the complete field at t=16 expires at t=44
+                    _ => REAR,
+                };
+                r.field_block(t(ms + 1), [0.001; 4], rear);
+                if case == 8 { r.field_block(t(ms + 2), [0.001; 4], rear); }
+            }
+        }
+    }
+
+    #[test]
+    fn a_single_rear_side_can_only_bridge_a_recent_verified_bee_pair() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        let mut r = Route::default();
+        r.begin(1);
+        r.bee = true;
+        r.partial(74, zero, MONO_0);
+        for ms in (5..75).step_by(5) {
+            let gain = r.source(74, t(ms), true);
+            let expected = match ms {
+                25 => Gain::Ramp(1., START_GAIN),
+                30 | 35 | 40 | 45 => Gain::Ramp(START_GAIN, START_GAIN),
+                _ => Gain::Pass,
+            };
+            assert_eq!(gain, expected, "at {ms} ms");
+            let rear = if ms == 15 || ms == 20 || ms >= 55 { REAR } else { MONO_0 };
+            r.field_block(t(ms + 1), [0.; 4], rear);
+        }
+        assert_ne!(r.reported & BEE_REAR_HOLD, 0);
+    }
 
     #[test]
     fn only_proven_bee_starts_with_sustained_headroom_get_the_deeper_gain() {

@@ -1444,8 +1444,7 @@ mod copy {
         use super::nameplate::Header;
         let (bike, mounted) = match notice {
             Header::Mounted(n) => (n.plate.bike, true),
-            Header::Checking(check) if notice.valid() => (check.bike, false),
-            Header::Checking(_) => return None,
+            Header::Checking(check) => (check.bike, false),
         };
         // Ride plates are already laid out. Keep their cache separate from
         // source panels which must reflow around the performance advisor.
