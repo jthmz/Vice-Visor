@@ -15,8 +15,8 @@ const HEADINGS: [&str; 8] = [
 ];
 
 fn here(loc: Location) -> Option<(Point, u32)> {
-    let (p, mode @ 1..=3, _) = loc?;
-    valid(p).then_some((p, mode))
+    let (p, mode, _) = loc?;
+    ((1..=3).contains(&mode) && valid(p)).then_some((p, mode))
 }
 
 fn valid([x, y, z]: Point) -> bool {
@@ -235,5 +235,21 @@ pub(super) fn act(s: &mut State, a: u32, loc: Location) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ignore_unavailable_or_invalid_locations() {
+        assert_eq!(here(None), None);
+        for mode in [0, 4, u32::MAX] {
+            assert_eq!(here(Some(([0.; 3], mode, Some(false)))), None);
+        }
+        assert_eq!(here(Some(([f32::NAN, 1., 1.], 1, None))), None);
+        for mode in 1..=3 {
+            assert_eq!(here(Some(([1.; 3], mode, None))), Some(([1.; 3], mode)));
+        }
     }
 }
