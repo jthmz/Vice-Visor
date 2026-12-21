@@ -263,7 +263,7 @@ struct Lab {
     bool telemetry = false;
     unsigned ground_logs = 0;
     char last_ground[256]{};
-    unsigned pose_logs = 0;
+    unsigned pose_logs = 0, passenger_logs = 0;
     char last_pose[200]{};
     bool switch_on_create = false, visible = true, allow_restore = true, allow_hide = true;
     int creates = 0, passengers = 0, create_code = 1, hides = 0, restores = 0;
@@ -303,6 +303,7 @@ void logLine(const char* s) {
         ++lab.ground_logs;
         std::snprintf(lab.last_ground, sizeof(lab.last_ground), "%s", s);
     }
+    if (std::strstr(s, "spawn 7 / passenger aboard, suspending replacement")) ++lab.passenger_logs;
     if (std::strstr(s, "E-Moto / mounted pose")) {
         ++lab.pose_logs;
         std::snprintf(lab.last_pose, sizeof(lab.last_pose), "%s", s);
@@ -2526,6 +2527,34 @@ void bee_parked_fade() {
     wait_count = 0;
 }
 
+void mounted_passenger_diagnostics() {
+    for (unsigned bike : {1u, 2u}) for (bool enabled : {false, true}) {
+        emoto::Session session;
+        bind_bike(session, bike, true, enabled);
+        lab.foot = false;
+        lab.mounted = ride;
+        lab.driver = player;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.suppressed == 1 && !lab.passenger_logs);
+
+        lab.passengers = 1;
+        step(session);
+        step(session);
+        CHECK(lab.calls[4] == 1 && lab.resets == 1 && lab.alpha == lab.normal_alpha);
+        CHECK(lab.passenger_logs == (enabled ? 1u : 0u));
+
+        lab.passengers = 0;
+        lab.answers[3] = 1;
+        step(session);
+        CHECK(lab.alpha == lab.normal_alpha);
+        lab.answers[3] = 2;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.suppressed == 2);
+        CHECK(lab.passenger_logs == (enabled ? 1u : 0u));
+        CHECK(session.apply(stock, player) == 1 && lab.alpha == lab.normal_alpha);
+    }
+}
+
 void mounted_focus_diagnostics() {
     for (unsigned bike : {1u, 2u}) for (bool enabled : {false, true}) {
         emoto::Session session;
@@ -4595,6 +4624,7 @@ int main() {
     bee_pickup();
     bee_parked_fade();
     negotiated_parked_fade();
+    mounted_passenger_diagnostics();
     mounted_focus_diagnostics();
     mounted_pose_diagnostics();
     idle_orbit();

@@ -247,9 +247,19 @@ struct Session {
             !suspended_ && empty(car_, driver) && ::same_spawn(p, car_, model_, true) &&
             still_suppressed(false) && detail::live_exterior_world();
         bool waiting_for_target = false;
-        if ((mounted && VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) != 0) ||
+        const auto passengers = mounted ? VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car_) : 0;
+        if (passengers != 0 ||
             ((receipts_ || bee()) && !changing && !::same_spawn(p, car_, model_, mounted)) ||
             (changing && !coast && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
+            // A story partner can board well after a valid, empty mount.
+            // Report the transition once. Do not label unknown counts as a
+            // passenger or claim that a pending restore already succeeded.
+            if (passengers > 0 && ride_trace_enabled_ && !suspended_) {
+                char msg[128]{};
+                std::snprintf(msg, sizeof(msg),
+                    "Vice Visor / E-Moto / spawn %u / passenger aboard, suspending replacement", generation_);
+                logLine(msg);
+            }
             // Outside a confirmed parking handoff, leave the donor visible
             // and drop all GPU proof. Only an exact target may restart probes.
             ride_gap_.pending = false;
