@@ -105,7 +105,10 @@ fn all_positions_and_option_ranges_fit() {
                     visor::PLAYER_STATS => 1,
                     visor::PHOTO_CLOCK => 3,
                     visor::GUEST_ORDERS => 4,
-                    GUEST_POSE => 8,
+                    GUEST_POSE => {
+                        assert_eq!(&values[7..], &["Techno dance", "Mellow hip-hop", "Hands-up techno", "Squats", "Catching breath"]);
+                        12
+                    }
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -1380,7 +1383,7 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(poll().id, 0);
     keys(&[CONFIRM, LEFT, CONFIRM]);
     let gesture = poll();
-    assert_eq!((gesture.op, gesture.value), (68, 11));
+    assert_eq!((gesture.op, gesture.value), (68, 15));
     assert_eq!(visor::poll(1, gesture.id, 1).id, 0);
     assert!(visor::status().contains("Gesture requested"));
     keys(&[UP; 11]);

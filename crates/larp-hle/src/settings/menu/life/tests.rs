@@ -1375,9 +1375,31 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     assert_eq!((main[0].0, main[0].1.as_str()), ("Change clothes", "Jason & Mandy"));
     assert_eq!(main[1].0, "Create a character");
     assert!(!main.iter().any(|r| r.4 == Pick::Do(Action::Wardrobe)));
+    assert!(keys(&s, false).contains("Enter Jason   F Mandy"));
+    assert!(keys(&s, true).contains("A Jason   Y Mandy"));
+    let hint = prompts::Device::PlayStation.help(&main[0].3);
+    assert!(hint.contains("Triangle") && hint.contains("R2") && wrap(&hint, 74).len() <= 3);
+    act_on(&mut s, STUDIO_KEY);
+    assert_eq!(s.menu.page, PLAYER);
+    assert!(s.menu.spawn.busy());
+    act_on(&mut s, BACK);
+    assert!(!s.menu.spawn.busy());
+    assert_eq!(fs::read_to_string(config).unwrap(), original);
+    s.menu.page = LIFE;
+    for button in [PIN, PIN | CONFIRM] {
+        act_on(&mut s, button);
+        assert!(s.menu.life.page == PageLife::Clothes && s.menu.life.mandy_store);
+        assert_eq!(s.menu.cursor[LIFE], 0);
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        act_on(&mut s, BACK);
+        assert!(s.menu.life.page == PageLife::Today);
+        assert_eq!(s.menu.cursor[LIFE], 0);
+        assert_eq!(fs::read_to_string(config).unwrap(), original);
+    }
     assert_eq!(visor::poll(1, 0, 0).id, 0);
     act_on(&mut s, CONFIRM);
     assert!(s.menu.life.page == PageLife::Clothes);
+    assert!(!s.menu.life.mandy_store);
     let menu = options(&s.menu.life, None);
     assert_eq!(menu.iter().map(|r| r.0).collect::<Vec<_>>(), [
         "Jason's outfit", "Tops", "Bottoms", "Shoes", "Extras", "Wear my mix", "Restore starting outfit", "Mandy's outfits", "More store items", "Mandy store clothes", "Random outfit",

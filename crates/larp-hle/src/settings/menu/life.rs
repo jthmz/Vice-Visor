@@ -864,7 +864,7 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
                     Do(Wardrobe)));
             } else if l.mandy {
                 v.push(Line("Change clothes", "Jason & Mandy".into(), "open",
-                    "Open for Jason's wardrobe. Press Up twice for Mandy store clothes. To switch to Jason, close F10, then {partner}.".into(),
+                    "{select} for Jason or {pin} for Mandy. Browse without changing characters. Mandy needs Own + game gear to wear store clothes. {studio} opens that setting for review.".into(),
                     Go(Clothes)));
             }
             if l.has_editor() {
@@ -1235,7 +1235,15 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     let save_mix = page == PageLife::SavedOutfits && a & PIN != 0;
     let outfits = l.has_editor() && a & PIN != 0
         && lines.get(at).is_some_and(|line| line.4 == Pick::Do(Wardrobe));
-    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix && !outfits && !save_mix) {
+    // Pick a wardrobe explicitly. The Life resident and the story character
+    // are independent. Opening a list must never switch the active player.
+    let dual_wardrobe = page == PageLife::Today && l.mandy
+        && lines.get(at).is_some_and(|line| line.4 == Pick::Go(PageLife::Clothes));
+    if dual_wardrobe && a == STUDIO_KEY {
+        return spawn::review_mandy_gear(s);
+    }
+    let mandy_shortcut = dual_wardrobe && a & PIN != 0;
+    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix && !outfits && !save_mix && !mandy_shortcut) {
         return;
     }
     let Some(line) = lines.get(at) else {
@@ -1265,7 +1273,7 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             s.menu.cursor[LIFE] = 0;
             scroll(s);
         }
-        Pick::Go(PageLife::Clothes) => open_jason_clothes(s),
+        Pick::Go(PageLife::Clothes) => open_clothes(s, mandy_shortcut),
         Pick::Go(PageLife::Store) => {
             l.shop[usize::from(mandy)].open(mandy);
             jump(s, PageLife::Store, 0);
@@ -1376,6 +1384,13 @@ pub(super) fn keys(s: &State, pad: bool) -> &'static str {
             (false, true, false) => "Up/Down slot   F replace   Enter preview   Esc back",
             (false, false, true) => "Up/Down Slot   Y Save   A Review   B Back",
             (false, false, false) => "Up/Down slot   F save   Enter review   Esc back",
+        };
+    }
+    if l.page == PageLife::Today && l.mandy && !l.busy() && s.menu.cursor[LIFE] == 0 {
+        return if pad {
+            "A Jason   Y Mandy   RT Mandy gear   B Back   LB/RB Tabs"
+        } else {
+            "Enter Jason   F Mandy   V Mandy gear   Esc back   Left/Right tabs"
         };
     }
     if l.page == PageLife::Today && l.has_editor() && !l.busy() && s.menu.cursor[LIFE] == 0 {

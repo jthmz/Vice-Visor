@@ -18,7 +18,7 @@ The [story guests](../../plugins/vice-visor/guests.hpp) use 32 model identifiers
 the Story Characters section of [VISE 0.5.2's ped catalog](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/ped_catalog_data.hpp).
 VISE credits Kerosene's `data/peds.txt` for that catalog.
 
-The eight guest gestures refer to identifiers in
+The guest gestures refer to identifiers in
 [VISE’s scenario catalog](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/scenario_catalog.hpp),
 which credits shyncf-source/gta6-runtime-hashes for `data/scenarios.tsv`.
 

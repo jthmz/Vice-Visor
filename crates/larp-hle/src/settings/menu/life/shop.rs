@@ -16,11 +16,16 @@ const RANDOM: usize = 11;
 const RESTORE: usize = 12;
 const COUNT: usize = RESTORE + 1;
 const MISSING: &str = "Store unavailable. Go back for quick items.";
+const CLOTHES: [&str; 3] = ["Top", "Bottoms", "Shoes"];
+const ALL_LOCKED: &str = "All three locked. Unlock a piece above to shuffle.";
 
 #[derive(Default)]
 pub(super) struct Rack {
     picker: Picker,
     outfit: Option<[u16; 3]>,
+    // Session-only slots for Random outfit. Explicit edits and saved
+    // previews can still replace any piece without losing the locks.
+    locked: [bool; 3],
 }
 
 pub(super) fn brief(name: &str) -> String {
@@ -47,6 +52,7 @@ impl Rack {
         if self.picker.mandy() != mandy {
             self.picker.set_mandy(mandy);
             self.outfit = None;
+            self.locked = [false; 3];
         }
         if self.outfit.is_none() {
             self.outfit = self.picker.random_outfit(None);
@@ -59,6 +65,16 @@ impl Rack {
 
     pub(super) fn preview(&mut self, keys: [u16; 3]) {
         self.outfit = Some(keys);
+    }
+
+    fn shuffle(&mut self, change: [bool; 3]) {
+        let Some(keys) = self.outfit else { return };
+        let Some(roll) = self.picker.random_outfit(Some(keys)) else {
+            return;
+        };
+        self.outfit = Some(std::array::from_fn(|i| {
+            if change[i] { roll[i] } else { keys[i] }
+        }));
     }
 
     fn mix(&self) -> Option<u64> {
@@ -88,7 +104,6 @@ impl Rack {
         let who = if p.mandy() { "Mandy" } else { "Jason" };
         let item = format!("{} / {}", piece.product, piece.color);
         let mut names = Vec::with_capacity(3);
-        let clothes = ["Top", "Bottoms", "Shoes"];
         row(
             "Category",
             format!("< {} >", piece.layer),
@@ -131,7 +146,7 @@ impl Rack {
         if let Some(slot) = self.picker.outfit_slot() {
             row(
                 "Add to outfit",
-                clothes[slot].into(),
+                CLOTHES[slot].into(),
                 "preview",
                 format!(
                     "Use {item} in the outfit below. Only the preview changes. Choose Wear outfit to put on the full set."
@@ -158,12 +173,14 @@ impl Rack {
                 return Vec::new();
             };
             names.push(part.product);
+            let locked = self.locked[i];
+            let toggle = if locked { "unlocks" } else { "locks" };
             row(
-                clothes[i],
+                CLOTHES[i],
                 brief(part.product),
-                "edit",
+                if locked { "locked" } else { "edit" },
                 format!(
-                    "{} / {}. {{select}} opens this piece in the browser. Use Add to outfit to replace it. Left or Right shuffles only this slot.",
+                    "{} / {}. {{pin}} {toggle} this slot for Random outfit. Left/Right shuffles it. {{select}} to edit, then Add to outfit.",
                     part.product, part.color
                 ),
             );
@@ -177,8 +194,19 @@ impl Rack {
                 names.join(", ")
             ),
         );
-        row("Random outfit", "Shuffle all three".into(), "roll",
-            "Preview a different top, bottoms and shoes. Wear outfit applies them together. The quick outfit slots stay separate.".into());
+        let locked = self.locked.iter().filter(|&&v| v).count();
+        let summary = match locked {
+            0 => "Shuffle all three",
+            1 => "Shuffle 2 / 1 locked",
+            2 => "Shuffle 1 / 2 locked",
+            _ => "All three locked",
+        };
+        row(
+            "Random outfit",
+            summary.into(),
+            if locked == 3 { "locked" } else { "roll" },
+            "Preview new pieces in unlocked slots. Use {pin} on Top, Bottoms or Shoes to lock or unlock each one. Wear outfit applies all three.".into(),
+        );
         row(
             "Restore starting outfit",
             who.into(),
@@ -241,18 +269,24 @@ pub(super) fn act(s: &mut State, a: u32) {
             PRODUCT => rack.picker.step_product(d),
             COLOR => rack.picker.step_color(d),
             TOP..=SHOES => {
-                if let (Some(mut original), Some(roll)) =
-                    (rack.outfit, rack.picker.random_outfit(rack.outfit))
-                {
-                    original[at - TOP] = roll[at - TOP];
-                    rack.outfit = Some(original);
-                }
+                rack.shuffle(std::array::from_fn(|i| i == at - TOP));
             }
             _ => {}
         }
         return;
     }
     let check = a & PIN != 0;
+    if check && (TOP..=SHOES).contains(&at) {
+        let slot = at - TOP;
+        rack.locked[slot] = !rack.locked[slot];
+        let state = if rack.locked[slot] {
+            "locked"
+        } else {
+            "unlocked"
+        };
+        s.menu.note = Some(format!("{} {state} for Random outfit.", CLOTHES[slot]));
+        return;
+    }
     if check && !matches!(at, PIECE | OUTFIT) || !check && a & CONFIRM == 0 {
         return;
     }
@@ -283,7 +317,11 @@ pub(super) fn act(s: &mut State, a: u32) {
             return focus(s, PRODUCT);
         }
         RANDOM => {
-            rack.outfit = rack.picker.random_outfit(rack.outfit);
+            if rack.locked == [true; 3] {
+                s.menu.note = Some(ALL_LOCKED.into());
+                return;
+            }
+            rack.shuffle(rack.locked.map(|locked| !locked));
             return focus(s, OUTFIT);
         }
         PIECE => {
@@ -330,9 +368,81 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
         (OUTFIT, false) => "V saved outfits   F Check   Enter wear   Esc back",
         (PRODUCT, true) => "Left/Right Browse   RT Skip 10   A Color   B Back",
         (PRODUCT, false) => "Left/Right browse   V skip 10   Enter color   Esc back",
-        (TOP..=SHOES, true) => "Left/Right Shuffle piece   A Edit   B Back",
-        (TOP..=SHOES, false) => "Left/Right shuffle piece   Enter edit   Esc back",
+        (TOP..=SHOES, true) => "Left/Right Shuffle piece   Y Lock/Unlock   A Edit   B Back",
+        (TOP..=SHOES, false) => "Left/Right shuffle piece   F lock/unlock   Enter edit   Esc back",
         (_, true) => "Up/Down Move   Left/Right Browse   A Select   B Back",
         (_, false) => "Up/Down move   Left/Right browse   Enter select   Esc back",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_outfit_respects_every_lock_combination_for_both_leads() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        for mandy in [false, true] {
+            let index = usize::from(mandy);
+            s.menu.life.mandy_store = mandy;
+            s.menu.life.shop[index].open(mandy);
+            let picker = s.menu.life.shop[index].picker;
+            assert_eq!(s.menu.life.shop[index].locked, [false; 3]);
+            for mask in 0u8..8 {
+                let before = s.menu.life.shop[index].outfit.unwrap();
+                let locks: [bool; 3] = std::array::from_fn(|i| mask & (1 << i) != 0);
+                for (i, &locked) in locks.iter().enumerate() {
+                    s.menu.cursor[LIFE] = TOP + i;
+                    if s.menu.life.shop[index].locked[i] != locked {
+                        super::act(&mut s, PIN | CONFIRM);
+                    }
+                    assert_eq!(s.menu.cursor[LIFE], TOP + i);
+                    assert!(keys(TOP + i, true).contains("Y Lock"));
+                    assert!(keys(TOP + i, false).contains("F lock"));
+                }
+                let rack = &s.menu.life.shop[index];
+                assert_eq!(rack.outfit, Some(before));
+                assert_eq!(rack.locked, locks);
+                let rows = rack.rows();
+                for (i, &locked) in locks.iter().enumerate() {
+                    let row = &rows[TOP + i];
+                    assert_eq!(row.2 == "locked", locked);
+                    let help = prompts::Device::PlayStation.help(&row.3);
+                    assert!(help.contains("Triangle") && wrap(&help, 74).len() <= 3);
+                }
+                assert_eq!(rows[RANDOM].2 == "locked", mask == 7);
+                s.menu.cursor[LIFE] = RANDOM;
+                super::act(&mut s, CONFIRM);
+                let rack = &s.menu.life.shop[index];
+                assert_eq!(rack.picker, picker);
+                let after = rack.outfit.unwrap();
+                for i in 0..3 {
+                    assert_eq!(before[i] == after[i], locks[i]);
+                }
+                if mask == 7 {
+                    assert_eq!(s.menu.cursor[LIFE], RANDOM);
+                    assert_eq!(s.menu.note.as_deref(), Some(ALL_LOCKED));
+                } else {
+                    assert_eq!(s.menu.cursor[LIFE], OUTFIT);
+                }
+            }
+            // A deliberate single-piece edit still works with all slots
+            // locked, and protects the newly chosen piece on the next roll.
+            let before = s.menu.life.shop[index].outfit.unwrap();
+            s.menu.cursor[LIFE] = TOP;
+            super::act(&mut s, LEFT);
+            let edited = s.menu.life.shop[index].outfit.unwrap();
+            assert_ne!(before[0], edited[0]);
+            assert_eq!(before[1..], edited[1..]);
+            s.menu.cursor[LIFE] = SHOES;
+            super::act(&mut s, PIN);
+            s.menu.cursor[LIFE] = RANDOM;
+            super::act(&mut s, CONFIRM);
+            let rolled = s.menu.life.shop[index].outfit.unwrap();
+            assert_eq!(rolled[..2], edited[..2]);
+            assert_ne!(rolled[2], edited[2]);
+        }
     }
 }

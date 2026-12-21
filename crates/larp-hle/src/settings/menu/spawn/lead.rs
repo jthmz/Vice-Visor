@@ -14,7 +14,7 @@ pub(super) const LOOKS: &[&str] = &super::OUTFITS;
 // These are effective modes, not just lucia_clothes. When wardrobe is
 // off the mod ignores lucia_clothes and replaces composed outfits.
 const STORY: usize = 0;
-const GEAR: usize = 1;
+pub(super) const GEAR: usize = 1;
 const FIXED: usize = 2;
 pub(super) const WEARS: &[&str] = &["Lucia's wardrobe", "Own + game gear", "Fixed outfit"];
 

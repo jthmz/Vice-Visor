@@ -274,10 +274,11 @@ const HOURS: &[&str] = &[
 // mod's settings file. NOW sends this PC's hour as the game clock.
 const PLACE: u32 = 100;
 const DISMISS_GUEST: u32 = 64; // UI only, op 59 with value 0 on the wire.
-const GUEST_POSE: u32 = 69; // UI only. Op 68, values 4 to 11.
+const GUEST_POSE: u32 = 69; // UI only. Op 68, values 4 to 15.
 const GESTURES: &[&str] = &[
     "Arms crossed", "Cheer", "Stretch", "Arm stretch",
     "Hip-hop dance", "Latin dance", "Rock dance", "Techno dance",
+    "Mellow hip-hop", "Hands-up techno", "Squats", "Catching breath",
 ];
 const RETURN_LEAD: u32 = 63; // UI only, op 61 with value 0.
 fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
@@ -554,7 +555,36 @@ fn collection_item(now: Option<lead::Lead>, index: usize, group: &'static lead::
 // Mandy's shuffle and collections share her outfit setting. The separate
 // Jason shortcut opens Life without making a single change to Mandy.
 pub(super) fn mandy_gear_active() -> bool {
-    lead_file().is_some_and(|(_, text)| lead::active(&text) && lead::parse(&text).picks[2] == 1)
+    lead_file().is_some_and(|(_, text)| lead::active(&text) && lead::parse(&text).picks[2] == lead::GEAR)
+}
+
+// Life offers a shortcut to the same guarded Player review. Keep the exact
+// settings snapshot so a profile edit during the review invalidates it.
+pub(super) fn review_mandy_gear(s: &mut State) {
+    if s.menu.spawn.busy() || s.menu.edit.is_some() || s.menu.life.busy() {
+        return;
+    }
+    if let Err(reason) = visor::ensure_lead_editable() {
+        s.menu.note = Some(reason.into());
+        return;
+    }
+    let Some(file) = lead_file().filter(|(_, text)| lead::active(text)) else {
+        s.menu.note = Some("Check Mandy Love in Player before enabling game gear.".into());
+        return;
+    };
+    let Some(at) = items(&s.menu.spawn, PLAYER).iter().position(|item|
+        matches!(item.action, Action::Option(MANDY_WEAR, _))
+    ) else {
+        s.menu.note = Some(LEAD_CHANGED.into());
+        return;
+    };
+    s.menu.repeat = None;
+    s.menu.spawn.choice = Some(lead::GEAR);
+    s.menu.spawn.lead_edit = Some(file);
+    s.menu.spawn.player_review = Some(MANDY_WEAR);
+    s.menu.cursor[PLAYER] = at;
+    s.menu.page = PLAYER;
+    scroll(s);
 }
 
 fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
@@ -923,7 +953,7 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 },
                 Item {
                     name: "Guest gestures",
-                    value: "8 poses and dances".into(),
+                    value: format!("{} poses and dances", GESTURES.len()),
                     help: "Invite a Story guest first. Choose a pose or dance for up to 8 seconds in free roam. Use Guest commands to ask them to follow again.",
                     action: Action::Option(GUEST_POSE, GESTURES),
                 },

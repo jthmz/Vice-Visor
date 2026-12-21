@@ -18,6 +18,10 @@ constexpr uint32_t gestures[] = {
     0x562CB17Du, // stand_dance_latin_med
     0x6BDDE801u, // stand_dance_rock_med
     0x7785B0CEu, // stand_dance_techno_med
+    0x24B4D1A8u, // stand_dance_hiphop_low
+    0xC3ED327Fu, // stand_dance_techno_handsinair_high
+    0x72CD03E6u, // stand_squats
+    0xCFC20DF1u, // stand_exhausted
 };
 
 // Wire IDs are one-based, append only. Zero dismisses. Keep the order in

@@ -73,7 +73,7 @@ fn guest_report(action: u64, result: i32) -> String {
         (1, 1) => "Asked your guest to follow you.",
         (2, 1) => "Asked your guest to wait here. Stay nearby.",
         (3, 1) => "Asked your guest to walk closer.",
-        (4..=11, 1) => "Gesture requested. Choose Follow to resume walking.",
+        (4..=15, 1) => "Gesture requested. Choose Follow to resume walking.",
         (_, 2 | 5) => "Guest commands unavailable. Check the plugin version.",
         (_, 4) => "Get off your ride before giving guest commands.",
         (_, 25) => "Guest cleanup pending. Try Dismiss guest again.",
@@ -1518,6 +1518,10 @@ mod tests {
         }
         assert!(guest_report(2, 1).contains("wait"));
         assert!(guest_report(0, 82).contains("No nearby guest"));
+        for action in 4..=15 {
+            assert!(guest_report(action, 1).contains("Gesture requested"));
+        }
+        assert!(guest_report(16, 1).contains("unconfirmed"));
     }
 
     #[test]

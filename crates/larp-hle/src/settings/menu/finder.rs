@@ -192,7 +192,11 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Story guest" => &["story cast", "companion", "guest", "story models", "npc models"],
         "Dismiss guest" => &["remove guest", "dismiss companion", "stop following"],
         "Guest commands" => &["wait here", "regroup", "follow", "guest distance", "companion orders"],
-        "Guest gestures" => &["animations", "poses", "dance", "cheer", "arms crossed", "stretch", "hip hop", "latin", "rock dance", "techno"],
+        "Guest gestures" => &[
+            "animations", "poses", "dance", "cheer", "arms crossed", "stretch", "hip hop",
+            "latin", "rock dance", "techno", "mellow hip hop", "hands up techno", "squats",
+            "catching breath", "exhausted",
+        ],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
         "Night cases" => &["paranormal", "mystery", "clues", "cemetery"],

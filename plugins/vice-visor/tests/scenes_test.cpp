@@ -703,7 +703,7 @@ void companion() {
 void guest_orders() {
     GuestRun x;
     CHECK(x.order(0) == 82 && x.order(1) == 82 && x.order(2) == 82 && x.order(3) == 82);
-    CHECK(x.order(12) == 5 && x.order(1ull << 32) == 5 && x.order(1, true) == 39);
+    CHECK(x.order(16) == 5 && x.order(1ull << 32) == 5 && x.order(1, true) == 39);
     CHECK(x.session.apply({0, 68, 2, 0, 0}, joe, false) == 5);
     CHECK(x.session.apply({1, 68, 2, 1, 0}, joe, false) == 5);
     CHECK(x.session.apply({1, 68, 2, 0, 1}, joe, false) == 5);
@@ -750,14 +750,14 @@ void guest_gestures() {
     game.unavailable = 0xEDD6EAB0ADB4ABC9ull;
     CHECK(x.order(4) == 2 && !game.queries);
     game.unavailable = 0;
-    CHECK(x.order(11, true) == 39);
+    CHECK(x.order(15, true) == 39);
     game.movie = true;
     CHECK(x.order(4) == 7 && !game.queries);
     game.movie = false;
     game.scope = 0;
     CHECK(x.order(4) == 2);
     game.scope = 2;
-    CHECK(x.order(5) == 7);
+    CHECK(x.order(5) == 7 && x.order(13) == 7 && !game.poses);
     game.scope = 99;
     CHECK(x.order(6) == 7);
     game.scope = 1;
@@ -766,11 +766,13 @@ void guest_gestures() {
     actor.heading = 1.25f;
     constexpr uint32_t expected[] = {
         0x240964F6, 0x739EC644, 0x65591ABB, 0xD9FB3C93,
-        0xA9227024, 0x562CB17D, 0x6BDDE801, 0x7785B0CE
+        0xA9227024, 0x562CB17D, 0x6BDDE801, 0x7785B0CE,
+        0x24B4D1A8, 0xC3ED327F, 0x72CD03E6, 0xCFC20DF1
     };
+    static_assert(sizeof expected == sizeof guests::gestures);
     const auto before = game.queries;
     const auto waits = game.waits;
-    for (unsigned i = 0; i < 8; ++i) {
+    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
         game.scope = i % 2 ? 3 : 1;
         CHECK(x.order(i + 4) == 1 && game.pose_hash == expected[i]);
         game.now += 10000;
@@ -838,7 +840,7 @@ void guest_lifecycle() {
             case 10: game.partner = e.ref; break;
             case 11: game.persistent = e.ref; break;
         }
-        for (unsigned action = 0; action < 12; ++action) {
+        for (unsigned action = 0; action < 4 + sizeof guests::gestures / sizeof *guests::gestures; ++action) {
             const int status = x.order(action);
             CHECK(status == 82 || status == 4 || status == 7);
         }
