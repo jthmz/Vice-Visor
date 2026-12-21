@@ -57,7 +57,7 @@ impl Garage {
         Some(Item {
             name: "E-Moto",
             value: if count == 1 { "1 bike".into() } else { format!("{count} bikes") },
-            help: "Stand on foot facing a clear, level road. Pick a bike to spawn and ride. Use {studio} on a bike for optional tuning.",
+            help: "Ride alone. A passenger brings back the stock bike. Stand on foot facing a clear, level road. {studio} opens tuning.",
             action: Action::Open(Shelf::Electric),
         })
     }
@@ -75,11 +75,11 @@ impl Garage {
                 (Mode::Manual, Some(Edit::QuickSeat(_, id, _) | Edit::Seated { bike: id, .. })) if id == bike =>
                     ("Checking seat…", "Wait for the driver seat. F10 closes when you’re on the bike."),
                 (Mode::Manual, _) if active == Some(bike) =>
-                    ("Ride parked bike", "Face the empty bike from within 6 m. {select} gets on this bike. {studio} opens tuning."),
+                    ("Ride parked bike", "Ride alone. A passenger brings back the stock bike. Face your empty bike within 6 m. {select} mounts. {studio} opens tuning."),
                 (Mode::Manual, _) if active.is_some() =>
-                    ("Switch & ride", "Get off first. {select} restores the previous bike to stock and puts you on this one. {studio} opens tuning."),
+                    ("Switch & ride", "Ride alone. A passenger brings back the stock bike. Get off. {select} restores the old bike and mounts this one. {studio} opens tuning."),
                 (Mode::Manual, _) =>
-                    ("Spawn & ride", "Stand on foot on a clear, level road. {select} spawns and seats you or remounts your parked bike. {studio} opens tuning."),
+                    ("Spawn & ride", "Ride alone. A passenger brings back the stock bike. Stand on a clear, level road. {select} spawns and mounts it. {studio} opens tuning."),
                 (Mode::Aligned, _) =>
                     ("Fixed fit", "Choose Spawn parked, wait for the fitted model, then close the menu and get on normally."),
                 (Mode::Parked, _) =>
@@ -854,6 +854,7 @@ mod tests {
 
     #[test]
     fn spawn_electric_shelf_only_lists_validated_bikes_and_preserves_ids() {
+        use crate::settings::menu::prompts::Device;
         let mut browser = Browser::default();
         let names = |b: &Browser| items(b, SPAWN).into_iter().map(|row| row.name).collect::<Vec<_>>();
         let base = names(&browser);
@@ -874,6 +875,10 @@ mod tests {
                 assert_eq!(item.name, bike.menu_title());
                 assert!(matches!(item.action, Action::Electric(id, m) if id == bike && m == mode));
                 assert_eq!(item.value, "Spawn & ride");
+                assert!(item.help.starts_with("Ride alone. A passenger brings back the stock bike."));
+                for device in [Device::Keyboard, Device::Xbox, Device::PlayStation] {
+                    assert!(wrap(&device.help(item.help), usize::from(COLUMNS - 2)).len() <= 3);
+                }
                 assert!(item.help.contains("{select}") && item.help.contains("{studio}"));
                 assert!(item.name.ends_with(bike.label()));
                 assert!(item.value.len() <= 25 && item.name.len() <= 31);

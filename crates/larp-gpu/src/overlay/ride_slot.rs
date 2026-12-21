@@ -16,7 +16,8 @@ cbuffer Header : register(b0) {
     uint height;
     uint pitch;
     uint formatKind;
-    uint mode; // bits: checking, Manchez offset, exact fade, generator input
+    uint mode; // low byte: checking, Manchez offset, exact fade, generator input
+               // upper bytes: Light Bee leading stroke thresholds
     uint strongMin;
     uint faintMin;
     uint localMin;
@@ -26,6 +27,7 @@ groupshared uint counts;
 groupshared uint letters;
 groupshared uint faint;
 groupshared uint quiet;
+groupshared uint leadingModel;
 
 uint4 votes(uint value) {
     return uint4(value & 255u, (value >> 8u) & 255u, (value >> 16u) & 255u, value >> 24u);
@@ -86,18 +88,24 @@ uint pairedStroke(uint i, bool manchez) {
     uint gutter = i < 16u ? 7u : (i < 48u ? 37u : 66u);
     float background = green(x, gutter);
     bool gutterOk = abs(background - green(cut, gutter)) <= 12.0;
-    float floorLevel = max(background, green(cut, row));
-    bool stroke = green(x, row) > floorLevel + (upper ? 0.0 : 2.0);
+    float ink = green(x, row), cutout = green(cut, row);
+    // Across a sloping kerb the space above SANCHEZ can be brighter
+    // than its strokes. Keep a separate horizontal vote on these same
+    // samples. A busy gutter or solid band still contributes nothing.
+    if (!upper && !manchez && gutterOk && ink > cutout + 2.0)
+        InterlockedAdd(leadingModel, 1u);
+    bool stroke = ink > max(background, cutout) + (upper ? 0.0 : 2.0);
     return gutterOk && stroke ? (upper ? 65536u : 16777216u) : 0u;
 }
 
 [numthreads(64, 1, 1)]
 void main(uint i : SV_GroupIndex) {
-    if (i == 0u) { counts = 0u; letters = 0u; faint = 0u; quiet = 0u; }
+    if (i == 0u) { counts = 0u; letters = 0u; faint = 0u; quiet = 0u; leadingModel = 0u; }
     GroupMemoryBarrierWithGroupSync();
     // A fading card still shows the narrow stems of MAIBATSU and ANCHEZ.
     // Checking can only copy the neutral F10 progress card.
     bool checking = (mode & 1u) != 0u;
+    bool manchez = (mode & 2u) != 0u;
     bool fade = (mode & 4u) != 0u;
     bool source = (mode & 8u) != 0u;
     if (checking || fade) {
@@ -147,7 +155,7 @@ void main(uint i : SV_GroupIndex) {
         float sides = max(abs(green(edge-3u, y) - green(edge+3u, y)),
                           abs(green(298u-edge, y) - green(304u-edge, y)));
         uint localVotes = (gutters <= 12.0 ? 1u : 0u) + (sides <= 12.0 ? 256u : 0u);
-        if (!checking) localVotes += pairedStroke(i, (mode & 2u) != 0u);
+        if (!checking || !manchez) localVotes += pairedStroke(i, manchez);
         InterlockedAdd(quiet, localVotes);
         InterlockedAdd(faint, (maker > gap + 2.0 ? 65536u : 0u) + (model > gap + 8.0 ? 16777216u : 0u));
     }
@@ -160,11 +168,15 @@ void main(uint i : SV_GroupIndex) {
         uint4 localCounts = votes(quiet);
         uint4 localThresholds = votes(localMin);
         bool first = fade && all(votes(faint) >= votes(faintMin)) && all(localCounts.xy >= localThresholds.xy);
+        // A pending seat still has only the neutral checking plate.
+        uint3 leadMin = votes(mode).yzw;
+        bool leading = fade && !manchez && leadMin.x != 0u &&
+            all(uint3(localCounts.z, leadingModel, localCounts.w) >= leadMin);
         bool tail = !checking && fade && all(localCounts.zw >= localThresholds.zw);
         // Never inject a name into the generator's scene from two bright
         // bands alone. Its private input must contain the donor lettering.
         bool card = !checking && !source && margins && bright;
-        scratch[0] = (neutral || fading || first || tail || card) ? 1u : 0u;
+        scratch[0] = (neutral || fading || first || leading || tail || card) ? 1u : 0u;
         scratch[1] = 0u;
     }
 }
@@ -225,6 +237,15 @@ const MANCHEZ: u32 = 2;
 const FADE: u32 = 4;
 const INPUT: u32 = 8;
 
+// Require a stronger maker match, model stroke/cutout pairs and a
+// separately verified subset of those model pairs above the background.
+// Reuse the unused mode bytes without changing the root signature.
+const LEADING: u32 = u32::from_le_bytes([0, 26, 23, 16]);
+
+fn shader_mode(flags: u32) -> u32 {
+    if flags & (FADE | MANCHEZ) == FADE { flags | LEADING } else { flags }
+}
+
 // Only the two measured name slots at full-size SDR can use the faint
 // matcher. The display-only hitch bridge keeps its bright-card guard.
 // The private DLSS copy has no broad fallback of any kind.
@@ -271,7 +292,7 @@ pub(super) fn guard_copy(
     if !notice.valid() { return None; }
     let mode = mode_for(path, bike, kind, [f.Width, f.Height], mounted.is_none(),
         || mounted.is_some_and(|n| n.confirmed_ride()))?;
-    let params = [f.Width, f.Height, f.RowPitch / 4, kind, mode, STRONG, FAINT, QUIET | PAIRED];
+    let params = [f.Width, f.Height, f.RowPitch / 4, kind, shader_mode(mode), STRONG, FAINT, QUIET | PAIRED];
     let area = D3D12_BOX { left: x, top: y, front: 0, right: x + f.Width, bottom: y + f.Height, back: 1 };
     // SAFETY: the validated anchor fits the back buffer and the footprint
     // starts on a 512-byte boundary. Both resources are retained for the
@@ -382,6 +403,40 @@ fn fading_donor_strokes_require_both_rows_and_a_confirmed_mount() {
         [maker - 1, 32], [32, model - 1],
     ] {
         assert!(!matches(Some(FADE), counts));
+    }
+}
+
+#[test]
+fn light_leading_fade_preserves_shape_across_a_sloping_background() {
+    use crate::emoto::Bike;
+    use PresentPath::{Game, Generated, GeneratorInput};
+    let leading = |flags, [maker, across, above]: [u8; 3]| {
+        let [mode, m, x, y] = shader_mode(flags).to_le_bytes();
+        assert_eq!(u32::from(mode), flags);
+        m != 0 && maker >= m && across >= x && above >= y
+    };
+    // Menu 16 RC4 Light, frame 37. Project the 720p recording to the
+    // 1440p card footprint with linear and nearest samples respectively.
+    for path in [Game, Generated, GeneratorInput] {
+        for checking in [false, true] {
+            let flags = mode_for(path, Bike::Light, 0, [403, 97], checking, || true).unwrap();
+            assert_eq!(flags & CHECKING != 0, checking);
+            assert!(leading(flags, [29, 24, 18]));
+            assert!(leading(flags, [28, 28, 19]));
+            let other = mode_for(path, Bike::Ultra, 0, [403, 97], checking, || true).unwrap();
+            assert!(!leading(other, [32, 32, 32]));
+        }
+        for (kind, size, confirmed) in [(0, [403, 97], false), (0, [301, 73], true), (3, [403, 97], true)] {
+            let flags = mode_for(path, Bike::Light, kind, size, false, || confirmed);
+            assert!(!flags.is_some_and(|mode| leading(mode, [32, 32, 32])));
+        }
+    }
+    for votes in [
+        [11, 9, 1],   // frame 36, bare wall
+        [17, 15, 15], // frame 38, Light Bee plate
+        [25, 32, 32], [32, 22, 22], [32, 32, 15],
+    ] {
+        assert!(!leading(FADE, votes));
     }
 }
 
