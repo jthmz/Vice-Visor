@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <initializer_list>
 #include <limits>
 
@@ -17,6 +18,7 @@ struct Ped {
     bool valid() const { return id != 0; }
     bool operator!=(Ped p) const { return id != p.id; }
 };
+using Vehicle = Ped;
 struct Vector3 { float x = 0, y = 0, z = 0, w = 0; };
 struct World {
     Ped player{1};
@@ -29,12 +31,14 @@ struct World {
     bool cutscene = false, switching = false, playing = true;
     int points = 19;
     unsigned route_reads = 0, waypoint_reads = 0;
-    bool want_gps = false;
+    bool want_gps = false, observe_gps = false;
+    unsigned count_reads = 0;
     unsigned gps_requests = 0, gps_reports = 0, gps_state = 0;
     int gps_meters = 0;
     uint64_t clock = 0, missing = 0;
     unsigned requests = 0, writes = 0, prior_writes = 0;
     bool marker = true, foot = true, camera = true, fade = true, visible = true;
+    bool driving = false, seated = true, exiting = false;
     bool script_visible = false, departure_wet = false, departure_no_floor = false;
     bool loading = false, other_jump = false, dying = false, entering = false, ragdoll = false;
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
@@ -84,8 +88,19 @@ void logLine(const char* text) {
     std::snprintf(w.last, sizeof(w.last), "%s", text);
 }
 Ped local_player() { return w.player; }
+Vehicle driven_vehicle(Ped p) {
+    CHECK(!(p != w.player) && !w.foot && !w.entering);
+    return w.driving ? Vehicle{8} : Vehicle{};
+}
 bool nativeExists(uint64_t id) { return id != w.missing; }
 uint64_t GetTickCount64() { return w.clock; }
+unsigned GetEnvironmentVariableW(const wchar_t* key, wchar_t* out, unsigned size) {
+    CHECK(std::wcscmp(key, L"VICE_VISOR_GPS_OBSERVE") == 0 && size == 2);
+    if (!w.observe_gps) return 0;
+    out[0] = L'1';
+    out[1] = 0;
+    return 1;
+}
 void scriptWait(unsigned ms) {
     if (w.handle) {
         CHECK(ms == 0);
@@ -121,7 +136,17 @@ namespace PED {
 int IS_PED_DEAD_OR_DYING(Ped, int) { return w.dying; }
 int IS_PED_ON_FOOT(Ped) { return w.foot ? 0x101 : 0x100; }
 int IS_PED_GETTING_INTO_A_VEHICLE(Ped) { return w.entering; }
+int IS_PED_SITTING_IN_VEHICLE(Ped p, Vehicle car) {
+    CHECK(!(p != w.player) && w.driving && car.id == 8 && w.missing != 0x86DCF03D57F755E2ull);
+    return w.seated ? 0x101 : 0x100;
+}
 int IS_PED_RAGDOLL(Ped) { return w.ragdoll; }
+}
+namespace AITRANSPORT {
+int IS_PED_EXITING_TRANSPORT(Ped p, Vehicle car) {
+    CHECK(!(p != w.player) && w.driving && car.id == 8 && w.missing != 0x9FEA8FB799F9C643ull);
+    return w.exiting ? 0x101 : 0x100;
+}
 }
 namespace ENTITY {
 int IS_ENTITY_IN_AIR(Ped) { return w.air; }
@@ -162,9 +187,10 @@ template<typename R>
 R invoke(uint64_t key, int slot) {
     CHECK(slot == 1 && key != w.missing);
     if (key == 0x985F76BAEAD4B959ull) return w.pending ? 0x180 : 0x100;
-    CHECK(w.route);
+    CHECK(w.route || w.observe_gps);
     if (key == 0xA6B3CD9B125884DCull) return w.rendered ? 0x101 : 0x100;
-    CHECK(key == 0x5A9D873E78161EBAull && !w.pending && w.rendered);
+    CHECK(key == 0x5A9D873E78161EBAull && (w.observe_gps || (!w.pending && w.rendered)));
+    ++w.count_reads;
     return w.points;
 }
 template<typename R>
@@ -1125,7 +1151,7 @@ int main() {
                 ++w.gps_requests;
                 return uint64_t(w.want_gps);
             }
-            CHECK(w.want_gps && count <= 8);
+            CHECK(w.want_gps && count <= uint32_t(travel::objective::Preview::Vehicle));
             ++w.gps_reports;
             w.gps_state = count;
             w.gps_meters = outcome;
@@ -1454,7 +1480,7 @@ int main() {
     w.route = false;
     preview(3);
     w.pending = true;
-    preview(4);
+    preview(3); // Raul: a pending flag alone is not a current route.
     w.route = true;
     preview(4);
     w.pending = w.rendered = false;
@@ -1469,8 +1495,90 @@ int main() {
     w.xy_only = false;
     w.route_end = {23, 29, 2};
     preview(8, 5);
+    const auto before_vehicle = w.route_reads;
+    w.foot = false;
+    preview(2); // passenger
+    w.driving = w.entering = true;
+    preview(2);
+    w.entering = false;
+    w.seated = false;
+    preview(2);
+    w.seated = w.exiting = true;
+    preview(2);
+    w.exiting = false;
+    for (auto missing : {0xE5D157829F6B52FEull, 0xD1F0E9882BD42914ull, 0xA03313B33C26950Bull,
+                         0x8F49AC9944BF22DDull, 0x86DCF03D57F755E2ull, 0x9FEA8FB799F9C643ull}) {
+        w.missing = missing;
+        preview(2);
+    }
+    w.missing = 0;
+    for (float speed : {-.1f, .1f, 8.f, std::numeric_limits<float>::quiet_NaN()}) {
+        w.speed = speed;
+        preview(2);
+    }
+    w.speed = 0;
+    w.route = false;
+    preview(2); // stationary, no mission GPS
+    w.route = w.pending = true;
+    preview(2);
+    w.pending = w.rendered = false;
+    preview(2);
+    w.rendered = true;
+    CHECK(w.route_reads == before_vehicle);
+    preview(9, 5);
+    CHECK(w.route_reads == before_vehicle + 1);
+    CHECK(run(Objective) == NotReady && run(NextObjective) == NotReady);
+    CHECK(!trip.mode && !w.requests && !w.writes && w.route_reads == before_vehicle + 1);
+    w.foot = true;
+    w.driving = false;
     w.route = false; // Confirmation must never reuse the preview.
+    w.pending = true;
     CHECK(run(Objective) == NoObjective && !w.requests && !w.writes && !w.waypoint_reads);
+    CHECK(std::strstr(w.last, "no objective GPS route"));
+    CHECK(run(NextObjective) == NoObjective && !trip.mode);
+    CHECK(std::strstr(w.last, "objective route pending"));
+    trip = {};
+    w = {};
+    // GPS1 observation requires both opt-in and live preview demand.
+    // Pending and hidden routes may retain old points. Never consume them.
+    w.observe_gps = w.pending = true;
+    w.rendered = false;
+    w.foot = false;
+    tick();
+    w.want_gps = true;
+    w.clock += 500;
+    trip.tick(w.player, true);
+    w.cutscene = true;
+    w.clock += 500;
+    tick();
+    w.cutscene = false;
+    w.missing = objective::count;
+    w.clock += 500;
+    tick();
+    CHECK(!w.logs && !w.count_reads);
+    w.missing = 0;
+    w.clock += 500;
+    tick();
+    CHECK(w.logs == 1 && w.count_reads == 1 && w.gps_state == 2 && !w.gps_meters);
+    CHECK(std::strstr(w.last, "GPS1 1/60 foot=0 found=0x00 pending=0x80 render=0x00 points=19"));
+    w.clock += 500;
+    tick();
+    CHECK(w.logs == 1 && w.count_reads == 1);
+    w.route = w.foot = w.rendered = true;
+    w.clock += 500;
+    tick();
+    CHECK(w.logs == 2 && w.count_reads == 2 && w.gps_state == 4 && !w.gps_meters);
+    CHECK(std::strstr(w.last, "GPS1 2/60 foot=1 found=0x01 pending=0x80 render=0x01 points=19"));
+    trip = {};
+    for (unsigned i = 0; i < 65; ++i) {
+        w.clock += 1000;
+        tick();
+    }
+    CHECK(w.logs == 60 && w.count_reads == 60 && w.gps_state == 4);
+    CHECK(!w.route_reads && !w.waypoint_reads && !w.writes && !w.requests && !w.starts && !trip.mode);
+    CHECK(run(Objective) == NoObjective && !w.route_reads && !w.requests && !w.writes);
+    w.foot = false;
+    CHECK(run(Objective) == NotReady && !w.route_reads && !w.requests && !w.writes);
     trip = {};
     w = {};
     // A personal marker alone is never an objective, even with a valid path.

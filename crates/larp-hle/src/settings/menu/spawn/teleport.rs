@@ -77,6 +77,7 @@ pub(super) fn entry() -> Item {
         value: match (auto, count) {
             (0, 0) => match super::visor::objective_gps() {
                 Some(ObjectiveGps::Found(m)) => format!("Objective / {m} m"),
+                Some(ObjectiveGps::Vehicle(m)) => format!("Driving / {m} m"),
                 Some(ObjectiveGps::Absent) => "Waypoint / no game GPS".into(),
                 _ => "Objective / waypoint".into(),
             },
@@ -99,12 +100,13 @@ fn current_objective(auto: u32, gps: Option<ObjectiveGps>) -> Item {
     let (value, help) = match (auto, gps) {
         (3, _) => ("Next objective armed".into(), "Use Stop auto jump before choosing the current destination."),
         (_, Some(Found(m))) => (format!("Game GPS / {m} m"), "Straight-line distance to the game route end. Stand still outdoors on foot. Confirm twice to try a nearby path. A jump does not finish a task."),
-        (_, Some(Absent)) => ("No game GPS route".into(), "Wait for a task to draw a route. A map icon alone is not enough. For a destination you set yourself, press Down twice and use Map waypoint."),
+        (_, Some(Vehicle(m))) => (format!("Driving / {m} m"), "Straight-line distance while parked. If the task needs this vehicle, drive the route. Only a route that stays active on foot can jump."),
+        (_, Some(Absent)) => ("No game GPS route".into(), "If the task says to get in a car, follow the route in that car. For your own pin, press Down twice and use Map waypoint."),
         (_, Some(Pending)) => ("GPS calculating".into(), "Wait for the game to finish drawing the route, then check its distance before confirming."),
         (_, Some(Hidden)) => ("GPS route hidden".into(), "Wait for the game to show its route. A hidden route cannot be used for travel."),
         (_, Some(Incomplete)) => ("GPS route incomplete".into(), "Wait for a complete, readable game route. Your own map marker stays separate."),
         (_, Some(NoLevel)) => ("GPS level unknown".into(), "The route has no usable height. Travel stays blocked to avoid a different street or bridge deck."),
-        (_, Some(OnFoot)) => ("Get out on foot".into(), "Finish driving and stand still outdoors to check the game route. This will never move a vehicle."),
+        (_, Some(OnFoot)) => ("Vehicle / park to check".into(), "Stop to check the route. If the game needs this vehicle, keep driving. Jumps only work on foot and leave vehicles behind."),
         (_, Some(Unavailable)) => ("GPS check unavailable".into(), "Return to regular story gameplay, end bike trials and wait for the normal camera before checking the route."),
         _ => ("Check game GPS".into(), "Use the game's active route on foot outdoors. Choose Map waypoint for a destination you set yourself. Confirm twice to try a jump."),
     };
@@ -269,7 +271,8 @@ fn current_objective_shows_only_the_game_route_and_keeps_the_pad_shortcut() {
     for (gps, label) in [
         (None, "Check game GPS"),
         (Some(Unavailable), "GPS check unavailable"),
-        (Some(OnFoot), "Get out on foot"),
+        (Some(OnFoot), "Vehicle / park to check"),
+        (Some(Vehicle(300_000)), "Driving / 300000 m"),
         (Some(Absent), "No game GPS route"),
         (Some(Pending), "GPS calculating"),
         (Some(Hidden), "GPS route hidden"),

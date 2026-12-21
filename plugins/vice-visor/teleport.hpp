@@ -1,5 +1,8 @@
 #pragma once
 
+// The plugin's existing live driver check. Used only for previewing GPS.
+Vehicle driven_vehicle(Ped p);
+
 // Offline story thread only. The runner selects a command, never a coordinate.
 namespace travel {
 enum Command : uint64_t {
@@ -92,8 +95,49 @@ constexpr uint64_t point = 0xD60E129B40A3CD50ull; // _GET_POINT_OF_ROUTE_IN_GPS_
 // distance, never a destination that could be used for a later jump.
 constexpr uint32_t preview_mode = 0x47505331u;
 enum class Preview : uint32_t {
-    Unavailable = 1, OnFoot, Absent, Pending, Hidden, Incomplete, NoLevel, Found
+    Unavailable = 1, OnFoot, Absent, Pending, Hidden, Incomplete, NoLevel, Found, Vehicle = 9
 };
+
+// Optional display only. A guest status of 4 also covers transitions,
+// passengers and other states that cannot identify a parked driver.
+inline bool parked_driver(Ped p) {
+    if ((PED::IS_PED_ON_FOOT(p) & 0xff) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff))
+        return false;
+    constexpr uint64_t required[] = {
+        0xE5D157829F6B52FEull, 0xD1F0E9882BD42914ull, // vehicle in use, entity exists
+        0xA03313B33C26950Bull, 0x8F49AC9944BF22DDull, // vehicle type, driver seat
+        0x86DCF03D57F755E2ull, 0x9FEA8FB799F9C643ull  // sitting, exiting transport
+    };
+    for (auto key : required) if (!nativeExists(key)) return false;
+    const auto car = driven_vehicle(p);
+    if (!car.valid() || !(PED::IS_PED_SITTING_IN_VEHICLE(p, car) & 0xff) ||
+        (AITRANSPORT::IS_PED_EXITING_TRANSPORT(p, car) & 0xff)) return false;
+    const float speed = ENTITY::GET_ENTITY_SPEED(car);
+    return speed >= 0.f && speed < .1f;
+}
+
+// Optional diagnostic only. Sample all slot-1 flags independently, even
+// during calculation. A nonzero count can belong to a previous route.
+// Never read points here or feed these observations into travel decisions.
+inline void observe_gps(uint64_t now, int play) {
+    if (play != 1 && play != 4) return;
+    // The story thread owns this budget across player and session resets.
+    static uint64_t next = 0;
+    static unsigned samples = 0;
+    if (samples >= 60 || now < next) return;
+    wchar_t flag[2]{};
+    if (GetEnvironmentVariableW(L"VICE_VISOR_GPS_OBSERVE", flag, 2) != 1 || flag[0] != L'1') return;
+    next = now + 1000;
+    const unsigned found = PATHFIND::GET_GPS_BLIP_ROUTE_FOUND() & 0xff;
+    const unsigned calculating = vh::invoke<int>(pending, slot) & 0xff;
+    const unsigned visible = vh::invoke<int>(render, slot) & 0xff;
+    const int points = vh::invoke<int>(count, slot);
+    char line[144]{};
+    std::snprintf(line, sizeof(line),
+        "Vice Visor / Teleport / GPS1 %u/60 foot=%d found=0x%02x pending=0x%02x render=0x%02x points=%d",
+        ++samples, play == 1 ? 1 : 0, found, calculating, visible, points);
+    logLine(line);
+}
 
 struct Reading {
     const char* issue = nullptr;
@@ -685,13 +729,20 @@ private:
         int meters = 0;
         if (!trial && p.valid() && supported(Objective)) {
             const int play = guests::ready(p);
+            objective::observe_gps(now, play);
             if (play == 4) state = Preview::OnFoot;
-            if (play == 1) {
+            if (play == 1 || (play == 4 && objective::parked_driver(p))) {
                 const auto here = ENTITY::GET_ENTITY_COORDS(p, FALSE);
                 if (valid(here)) {
                     Vector3 end{};
-                    state = objective::read(end, true).preview;
-                    if (state == Preview::Found) meters = int(std::round(distance(here, end)));
+                    // Match the manual action. Only NextObjective needs to
+                    // distinguish an empty baseline from a pending one.
+                    const auto gps = objective::read(end).preview;
+                    if (play == 1) state = gps;
+                    if (gps == Preview::Found) {
+                        if (play == 4) state = Preview::Vehicle;
+                        meters = int(std::round(distance(here, end)));
+                    }
                 }
             }
         }
