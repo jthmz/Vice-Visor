@@ -1,8 +1,8 @@
 # Vice Visor · GTA 6 FPS tools, Garage and Vice Life for VODKA
 
-[![Visit the Vice Visor player site · One-eyed pixel mascot and chrome lettering above a neon sunset skyline](docs/art/vice-visor-arcade.png)](https://vice-visor.lovable.app/)
+[![Visit the Vice Visor player site · One-eyed pixel mascot and chrome lettering above a neon sunset skyline](docs/art/vice-visor-arcade.png)](https://gtavicevisor.com/)
 
-**[Download the latest stable build](https://github.com/jthmz/Vice-Visor/releases/latest)** · [Windows setup](#install-with-americas-launcher-on-windows) · [Try F9 and F10 in your browser](https://vice-visor.lovable.app/#tools) · [Get the dashboard](#the-vice-visor-launcher) · [Create a resident](#vice-life-studio) · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)
+**[Download the latest stable build](https://github.com/jthmz/Vice-Visor/releases/latest)** · [Windows setup](#install-with-americas-launcher-on-windows) · [Try F9 and F10 in your browser](https://gtavicevisor.com/#tools) · [Get the dashboard](#the-vice-visor-launcher) · [Create a resident](#vice-life-studio) · [FPS and stutter guide](docs/gta-6-fps-larp-vodka-americas-launcher.md)
 
 **Press <kbd>F9</kbd> twice at the corner that always stutters.** See which frames took too long. Open <kbd>F10</kbd> to adjust traffic or put spare RAM to work on the drive back. In **Vice Life**, that same street could be where you buy your first place.
 
@@ -120,7 +120,7 @@ To restore the previous runner and plugin, close the game and run the following 
 
 ![Windows launcher with Story mode, Vice Life Studio, a sunset villa and a sample 64 GiB memory reading](docs/art/vice-visor-launcher.png)
 
-Click the **Vice Visor logo** at the top left to open the [player website](https://vice-visor.lovable.app/). You can [try F9 and F10 in your browser](https://vice-visor.lovable.app/#tools) before starting the game. The demo uses sample readings.
+Click the **Vice Visor logo** at the top left to open the [player website](https://gtavicevisor.com/). You can [try F9 and F10 in your browser](https://gtavicevisor.com/#tools) before starting the game. The demo uses sample readings.
 
 **Want to keep the launcher simple?** Choose **Hide mods** at the bottom. **Show mods** brings it back. To hide just Mandy and keep the other albums, use **Mods Manager → Hide character mod**. [Uninstall is a separate action](docs/mods-manager.md#hide-or-remove-mandy).
 

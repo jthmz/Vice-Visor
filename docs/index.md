@@ -17,7 +17,7 @@ Tap **F9** to spot a stutter. Open **F10** to tune the game or build a car. Choo
 
 Vice Visor is Joe Martin’s free, open source toolkit for Grand Theft Auto VI in offline story mode. It uses a custom build of **VODKA**, the Windows fork of **LARP**. Bring your existing **Americas Launcher** setup and your own game files.
 
-[See the Windows street test](street-test.md) · [Try F9 and F10 with sample readings in your browser](https://vice-visor.lovable.app/#tools) · [Community Pulse](pulse/)
+[See the Windows street test](street-test.md) · [Try F9 and F10 with sample readings in your browser](https://gtavicevisor.com/#tools) · [Community Pulse](pulse/)
 
 </section>
 
@@ -253,5 +253,5 @@ No. It is an independent community project for offline story mode with no affili
 [Smart cache for repeat drives](smart-cache.md) · [RAM cache research](ram-assist-research.md) · [Replay a session CSV](recorder.md) · [Play your music in Vice Radio](vice-radio.md)
 
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Vice Visor","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","description":"FPS overlay, stutter diagnostics, RAM cache and offline story mode trainer for Grand Theft Auto VI on VODKA, LARP and Americas Launcher.","url":"https://vice-visor.lovable.app/","sameAs":"https://github.com/jthmz/Vice-Visor","downloadUrl":"https://github.com/jthmz/Vice-Visor/releases/latest","license":"https://github.com/jthmz/Vice-Visor/blob/main/LICENSE","author":{"@type":"Person","name":"Joe Martin","url":"https://github.com/jthmz"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Vice Visor","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","description":"FPS overlay, stutter diagnostics, RAM cache and offline story mode trainer for Grand Theft Auto VI on VODKA, LARP and Americas Launcher.","url":"https://gtavicevisor.com/","sameAs":"https://github.com/jthmz/Vice-Visor","downloadUrl":"https://github.com/jthmz/Vice-Visor/releases/latest","license":"https://github.com/jthmz/Vice-Visor/blob/main/LICENSE","author":{"@type":"Person","name":"Joe Martin","url":"https://github.com/jthmz"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
