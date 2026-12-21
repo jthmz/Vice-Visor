@@ -254,7 +254,7 @@ fn assert_mandy_photo(panel: &Panel, image: &Picture, name: &str, x: usize, y: u
 fn mandy_player_previews_a_filtered_candidate_in_the_existing_inspector() {
     let mut panel = example("Player", "", "Coast");
     panel.rows[1].spans[0].text = "Player / offline story mode".into();
-    panel.rows[1].spans[1].text = "5/8".into();
+    panel.rows[1].spans[1].text = "5/9".into();
     for (i, (name, value, action)) in [
         ("Play Lucia as", "Mandy", "choose"),
         ("Mandy's outfit", "07 Grey cami + denim", "choose"),
@@ -266,11 +266,14 @@ fn mandy_player_previews_a_filtered_candidate_in_the_existing_inspector() {
         ("Mandy store clothes", "304 items / random", "open"),
         ("Jason's clothes", "36 outfits / 96 items", "open"),
     ].into_iter().enumerate() {
-        let row = &mut panel.rows[3 + i];
-        row.band = if i == 4 { Band::Selected } else { Band::Plain };
-        row.spans[0].text = name.into();
-        row.spans[1].text = value.into();
-        row.spans[2].text = action.into();
+        panel.rows[3 + i] = Row {
+            band: if i == 4 { Band::Selected } else { Band::Plain },
+            spans: vec![
+                Span { column: 2, text: name.into(), tone: Tone::Text },
+                Span { column: 34, text: value.into(), tone: Tone::Value },
+                Span { column: 60, text: action.into(), tone: Tone::Now },
+            ],
+        };
     }
     panel.rows[18].spans[0].text = "Leopard bikini, red wrap or pink lace-up top. Left and Right preview the photos.".into();
     panel.rows[19].spans[0].text = "Confirm to wear the highlighted look.".into();

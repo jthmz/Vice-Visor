@@ -166,6 +166,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "marker",
             "GPS",
             "teleport to waypoint",
+            "TP waypoint",
         ],
         "Teleport" => &["TP", "fast travel"],
         "Wanted level" => &["wanted stars", "cops", "clear police", "clear wanted", "six stars"],

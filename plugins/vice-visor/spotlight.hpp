@@ -71,6 +71,7 @@ inline int apply(const Request& r, Ped p) {
     // Never clear to force a reduction or queue a second attempt.
     if (local_player() != p) return unconfirmed;
     const int actual = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
-    return actual == target && local_player() == p ? 100 + actual : unconfirmed;
+    if (actual != target || local_player() != p) return unconfirmed;
+    return 100 + actual;
 }
 } // namespace spotlight
