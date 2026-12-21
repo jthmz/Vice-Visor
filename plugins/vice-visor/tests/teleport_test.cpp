@@ -35,6 +35,7 @@ struct World {
     bool script_visible = false, departure_wet = false, departure_no_floor = false;
     bool loading = false, other_jump = false, dying = false, entering = false, ragdoll = false;
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
+    bool unknown_site = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
     float road_height = 2.f, west_height = 2.f, path_height = 2.f;
@@ -46,6 +47,8 @@ struct World {
     uint64_t visit = 2;
     uint32_t auto_mode = 0, stops = 0;
     uint32_t reported_mode = 0, reports = 0;
+    uint32_t hint_id = 0;
+    int hint = 0;
     int outcome = 0;
     char last[128]{};
     void (*after_wait)() = nullptr;
@@ -64,8 +67,8 @@ void scriptWait(unsigned ms) {
     if (!ms && w.after_write) w.after_write();
 }
 namespace life {
-enum Site { Inside, Outside };
-Site site(Ped, Vector3) { return w.indoor ? Inside : Outside; }
+enum Site { Inside, Outside, Unknown };
+Site site(Ped, Vector3) { return w.unknown_site ? Unknown : w.indoor ? Inside : Outside; }
 }
 namespace DLC { int GET_IS_LOADING_SCREEN_ACTIVE() { return w.loading; } }
 namespace CAM {
@@ -509,6 +512,11 @@ int main() {
     trip = {};
     CHECK(run(Once) == NoMapEvents && !trip.mode);
     monitor = +[](uint32_t mode, uint32_t count, int outcome) {
+        if (mode == 0x54504831u) {
+            w.hint_id = count;
+            w.hint = outcome;
+            return uint64_t{};
+        }
         if (outcome) {
             w.reported_mode = w.auto_mode;
             ++w.reports;
@@ -519,6 +527,32 @@ int main() {
         return w.visit;
     };
     auto tick = [&]{ trip.tick(w.player, false); };
+    // The first failed guard owns the explanation. Neither the public
+    // result, log message, queue nor automatic mode changes on a hint.
+    w.indoor = true;
+    w.camera = false;
+    CHECK(trip.apply({101,55,Objective,0,0}, w.player) == 44);
+    CHECK(w.hint_id == 101 && w.hint == 1 && std::strstr(w.last, "result 44 / gameplay camera"));
+    w.camera = true;
+    CHECK(trip.apply({102,55,FirstLandmark,0,0}, w.player) == 44);
+    CHECK(w.hint_id == 102 && w.hint == 2 && std::strstr(w.last, "result 44 / indoors"));
+    w.unknown_site = true;
+    CHECK(run(Mark) == 44 && w.hint_id == 1 && w.hint == 3);
+    CHECK(!w.writes && !w.requests && !w.stops && !w.auto_mode && !w.reports);
+    w = {};
+    CHECK(run(Once) == OnceReady);
+    w.visit = 4;
+    w.waypoint.x += 5;
+    w.indoor = true;
+    tick();
+    CHECK(w.hint_id == 0 && w.hint == 2 && w.outcome == 44 && w.reports == 1);
+    CHECK(!w.writes && !trip.mode);
+    w = {};
+    trip = {};
+    w.after_wait = +[]{ w.camera = false; };
+    CHECK(run(Waypoint) == Changed && !w.hint && !w.writes);
+    w = {};
+    trip = {};
     CHECK(run(Once) == OnceReady && w.auto_mode == 1 && !w.writes);
     CHECK(run(FirstLandmark) == StopFirst && trip.mode == 1 && !w.writes);
     w.visit = 4;

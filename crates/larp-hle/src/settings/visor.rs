@@ -229,6 +229,7 @@ struct Link {
     partner_ready: Option<(u32, Instant)>,
     guest_trial: GuestTrial,
     return_lead: Option<&'static str>,
+    travel_hint: Option<(u32, &'static str)>,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -244,6 +245,28 @@ struct Link {
 }
 
 impl Link {
+    // The plugin reports the failing departure guard immediately before
+    // result 44. Match only a dispatched teleport or an idle automatic jump.
+    fn record_travel_hint(&mut self, id: u32, reason: i32) {
+        let expected = match self.work.as_ref() {
+            Some(p) => p.sent && p.request.op == 55 && p.request.id == id,
+            None => id == 0,
+        };
+        if !expected { return; }
+        let message = match reason {
+            1 => "Gameplay camera inactive. Wait for the normal view and try again.",
+            2 => "You are indoors. Walk outside and stand still before trying again.",
+            3 => "Outside status unconfirmed. Move away from the doorway and retry.",
+            _ => return,
+        };
+        self.travel_hint = Some((id, message));
+    }
+
+    fn take_travel_hint(&mut self, done: u32, result: i32) -> Option<&'static str> {
+        let (id, message) = self.travel_hint.take()?;
+        (id == done && result == 44).then_some(message)
+    }
+
     fn lead_locked(&self) -> bool {
         self.guest_trial != GuestTrial::Off
             || self.work.as_ref().is_some_and(|p| p.request.starts_guest_trial())
@@ -453,6 +476,9 @@ impl Link {
 
     fn exchange(&mut self, state: u32, done: u32, result: i32, now: Instant) -> Request {
         self.expire(now);
+        // Consume once, including on a mismatched or expired reply. Never
+        // infer a refusal from a later position or camera reading.
+        let travel_hint = self.take_travel_hint(done, result);
         if self.guest_trial != GuestTrial::Off {
             // Never carry half a report over to a later tick, accept a
             // pre-start sample or count a reply as a normal idle poll.
@@ -706,7 +732,8 @@ impl Link {
                     1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
                     2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
                     39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),
-                    44 if p.request.op == 55 => "Stand still on foot, outside, on level ground in free roam.".into(),
+                    44 if p.request.op == 55 => travel_hint
+                        .unwrap_or("Stand still on foot, outside, on level ground in free roam.").into(),
                     45 if p.request.op == 55 => "Set a map waypoint on an open street first.".into(),
                     46 if p.request.op == 55 => "Return unlocks after your first successful jump.".into(),
                     47 if p.request.op == 55 && p.request.value == 11 => "Choose Mark jump run-up first.".into(),
@@ -1018,14 +1045,23 @@ pub(super) fn travel_status() -> (u32, u32) {
 /// Called on state changes and while explicitly armed. No game memory or
 /// addresses cross this channel. The story thread owns all landing checks.
 pub fn travel_event(mode: u32, stops: u32, outcome: i32) -> u64 {
+    // TPH1 is an optional reason for result 44 (teleport.hpp). This call
+    // carries request ID and hint, never changes mode, queue or map visit.
+    if mode == 0x5450_4831 {
+        LINK.lock().unwrap_or_else(|e| e.into_inner()).record_travel_hint(stops, outcome);
+        return 0;
+    }
     if mode > 3 || stops > 8 { return 0; }
     let bits = (mode << 8) | stops;
     let previous = TRAVEL.swap(bits, Ordering::Relaxed);
     if previous != bits || outcome != 0 {
         if outcome != 0 {
             let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+            let hint = link.take_travel_hint(0, outcome);
             if link.work.is_none() {
-                link.message = if previous >> 8 == 3 {
+                link.message = if let Some(message) = hint {
+                    message.into()
+                } else if previous >> 8 == 3 {
                     match outcome {
                         1 => "Near the next objective. Return takes you back.",
                         44 => "Objective skipped. Stand still on foot outdoors in free roam.",
@@ -1506,6 +1542,39 @@ mod tests {
         assert!(link.lead_locked());
         assert_eq!(link.exchange(1, 0, 0, late + Duration::from_millis(400)).id, 0);
         assert!(link.work.is_none() && !link.lead_locked());
+    }
+
+    #[test]
+    fn travel_refusal_hint_only_explains_its_own_result_44() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        let request = Request { op: 55, value: 14, ..Request::default() };
+        for (reason, phrase) in [
+            (1, "Gameplay camera"), (2, "indoors"), (3, "unconfirmed"),
+            (99, "Stand still"), (0, "Stand still"),
+        ] {
+            link.submit(request, None, "Current objective", now).unwrap();
+            let id = link.exchange(1, 0, 0, now).id;
+            link.record_travel_hint(id + 1, 1);
+            link.record_travel_hint(0, 2);
+            assert!(link.travel_hint.is_none());
+            if reason != 0 { link.record_travel_hint(id, reason); }
+            link.exchange(1, id, 44, now);
+            assert!(link.message.contains(phrase));
+            assert!(link.travel_hint.is_none());
+        }
+        link.submit(request, None, "Current objective", now).unwrap();
+        let id = link.exchange(1, 0, 0, now).id;
+        link.record_travel_hint(id, 2);
+        link.exchange(1, id, 64, now);
+        assert!(link.message.contains("No objective") && link.travel_hint.is_none());
+        link.record_travel_hint(0, 2);
+        assert!(link.take_travel_hint(0, 44).unwrap().contains("indoors"));
+        assert_eq!(link.take_travel_hint(0, 44), None);
+        link.record_travel_hint(0, 1);
+        assert_eq!(link.take_travel_hint(0, 49), None);
+        assert_eq!(link.take_travel_hint(0, 44), None);
     }
 
     #[test]

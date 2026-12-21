@@ -23,6 +23,12 @@ enum Result : int {
 using Monitor = uint64_t (*)(uint32_t mode, uint32_t stops, int outcome);
 inline Monitor monitor = nullptr;
 
+// Optional detail for the following result 44. Older runners ignore modes
+// above 3. In this mode the second field is the request ID (0 for auto),
+// and the third is a reason only. Never pass text, coordinates or handles.
+constexpr uint32_t refusal_hint = 0x54504831u; // TPH1
+enum class DepartureHint : int { GameplayCamera = 1, Indoors = 2, ExteriorUnknown = 3 };
+
 inline bool valid(Vector3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
         std::abs(v.x) < 100000.f && std::abs(v.y) < 100000.f && std::abs(v.z) < 2000.f;
@@ -190,10 +196,17 @@ inline uint32_t story_character() {
     return static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
 }
 // A null reason means the sample passed. Check the same player after each yield.
-inline const char* departure_issue(Ped p, Vector3& at, bool initial = false) {
+inline const char* departure_issue(Ped p, Vector3& at, const Request* initial = nullptr) {
+    // A later sample can instead mean Changed or Unconfirmed. Only annotate
+    // a refusal before streaming or moving the player.
+    const auto explain = [initial](DepartureHint detail, const char* reason) {
+        if (initial && monitor) monitor(refusal_hint, initial->id, static_cast<int>(detail));
+        return reason;
+    };
     if (!p.valid() || local_player() != p) return "player changed";
     if (player_transition()) return "loading or switching character";
-    if (!(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff)) return "gameplay camera";
+    if (!(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff))
+        return explain(DepartureHint::GameplayCamera, "gameplay camera");
     if (!(CAM::IS_SCREEN_FADED_IN() & 0xff)) return "screen fade";
     if (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) return "game teleport active";
     if (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) return "dead or dying";
@@ -214,7 +227,8 @@ inline const char* departure_issue(Ped p, Vector3& at, bool initial = false) {
     at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
     if (!valid(at)) return "invalid player position";
     const auto site = life::site(p, at);
-    if (site != life::Outside) return site == life::Inside ? "indoors" : "unconfirmed exterior";
+    if (site == life::Inside) return explain(DepartureHint::Indoors, "indoors");
+    if (site != life::Outside) return explain(DepartureHint::ExteriorUnknown, "unconfirmed exterior");
     return nullptr;
 }
 inline bool waypoint(Vector3& at) {
@@ -477,7 +491,7 @@ public:
     int perform(const Request& r, Ped p, uint64_t automatic_visit = 0) {
         if (automatic_visit && r.value != Waypoint && r.value != Objective) return Invalid;
         Vector3 start{};
-        if (const char* issue = departure_issue(p, start, true)) return rejected(NotReady, issue);
+        if (const char* issue = departure_issue(p, start, &r)) return rejected(NotReady, issue);
         const auto character = story_character();
         if ((r.value == Objective || r.value == NextObjective) && guests::ready(p) != 1)
             return rejected(NotReady, "objective needs active gameplay");
