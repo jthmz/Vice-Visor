@@ -60,10 +60,10 @@ inline bool landmark(uint64_t command) {
     return command >= FirstLandmark && command <= LastLandmark;
 }
 
-// A door can snap to an interior floor or a distant path. Search first
-// around the entrance, then farther along the surrounding pavement. Revisit
-// the center as collision streams in. These are path queries, never landings.
-inline Vector3 landmark_probe(Vector3 center, unsigned index) {
+// A doorway or GPS endpoint can snap to an interior floor or a distant
+// path. Search the surrounding pavement, revisiting the center as collision
+// streams in. These are path queries, never landings.
+inline Vector3 path_probe(Vector3 center, unsigned index) {
     constexpr float offsets[][2] = {
         {0,0}, {3,0}, {-3,0}, {0,3}, {0,-3},
         {2,2}, {-2,-2}, {2,-2}, {-2,2},
@@ -87,20 +87,32 @@ constexpr uint64_t pending = 0x985F76BAEAD4B959ull; // _IS_PENDING_ROUTE_IN_GPS_
 constexpr uint64_t count = 0x5A9D873E78161EBAull; // _GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT
 constexpr uint64_t point = 0xD60E129B40A3CD50ull; // _GET_POINT_OF_ROUTE_IN_GPS_SLOT
 
+// Optional GPS1 monitor mode. A zero state asks whether F10 wants a
+// preview. Old runners return zero. Send only state and straight-line
+// distance, never a destination that could be used for a later jump.
+constexpr uint32_t preview_mode = 0x47505331u;
+enum class Preview : uint32_t {
+    Unavailable = 1, OnFoot, Absent, Pending, Hidden, Incomplete, NoLevel, Found
+};
+
 struct Reading {
     const char* issue = nullptr;
     Result failure = NoObjective;
     bool absent = false;
+    Preview preview = Preview::Incomplete;
 };
 inline Reading read(Vector3& at, bool arming = false) {
     if (!(PATHFIND::GET_GPS_BLIP_ROUTE_FOUND() & 0xff)) {
         // A route being calculated at arm time might already belong to the
         // current objective. Do not treat that slot as an empty baseline.
-        if (arming && (vh::invoke<int>(pending, slot) & 0xff)) return {"objective route pending"};
-        return {"no objective GPS route", NoObjective, true};
+        if (arming && (vh::invoke<int>(pending, slot) & 0xff))
+            return {"objective route pending", NoObjective, false, Preview::Pending};
+        return {"no objective GPS route", NoObjective, true, Preview::Absent};
     }
-    if (vh::invoke<int>(pending, slot) & 0xff) return {"objective route pending"};
-    if (!(vh::invoke<int>(render, slot) & 0xff)) return {"objective route hidden"};
+    if (vh::invoke<int>(pending, slot) & 0xff)
+        return {"objective route pending", NoObjective, false, Preview::Pending};
+    if (!(vh::invoke<int>(render, slot) & 0xff))
+        return {"objective route hidden", NoObjective, false, Preview::Hidden};
     const int points = vh::invoke<int>(count, slot);
     if (points < 2) return {"objective route incomplete"};
     // The index is passed by reference. The native bounds-checks it and
@@ -114,10 +126,10 @@ inline Reading read(Vector3& at, bool arming = false) {
     // is indistinguishable, so decline both. The sentinel also catches an
     // incomplete vector write. Never use the route height for placement.
     if (!std::isfinite(end.z) || end.z == 0.f || std::abs(end.z) >= 2000.f)
-        return {"objective route height unavailable", ObjectiveLevel};
+        return {"objective route height unavailable", ObjectiveLevel, false, Preview::NoLevel};
     if (!valid(end)) return {"invalid objective route endpoint"};
     at = end;
-    return {};
+    return {nullptr, NoObjective, false, Preview::Found};
 }
 inline bool same_level(float floor_z, float route_z) {
     // Allow the nearby path to slope away from the road, but reject a
@@ -187,7 +199,8 @@ inline bool supported(uint64_t command) {
         return guests::gameplay_supported() &&
             nativeExists(0x41605FF979625534ull) && nativeExists(objective::render) &&
             nativeExists(objective::pending) && nativeExists(objective::count) &&
-            nativeExists(objective::point) && nativeExists(0x75BE663549E37178ull);
+            nativeExists(objective::point) && nativeExists(0x75BE663549E37178ull) &&
+            nativeExists(0x03AC94F6EDA40B54ull); // keep road endpoints out of traffic
     if (command == ForwardStep)
         return nativeExists(0xA44F6468DBED263Full) && nativeExists(0x03AC94F6EDA40B54ull); // forward, road
     if (command == MarkRunUp || command == VisitRunUp)
@@ -317,16 +330,16 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
     return footprint_issue(origin_floor, nav);
 }
 // Collision alone need not bring in the pedestrian paths of a distant
-// block. Only request an extra scene after a failed fixed landmark probe.
+// block. Only request an extra scene for a landmark or verified game route.
 // Never move streaming focus, freeze the player or replace an active load.
-class LandmarkLoad {
+class PathLoad {
     bool attempted = false, owned = false;
 public:
-    LandmarkLoad() = default;
-    LandmarkLoad(const LandmarkLoad&) = delete;
-    LandmarkLoad& operator=(const LandmarkLoad&) = delete;
+    PathLoad() = default;
+    PathLoad(const PathLoad&) = delete;
+    PathLoad& operator=(const PathLoad&) = delete;
 
-    void request(Vector3 at) {
+    void request(Vector3 at, bool game_route) {
         if (attempted) return;
         attempted = true;
         if (!nativeExists(0x3888A0D530BA20AFull) || // IS_LOAD_SCENE_ACTIVE
@@ -334,20 +347,24 @@ public:
             !nativeExists(0x63C1863CA574FEE6ull) || // NEW_LOAD_SCENE_STOP
             (STREAMING::IS_LOAD_SCENE_ACTIVE() & 0xff)) return;
         owned = (STREAMING::NEW_LOAD_SCENE_START_SPHERE(at, 64.f, 0) & 0xff) != 0;
-        logLine(owned ? "Vice Visor / Teleport / landmark scene requested"
-                      : "Vice Visor / Teleport / landmark scene request declined");
+        if (game_route)
+            logLine(owned ? "Vice Visor / Teleport / objective scene requested"
+                          : "Vice Visor / Teleport / objective scene request declined");
+        else
+            logLine(owned ? "Vice Visor / Teleport / landmark scene requested"
+                          : "Vice Visor / Teleport / landmark scene request declined");
     }
     void observe() {
         // Once the scene ends, any later load is someone else's.
         if (owned && !(STREAMING::IS_LOAD_SCENE_ACTIVE() & 0xff)) owned = false;
     }
-    ~LandmarkLoad() {
+    ~PathLoad() {
         observe();
         if (owned) STREAMING::NEW_LOAD_SCENE_STOP();
     }
 };
 
-enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedLandmark, PinSweep };
+enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedPath, PinSweep };
 
 // A nearby saved pin can report an obstruction in the extra occupancy
 // layer even on an open parking lot. Require physical clearance of both
@@ -472,19 +489,19 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
         surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
-            if (landmark(command)) {
-                surface = Surface::UnloadedLandmark;
-                return "no landmark footpath";
+            if (landmark(command) || (command == Objective && distance(start, target) > 90.f)) {
+                surface = Surface::UnloadedPath;
+                return command == Objective ? "no objective footpath" : "no landmark footpath";
             }
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
             surface = Surface::Shoulder;
         }
-        // Always measure against the original landmark, even when the
+        // Always measure against the original destination, even when the
         // alternative probe itself is right beside the returned path.
         if (!valid(nav) || distance(target, nav) > 7.f) return "path outside target";
     }
     if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) {
-        if (landmark(command)) surface = Surface::UnloadedLandmark;
+        if (landmark(command) || command == Objective) surface = Surface::UnloadedPath;
         return "collision unloaded";
     }
     float floor_z;
@@ -494,6 +511,16 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
     if (landmark(command)) {
         if (std::abs(floor_z - target.z) > 1.5f) return "different landmark level";
         if (const char* why = verge_issue(floor_z, nav)) return why;
+    } else if (surface == Surface::Path && (command == Objective || command == Waypoint)) {
+        // A route point can be in a traffic lane. Require a clear verge
+        // around every alternate path. Never use a personal waypoint's Z
+        // for the floor, and keep the original objective level check below.
+        if (distance(probe, target) > 0.f) {
+            if (const char* why = verge_issue(floor_z, nav)) return why;
+        } else if (command == Objective &&
+                   (PATHFIND::IS_POINT_ON_ROAD({nav.x, nav.y, floor_z + .1f}, {}) & 0xff)) {
+            return "objective path in traffic";
+        }
     }
     nav.z = floor_z + lift;
     if (surface == Surface::Visited && std::abs(nav.z - target.z) > 1.f) return "different floor";
@@ -536,6 +563,31 @@ struct Session {
 
 private:
     uint32_t owner_character = 0;
+    uint64_t next_preview = 0;
+    void preview_objective(Ped p, bool trial) {
+        if (!monitor) return;
+        const auto now = GetTickCount64();
+        if (now < next_preview) return;
+        next_preview = now + 500;
+        if (monitor(objective::preview_mode, 0, 0) != 1) return;
+        using Preview = objective::Preview;
+        auto state = Preview::Unavailable;
+        int meters = 0;
+        if (!trial && p.valid() && supported(Objective)) {
+            const int play = guests::ready(p);
+            if (play == 4) state = Preview::OnFoot;
+            if (play == 1) {
+                const auto here = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+                if (valid(here)) {
+                    Vector3 end{};
+                    state = objective::read(end, true).preview;
+                    if (state == Preview::Found) meters = int(std::round(distance(here, end)));
+                }
+            }
+        }
+        monitor(objective::preview_mode, uint32_t(state), meters);
+    }
+
     void remember_owner(Ped p, uint32_t character) {
         owner = p;
         owner_character = character;
@@ -619,7 +671,10 @@ public:
     // Consume each map visit once, even if the hero cannot move. Never
     // carry an unfulfilled jump into a later cutscene, mission or ride.
     void tick(Ped p, bool trial) {
-        if (!mode) return;
+        if (!mode) {
+            preview_objective(p, trial);
+            return;
+        }
         observe(p);
         if (!mode) return;
         const auto now = GetTickCount64();
@@ -765,8 +820,10 @@ public:
         // Require two consistent samples across a yield. Abort on any change.
         Vector3 last{};
         Surface last_surface{};
-        LandmarkLoad scene;
+        PathLoad scene;
         PinSweep sweep;
+        const bool search_paths = landmark(r.value) || r.value == Objective ||
+            (r.value == Waypoint && !automatic_visit && nativeExists(0x03AC94F6EDA40B54ull));
         unsigned probe_index = 0;
         bool seen = false;
         bool wrong_level = false;
@@ -795,7 +852,7 @@ public:
                 return rejected(Changed, "facing changed");
             // One path query per tick. Hold a promising probe until its
             // second full check, within the original 32-tick / 3 s budget.
-            const auto probe = landmark(r.value) ? landmark_probe(target, probe_index) : target;
+            const auto probe = search_paths ? path_probe(target, probe_index) : target;
             STREAMING::REQUEST_COLLISION_AT_COORD(probe);
             Surface surface{};
             issue = landing_issue(p, target, probe, r.value, lift, saved_floor,
@@ -816,10 +873,11 @@ public:
             wrong_level = !issue && r.value == Objective && !objective::same_level(spot.z - lift, target.z);
             if (wrong_level) issue = "landing on different objective level";
             // A path sample cannot replace a shoulder check. A shifting
-            // landmark path loses its first sample before the next probe.
+            // path loses its first sample before the next probe.
             const bool matched = !issue && seen && surface == last_surface &&
                 distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f;
-            if (landmark(r.value) && !issue && seen && !matched) issue = "unstable landmark footpath";
+            if (search_paths && !issue && seen && !matched)
+                issue = landmark(r.value) ? "unstable landmark footpath" : "unstable route footpath";
             if (!issue) {
                 if (on_level && distance(start, spot) < 2.f &&
                     (r.value != Objective || objective::same_level(start.z, spot.z))) return AlreadyHere;
@@ -862,9 +920,13 @@ public:
                             "Vice Visor / Teleport / landmark %u / %d queries / path %.2f m / floor delta %.2f m",
                             static_cast<unsigned>(r.value), i + 1, distance(target, spot), spot.z - lift - target.z);
                         logLine(line);
-                    } else if (r.value == Objective)
-                        logLine("Vice Visor / Teleport / arrived near objective GPS endpoint");
-                    else if (r.value == Waypoint || r.value == Next)
+                    } else if (r.value == Objective) {
+                        char line[144]{};
+                        std::snprintf(line, sizeof(line),
+                            "Vice Visor / Teleport / arrived near objective GPS endpoint / %d queries / path %.2f m / floor delta %.2f m",
+                            i + 1, distance(target, spot), spot.z - lift - target.z);
+                        logLine(line);
+                    } else if (r.value == Waypoint || r.value == Next)
                         logLine(surface == Surface::Shoulder ? "Vice Visor / Teleport / arrived via roadside"
                                                             : "Vice Visor / Teleport / arrived via path");
                     return Arrived;
@@ -874,9 +936,9 @@ public:
                 last = spot;
             } else if (!pending) {
                 seen = false;
-                if (surface == Surface::UnloadedLandmark && distance(start, target) > 90.f)
-                    scene.request(target);
-                if (landmark(r.value)) ++probe_index;
+                if (surface == Surface::UnloadedPath && distance(start, target) > 90.f)
+                    scene.request(target, r.value == Objective);
+                if (search_paths) ++probe_index;
             }
             // Only a live asynchronous cast needs polling on the next frame.
             scriptWait(sweep.handle > 0 ? 0 : 75);

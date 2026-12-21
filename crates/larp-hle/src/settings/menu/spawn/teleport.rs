@@ -1,6 +1,7 @@
 //! Story-only travel. The plugin resolves every destination itself. No
 //! coordinates, handles or addresses cross the menu request boundary.
 use super::{Action, Item};
+use super::visor::ObjectiveGps;
 
 mod places;
 pub(in crate::settings::menu) use places::{guide_reading, house_leads, landmark_index};
@@ -74,27 +75,49 @@ pub(super) fn entry() -> Item {
     Item {
         name: "Teleport",
         value: match (auto, count) {
-            (0, 0) => "Objective / waypoint".into(),
+            (0, 0) => match super::visor::objective_gps() {
+                Some(ObjectiveGps::Found(m)) => format!("Objective / {m} m"),
+                Some(ObjectiveGps::Absent) => "Waypoint / no game GPS".into(),
+                _ => "Objective / waypoint".into(),
+            },
             (0, _) => format!("Route / {count} of 8"),
             _ => format!("{} / {count} of 8", auto_label(auto)),
         },
-        help: "From Map waypoint, press Up once for Next objective or twice for Current objective. Stand still outdoors on foot in free roam. End bike trials first.",
+        help: "From Map waypoint, press D-pad Up twice for Current objective or once for Next objective. Stand still on foot outdoors. End bike trials first.",
         action: Action::Teleport,
     }
 }
 
 pub(super) fn items() -> Vec<Item> {
     let (auto, count) = super::visor::travel_status();
-    rows(auto, count, super::visor::life_site())
+    let gps = if auto == 0 { super::visor::objective_gps() } else { None };
+    rows(auto, count, super::visor::life_site(), gps)
+}
+
+fn current_objective(auto: u32, gps: Option<ObjectiveGps>) -> Item {
+    use ObjectiveGps::*;
+    let (value, help) = match (auto, gps) {
+        (3, _) => ("Next objective armed".into(), "Use Stop auto jump before choosing the current destination."),
+        (_, Some(Found(m))) => (format!("Game GPS / {m} m"), "Straight-line distance to the game route end. Stand still outdoors on foot. Confirm twice to try a nearby path. A jump does not finish a task."),
+        (_, Some(Absent)) => ("No game GPS route".into(), "Wait for a task to draw a route. A map icon alone is not enough. For a destination you set yourself, press Down twice and use Map waypoint."),
+        (_, Some(Pending)) => ("GPS calculating".into(), "Wait for the game to finish drawing the route, then check its distance before confirming."),
+        (_, Some(Hidden)) => ("GPS route hidden".into(), "Wait for the game to show its route. A hidden route cannot be used for travel."),
+        (_, Some(Incomplete)) => ("GPS route incomplete".into(), "Wait for a complete, readable game route. Your own map marker stays separate."),
+        (_, Some(NoLevel)) => ("GPS level unknown".into(), "The route has no usable height. Travel stays blocked to avoid a different street or bridge deck."),
+        (_, Some(OnFoot)) => ("Get out on foot".into(), "Finish driving and stand still outdoors to check the game route. This will never move a vehicle."),
+        (_, Some(Unavailable)) => ("GPS check unavailable".into(), "Return to regular story gameplay, end bike trials and wait for the normal camera before checking the route."),
+        _ => ("Check game GPS".into(), "Use the game's active route on foot outdoors. Choose Map waypoint for a destination you set yourself. Confirm twice to try a jump."),
+    };
+    Item { name: "Current objective", value, help, action: Action::Option(OP, &["Go to objective?"]) }
 }
 
 // Keep every row in place, including when there is no current location.
-fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<Item> {
+fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>, gps: Option<ObjectiveGps>) -> Vec<Item> {
     let mut page = vec![
         Item {
             name: "Map waypoint",
             value: "Nearby safe ground".into(),
-            help: "Set your own marker on an open street and close the map. For the game's GPS route, press Up twice for Current objective or once for Next objective.",
+            help: "For a destination you set on the map, confirm here. For the game's GPS route, press D-pad Up twice for Current objective or once for Next objective.",
             action: Action::Option(OP, &["Go to waypoint?"]),
         },
         Item {
@@ -229,12 +252,7 @@ fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<It
     ];
     page.extend(places::destinations(sample));
     page.extend([
-        Item {
-            name: "Current objective",
-            value: "Active GPS route".into(),
-            help: "Go near the end of the active objective route. Stop outdoors on foot first. A map icon alone has no route. Your personal waypoint stays separate.",
-            action: Action::Option(OP, &["Go to objective?"]),
-        },
+        current_objective(auto, gps),
         Item {
             name: "Next objective",
             value: if auto == 3 { "Armed / 2 min limit" } else { "Once / 2 min limit" }.into(),
@@ -243,6 +261,32 @@ fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<It
         },
     ]);
     page
+}
+
+#[test]
+fn current_objective_shows_only_the_game_route_and_keeps_the_pad_shortcut() {
+    use ObjectiveGps::*;
+    for (gps, label) in [
+        (None, "Check game GPS"),
+        (Some(Unavailable), "GPS check unavailable"),
+        (Some(OnFoot), "Get out on foot"),
+        (Some(Absent), "No game GPS route"),
+        (Some(Pending), "GPS calculating"),
+        (Some(Hidden), "GPS route hidden"),
+        (Some(Incomplete), "GPS route incomplete"),
+        (Some(NoLevel), "GPS level unknown"),
+        (Some(Found(300_000)), "Game GPS / 300000 m"),
+    ] {
+        let page = rows(0, 0, None, gps);
+        let i = page.len() - 2;
+        assert!(page[0].help.contains("D-pad Up twice for Current objective"));
+        assert_eq!(page[i].name, "Current objective");
+        assert_eq!(page[i].value, label);
+        assert!(page[i].value.len() <= 25 && super::wrap(page[i].help, 74).len() <= 3);
+        assert_eq!(command(i), Some(14));
+        assert!(matches!(page[i].action, Action::Option(OP, _)));
+    }
+    assert_eq!(current_objective(3, Some(Found(100))).value, "Next objective armed");
 }
 
 #[test]
@@ -264,7 +308,7 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
     assert_eq!(OP, 55);
     for auto in 0..=3 {
         for count in 0..=8 {
-            let page = rows(auto, count, None);
+            let page = rows(auto, count, None, None);
             assert_eq!(page.len(), expected.len());
             let mut wire = (0..14).chain(16..34).chain(14..16);
             for (i, (row, name)) in page.iter().zip(expected).enumerate() {
@@ -320,7 +364,7 @@ fn location_is_read_only_and_only_shows_the_current_sample() {
         Some(([f32::INFINITY, 0.0, 0.0], 1, None)),
         Some(([0.0, 0.0, -100_001.0], 2, None)),
     ] {
-        let page = rows(3, 8, bad);
+        let page = rows(3, 8, bad, None);
         assert_eq!(page[LOCATION].value, "Waiting for location");
         assert!(matches!(page[LOCATION].action, Action::Unavailable));
         assert_eq!(page[page.len() - 2].name, "Current objective");

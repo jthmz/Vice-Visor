@@ -1274,6 +1274,30 @@ mod copy {
         prepare(host, &picture, output, texel(format)?, Anchor::Corner(look.px(CORNER_INSET)))
     }
 
+    // Before Streamline tags its private scene, do not draw F10 or any of
+    // the other panels. Respect the current F10 bounds even on the first
+    // frame after a change, when the cached upload still has the old size.
+    fn panel_places(path: super::PresentPath) -> &'static [Place] {
+        match path {
+            super::PresentPath::GeneratorInput => &[Place::Ride],
+            super::PresentPath::Game | super::PresentPath::Generated => &PLACES,
+        }
+    }
+
+    fn menu_bounds(output: Output, panel: &Panel) -> Option<[u32; 4]> {
+        let Output { width, height, .. } = output;
+        let s = scale(panel, width, height);
+        if s == 0 { return None; }
+        let look = Look::menu(s);
+        let (anchor, (w, h)) = match super::visor::dock_size(panel) {
+            Some(dock) => (Anchor::Right(look.px(CORNER_INSET)), dock),
+            None => (Anchor::Center, size(panel, &look)),
+        };
+        let (w, h) = (look.px(w), look.px(h));
+        let (x, y) = anchor.at(width, height, w, h)?;
+        Some([x, y, w, h])
+    }
+
     /// Records into `list` the copies of the panels shown into `back` (in
     /// the copy-destination state, `width` x `height` of `format`), drawing
     /// a panel first if it changed. Returns the buffers copied from, which
@@ -1297,13 +1321,23 @@ mod copy {
         // That check can become a confirmed mount during this same present.
         let check = if menu { super::nameplate::checking() } else { None };
         let ride = shown(Place::Ride) || check.is_some();
+        let input = matches!(path, super::PresentPath::GeneratorInput);
+        if input && (!ride || width < 1920 || height < 1080 || !matches!(texel, Texel::Rgba8 | Texel::Bgra8)) {
+            return None;
+        }
         let mut room = Room { reserve_alert: !menu && shown(Place::Alert), ..Room::default() };
         let mut blocked = false;
         let mut buffers = Vec::new();
         // All visible panels share one snapshot, even during a live adjustment.
         let hdr_white = crate::hdr::hdr_active().then(crate::hdr::paper_white);
+        if input && menu {
+            let output = Output::new(Place::Middle, width, height, format, hdr_white);
+            let current = SLOTS[Place::Middle as usize].panel.try_lock().ok()?;
+            let bounds = current.as_ref().and_then(|(_, panel)| menu_bounds(output, panel));
+            blocked = blocks_ride(output, Place::Middle, bounds);
+        }
         // In `PLACES`' order: the advisor's panel after those it avoids.
-        for place in PLACES {
+        for &place in panel_places(path) {
             let visible = match place {
                 Place::Middle => menu,
                 Place::Alert => room.reserve_alert,
@@ -1566,6 +1600,21 @@ mod copy {
             assert_eq!(Anchor::Top(16).at(1280, 720, 380, 594), Some((450, 16)));
             assert_eq!(Anchor::TopRight(16).at(1280, 720, 380, 70), Some((884, 16)));
             assert_eq!(Anchor::TopRight(16).at(390, 720, 380, 70), None);
+        }
+
+        #[test]
+        fn generator_input_excludes_every_other_panel_and_yields_to_current_f10() {
+            use super::super::PresentPath::{Game, Generated, GeneratorInput};
+            assert_eq!(panel_places(Game), &PLACES);
+            assert_eq!(panel_places(Generated), &PLACES);
+            assert_eq!(panel_places(GeneratorInput), &[Place::Ride]);
+            let output = Output::new(Place::Middle, 1920, 1080, DXGI_FORMAT_R8G8B8A8_UNORM, None);
+            let mut panel = Panel { columns: 76, rows: vec![Row { band: Band::Plain, spans: vec![] }; 22] };
+            assert!(!blocks_ride(output, Place::Middle, menu_bounds(output, &panel)));
+            panel.columns = 112;
+            assert!(blocks_ride(output, Place::Middle, menu_bounds(output, &panel)));
+            panel.columns = 170;
+            assert!(menu_bounds(output, &panel).is_none());
         }
 
         #[test]

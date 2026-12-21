@@ -29,6 +29,9 @@ struct World {
     bool cutscene = false, switching = false, playing = true;
     int points = 19;
     unsigned route_reads = 0, waypoint_reads = 0;
+    bool want_gps = false;
+    unsigned gps_requests = 0, gps_reports = 0, gps_state = 0;
+    int gps_meters = 0;
     uint64_t clock = 0, missing = 0;
     unsigned requests = 0, writes = 0;
     bool marker = true, foot = true, camera = true, fade = true, visible = true;
@@ -100,9 +103,9 @@ namespace guests {
 bool gameplay_supported() { return nativeExists(0x5729033625EDA6F2ull); }
 int ready(Ped p) {
     CHECK(gameplay_supported());
-    return p.valid() && !(p != w.player) && w.camera && w.fade && !w.cutscene &&
-        !w.loading && !w.switching && !w.other_jump && w.playing && !w.dying &&
-        !w.ragdoll && w.foot && !w.entering ? 1 : 7;
+    if (!p.valid() || p != w.player || !w.camera || !w.fade || w.cutscene || w.loading ||
+        w.switching || w.other_jump || !w.playing || w.dying || w.ragdoll) return 7;
+    return w.foot && !w.entering ? 1 : 4;
 }
 }
 namespace PED {
@@ -904,6 +907,18 @@ int main() {
     trip = {};
     CHECK(run(Once) == NoMapEvents && !trip.mode);
     monitor = +[](uint32_t mode, uint32_t count, int outcome) {
+        if (mode == 0x47505331u) {
+            if (!count) {
+                CHECK(!outcome);
+                ++w.gps_requests;
+                return uint64_t(w.want_gps);
+            }
+            CHECK(w.want_gps && count <= 8);
+            ++w.gps_reports;
+            w.gps_state = count;
+            w.gps_meters = outcome;
+            return uint64_t{};
+        }
         if (mode == 0x54504831u) {
             w.hint_id = count;
             w.hint = outcome;
@@ -1183,13 +1198,62 @@ int main() {
     CHECK(run(ReturnToStart) == NoReturn);
     trip = {};
     w = {};
+    // A runner without a preview request receives no reports and causes no
+    // endpoint reads. An open menu sees status only, twice a second at most.
+    w.route = true;
+    tick();
+    CHECK(w.gps_requests == 1 && !w.gps_reports && !w.route_reads);
+    w.want_gps = true;
+    w.clock += 499;
+    tick();
+    CHECK(w.gps_requests == 1 && !w.gps_reports);
+    auto preview = [&](unsigned state, int meters = 0, bool trial = false) {
+        const auto reports = w.gps_reports;
+        w.clock += 500;
+        trip.tick(w.player, trial);
+        CHECK(w.gps_reports == reports + 1 && w.gps_state == state && w.gps_meters == meters);
+        CHECK(!w.writes && !w.requests && !w.starts && !w.waypoint_reads && !trip.returned);
+        CHECK(!w.auto_mode && !trip.mode && !w.reports && !w.logs);
+    };
+    preview(1, 0, true);
+    w.cutscene = true;
+    preview(1);
+    w.cutscene = false;
+    w.missing = 0xD60E129B40A3CD50ull;
+    preview(1);
+    w.missing = 0;
+    w.foot = false;
+    preview(2);
+    w.foot = true;
+    w.route = false;
+    preview(3);
+    w.pending = true;
+    preview(4);
+    w.route = true;
+    preview(4);
+    w.pending = w.rendered = false;
+    preview(5);
+    w.rendered = true;
+    w.points = 1;
+    preview(6);
+    CHECK(!w.route_reads);
+    w.points = 2;
+    w.xy_only = true;
+    preview(7);
+    w.xy_only = false;
+    w.route_end = {23, 29, 2};
+    preview(8, 5);
+    w.route = false; // Confirmation must never reuse the preview.
+    CHECK(run(Objective) == NoObjective && !w.requests && !w.writes && !w.waypoint_reads);
+    trip = {};
+    w = {};
     // A personal marker alone is never an objective, even with a valid path.
     CHECK(w.marker && run(Objective) == NoObjective && !w.requests && !w.writes);
     CHECK(std::strstr(w.last, "no objective GPS route") && !w.waypoint_reads);
     w.route = true;
     for (auto missing : {0x41605FF979625534ull, 0x985F76BAEAD4B959ull, 0xA6B3CD9B125884DCull,
                          0x5A9D873E78161EBAull, 0xD60E129B40A3CD50ull, 0x75BE663549E37178ull,
-                         0x5729033625EDA6F2ull}) {
+                         0x5729033625EDA6F2ull, 0x03AC94F6EDA40B54ull}) {
         w.missing = missing;
         CHECK(run(Objective) == Unsupported && !w.requests && !w.route_reads);
         CHECK(run(NextObjective) == Unsupported && !trip.mode);
@@ -1276,11 +1340,61 @@ int main() {
     w.foot = false;
     CHECK(run(Objective) == NotReady && !w.requests && !w.route_reads);
     w.foot = true;
-    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.unloaded, &w.no_path, &w.far}) {
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.unloaded, &w.no_path, &w.far,
+                      &w.road, &w.unstable, &w.extra_blocked}) {
         *flag = true;
         CHECK(run(Objective) == NoLanding && !w.writes && !trip.returned);
+        CHECK(!w.sweeps);
         *flag = false;
     }
+    // Alternate pavement must be checked at the same probe twice. The
+    // game blip and personal marker share landing tests, never a source.
+    for (auto command : {Objective, Waypoint}) {
+        w = {};
+        trip = {};
+        w.route = command == Objective;
+        w.search_center = w.route ? w.route_end : w.waypoint;
+        w.path_rule = +[](Vector3& nav) {
+            const float d = distance(nav, w.search_center);
+            nav.z = 2.f;
+            if (d < 1.f) { nav.x = w.search_center.x + 7.1f; return 1; }
+            w.occupied = d < 5.f;
+            if (!w.occupied && ++w.usable_queries == 2) CHECK(distance(nav, w.previous_query) == 0.f);
+            return 1;
+        };
+        CHECK(run(command) == Arrived && w.usable_queries == 2 && w.writes == 1);
+        CHECK(w.path_queries <= 32 && w.clock < 3000 && !w.starts);
+        CHECK(distance(w.position, w.search_center) >= 5.f && distance(w.position, w.search_center) <= 7.f);
+        CHECK(w.position.z == 2.95f);
+        if (command == Objective) CHECK(w.route_reads == w.requests && !w.waypoint_reads);
+        else CHECK(!w.route_reads && w.waypoint_reads > 0);
+    }
+    for (bool foreign : {false, true}) {
+        trip = {};
+        w = {};
+        w.route = w.no_path = true;
+        w.scene_active = foreign;
+        w.after_wait = +[]{ if (w.requests == 3) w.no_path = false; };
+        CHECK(run(Objective) == Arrived && w.requests == 5 && w.writes == 1);
+        CHECK(w.starts == unsigned(!foreign) && w.stops_load == w.starts && w.scene_active == foreign);
+        CHECK(w.route_reads == w.requests && !w.waypoint_reads);
+        if (!foreign) CHECK(!objective::changed(w.load_center, w.route_end));
+    }
+    // A new endpoint, cutscene or driver transition aborts a scene we
+    // started, including after the first valid pavement sample.
+    for (void (*change)() : {+[]{ if (w.requests == 2) w.route_end.x++; },
+                              +[]{ if (w.requests == 2) w.cutscene = true; },
+                              +[]{ if (w.requests == 2) w.entering = true; }}) {
+        trip = {};
+        w = {};
+        w.route = true;
+        w.search_center = w.route_end;
+        w.path_rule = +[](Vector3&) { return w.requests == 1 ? 0 : 1; };
+        w.after_wait = change;
+        CHECK(run(Objective) == Changed && w.requests == 2 && !w.writes && !trip.returned);
+        CHECK(w.starts == 1 && w.stops_load == 1 && !w.scene_active && !w.waypoint_reads);
+    }
+    trip = {};
     w = {};
     w.route = true;
     CHECK(run(Queue) == Queued && run(Mark) == Saved);
@@ -1476,6 +1590,7 @@ int main() {
     std::puts("PASS curb pins, occupant and obstacle checks above the verified floor");
     std::puts("PASS nearby pin collision sweeps, failed queries, moving obstacles and caller cancellation");
     std::puts("PASS objective elevation, missing height, bridge decks and streaming correction");
+    std::puts("PASS objective GPS preview, controller discovery data, repeat pavement search and scene cleanup");
     std::puts("PASS one-shot next objective, stable GPS, stop, expiry, cutscenes and Return");
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
