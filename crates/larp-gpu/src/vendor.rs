@@ -28,6 +28,17 @@ impl From<u32> for Vendor {
     }
 }
 
+// Secondary tile conversion is optional. Keep the proven Arc device first,
+// then rank the remaining supported adapters by their dedicated memory.
+// Never publish translator settings for a secondary adapter.
+pub(crate) fn secondary_tile_preference(vendor_id: u32, device_id: u32) -> Option<bool> {
+    match Vendor::from(vendor_id) {
+        Vendor::Intel => Some(device_id == 0x56a5),
+        Vendor::Amd | Vendor::Nvidia => Some(false),
+        Vendor::Other(_) => None,
+    }
+}
+
 impl Vendor {
     fn id(self) -> u32 {
         match self {

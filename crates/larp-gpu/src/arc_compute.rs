@@ -57,14 +57,11 @@ struct Worker {
 fn candidate_rank(desc: &DXGI_ADAPTER_DESC1, primary: LUID) -> Option<(bool, usize)> {
     if desc.AdapterLuid == primary
         || desc.Flags & (DXGI_ADAPTER_FLAG_REMOTE.0 | DXGI_ADAPTER_FLAG_SOFTWARE.0) as u32 != 0
-        || !matches!(desc.VendorId, 0x8086 | 0x1002 | 0x10de)
     {
         return None;
     }
-    Some((
-        (desc.VendorId, desc.DeviceId) == (0x8086, 0x56a5),
-        desc.DedicatedVideoMemory,
-    ))
+    let preferred = crate::vendor::secondary_tile_preference(desc.VendorId, desc.DeviceId)?;
+    Some((preferred, desc.DedicatedVideoMemory))
 }
 
 struct Candidate {
