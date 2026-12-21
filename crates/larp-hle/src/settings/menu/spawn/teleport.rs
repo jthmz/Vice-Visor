@@ -12,15 +12,14 @@ pub(super) const LOCATION: usize = 4;
 // to a matching plugin or let the inspector arm an automatic jump.
 pub(super) fn command(row: usize) -> Option<u64> {
     // Keep Current and Next objective at Up twice / once from the top.
-    // Each pair of new pin rows uses a new command, even on older plugins.
+    // The fixed landmarks use new commands, even on older plugins.
     match row {
         0..=3 => Some(row as u64),
         LOCATION => None,
         5..=14 => Some((row - 1) as u64),
-        15..=20 => Some((row + 1) as u64),
-        21 => Some(22),
-        22 => Some(14),
-        23 => Some(15),
+        15..=32 => Some((row + 1) as u64),
+        33 => Some(14),
+        34 => Some(15),
         _ => None,
     }
 }
@@ -90,7 +89,7 @@ pub(super) fn items() -> Vec<Item> {
 
 // Keep every row in place, including when there is no current location.
 fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<Item> {
-    vec![
+    let mut page = vec![
         Item {
             name: "Map waypoint",
             value: "Nearby safe ground".into(),
@@ -226,6 +225,9 @@ fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<It
             help: "Retrace one successful trip on foot. Repeat to step farther back. A blocked spot stays in history. Pins, Return and your queued route stay intact.",
             action: Action::Option(OP, &["Undo last trip?"]),
         },
+    ];
+    page.extend(places::destinations(sample));
+    page.extend([
         Item {
             name: "Current objective",
             value: "Active GPS route".into(),
@@ -238,7 +240,8 @@ fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<It
             help: "Confirm on foot in outdoor free roam. One try in 2 min for a new GPS destination at least 15 m from the old one. Stand still for 1 sec. Use Stop auto jump or open the map to cancel.",
             action: Action::Option(OP, &["Arm next objective?"]),
         },
-    ]
+    ]);
+    page
 }
 
 #[test]
@@ -249,7 +252,11 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
         "Teleport forward", "Return to start",
         "Save Home pin", "Go to Home pin", "Save Meetup pin", "Go to Meetup pin",
-        "Save Stunt pin", "Go to Stunt pin", "Undo last trip", "Current objective", "Next objective",
+        "Save Stunt pin", "Go to Stunt pin", "Undo last trip",
+        "Waterfront approach", "Rivo Bridge east ramp", "Rivo Bridge west exit",
+        "Vice City Heights entrance", "Grand Majestic Aparthotel", "Eden Grove / The Atoll",
+        "Sunlite Motel", "Big Day Motel", "Easy Inn Motel", "Plaza Island Motel", "X Hotel",
+        "Current objective", "Next objective",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
     // particular, no row that saves a position may move the player.
@@ -258,7 +265,7 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         for count in 0..=8 {
             let page = rows(auto, count, None);
             assert_eq!(page.len(), expected.len());
-            let mut wire = (0..14).chain(16..23).chain(14..16);
+            let mut wire = (0..14).chain(16..34).chain(14..16);
             for (i, (row, name)) in page.iter().zip(expected).enumerate() {
                 assert_eq!(row.name, name);
                 assert!(row.name.len() <= 31 && row.value.len() <= 25);

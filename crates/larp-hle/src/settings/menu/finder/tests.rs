@@ -1,5 +1,59 @@
 use super::*;
 
+#[test]
+fn pin_shortcuts_keep_typed_names_and_do_not_replay_actions() {
+    let mut s = state_for_search();
+    key(&mut s, 0, &[0xbf]);
+    for &vk in b"KENT PAUL" { key(&mut s, 0, &[vk]); }
+    key(&mut s, 0, &[0x2d]);
+    assert_eq!(s.menu.find_pins.len(), 1);
+    key(&mut s, BACK, &[27]);
+    key(&mut s, 0, &[0xbf]);
+    for &vk in b"REPAIR" { key(&mut s, 0, &[vk]); }
+    pad(&mut s, STUDIO_KEY);
+    assert_eq!(s.menu.find_pins.len(), 2);
+    pad(&mut s, SPAWN_KEY);
+    pad(&mut s, LEFT);
+    pad(&mut s, LEFT);
+    let f = s.menu.finder.as_ref().unwrap();
+    assert_eq!(f.selected().unwrap().label, "Repair");
+    pad(&mut s, STUDIO_KEY);
+    assert_eq!(s.menu.find_pins.len(), 1);
+    pad(&mut s, CONFIRM);
+    assert_eq!(s.menu.page, PLAYER);
+    assert!(!s.menu.spawn.busy());
+    assert!(s.menu.note.as_deref().unwrap().contains("Kent Paul selected"));
+}
+
+#[test]
+fn two_saved_photos_and_styled_looks_stay_distinct_and_filter_by_lead() {
+    let mut s = state_for_search();
+    let open = || Finder::from_entries(vec![
+        Entry::new("Mandy store clothes", "Player", People, TargetRow::Page(PLAYER, 0), ""),
+        Entry::new("Mandy's outfit", "Player", People, TargetRow::Page(PLAYER, 1), ""),
+    ], &[]);
+    let mut f = open();
+    for query in ["mandy 02", "mandy 05", "mandy palm cove", "jason palm cove"] {
+        assert!(search(&mut f, query).is_some(), "{query}");
+        f.toggle_pin(&mut s);
+    }
+    assert_eq!(s.menu.find_pins.len(), 4);
+    let mut f = open();
+    f.bookmarks.clone_from(&s.menu.find_pins);
+    f.filter = FILTERS.iter().position(|&(s, _)| s == Pinned).unwrap();
+    assert_eq!(search(&mut f, ""), Some("Palm Cove"));
+    assert_eq!(f.matches.len(), 4);
+    assert_eq!(search(&mut f, "jason"), Some("Palm Cove"));
+    assert!(matches!(f.selected().unwrap().destination, TargetRow::Styled { mandy: false, .. }));
+    assert_eq!(f.matches.len(), 1);
+    search(&mut f, "05");
+    assert_eq!(f.selected_photo(), Some(4));
+    f.toggle_pin(&mut s);
+    assert!(f.selected().is_none());
+    search(&mut f, "02");
+    assert_eq!(f.selected_photo(), Some(1));
+}
+
 fn state_for_search() -> State {
     super::super::tests::menu_with_options()
 }
@@ -305,7 +359,7 @@ fn find_exact_store_colors_only_in_an_available_wardrobe() {
         assert_eq!(f.selected().unwrap().parent, "Light Pink");
         assert!(matches!(f.selected().unwrap().destination,
             TargetRow::Garment { mandy, key: 1 } if mandy == target));
-        assert_eq!(f.entries.len(), 1 + 3551 + 400 + 36);
+        assert_eq!(f.entries.len(), 1 + 3551 + 400 + 36 + life::styled_names().count() * 2);
     }
     assert_eq!(search(&mut f, "Mandy 777 crop black"), Some("777 Crop Top"));
     assert_eq!(f.selected().unwrap().parent, "Black");

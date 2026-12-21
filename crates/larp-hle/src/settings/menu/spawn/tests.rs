@@ -125,7 +125,8 @@ fn all_positions_and_option_ranges_fit() {
                     night::MOOD => 5,
                     night::THEORY => 4,
                     teleport::OP => 1,
-                    visor::PARTNER | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD => 1,
+                    visor::PARTNER | DISMISS_GUEST | RETURN_LEAD => 1,
+                    visor::CAST_PREVIEW => GUESTS.len() + 1,
                     visor::STORY_GUEST => {
                         assert_eq!(values[7], "Mandy");
                         assert_eq!(&values[11..13], &["Ricky Miller", "Kent Paul"]);
@@ -183,9 +184,75 @@ fn guest_shortlist_wraps_in_cast_order_and_keeps_the_review_visible() {
 fn guest_trial_is_opt_in_and_return_is_immediately_below_start() {
     assert_eq!(cast_trial_rows(false).count(), 0);
     let mut rows = cast_trial_rows(true);
-    assert!(matches!(rows.next().unwrap().action, Action::Option(visor::CAST_PREVIEW, _)));
+    let Action::Option(visor::CAST_PREVIEW, choices) = rows.next().unwrap().action else { panic!() };
+    assert_eq!(choices[0], "Invited guest");
+    assert_eq!(&choices[1..], GUESTS);
+    assert_eq!(trial_value(0), 1);
+    for (i, name) in choices.iter().enumerate() {
+        if i != 0 { assert_eq!(trial_value(i), 0x100 + i as u64); }
+        let text = trial_help(i);
+        for device in [prompts::Device::Keyboard, prompts::Device::Xbox, prompts::Device::PlayStation] {
+            let help = device.help(&text);
+            if i != 0 { assert!(help.contains(*name)); }
+            assert_eq!(help.contains("look like Lucia"), *name == "Mandy");
+            assert!(help.contains("15 sec") && help.contains("15 m") && help.contains("saves"));
+            assert!(wrap(&help, usize::from(COLUMNS - 2)).len() <= 3, "{help}");
+        }
+    }
     assert!(matches!(rows.next().unwrap().action, Action::Option(RETURN_LEAD, _)));
     assert!(rows.next().is_none());
+}
+
+#[test]
+fn named_guest_controller_review_and_return() {
+    // Never change the preview opt-in on a process running other tests.
+    const CHILD: &str = "LARP_TEST_CAST_REVIEW";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+            .env(CHILD, "1")
+            .env("VICE_VISOR_CAST_PREVIEW", "1")
+            .output().unwrap();
+        assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed;"),
+            "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let mut s = super::super::tests::menu_with_options();
+    s.menu.page = PLAYER;
+    let row = items(&s.menu.spawn, PLAYER).iter().position(|r| r.name == "Play as guest").unwrap();
+    s.menu.cursor[PLAYER] = row;
+    s.menu.spawn.guest_pins.extend([1, 7]);
+    let pad = |s: &mut State, button| {
+        assert!(poll_devices(s, 0, button, true, true, &[], [0; BACK_PADS]));
+        poll_devices(s, 0, 0, true, false, &[], [0; BACK_PADS]);
+    };
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    pad(&mut s, CONFIRM);
+    assert_eq!(s.menu.spawn.choice, Some(0));
+    pad(&mut s, UP);
+    assert_eq!(s.menu.spawn.choice, Some(8));
+    pad(&mut s, DOWN);
+    assert_eq!(s.menu.spawn.choice, Some(2));
+    pad(&mut s, RIGHT | CONFIRM);
+    assert_eq!(s.menu.spawn.choice, Some(2));
+    pad(&mut s, BACK);
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    pad(&mut s, CONFIRM);
+    pad(&mut s, DOWN);
+    pad(&mut s, CONFIRM);
+    let start = visor::poll(1, 0, 0);
+    assert_eq!((start.op, start.value, start.flags, start.reserved), (61, 0x102, 0, 0));
+    assert_eq!(s.menu.cursor[PLAYER], row + 1);
+    assert_eq!(visor::poll(1, start.id, 0x03000202).id, 0);
+    assert_eq!(items(&s.menu.spawn, PLAYER)[row + 1].value, "Back to Lucia");
+    assert!(visor::ensure_lead_editable().is_err());
+    pad(&mut s, CONFIRM);
+    pad(&mut s, CONFIRM);
+    let back = visor::poll(1, 0, 0);
+    assert_eq!((back.op, back.value), (61, 0));
+    assert_eq!(visor::poll(1, back.id, 1).id, 0);
+    assert!(visor::ensure_lead_editable().is_ok());
+    assert_eq!(visor::cast_return_lead(), None);
 }
 
 #[test]
@@ -1014,7 +1081,7 @@ fn offline_menu_to_plugin_and_back() {
     assert!(state().as_ref().unwrap().menu.spawn.world_root.is_some());
     #[cfg(debug_assertions)]
     preview("world-teleport");
-    for (i, (result, message)) in (0..14).chain(16..23).chain(14..16).zip([
+    for (i, (result, message)) in (0..14).chain(16..34).chain(14..16).zip([
         (45, "map waypoint"), (46, "Return unlocks"), (50, "Spot marked"), (48, "landing"),
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
@@ -1024,6 +1091,10 @@ fn offline_menu_to_plugin_and_back() {
         (50, "Meetup pin saved"), (1, "Meetup pin reached"),
         (50, "Stunt pin saved"), (1, "Stunt pin reached"),
         (1, "Trip undone"),
+        (1, "Near Waterfront"), (1, "Near Rivo Bridge east"), (1, "Near Rivo Bridge west"),
+        (1, "Near Vice City Heights"), (1, "Near Grand Majestic"), (1, "Near Eden Grove"),
+        (1, "Near Sunlite"), (1, "Near Big Day"), (1, "Near Easy Inn"),
+        (1, "Near Plaza Island"), (1, "Near X Hotel"),
         (1, "objective"), (90, "Next objective"),
     ]) {
         if i != 0 { press(DOWN); }
@@ -1038,6 +1109,12 @@ fn offline_menu_to_plugin_and_back() {
         }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
         assert_eq!(poll().id, 0);
+        if (23..=33).contains(&i) {
+            keys(&[CONFIRM, RIGHT | CONFIRM]);
+            assert_eq!(poll().id, 0);
+            assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(0));
+            press(BACK);
+        }
         keys(&[CONFIRM, CONFIRM]);
         let r = poll();
         assert_eq!((r.op, r.value, r.flags, r.reserved), (55, i as u64, 0, 0));
@@ -1058,6 +1135,7 @@ fn offline_menu_to_plugin_and_back() {
             19 => &[(47, "Save Meetup pin"), (49, "cancelled")],
             21 => &[(47, "Save Stunt pin"), (39, "Restore original")],
             22 => &[(46, "No trips"), (48, "landing"), (52, "Step away"), (51, "unconfirmed")],
+            23..=33 => &[(48, "clear outdoor path"), (49, "cancelled"), (62, "Stop auto jump"), (5, "matching plugin")],
             14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (95, "level"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
             15 => &[(64, "unsettled"), (62, "Stop auto jump"), (61, "Use Current objective"), (95, "level"), (39, "Restore original"), (44, "Stand still")],
             _ => &[],

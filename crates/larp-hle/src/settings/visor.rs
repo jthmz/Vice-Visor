@@ -46,6 +46,8 @@ pub(super) const STORY_CASH: u32 = 58;
 pub(super) const STORY_GUEST: u32 = 59;
 pub(super) const PARTNER: u32 = 60;
 pub(super) const CAST_PREVIEW: u32 = 61;
+// Op 61 values 0 and 1 remain return and current guest, respectively.
+pub(super) const NAMED_TRIAL: u64 = 0x100; // Plus a one-based GUESTS ID.
 pub(super) const WANTED: u32 = 65;
 pub(super) const PLAYER_STATS: u32 = 66;
 pub(super) const PHOTO_CLOCK: u32 = 67;
@@ -109,6 +111,25 @@ fn player_report(op: u32, requested: u64, result: i32) -> String {
 }
 
 impl Request {
+    fn named_guest(self) -> Option<&'static str> {
+        if self.op != CAST_PREVIEW { return None; }
+        let index = usize::try_from(self.value.checked_sub(NAMED_TRIAL + 1)?).ok()?;
+        GUESTS.get(index).copied()
+    }
+
+    // Decode only a confirmed, matching named transfer. Never infer the
+    // original protagonist from a menu selection or from the guest's look.
+    fn confirmed_pair(self, result: i32) -> Option<(&'static str, &'static str)> {
+        let guest = self.named_guest()?;
+        if self.value - NAMED_TRIAL != (result & 0xff) as u64 { return None; }
+        let lead = match result >> 8 {
+            0x030001 => "Jason",
+            0x030002 => "Lucia",
+            _ => return None,
+        };
+        Some((guest, lead))
+    }
+
     fn starts_guest_trial(self) -> bool {
         self.op == CAST_PREVIEW && self.value != 0
     }
@@ -207,6 +228,7 @@ struct Link {
     mount_done: Option<(u32, i32)>,
     partner_ready: Option<(u32, Instant)>,
     guest_trial: GuestTrial,
+    return_lead: Option<&'static str>,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -264,6 +286,9 @@ impl Link {
                 && (site == 0 || (mode == 1 && site <= 2))
             {
                 self.guest_trial = GuestTrial::Off;
+                if let Some(lead) = self.return_lead.take() {
+                    self.message = format!("Guest trial ended. Check that you can move as {lead}.");
+                }
             } else {
                 self.guest_trial = GuestTrial::Armed;
                 self.life = None;
@@ -294,7 +319,7 @@ impl Link {
             let age = now.saturating_duration_since(p.since);
             // Power and jet requests refer to the current driver's seat.
             // Never deliver one long after a frame stall or character switch.
-            let limit = if p.request.op == STORY_GUEST && p.sent {
+            let limit = if p.sent && (p.request.op == STORY_GUEST || p.request.named_guest().is_some()) {
                 // Loading a guest model and verifying visibility can take
                 // several seconds. Never allow a second invite in that window.
                 LIMIT
@@ -366,6 +391,9 @@ impl Link {
         now: Instant,
     ) -> Result<(), &'static str> {
         self.expire(now);
+        if r.starts_guest_trial() && self.guest_trial != GuestTrial::Off {
+            return Err("Guest trial active. Choose Player > Return to lead.");
+        }
         // A quick switch (54 with an ID) must not release the previous
         // bike if the immediately following spawn would still be blocked.
         if (r.op == 53 || (r.op == 54 && r.value != 0))
@@ -484,6 +512,7 @@ impl Link {
                     && matches!(state, 1 | 3) && matches!(result, 1 | 86 | 88)
                 {
                     self.guest_trial = GuestTrial::Off;
+                    self.return_lead = None;
                 }
                 let fan_ride = p.request.op == 1 && p.request.flags & FAN_RIDE != 0;
                 if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning
@@ -515,20 +544,28 @@ impl Link {
                         2 | 5 => "Photo clock needs a supported build and plugin.",
                         _ => "Wait for free roam before holding the clock.",
                     }.into(),
-                    code if p.request.op == CAST_PREVIEW => match code {
+                    code if p.request.op == CAST_PREVIEW => if let Some((guest, lead)) =
+                        p.request.confirmed_pair(code).filter(|_| state == 1)
+                    {
+                        self.return_lead = Some(lead);
+                        format!("Playing as {guest}. Return to lead for {lead}. Do not save.")
+                    } else { match code {
                         1 if p.request.value == 0 => "Control returned to the original story lead.",
-                        1 => "Guest trial started. Return to lead ends it early.",
+                        1 if p.request.value == 1 => "Guest trial started. Return to lead ends it early.",
                         2 | 5 | 83 => "Guest trials need a separate test copy with preview enabled.",
                         4 => "Stay on foot to try a guest.",
-                        7 => "Wait for free roam and stand still before trying a guest.",
+                        7 => "Stand still within 8 m in free roam. Wait for saves to finish.",
+                        24 => "Move to open ground to invite this guest.",
+                        25 => "Guest cleanup pending. Try Dismiss guest again.",
                         39 => "End the active bike trial first.",
+                        81 => "Guest could not appear. Try another name or location.",
                         82 => "Invite a Story guest first. Stand close to them.",
                         85 => "Handoff unconfirmed. Wait for your lead. Do not save.",
                         86 => "No active guest trial.",
                         87 => "Return unconfirmed. Try Return to lead. Do not save.",
                         88 => "Back on your lead. Invite a new guest to walk together.",
-                        _ => "Check who you control before continuing.",
-                    }.into(),
+                        _ => "Handoff unconfirmed. Try Return to lead. Do not save.",
+                    }.into() },
                     code if p.request.op == PARTNER => match code {
                         1 if state == 1 => "Release the controls. The game decides if your partner is available.",
                         4 => "Get off your ride first. Switch on foot in free roam.",
@@ -650,6 +687,12 @@ impl Link {
                     1 if p.request.op == 55 && p.request.value == 12 => "Moved ahead. Return goes back to your departure point.".into(),
                     1 if p.request.op == 55 && p.request.value == 14 => "Near the objective. Choose Return to go back.".into(),
                     1 if p.request.op == 55 && p.request.value == 22 => "Trip undone. Choose Undo last trip to step farther back.".into(),
+                    1 if p.request.op == 55 && (23..=33).contains(&p.request.value) =>
+                        format!("Near {}. Choose Return to go back.", p.label),
+                    48 if p.request.op == 55 && (23..=33).contains(&p.request.value) =>
+                        "No clear outdoor path on this level. Try a nearby street.".into(),
+                    49 if p.request.op == 55 && (23..=33).contains(&p.request.value) =>
+                        "Gameplay or player changed. Landmark jump cancelled.".into(),
                     46 if p.request.op == 55 && p.request.value == 22 => "No trips to undo for this character.".into(),
                     52 if p.request.op == 55 && p.request.value == 22 => "Already at this departure. Step away and retry to continue.".into(),
                     1 | 47 | 50 if p.request.op == 55 && (16..=21).contains(&p.request.value) => {
@@ -825,6 +868,7 @@ impl Link {
                 p.sent = true;
                 if p.request.starts_guest_trial() {
                     self.guest_trial = GuestTrial::Armed;
+                    self.return_lead = None;
                     self.life = None;
                     self.scene = None;
                 }
@@ -1351,6 +1395,10 @@ pub(super) fn submit_three(
     Ok(())
 }
 
+pub(super) fn cast_return_lead() -> Option<&'static str> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).return_lead
+}
+
 pub(super) fn status() -> String {
     let now = Instant::now();
     let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1458,6 +1506,40 @@ mod tests {
         assert!(link.lead_locked());
         assert_eq!(link.exchange(1, 0, 0, late + Duration::from_millis(400)).id, 0);
         assert!(link.work.is_none() && !link.lead_locked());
+    }
+
+    #[test]
+    fn named_guest_requires_matching_slot_and_authoritative_return() {
+        let now = Instant::now();
+        let start = Request { op: CAST_PREVIEW, value: 0x102, ..Request::default() };
+        assert_eq!(start.named_guest(), Some("Raul"));
+        for value in [0, 1, 0x100, 0x121, u64::MAX] {
+            assert_eq!(Request { value, ..start }.named_guest(), None);
+        }
+        for code in [1, 0x03000103, 0x03000002, 0x03000302, 0x02000102, -1] {
+            assert_eq!(start.confirmed_pair(code), None);
+        }
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        link.submit(start, None, "Raul", now).unwrap();
+        let late = now + Duration::from_millis(400);
+        assert_eq!(link.exchange(1, 0, 0, late).id, 0);
+        assert!(!link.lead_locked());
+        link.submit(start, None, "Raul", late).unwrap();
+        let id = link.exchange(1, 0, 0, late).id;
+        assert_ne!(id, 0);
+        let ready = late + Duration::from_secs(3);
+        link.exchange(1, id, 0x03000102, ready);
+        assert_eq!(link.return_lead, Some("Jason"));
+        assert!(link.message.contains("Raul") && link.message.contains("Jason"));
+        assert!(link.submit(start, None, "Raul", ready).is_err());
+        let later = ready + Duration::from_secs(16);
+        link.exchange(1, 0, 0, later);
+        link.publish_scene(1, 0, 0, later);
+        assert!(link.lead_locked() && link.return_lead.is_some());
+        link.publish_life([1., 2., 3.], 1, 0, later);
+        assert!(!link.lead_locked() && link.return_lead.is_none());
+        assert!(link.message.contains("ended") && link.message.contains("Jason"));
     }
 
     #[test]

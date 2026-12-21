@@ -3,7 +3,7 @@
 use super::*;
 use crate::settings::menu::finder::{Entry, Section::*, TargetRow};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::settings::menu) struct PathToRow {
     pub(in crate::settings::menu) model: Option<(u32, u64)>,
     page: usize,

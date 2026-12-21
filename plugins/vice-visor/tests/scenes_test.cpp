@@ -61,6 +61,7 @@ struct Game {
     bool teleporting = false, ragdoll = false, entering = false, switching = false;
     bool loading = false, movie = false, swapping = false, ped_ready = true;
     bool switch_on_wait = false, guest_dead = false;
+    bool save_on_wait = false, change_model_on_wait = false;
     bool defer_ped_delete = false, switch_on_cleanup = false;
     float frame = .016f;
     unsigned follows = 0;
@@ -108,6 +109,8 @@ int flag(bool b) { return b ? 0x101 : 0x100; }
 uint64_t GetTickCount64() { return game.now; }
 void scriptWait(unsigned t) {
     ++game.waits;
+    if (game.save_on_wait) game.queued = true;
+    if (game.change_model_on_wait) game.lead_model = 0x95460BFDB3907738ull;
     if (game.switch_on_wait || (game.switch_on_cleanup && t == 100)) game.me = replacement;
     game.now += t ? t : 16;
     for (auto& slot : game.slots) if (slot.pending && t >= 100) slot = {};
@@ -453,7 +456,7 @@ struct GuestRun {
         return session.apply({1, 68, action, 0, 0}, game.me, bike, false, guest_scope);
     }
     int audition(uint64_t action = 1, bool bike = false, bool conflict = false) {
-        return session.apply({1, 61, action, 0, 0}, game.me, bike, conflict);
+        return session.apply({1, 61, action, 0, 0}, game.me, bike, conflict, guest_scope);
     }
 };
 
@@ -583,7 +586,8 @@ void audition_return() {
     CHECK(x.audition() == 1 && game.me == guest && x.session.previewing());
     CHECK(logged("result=1 handoff=16ms remaining=14984ms"));
     CHECK(x.order(1) == 84 && x.order(3) == 84 && !game.regroups);
-    CHECK(x.order(4) == 84 && !game.queries && !game.poses);
+    const auto queries = game.queries;
+    CHECK(x.order(4) == 84 && game.queries == queries && !game.poses);
     x.session.observe(game.me); // never prune the controlled guest
     CHECK(x.send(0) == 84 && x.send(2) == 84 && x.audition() == 84);
     CHECK(x.session.apply({1, 60, 0, 0, 0}, game.me, false) == 84);
@@ -654,6 +658,79 @@ void audition_recovery() {
     CHECK(game.changes == 4 && !game.deletes);
     CHECK(x.audition(0) == 1 && game.me == joe && !x.session.previewing());
     CHECK(game.changes == 5 && game.follows == 2 && x.send(0) == 1 && game.deletes == 1);
+}
+
+void named_auditions() {
+    GuestRun x;
+    CHECK(x.audition(0x101) == 83 && !game.requests && !game.spawns);
+    game.opt_in = 1;
+    CHECK(x.audition(0x100) == 5 && x.audition(0x121) == 5 && x.audition(UINT64_MAX) == 5);
+    CHECK(x.audition(0x101, true) == 39 && x.audition(0x101, false, true) == 7);
+    CHECK(x.session.apply({1, 61, 0x101, 0, 0}, joe, false) == 7);
+    for (unsigned state : {0u, 2u, 99u}) {
+        game.scope = state;
+        CHECK(x.audition(0x101) == 7 && !game.requests);
+    }
+    game.scope = 1;
+    game.saving = true;
+    CHECK(x.audition(0x101) == 7 && !game.requests && !game.spawns);
+    game.saving = false;
+    for (unsigned slot = 1; slot <= 32; ++slot) {
+        game.scope = slot % 2 ? 1u : 3u;
+        game.lead = slot % 2 ? 0x072B3FF4u : 0xD058819Fu;
+        const int expected = static_cast<int>((slot % 2 ? 0x03000100u : 0x03000200u) | slot);
+        CHECK(x.audition(0x100 + slot) == expected);
+        CHECK(game.me == game.following && game.get(game.me).key == guests::models[slot - 1]);
+        CHECK(x.audition(0x101) == 84 && x.send(0) == 84);
+        CHECK(game.spawns == slot && game.releases == slot && game.deletes == slot - 1);
+        if (slot % 2) {
+            game.now += 15000;
+            CHECK(x.session.watch_preview() == 1);
+        } else {
+            CHECK(x.audition(0) == 1);
+        }
+        CHECK(game.me == joe && !x.session.previewing() && game.changes == 2 * slot);
+    }
+    // A matching actor is reused. Distance and ownership still matter.
+    const Ped last = game.following;
+    CHECK(x.audition(0x120) == 0x03000220 && game.me == last);
+    game.scope = 2;
+    CHECK(x.session.watch_preview() == 1 && game.me == joe);
+    game.scope = 1;
+    game.get(last).at.x += 9.f;
+    CHECK(x.audition(0x120) == 7 && game.me == joe);
+    game.get(last).held = false;
+    CHECK(x.audition(0x120) == 82 && game.spawns == 32 && game.deletes == 31);
+}
+
+void named_audition_failures() {
+    for (unsigned i = 0; i < 6; ++i) {
+        GuestRun x;
+        game.opt_in = 1;
+        CHECK(x.send(1) == 1);
+        const auto first = game.following;
+        switch (i) {
+            case 0: game.reject_ped = true; break;
+            case 1: game.ped_latency = 5001; break;
+            case 2: game.save_on_wait = true; break;
+            case 3: game.change_model_on_wait = true; break;
+            case 4: game.guest_off_foot = true; break;
+            case 5: game.occupied = true; break;
+        }
+        CHECK(x.audition(0x102) == (i == 0 ? 81 : i == 5 ? 24 : 7));
+        CHECK(game.me == joe && !game.changes && !x.session.previewing());
+        CHECK(game.releases == 2 && !game.requested);
+        CHECK(game.following == first && x.order(0) == 0x02000103);
+        CHECK(game.deletes == (i == 0 || i == 5 ? 0u : 1u));
+    }
+    GuestRun x;
+    game.opt_in = 1;
+    game.refuse_switch = true;
+    game.pretend_success = true;
+    CHECK(x.audition(0x108) == 85 && x.session.previewing() && game.me == joe);
+    CHECK(x.audition(0x101) == 84 && x.send(0) == 84 && x.audition(0) == 87);
+    game.now += 4001;
+    CHECK(x.session.watch_preview() == 1 && !x.session.previewing() && game.me == joe);
 }
 
 void companion() {
@@ -1228,6 +1305,8 @@ int main() {
     audition_return();
     audition_deadline();
     audition_recovery();
+    named_auditions();
+    named_audition_failures();
     companion();
     guest_orders();
     guest_gestures();

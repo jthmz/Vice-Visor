@@ -1,5 +1,6 @@
-//! Reference points only. The directory owns a copy of the loaded route labels,
-//! never a timer, a map marker, a story request or a destination for a jump.
+//! Nearby places is read-only. The main Teleport page separately offers
+//! reviewed jumps to the fixed street and hotel references, never imports.
+use super::{Action, Item, OP};
 use crate::settings::menu::{
     CONFIRM, DOWN, LEFT, RIGHT, State, UP, VISIBLE, extra_panel_at, life, routes::Routes,
 };
@@ -7,7 +8,41 @@ use crate::settings::visor::LifeSite;
 
 type Point = [f32; 3];
 const GUIDE: &str = "Vice Life";
+const HOTELS: &str = "Hotels";
 const ALL: &str = "All places";
+
+// Doorway XYZ only, from ACDevkit and contributors' Kerosene 0.14.1-alpha
+// (MIT, third-party/kerosene/LICENSE). No heading, interior or access claim.
+// https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/data/locations_surveyed.txt
+const DOORS: [(&str, Point, &str); 7] = [
+    ("Grand Majestic Aparthotel", [-1077.47, -1303.59, 2.74], "Tequesta"),
+    ("Eden Grove / The Atoll", [1941.14, 1154.59, 4.14], "Ocean Beach"),
+    ("Sunlite Motel", [1914.60, 414.80, 6.14], "Ocean Beach"),
+    ("Big Day Motel", [-2787.78, 4520.15, 22.86], "Ambrosia"),
+    ("Easy Inn Motel", [-6105.68, 4371.84, 15.34], "Port Gellhorn"),
+    ("Plaza Island Motel", [-5141.28, -3120.52, 2.78], "Watson Bay"),
+    ("X Hotel", [-1778.33, -512.96, 2.99], "Vice City"),
+];
+
+// Preserve the wire order regardless of the player's position. Nearby
+// sorts a separate copy and never sends its list index to the plugin.
+pub(super) fn destinations(sample: Option<LifeSite>) -> impl Iterator<Item = Item> {
+    let here = position(sample);
+    let streets = life::STREET_GUIDE.into_iter().map(|(name, point, _)| {
+        (name, point, GUIDE, "Vice Life street landmark. Stand still outdoors on foot. Confirm to try a clear path nearby. Stop auto jump first.")
+    });
+    let hotels = DOORS.into_iter().map(|(name, point, area)| {
+        (name, point, area, "Kerosene map survey. Confirm on foot to try a path outside the hotel. Door access depends on the story. Stop auto jump first.")
+    });
+    streets.chain(hotels).map(move |(name, point, area, help)| {
+        let value = match here.map(|pos| distance(pos, point)) {
+            Some(m) if m >= 1_000.0 => format!("{area} / {:.1} km", m / 1_000.0),
+            Some(m) => format!("{area} / {m:.0} m"),
+            None => area.into(),
+        };
+        Item { name, value, help, action: Action::Option(OP, &["Jump nearby?"]) }
+    })
+}
 
 struct Place {
     name: String,
@@ -59,6 +94,9 @@ impl Place {
     fn help(&self) -> String {
         let [x, y, z] = self.xyz;
         let level = if z == 0.0 { "unknown".into() } else { format!("{z:.1}") };
+        if self.source == HOTELS {
+            return format!("{}. Kerosene map survey. X {x:.1}   Y {y:.1}   Z {level}. For a jump outdoors, find this hotel by name in Teleport.", self.tip);
+        }
         format!("X {x:.1}   Y {y:.1}   Z {level}. {} Straight line only. No jump or map change.", self.tip)
     }
 }
@@ -84,7 +122,10 @@ impl Places {
         let mut places: Vec<_> = life::STREET_GUIDE.into_iter().map(|(name, xyz, tip)| {
             Place { name: name.into(), source: GUIDE, xyz, tip }
         }).collect();
-        let mut sources = vec![ALL, GUIDE];
+        places.extend(DOORS.into_iter().map(|(name, xyz, tip)| {
+            Place { name: name.into(), source: HOTELS, xyz, tip }
+        }));
+        let mut sources = vec![ALL, GUIDE, HOTELS];
         for (i, (name, source, xyz)) in points.enumerate() {
             if !valid(xyz) {
                 continue;
@@ -150,7 +191,7 @@ impl Places {
         });
         let status = if here.is_none() {
             "Waiting for a live story position. Refresh nearest when connected."
-        } else if self.sources.len() == 2 {
+        } else if self.sources.len() == 3 {
             "Add your own places with Benchmark > Reload checkpoints."
         } else {
             "Live distances. Refresh nearest to sort. Numbers match Benchmark."
@@ -178,7 +219,7 @@ mod tests {
         let routes = Routes::default();
         for (name, xyz, _) in life::STREET_GUIDE {
             let page = Places::open(&routes, Some((xyz, 2, None)));
-            assert_eq!(page.order.len(), 4);
+            assert_eq!(page.order.len(), 11);
             assert_eq!(selected(&page).name, name);
             assert_eq!(selected(&page).source, GUIDE);
             assert!(wrap(&selected(&page).help(), 74).len() <= 3);
@@ -212,12 +253,44 @@ mod tests {
         page.browse(CONFIRM, None);
         assert_eq!(selected(&page).name, "03  Pier");
         page.browse(RIGHT, other);
-        assert_eq!(page.order.len(), 7);
+        assert_eq!(page.order.len(), 14);
         page.browse(RIGHT, other);
         assert_eq!(page.order.len(), 4);
         page.browse(RIGHT, other);
+        assert_eq!(page.order.len(), 7);
+        assert_eq!(selected(&page).source, HOTELS);
+        page.browse(RIGHT, other);
         assert_eq!(page.order.len(), 1);
         assert_eq!(selected(&page).source, "Local");
+    }
+
+    #[test]
+    fn surveys_are_read_only_in_nearby_and_match_the_plugins_fixed_targets() {
+        let source = include_str!("../../../../../../../plugins/vice-visor/teleport.hpp");
+        let (_, table) = source.split_once("landmark_centers[] = {").unwrap();
+        let (table, _) = table.split_once("};").unwrap();
+        let mut native = table.lines().filter_map(|line| {
+            let (xyz, name) = line.trim().strip_prefix('{')?.split_once("},")?;
+            let xyz: Vec<f32> = xyz.split(',').map(|v| v.trim().trim_end_matches('f').parse().unwrap()).collect();
+            Some((name.trim().strip_prefix("// ").unwrap(), xyz))
+        });
+        let routes = Routes::default();
+        for (index, (name, xyz, _)) in life::STREET_GUIDE.into_iter().chain(DOORS).enumerate() {
+            let (label, at) = native.next().unwrap();
+            assert_eq!(label, name);
+            assert_eq!(at, xyz);
+            let site = Some((xyz, 1, Some(false)));
+            let mut page = Places::open(&routes, site);
+            page.browse(CONFIRM, site);
+            assert_eq!(selected(&page).name, name);
+            assert!(wrap(&selected(&page).help(), 74).len() <= 3);
+            let row = destinations(site).nth(index).unwrap();
+            assert_eq!(row.name, name);
+            assert!(row.value.ends_with(" / 0 m"));
+            assert!(matches!(row.action, Action::Option(OP, &["Jump nearby?"])));
+        }
+        assert!(native.next().is_none());
+        assert!(destinations(site(-99_999.0, 99_999.0)).all(|item| item.value.len() <= 25));
     }
 
     #[test]

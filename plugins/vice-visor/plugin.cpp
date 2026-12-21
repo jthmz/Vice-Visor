@@ -265,7 +265,7 @@ void story() {
             if (r.id) {
                 done = r.id;
                 result = guests_session.apply(r, p, bikes.active(),
-                    travel_session.mode || scenes.storm.owner.valid() || vitals.active());
+                    travel_session.mode || scenes.storm.owner.valid() || vitals.active(), weather_bridge);
                 char message[100]{};
                 std::snprintf(message, sizeof(message), "Vice Visor / request %u / action %u / result %d / cast %s",
                     r.id, r.op, result, guests_session.previewing() ? "return armed" : "off");

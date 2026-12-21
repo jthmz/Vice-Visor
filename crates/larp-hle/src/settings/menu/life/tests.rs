@@ -962,6 +962,29 @@ fn finder_locates_exact_store_color_without_wearing() {
         release(&mut s);
         assert_eq!(fs::read_to_string(&config).unwrap(), original);
     }
+    // Enter from Find only highlights the set. A held key must not copy it
+    // into the fitting tray, let alone send the newly focused wear action.
+    for (mandy, query) in [(true, "MANDY PALM COVE"), (false, "JASON PALM COVE")] {
+        search(&mut s, query);
+        for _ in 0..2 {
+            assert!(poll_devices(&mut s, CONFIRM, 0, false, true, &[13], [0; BACK_PADS]));
+            assert!(s.menu.finder.is_none() && s.menu.life.page == PageLife::Store);
+            assert_eq!((s.menu.page, s.menu.cursor[LIFE], s.menu.life.mandy_store), (LIFE, 12, mandy));
+            let rows = options(&s.menu.life, None);
+            assert_eq!(rows[12].1, "< Palm Cove >");
+            assert!(rows[12].3.contains("Hawaiian Shirt / Teal Palms"));
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        release(&mut s);
+        for _ in 0..2 {
+            assert!(poll_devices(&mut s, CONFIRM, 0, false, true, &[13], [0; BACK_PADS]));
+            assert_eq!(s.menu.cursor[LIFE], shop::OUTFIT);
+            assert!(options(&s.menu.life, None)[shop::OUTFIT].3.contains("Hawaiian Shirt / Teal Palms"));
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        release(&mut s);
+        assert_eq!(fs::read_to_string(&config).unwrap(), original);
+    }
     for (mandy, query, product, color, op, id) in [
         (true, "MANDY 247 BIG CHUG LIGHT PINK", "247 Big Chug T-Shirt", "Light Pink", 62, 0xC289_6A70u64),
         (false, "JASON CHRONOGRAPH GUNMETAL", "Triple Chronograph Watch", "Gunmetal Chainlink", 57, 0x79EE_EBD3),
@@ -1010,6 +1033,7 @@ fn finder_locates_exact_store_color_without_wearing() {
     // profile on Locate and leave the original page and cursor alone.
     search(&mut s, "MANDY 247 BIG CHUG LIGHT PINK");
     fs::write(&config, "mod = off\nlucia = mandy\n").unwrap();
+    assert!(!focus_styled(&mut s, true, 0));
     assert!(poll_devices(&mut s, CONFIRM, 0, false, true, &[13], [0; BACK_PADS]));
     release(&mut s);
     assert!(s.menu.finder.is_none() && s.menu.life.page == PageLife::Clothes);
@@ -1143,9 +1167,25 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         browse(&mut s, &[UP, UP, UP, CONFIRM]);
         assert!(s.menu.life.page == PageLife::Store);
         let rows = options(&s.menu.life, None);
-        assert_eq!(rows.len(), 13);
+        assert_eq!(rows.len(), 14);
         assert_eq!(rows[1].1, "247 Big Chug T-Shirt");
         assert_eq!(rows[2].1, "Light Pink");
+        assert_eq!(rows[12].0, "Styled outfits");
+        assert_eq!(rows[13].0, "Restore starting outfit");
+        assert!(!focus_styled(&mut s, mandy, styled_names().count()));
+        browse(&mut s, &[UP, UP, LEFT, RIGHT, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], shop::OUTFIT);
+        let palm = request(&mut s, PIN, 1, 1);
+        let picker = store::Picker::new(mandy);
+        let ids = picker.pieces([(palm >> 32) as u16, (palm >> 16) as u16, palm as u16]).unwrap();
+        assert_eq!(ids.map(|part| part.id), if mandy {
+            [0xBB24_0803, 0x7A7F_5A24, 0x6310_B740]
+        } else {
+            [0x54DD_B8BE, 0x1DEC_ACF2, 0x7BA2_CEA2]
+        });
+        assert_eq!(request(&mut s, CONFIRM, 0, 1), palm);
+        browse(&mut s, &[DOWN, DOWN, DOWN, DOWN]);
+        assert_eq!(s.menu.cursor[LIFE], 0);
         browse(&mut s, &[RIGHT, LEFT, CONFIRM]);
         assert!(keys(&s, true).contains("RT Skip 10"));
         browse(&mut s, &[STUDIO_KEY, LEFT | STUDIO_KEY, CONFIRM, RIGHT, LEFT, CONFIRM]);
@@ -1216,6 +1256,7 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         browse(&mut s, &[PIN | CONFIRM, PIN | CONFIRM, STUDIO_KEY | CONFIRM]);
         assert!(s.menu.life.busy());
         assert!(!focus_store(&mut s, !mandy, 1));
+        assert!(!focus_styled(&mut s, !mandy, 0));
         assert_eq!(fs::read_to_string(&slots).ok(), previous);
         browse(&mut s, &[PAD_BACK, CONFIRM, CONFIRM]);
         assert!(!s.menu.life.busy());
@@ -1250,7 +1291,7 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert_eq!(fresh.menu.cursor[LIFE], 1);
         assert!(options(&fresh.menu.life, None)[1].3.contains(&format!("{product} / {color}.")));
         assert_eq!(visor::poll(1, 0, 0).id, 0);
-        browse(&mut fresh, &[UP, UP, UP, UP, STUDIO_KEY, CONFIRM]);
+        browse(&mut fresh, &[UP, UP, UP, UP, UP, STUDIO_KEY, CONFIRM]);
         assert_eq!(request(&mut fresh, PIN, 1, 1), edited);
         browse(&mut fresh, &[DOWN, CONFIRM]);
         let replacement = request(&mut fresh, PIN, 1, 1);
@@ -1277,9 +1318,9 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert_eq!(options(&fresh.menu.life, None)[1].1, "Empty");
         assert_eq!(s.menu.life.clothes, quick);
 
-        browse(&mut s, &[DOWN, DOWN, PIN]);
+        browse(&mut s, &[DOWN, DOWN, DOWN, PIN]);
         assert_eq!(request(&mut s, CONFIRM, 0, 1), 0);
-        browse(&mut s, &[UP, UP, UP, CONFIRM]);
+        browse(&mut s, &[UP, UP, UP, UP, CONFIRM]);
         let shoe = picker.lookup(edited as u16).unwrap();
         assert!(options(&s.menu.life, None)[1].3.contains(&format!("{} / {}.", shoe.product, shoe.color)));
 
@@ -1302,7 +1343,7 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert_eq!(s.menu.life.clothes, quick);
         assert_eq!(fs::read_to_string(config).unwrap(), original);
         if mandy {
-            browse(&mut s, &[CONFIRM, UP, UP, UP]);
+            browse(&mut s, &[CONFIRM, UP, UP, UP, UP]);
             assert_eq!(s.menu.cursor[LIFE], 10);
             assert_eq!(request(&mut s, PIN, 1, 1), edited);
             fs::write(config, original.replace("mod = on", "mod = off")).unwrap();

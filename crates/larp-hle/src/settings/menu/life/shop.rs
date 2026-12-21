@@ -1,6 +1,8 @@
 //! Expanded store. Only explicit wear and restore rows can change an outfit.
 //! Each lead has an independent fitting tray. Quick outfit keys stay separate.
 use super::{store::Picker, *};
+mod styles;
+use styles::SETS;
 
 const CATEGORY: usize = 0;
 pub(super) const PRODUCT: usize = 1;
@@ -13,9 +15,11 @@ const TOP: usize = 7;
 const SHOES: usize = 9;
 pub(super) const OUTFIT: usize = 10;
 const RANDOM: usize = 11;
-const RESTORE: usize = 12;
+const STYLED: usize = 12;
+const RESTORE: usize = 13;
 const COUNT: usize = RESTORE + 1;
 const MISSING: &str = "Store unavailable. Go back for quick items.";
+const NO_SETS: &str = "No complete sets available. Choose individual pieces above.";
 const CLOTHES: [&str; 3] = ["Top", "Bottoms", "Shoes"];
 const ALL_LOCKED: &str = "All three locked. Unlock a piece above to shuffle.";
 
@@ -23,12 +27,37 @@ const ALL_LOCKED: &str = "All three locked. Unlock a piece above to shuffle.";
 pub(super) struct Rack {
     picker: Picker,
     outfit: Option<[u16; 3]>,
-    // Session-only slots for Random outfit. Explicit edits and saved
-    // previews can still replace any piece without losing the locks.
+    // Browsing named sets is independent of the item picker and fitting tray.
+    style: usize,
+    // Session-only locks for Random outfit and partial copies of styled sets.
+    // Explicit edits and saved previews can still replace any piece.
     locked: [bool; 3],
     // A dye proposal is separate even from the tray. It cannot be checked,
     // worn or saved until the player explicitly keeps it in the preview.
     colors: Option<[u16; 3]>,
+}
+
+pub(in crate::settings::menu) fn styled_names() -> impl Iterator<Item = &'static str> {
+    SETS.iter().map(|style| style.name)
+}
+
+// Find only highlights the named set. Keep the user's existing tray intact.
+pub(in crate::settings::menu) fn focus_styled(s: &mut State, mandy: bool, index: usize) -> bool {
+    if index >= SETS.len()
+        || s.menu.life.busy()
+        || s.menu.spawn.busy()
+        || s.menu.edit.is_some()
+        || !s.menu.life.mandy_mode()
+    {
+        return false;
+    }
+    let rack = &mut s.menu.life.shop[usize::from(mandy)];
+    rack.open(mandy);
+    rack.style = index;
+    s.menu.life.mandy = true;
+    prepare_clothes(s, mandy);
+    jump(s, PageLife::Store, STYLED);
+    true
 }
 
 pub(super) fn brief(name: &str) -> String {
@@ -57,6 +86,7 @@ impl Rack {
             self.picker.set_mandy(mandy);
             self.outfit = None;
             self.locked = [false; 3];
+            self.style = 0;
         }
         if self.outfit.is_none() {
             self.outfit = self.picker.random_outfit(None);
@@ -187,7 +217,7 @@ impl Rack {
                 brief(part.product),
                 if locked { "locked" } else { "edit" },
                 format!(
-                    "{} / {}. {{pin}} {toggle} this slot for Random outfit. Left/Right shuffles it. {{select}} to edit, then Add to outfit.",
+                    "{} / {}. {{pin}} {toggle} this piece. Random outfit and Styled outfits can keep locked pieces. Left/Right shuffles it. {{select}} to edit, then Add to outfit.",
                     part.product, part.color
                 ),
             );
@@ -222,6 +252,24 @@ impl Rack {
                 if locked == 3 { "locked" } else { "roll" },
                 "{select} shuffles pieces. {pin} previews new colors on the same pieces. Both skip locked slots. Use {pin} on Top, Bottoms or Shoes to lock or unlock.".into(),
             );
+        }
+        if let Some(style) = SETS.get(self.style)
+            && let Some(parts) = p.pieces(style.outfits[usize::from(p.mandy())])
+        {
+            let names = parts.map(|part| format!("{} / {}", part.product, part.color));
+            row(
+                "Styled outfits",
+                format!("< {} >", style.name),
+                "preview",
+                format!(
+                    "{} of {}. {}. {{select}} previews all. {{pin}} keeps locked pieces.",
+                    self.style + 1,
+                    SETS.len(),
+                    names.join(" + ")
+                ),
+            );
+        } else {
+            row("Styled outfits", "Unavailable".into(), "view", NO_SETS.into());
         }
         row(
             "Restore starting outfit",
@@ -279,6 +327,35 @@ pub(super) fn act(s: &mut State, a: u32) {
     let rack = &mut s.menu.life.shop[index];
     if rack.picker.mandy() != mandy || rack.outfit.is_none() || rack.picker.current().is_none() {
         s.menu.note = Some(MISSING.into());
+        return;
+    }
+    if at == STYLED {
+        let Some(style) = SETS.get(rack.style) else {
+            s.menu.note = Some(NO_SETS.into());
+            return;
+        };
+        match a {
+            LEFT | RIGHT => rack.style = step(rack.style, SETS.len(), a == RIGHT),
+            PIN | CONFIRM => {
+                let Some(current) = rack.outfit else { return };
+                let mut next = style.outfits[index];
+                if a == PIN {
+                    if rack.locked == [true; 3] {
+                        s.menu.note = Some("All locked. Unlock a piece or preview the full set.".into());
+                        return;
+                    }
+                    for i in 0..3 {
+                        if rack.locked[i] {
+                            next[i] = current[i];
+                        }
+                    }
+                }
+                rack.preview(next);
+                s.menu.note = Some("Outfit preview updated. Clothes unchanged.".into());
+                return focus(s, OUTFIT);
+            }
+            _ => {}
+        }
         return;
     }
     if at == OUTFIT && a & STUDIO_KEY != 0 {
@@ -424,6 +501,8 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
         (TOP..=SHOES, false) => "Left/Right shuffle piece   F lock/unlock   Enter edit   Esc back",
         (RANDOM, true) => "Y Shuffle colors   A Select   B Back",
         (RANDOM, false) => "F shuffle colors   Enter select   Esc back",
+        (STYLED, true) => "Left/Right Browse   Y Keep locked   A Preview all   B Back",
+        (STYLED, false) => "Left/Right browse   F keep locked   Enter preview all   Esc back",
         (_, true) => "Up/Down Move   Left/Right Browse   A Select   B Back",
         (_, false) => "Up/Down move   Left/Right browse   Enter select   Esc back",
     }
@@ -432,6 +511,81 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browsing_styled_outfits_wraps_independently_and_shows_all_dyes() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        s.menu.cursor[LIFE] = STYLED;
+        for mandy in [false, true] {
+            s.menu.life.mandy_store = mandy;
+            let index = usize::from(mandy);
+            let rack = &mut s.menu.life.shop[index];
+            rack.open(mandy);
+            let picker = rack.picker;
+            let before = rack.outfit;
+            assert_eq!(rack.style, 0);
+            super::act(&mut s, LEFT);
+            assert_eq!(s.menu.life.shop[index].style, SETS.len() - 1);
+            for (i, name) in styled_names().enumerate() {
+                super::act(&mut s, RIGHT);
+                let rack = &s.menu.life.shop[index];
+                let rows = rack.rows();
+                let line = &rows[STYLED];
+                assert_eq!(rack.style, i);
+                assert_eq!(line.1, format!("< {name} >"));
+                let parts = picker.pieces(SETS[i].outfits[index]).unwrap();
+                for part in parts {
+                    assert!(line.3.contains(&format!("{} / {}", part.product, part.color)));
+                }
+                for device in [prompts::Device::Keyboard, prompts::Device::Xbox, prompts::Device::PlayStation] {
+                    let help = device.help(&line.3);
+                    assert!(!help.contains('{') && wrap(&help, 74).len() <= 3, "{help}");
+                }
+                assert_eq!(rack.picker, picker);
+                assert_eq!(rack.outfit, before);
+            }
+        }
+    }
+
+    #[test]
+    fn styled_outfits_copy_all_or_only_unlocked_layers_into_the_preview() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        for mandy in [false, true] {
+            let index = usize::from(mandy);
+            s.menu.life.mandy_store = mandy;
+            s.menu.life.shop[index].open(mandy);
+            let original = SETS[1].outfits[index];
+            let chosen = SETS[0].outfits[index];
+            for mask in 0u8..8 {
+                let locks = std::array::from_fn(|i| mask & (1 << i) != 0);
+                let rack = &mut s.menu.life.shop[index];
+                rack.preview(original);
+                rack.locked = locks;
+                s.menu.cursor[LIFE] = STYLED;
+                for chord in [PIN | CONFIRM, STUDIO_KEY | CONFIRM, RIGHT | CONFIRM] {
+                    super::act(&mut s, chord);
+                    assert_eq!(s.menu.cursor[LIFE], STYLED);
+                    assert_eq!(s.menu.life.shop[index].outfit, Some(original));
+                }
+                super::act(&mut s, PIN);
+                let rack = &s.menu.life.shop[index];
+                let expected = std::array::from_fn(|i| if locks[i] { original[i] } else { chosen[i] });
+                assert_eq!(rack.outfit, Some(expected));
+                assert_eq!(rack.locked, locks);
+                assert_eq!(s.menu.cursor[LIFE], if mask == 7 { STYLED } else { OUTFIT });
+                s.menu.cursor[LIFE] = STYLED;
+                super::act(&mut s, CONFIRM);
+                let rack = &s.menu.life.shop[index];
+                assert_eq!(rack.outfit, Some(chosen));
+                assert_eq!(rack.locked, locks);
+                assert_eq!(s.menu.cursor[LIFE], OUTFIT);
+            }
+        }
+    }
 
     #[test]
     fn wear_preview_distinguishes_dyes_when_recalling_and_editing_the_same_product() {

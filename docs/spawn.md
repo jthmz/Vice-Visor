@@ -8,6 +8,8 @@ Vice Visor adds a **vehicle spawner** and story controls to VODKA’s **F10** me
 
 ## Find a mod in F10
 
+**Pin a result** with **Insert / RT / R2** while browsing search results. Left twice from All opens **Pinned**. Keep up to 32 shortcuts until the game closes. Press the same button to unpin. Opening a shortcut only navigates to the matching row or preview. Exact guest names, gestures, photos, garment colors and [styled outfits](f10-outfits.md) keep their individual selections. Unavailable rows stay hidden.
+
 In this test build **Find in F10** searches the current catalog, installed electric rides, Player, World, Life and settings. **Locate** usually highlights the original row. An exact gesture or outfit match can open a review directly. Release the button and confirm separately to act.
 
 | Action | Keyboard | Xbox | PlayStation controller on PC |
@@ -163,6 +165,10 @@ Route height must agree with the measured floor to within three meters. A route 
 
 ### Nearby places
 
+**World → Teleport** has 11 named destinations following **Undo last trip**. The four street landmarks and seven surveyed hotel entrances can also be found by name in Find. Try `hotels`, `Ocean Beach` or `Port Gellhorn`. Stand still outdoors on foot, stop auto jump and confirm the destination. A clear path near the entrance is required. Building access depends on the story. The Nearby places list itself is read-only and has a Hotels filter.
+
+The hotel entrance coordinates come from [Kerosene’s 0.14.1-alpha map survey](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/data/locations_surveyed.txt) by ACDevkit and contributors, under the [MIT license](../third-party/kerosene/LICENSE).
+
 In the test build, highlight **F10 → World → Teleport → Current location** and press **V / RT / R2**. The read-only list includes the waterfront approach, both ends of Rivo Bridge and the Vice City Heights entrance. It also includes the valid checkpoints already loaded in **Benchmark**.
 
 | Action | Keyboard | Xbox | PlayStation controller on PC |
@@ -295,7 +301,9 @@ In the test build, stand still on foot in an open spot in free roam. End any bik
 
 The **Play as guest** and **Return to lead** rows appear only in a separate offline preview launched with `VICE_VISOR_CAST_PREVIEW=1`. Keep a disposable copy of your saves. The preview changes who you control. Story scripts and phone contacts can assume you are playing a protagonist. Avoid the phone, missions, weapons, vehicles and saving during a trial.
 
-Invite one guest and wait for them to appear. Stand within eight meters with your weapon put away, select **Play as guest** and confirm. Close F10 and walk a few steps. The lead stays behind. The plugin requests a return after 15 seconds, if you move more than 15 meters from the lead or if it detects a conflict. To finish earlier, open F10 and confirm **Return to lead**. Check that you can move as the original character. If the return fails, retry **Return to lead** or close the disposable session without saving.
+While unarmed and standing still in free roam, choose **Play as guest**. Left and Right browse the 32 names. Up and Down cycle your Story guest pins. Confirm a name to invite or replace your companion and request control. To use the guest you already invited, stay within eight meters and choose **Invited guest**.
+
+Close F10 and walk a few steps. The lead stays behind. The plugin requests a return after 15 seconds, if you move more than 15 meters from the lead or if it detects a conflict. To finish earlier, open F10 and confirm **Return to lead**. Check that you can move as the original character. If the return fails, retry **Return to lead** or close the disposable session without saving.
 
 ### Change clothes without starting a new character
 

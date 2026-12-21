@@ -202,6 +202,7 @@ pub(super) struct Menu {
     open: bool,
     partner: Option<partner::Switch>,
     finder: Option<finder::Finder>,
+    find_pins: Vec<finder::Bookmark>,
     find_held: bool,
     replay_focus: Option<std::cell::RefCell<String>>,
     prompts: prompts::Device,

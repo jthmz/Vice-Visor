@@ -2,6 +2,8 @@
 //! row, so its normal requirements, previews and confirmations still apply.
 #[cfg(test)]
 mod tests;
+mod bookmarks;
+pub(super) use bookmarks::Bookmark;
 use super::*;
 use spawn::directory::PathToRow;
 
@@ -14,17 +16,19 @@ pub(super) enum Section {
     Rides,
     Models,
     Setup,
+    Pinned,
     Recent,
 }
 use Section::*;
-const FILTERS: [(Section, &str); 8] = [
+const FILTERS: [(Section, &str); 9] = [
     (All, "All"),
     (People, "Character"),
-    (World, "Travel & sky"),
+    (World, "Travel"),
     (Life, "Vice Life"),
     (Rides, "Rides"),
     (Models, "Catalog"),
     (Setup, "Settings"),
+    (Pinned, "Pinned"),
     (Recent, "Recent"),
 ];
 const PICKS: &[&str] = &[
@@ -58,9 +62,10 @@ const PICKS: &[&str] = &[
     "RAM Assist",
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TargetRow {
     Browser(PathToRow),
+    Styled { mandy: bool, index: usize },
     Garment { mandy: bool, key: u16 },
     QuickPick { mandy: bool, slot: usize, choice: usize },
     Today,
@@ -195,6 +200,12 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "TP waypoint",
         ],
         "Teleport" => &["TP", "fast travel"],
+        "Grand Majestic Aparthotel" => &["hotels", "Tequesta", "hotel door"],
+        "Eden Grove / The Atoll" | "Sunlite Motel" => &["hotels", "Ocean Beach", "hotel door"],
+        "Big Day Motel" => &["hotels", "Ambrosia", "hotel door"],
+        "Easy Inn Motel" => &["hotels", "Port Gellhorn", "hotel door"],
+        "Plaza Island Motel" => &["hotels", "Watson Bay", "hotel door"],
+        "X Hotel" => &["hotels", "Vice City", "hotel door"],
         "Mark this spot" => &["save location", "save position", "set pin"],
         "Go to my pin" => &["saved location", "saved locations", "return to pin"],
         "Save Home pin" => &["mark home", "save home"],
@@ -339,6 +350,7 @@ impl Entry {
             "Wash" => "Take the driver's seat, then review and confirm to remove exterior dirt.",
             "Switch character" => "Switch between the two story partners using the game's own controls. Mandy takes Lucia's place when active.",
             "Story guest" => "Invite a story character to follow you on foot. You keep control of your current character.",
+            "Play as guest" => "Test a guest for up to 15 seconds on foot. Choose a name or the invited guest. Return to lead ends it early.",
             "Guest gestures" => "Type a full gesture name like Hands-up techno to review that choice.",
             "Teleport" | "Map waypoint" => {
                 "Stand still on foot outdoors. Place a waypoint on an open street or save a pin for a return trip."
@@ -389,6 +401,7 @@ impl Entry {
 
     fn focus(&self, s: &mut State) -> bool {
         match self.destination {
+            TargetRow::Styled { mandy, index } => return life::focus_styled(s, mandy, index),
             TargetRow::Garment { mandy, key } => return life::focus_store(s, mandy, key),
             TargetRow::QuickPick { mandy, slot, choice } => return life::focus_quick(s, mandy, slot, choice),
             TargetRow::Browser(target) => return target.focus(s, self.label),
@@ -415,6 +428,9 @@ impl Entry {
 
 pub(super) struct Finder {
     entries: Vec<Entry>,
+    bookmarks: Vec<Bookmark>,
+    pin_rows: Vec<usize>,
+    pin_note: Option<&'static str>,
     matches: Vec<usize>,
     photo: Option<(usize, usize)>, // Player row in entries, gallery slot
     filter: usize,
@@ -440,6 +456,12 @@ impl Finder {
         }
         for mandy in [true, false] {
             let lead = if mandy { "mandy" } else { "jason" };
+            self.entries.extend(life::styled_names().enumerate().map(|(index, label)| Entry {
+                label, parent: "Styled outfits", section: People, name: normalized(label),
+                aliases: vec![normalized(&format!("{lead} {label}"))],
+                context: format!("{lead} styled outfits looks matching sets"),
+                destination: TargetRow::Styled { mandy, index },
+            }));
             self.entries.extend(life::quick_matches(mandy).map(|p| Entry {
                 label: p.label, parent: p.color, section: People, name: normalized(p.label),
                 aliases: if p.alias.is_empty() { Vec::new() } else { vec![normalized(p.alias)] },
@@ -496,7 +518,9 @@ impl Finder {
                 "",
             ));
         }
-        Self::from_entries(entries, raw)
+        let mut finder = Self::from_entries(entries, raw);
+        finder.bookmarks.clone_from(&s.menu.find_pins);
+        finder
     }
 
     fn from_entries(mut entries: Vec<Entry>, raw: &[u8]) -> Self {
@@ -510,6 +534,9 @@ impl Finder {
         Self {
             matches: (0..entries.len()).collect(),
             entries,
+            bookmarks: Vec::new(),
+            pin_rows: Vec::new(),
+            pin_note: None,
             photo: None,
             filter: 0,
             at: 0,
@@ -533,6 +560,12 @@ impl Finder {
         self.repeat = None;
         self.matches.clear();
         self.photo = None;
+        self.pin_rows.clear();
+        self.pin_note = None;
+        if section == Pinned {
+            self.filter_pins(&words);
+            return;
+        }
         // Snapshot when entering Recent or editing its query. A late reply
         // cannot move the selection under a player's confirmation.
         if section == Recent {
@@ -545,7 +578,7 @@ impl Finder {
             self.index_garments();
         }
         for (i, entry) in self.entries.iter().enumerate() {
-            if !clothing && matches!(entry.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. }) {
+            if !clothing && matches!(entry.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. } | TargetRow::Styled { .. }) {
                 continue;
             }
             if (section == All || section == entry.section)
@@ -588,11 +621,17 @@ impl Finder {
     }
 
     fn selected_photo(&self) -> Option<usize> {
+        if let Some(pin) = self.current_pin() {
+            return pin.photo;
+        }
         let (row, slot) = self.photo?;
         (self.matches.get(self.at) == Some(&row)).then_some(slot)
     }
 
     fn exact_gesture(&self) -> Option<usize> {
+        if let Some(pin) = self.current_pin() {
+            return pin.gesture;
+        }
         let row = self.selected()?;
         if row.label != "Guest gestures" || !matches!(row.destination, TargetRow::Browser(_)) {
             return None;
@@ -684,7 +723,11 @@ impl Finder {
             })
             .collect();
         let recent = FILTERS[self.filter].0 == Recent;
+        let pins = FILTERS[self.filter].0 == Pinned;
         let heading = match (recent, self.query.is_empty()) {
+            _ if self.pin_note.is_some() => self.pin_note.unwrap().into(),
+            _ if pins && self.query.is_empty() => format!("Pinned    /    {} of 32 shortcuts this session", self.bookmarks.len()),
+            _ if pins => format!("Pinned    /    {}_", self.query),
             (true, true) => "Recent    /    Last 10 confirmed spawns this session".into(),
             (true, false) => format!("Recent    /    {}_", self.query),
             (false, true) => "Find in F10    /    Type a name or browse".into(),
@@ -718,7 +761,7 @@ impl Finder {
                 let item = &self.entries[k];
                 let selected = i == self.at;
                 let (detail, action) = match item.destination {
-                    TargetRow::Garment { mandy, .. } | TargetRow::QuickPick { mandy, .. } => {
+                    TargetRow::Garment { mandy, .. } | TargetRow::QuickPick { mandy, .. } | TargetRow::Styled { mandy, .. } => {
                         let color = if item.parent.len() > 25 {
                             format!("{}...", &item.parent[..22])
                         } else { item.parent.to_owned() };
@@ -726,6 +769,9 @@ impl Finder {
                     }
                     _ => (item.parent.to_owned(), "locate"),
                 };
+                let saved = self.pin_rows.get(i).map(|&j| &self.bookmarks[j]);
+                let title = saved.and_then(Bookmark::specific_label).unwrap_or(item.label);
+                let marked = pins || (selected && self.is_pinned());
                 rows.push(row(
                     if selected {
                         Band::Selected
@@ -735,7 +781,7 @@ impl Finder {
                     vec![
                         span(
                             LABEL_AT,
-                            item.label,
+                            if marked { format!("* {title}") } else { title.to_owned() },
                             if selected { Tone::Heading } else { Tone::Text },
                         ),
                         span(VALUE_AT, detail, Tone::Value),
@@ -745,6 +791,8 @@ impl Finder {
             } else if i == 0 {
                 let empty = if recent && self.query.is_empty() {
                     "No recent models"
+                } else if pins && self.query.is_empty() {
+                    "No pinned rows available"
                 } else {
                     "No matches"
                 };
@@ -756,7 +804,16 @@ impl Finder {
                 rows.push(row(Band::Plain, vec![]));
             }
         }
-        let (hint, effect) = if recent && self.selected().is_some() {
+        let (hint, effect) = if pins && self.selected().is_none() {
+            ("Pin a result with Insert or RT / R2. Keep up to 32 shortcuts to outfits, guests, vehicles and menu actions.".into(),
+             "Use Right twice for All. Clear the search to show every available pin.")
+        } else if let Some(item) = self.selected()
+            && let TargetRow::Styled { mandy, .. } = item.destination
+        {
+            let who = if mandy { "Mandy" } else { "Jason" };
+            (format!("{who} / Styled outfits / {}", item.label),
+             "Locate previews this look. Choose pieces and check the outfit before wearing.")
+        } else if recent && self.selected().is_some() {
             (
                 "Locate this model in Spawn. You can review its placement or pin it to favorites there.".into(),
                 "Locating a model leaves the world unchanged.",
@@ -821,9 +878,9 @@ impl Finder {
                 if self.keypad.is_some() {
                     "Move with the D-pad. When you see your result, return to the list to select it."
                 } else if FILTERS[self.filter].0 == All && self.query.is_empty() {
-                    "Left for Recent. Right to filter. Use the shoulders or Page Up / Down to skip a screen."
+                    "Left for Recent, twice for Pinned. Use Insert or RT / R2 to pin a result."
                 } else {
-                    "Press left or right to filter. Use the shoulders or Page Up / Down to skip a screen."
+                    "Insert or RT / R2 pins or unpins. Left twice from All opens Pinned."
                 },
                 Tone::Dim,
             ),
@@ -834,7 +891,7 @@ impl Finder {
         let keys = match s.menu.prompts {
             prompts::Device::Keyboard => vec![span(
                 1,
-                "Enter Locate   Esc Back   Left/Right Filter   Backspace Edit   Del Clear",
+                "Enter Locate   Insert Pin   Esc Back   Left/Right Filter   Del Clear",
                 Tone::Dim,
             )],
             family => vec![
@@ -843,7 +900,7 @@ impl Finder {
                     if self.keypad.is_some() {
                         "A Type   X Erase   LB Clear   RB Space   B Results"
                     } else {
-                        "Y Type   A Locate   B Back   Left/Right Filter   LB/RB Skip   X Clear"
+                        "Y Type   A Locate   RT Pin   B Back   Left/Right Filter   X Clear"
                     },
                     Tone::Dim,
                 ),
@@ -876,6 +933,7 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
     if pressed & BACK != 0 && f.keypad.is_none() {
         return true;
     }
+    let insert = !f.resume && raw == [0x2d] && !f.held.contains(&0x2d);
     let typed = f.type_query(raw);
     let mut redraw = typed || pressed != 0;
     if typed {
@@ -888,6 +946,13 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
         f.repeat = None;
     } else if f.keypad.is_some() {
         f.pad_input(pressed, held);
+    } else if (insert && pressed == 0
+        || pressed == STUDIO_KEY && s.menu.prompts != prompts::Device::Keyboard)
+        && held & DIRECTIONS == 0
+    {
+        if insert { s.menu.prompts = prompts::Device::Keyboard; }
+        f.toggle_pin(s);
+        redraw = true;
     } else if pressed & SPAWN_KEY != 0 && s.menu.prompts != prompts::Device::Keyboard {
         f.query.clear();
         f.filter = 0;
@@ -916,8 +981,7 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
         } else if entry.label == "Story guest" {
             // An exact name should preview that actor, yet Locate must not
             // invite anyone or skip the ordinary confirmation.
-            let name = normalized(&f.query);
-            if let Some(id) = spawn::GUESTS.iter().position(|guest| normalized(guest) == name) {
+            if let Some(id) = f.exact_guest() {
                 spawn::preview_guest(&mut s.menu.spawn, id);
                 s.menu.note = Some(format!("{} selected. Open Story guest to review.", spawn::GUESTS[id]));
             }
@@ -942,6 +1006,7 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
             }
         }
         let n = f.matches.len();
+        if action != 0 { f.pin_note = None; }
         if n > 0 {
             if action & UP != 0 {
                 f.at = (f.at + n - 1) % n;

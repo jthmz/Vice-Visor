@@ -370,7 +370,7 @@ pub(super) fn rows(choices: &Choices, roll: Option<Roll>, mandy: bool) -> Vec<Li
     ));
     rows.push(Line(
         "More store items", if mandy { "1,551 more choices" } else { "2,000 more choices" }.into(), "open",
-        "Choose a category, item and color. Shuffle a piece or build a full outfit. Checking a copy leaves your character unchanged. Visual fit varies.".into(),
+        "Choose a category, item and color, or press Up twice for Styled outfits. Preview a set and edit individual pieces. Checking a copy leaves your character unchanged. Visual fit varies.".into(),
         Pick::Go(super::PageLife::Store),
     ));
     rows.push(if mandy {

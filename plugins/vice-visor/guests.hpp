@@ -338,7 +338,8 @@ public:
             return bike_active ? 39 : order(p, r.value, scope);
         }
         if (r.op == audition) {
-            if (r.value > 1) return 5;
+            if (r.value > 1 && (r.value <= named_trial ||
+                r.value - named_trial > sizeof models / sizeof *models)) return 5;
             if (!r.value && previewing()) return preview_.back(guest_);
             if (previewing()) return 84;
             wchar_t opt_in[2]{};
@@ -351,21 +352,53 @@ public:
                                  : "Vice Visor / cast / preview / blocked guest cleanup");
                 return 7;
             }
-            if (p != owner_ || !guest_.ref.valid()) return 82;
-            return preview_.start(p, guest_);
+            PreviewLead source{scope};
+            if (r.value == 1) {
+                if (p != owner_ || !guest_.ref.valid()) return 82;
+                return preview_.start(p, guest_, source);
+            }
+            if (const int status = Preview::check_lead(p, source); status != 1) return status;
+            const auto slot = r.value - named_trial;
+            const auto key = models[slot - 1];
+            // A matching guest must pass the same proximity and ownership
+            // checks. Never swap to a different guest as a fallback.
+            if (!guest_.ref.valid() || guest_.key != key) {
+                if (const int status = invite_one(p, key, &source); status != 1) return status;
+            }
+            if (owner_ != p || guest_.key != key) return 82;
+            const int status = preview_.start(p, guest_, source);
+            if (status != 1) return status;
+            // Only after a verified handoff. Report catalog IDs, no handles.
+            const int lead = source.identity == 0x072B3FF4u ? 1 : 2;
+            return 0x03000000 | (lead << 8) | static_cast<int>(slot);
         }
         if (r.op == switch_check) return r.value ? 5 : bike_active ? 39 : check_switch(p);
         if (r.op != invite || r.value > sizeof models / sizeof *models) return 5;
         if (!r.value) return dismiss(true);
         if (bike_active) return 39;
+        return invite_one(p, models[r.value - 1], nullptr);
+    }
+
+private:
+    int invite_one(Ped p, uint64_t key, PreviewLead* source) {
         if (!supported()) return 2;
         if (const int status = ready(p); status != 1) return status;
         prune(staged_);
         prune(guest_);
         if (staged_.ref.valid() || (guest_.ref.valid() && owner_ != p)) return 25;
 
-        StreamReport stream{models[r.value - 1]};
-        int status = load_ped(p, stream, [&] { return stage(p, stream.key); });
+        StreamReport stream{key};
+        int status = load_ped(p, stream, [&] {
+            if (source) {
+                const int check = Preview::check_lead(p, *source);
+                if (check != 1) return check;
+            }
+            return stage(p, stream.key);
+        });
+        if (status == 1 && source) {
+            status = Preview::check_lead(p, *source);
+            if (status == 1) status = Preview::check_guest(p, staged_);
+        }
         // Keep the previous guest until the replacement is visible and
         // ready to render. A failed cleanup keeps both handles retrievable.
         if (status == 1) {

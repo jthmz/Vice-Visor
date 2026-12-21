@@ -4,6 +4,16 @@
 // actor stays visible where the game left them. No wardrobe, save, freeze,
 // inventory, teleport, visibility or deletion calls in the handoff.
 constexpr uint32_t audition = 61;
+// Zero returns, one uses the current companion. Named starts carry only
+// a one-based cast ID. Older versions reject the entire new range.
+constexpr uint64_t named_trial = 0x100;
+
+struct PreviewLead {
+    SceneQuery scope = nullptr;
+    uint32_t identity = 0;
+    uint64_t model = 0;
+    uint64_t started = 0;
+};
 
 inline void follow(Ped actor, Ped leader) {
     TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(actor, leader, {1.2f, -1.6f, 0.f, 0.f},
@@ -17,6 +27,13 @@ class Preview {
     uint64_t model_ = 0, deadline_ = 0, retry_ = 0;
     uint64_t pending_until_ = 0;
     unsigned attempts_ = 0;
+    SceneQuery scope_ = nullptr;
+
+    // 255 only reads scene state. Free roam includes Rain Fix off (3).
+    static bool free_roam(SceneQuery scope) {
+        const auto state = scope ? scope(255) : 0u;
+        return state == 1 || state == 3;
+    }
 
     static bool supported_here() {
         constexpr uint64_t keys[] = {
@@ -99,10 +116,18 @@ class Preview {
 public:
     bool active() const { return lead_.valid(); }
 
-    int start(Ped p, const scene::Owned& actor) {
+    // Streaming can yield for several seconds. Bind a named request to the
+    // same original lead, model and short window across all of those waits.
+    static int check_lead(Ped p, PreviewLead& source) {
+        wchar_t opt_in[2]{};
+        if (GetEnvironmentVariableW(L"VICE_VISOR_CAST_PREVIEW", opt_in, 2) != 1 ||
+            opt_in[0] != L'1') return 83;
+        if (!free_roam(source.scope)) {
+            logLine("Vice Visor / cast / preview / blocked free roam unconfirmed");
+            return 7;
+        }
         if (!supported_here()) return 2;
         if (const int status = check_preview_lead(p); status != 1) return status;
-        if (!ours(actor)) return 82;
         const float speed = ENTITY::GET_ENTITY_SPEED(p);
         const auto identity = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
         if (!(speed >= 0.f && speed < .35f)) {
@@ -116,6 +141,23 @@ public:
             diagnose_actor(p, "preview lead", identity);
             return 7;
         }
+        const auto model = vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, p);
+        if (!model || model == UINT64_MAX || !story_ped(identity, p)) {
+            logLine(!model || model == UINT64_MAX ? "Vice Visor / cast / preview / blocked lead model"
+                : "Vice Visor / cast / preview / blocked persistent lead mismatch");
+            diagnose_actor(p, "preview lead", identity);
+            return 7;
+        }
+        if (!source.identity) source = {source.scope, identity, model, GetTickCount64()};
+        if (source.identity != identity || source.model != model ||
+            GetTickCount64() - source.started > 5000) {
+            logLine("Vice Visor / cast / preview / lead changed or named request expired");
+            return 7;
+        }
+        return 1;
+    }
+    static int check_guest(Ped p, const scene::Owned& actor) {
+        if (!ours(actor)) return 82;
         if (!clear(actor.ref, "preview guest")) {
             diagnose_actor(actor.ref, "preview guest", 0);
             return 7;
@@ -128,18 +170,18 @@ public:
             logLine(line);
             return 7;
         }
-        const auto model = vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, p);
-        if (!model || model == UINT64_MAX || !story_ped(identity, p)) {
-            logLine(!model || model == UINT64_MAX ? "Vice Visor / cast / preview / blocked lead model"
-                : "Vice Visor / cast / preview / blocked persistent lead mismatch");
-            diagnose_actor(p, "preview lead", identity);
-            return 7;
-        }
+        return 1;
+    }
+
+    int start(Ped p, const scene::Owned& actor, PreviewLead source) {
+        if (const int status = check_lead(p, source); status != 1) return status;
+        if (const int status = check_guest(p, actor); status != 1) return status;
         // Reserve the return path BEFORE asking the game for control. No
         // code may prune, dismiss or replace the guest until we clear it.
         lead_ = p;
-        identity_ = identity;
-        model_ = model;
+        scope_ = source.scope;
+        identity_ = source.identity;
+        model_ = source.model;
         const auto started = GetTickCount64();
         deadline_ = started + 15000;
         const auto actual = handoff(p, actor.ref);
@@ -185,7 +227,7 @@ public:
         }
         if (actual != actor.ref) { deadline_ = 0; return 0; }
         const auto now = GetTickCount64();
-        if (now < deadline_ && original() && ready(actual) == 1 && quiet() &&
+        if (now < deadline_ && free_roam(scope_) && original() && ready(actual) == 1 && quiet() &&
             clear(actual) && clear(lead_) && nearby(actual, lead_, 15.f)) return 0;
         if (now < retry_ || attempts_ >= 3) return 0;
         ++attempts_;

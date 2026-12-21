@@ -7,7 +7,8 @@ enum Command : uint64_t {
     MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13,
     Objective = 14, NextObjective = 15,
     MarkHome = 16, VisitHome = 17, MarkMeetup = 18, VisitMeetup = 19,
-    MarkStunt = 20, VisitStunt = 21, UndoTrip = 22
+    MarkStunt = 20, VisitStunt = 21, UndoTrip = 22,
+    FirstLandmark = 23, LastLandmark = 33
 };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
@@ -28,6 +29,29 @@ inline bool valid(Vector3 v) {
 }
 inline float distance(Vector3 a, Vector3 b) {
     return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+// Fixed outdoor search centers only. Commands 23-26 follow Vice Life's
+// STREET_GUIDE. 27-33 use the doorway XYZs from Kerosene 0.14.1-alpha by
+// ACDevkit and contributors (MIT, third-party/kerosene/LICENSE), omitting
+// headings. https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/data/locations_surveyed.txt
+// Never treat a survey, a saved checkpoint or a marker as proof of a floor.
+inline const Vector3 landmark_centers[] = {
+    {180.f, 1166.f, 2.8f},           // Waterfront approach
+    {40.f, 1129.f, 3.f},             // Rivo Bridge east ramp
+    {-290.f, 1016.f, 2.1f},          // Rivo Bridge west exit
+    {-466.72f, 1232.15f, 3.91f},     // Vice City Heights entrance
+    {-1077.47f, -1303.59f, 2.74f},   // Grand Majestic Aparthotel
+    {1941.14f, 1154.59f, 4.14f},     // Eden Grove / The Atoll
+    {1914.60f, 414.80f, 6.14f},      // Sunlite Motel
+    {-2787.78f, 4520.15f, 22.86f},   // Big Day Motel
+    {-6105.68f, 4371.84f, 15.34f},   // Easy Inn Motel
+    {-5141.28f, -3120.52f, 2.78f},   // Plaza Island Motel
+    {-1778.33f, -512.96f, 2.99f},    // X Hotel
+};
+static_assert(sizeof(landmark_centers) / sizeof(landmark_centers[0]) == LastLandmark - FirstLandmark + 1);
+inline bool landmark(uint64_t command) {
+    return command >= FirstLandmark && command <= LastLandmark;
 }
 
 // Game 1.0.2.1, ragetools/vi-natives a8b3491, natives/PATH/
@@ -134,6 +158,9 @@ inline bool supported(uint64_t command) {
     for (auto key : required) if (!nativeExists(key)) return false;
     // The same story gameplay gates used for guest checks cover cutscenes,
     // character switches, pause and loss of play. They cannot classify missions.
+    if (landmark(command))
+        return guests::gameplay_supported() && nativeExists(0x75BE663549E37178ull) &&
+            nativeExists(0x03AC94F6EDA40B54ull); // pedestrian path and traffic lanes
     if (command == Objective || command == NextObjective)
         return guests::gameplay_supported() &&
             nativeExists(0x41605FF979625534ull) && nativeExists(objective::render) &&
@@ -222,14 +249,8 @@ inline const char* ground_issue(Vector3 probe, float& floor_z) {
     floor_z = height[0];
     return nullptr;
 }
-// Short hops and roadside markers share a dry, level off-road footprint.
-inline const char* footprint_issue(float origin_floor, Vector3& nav) {
-    nav.z = origin_floor + 2.f;
-    if (!valid(nav) || !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff))
-        return "verge unloaded";
-    float z;
-    if (const char* reason = ground_issue(nav, z)) return reason;
-    if (std::abs(z - origin_floor) > 2.f) return "verge elevation";
+// Short hops, landmarks and roadside markers share a dry, level off-road footprint.
+inline const char* verge_issue(float z, Vector3& nav) {
     nav.z = z + .1f;
     if (PATHFIND::IS_POINT_ON_ROAD(nav, {}) & 0xff) return "traffic lane";
     constexpr float edge[][2] = {{.72f,0}, {-.72f,0}, {0,.72f}, {0,-.72f}};
@@ -242,6 +263,15 @@ inline const char* footprint_issue(float origin_floor, Vector3& nav) {
             INTERIOR::GET_INTERIOR_FROM_COLLISION(sample) != 0) return "uneven or blocked verge";
     }
     return nullptr;
+}
+inline const char* footprint_issue(float origin_floor, Vector3& nav) {
+    nav.z = origin_floor + 2.f;
+    if (!valid(nav) || !(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff))
+        return "verge unloaded";
+    float z;
+    if (const char* reason = ground_issue(nav, z)) return reason;
+    if (std::abs(z - origin_floor) > 2.f) return "verge elevation";
+    return verge_issue(z, nav);
 }
 // Some highway shoulders have collision and a level verge but no pedestrian
 // paths. Try a single candidate per tick and sample its footprint again before use.
@@ -269,10 +299,11 @@ inline const char* landing_issue(Ped p, Vector3 target, uint64_t command, float 
         // Never shift a forward step sideways to get around a blocked landing.
         surface = Surface::Ahead;
         if (const char* why = footprint_issue(origin_floor, nav)) return why;
-    } else if (command == Waypoint || command == Next || command == Objective) {
+    } else if (command == Waypoint || command == Next || command == Objective || landmark(command)) {
         surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
+            if (landmark(command)) return "no landmark footpath";
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
             surface = Surface::Shoulder;
         }
@@ -283,6 +314,10 @@ inline const char* landing_issue(Ped p, Vector3 target, uint64_t command, float 
     if (const char* issue = ground_issue(nav, floor_z)) return issue;
     if (surface == Surface::Visited && std::abs(floor_z - saved_floor) > .15f) return "saved floor changed";
     if (std::abs(floor_z - nav.z) > 1.5f) return "path height";
+    if (landmark(command)) {
+        if (std::abs(floor_z - target.z) > 1.5f) return "different landmark level";
+        if (const char* why = verge_issue(floor_z, nav)) return why;
+    }
     nav.z = floor_z + lift;
     if (surface == Surface::Visited && std::abs(nav.z - target.z) > 1.f) return "different floor";
     if (INTERIOR::GET_INTERIOR_AT_COORDS(nav) != 0 ||
@@ -375,11 +410,11 @@ public:
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > UndoTrip || r.flags || r.reserved) return Invalid;
+        if (r.value > LastLandmark || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
-        if (mode == watch_objective || (r.value == NextObjective && mode)) return StopFirst;
+        if (mode == watch_objective || ((r.value == NextObjective || landmark(r.value)) && mode)) return StopFirst;
         if (r.value == Clear) { count = 0; notify(); return Cleared; }
         if (r.value == Queue) {
             if (mode) return StopFirst;
@@ -446,6 +481,8 @@ public:
         const auto character = story_character();
         if ((r.value == Objective || r.value == NextObjective) && guests::ready(p) != 1)
             return rejected(NotReady, "objective needs active gameplay");
+        if (landmark(r.value) && guests::ready(p) != 1)
+            return rejected(NotReady, "landmark needs active gameplay");
         float floor_z;
         if (const char* issue = ground_issue(start, floor_z)) return rejected(NotReady, issue);
         const float lift = start.z - floor_z;
@@ -506,6 +543,8 @@ public:
             std::snprintf(line, sizeof(line), "Vice Visor / Teleport / objective GPS slot %d / %.0f m",
                           objective::slot, distance(start, target));
             logLine(line);
+        } else if (landmark(r.value)) {
+            target = landmark_centers[r.value - FirstLandmark];
         } else if (r.value == Next) {
             target = stops[0];
         } else if (r.value == ForwardStep) {
@@ -536,6 +575,7 @@ public:
         // return trip available after an objective jump between those decks.
         bool on_level = true;
         if (r.value == Objective) on_level = objective::same_level(floor_z, target.z);
+        if (landmark(r.value)) on_level = std::abs(floor_z - target.z) <= 1.5f;
         if (r.value == Return || r.value == ReturnToStart)
             on_level = objective::same_level(floor_z, saved_floor);
         if (label || r.value == Visit || r.value == UndoTrip)
@@ -551,6 +591,8 @@ public:
         const char* issue = nullptr;
         for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
             if (automatic_visit && notify() != automatic_visit) return rejected(Changed, "map or focus changed");
+            if (landmark(r.value) && guests::ready(p) != 1)
+                return rejected(Changed, "landmark gameplay interrupted");
             if (r.value == Objective) {
                 if (automatic_visit && GetTickCount64() >= deadline) return rejected(Expired, "objective watch expired");
                 if (guests::ready(p) != 1) return rejected(Changed, "objective gameplay interrupted");

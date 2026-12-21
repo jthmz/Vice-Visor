@@ -37,7 +37,7 @@ struct World {
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
-    float road_height = 2.f, path_height = 2.f;
+    float road_height = 2.f, west_height = 2.f, path_height = 2.f;
     bool road = false, edge = false;
     float speed = 0;
     float heading = 0;
@@ -180,7 +180,7 @@ int GET_WATER_HEIGHT_NO_WAVES(Vector3 at, Any z) {
 }
 namespace MISC {
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any z, Any n) {
-    *reinterpret_cast<float*>(z) = at.x > 50 ? w.road_height : 2.f;
+    *reinterpret_cast<float*>(z) = at.x > 50 ? w.road_height : w.west_height;
     reinterpret_cast<float*>(n)[2] = w.slope && at.x > 50 ? .65f : 1.f;
     return !(at.x > 50 ? w.no_floor : w.departure_no_floor);
 }
@@ -202,8 +202,9 @@ int main() {
     static_assert(MarkHome == 16 && VisitHome == 17 && MarkMeetup == 18 && VisitMeetup == 19);
     static_assert(MarkStunt == 20 && VisitStunt == 21);
     static_assert(UndoTrip == 22 && NoReturn == 46);
-    CHECK(run(23) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
-    for (uint64_t command = MarkHome; command <= UndoTrip; ++command) {
+    static_assert(FirstLandmark == 23 && LastLandmark == 33);
+    CHECK(run(34) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    for (uint64_t command = MarkHome; command <= LastLandmark; ++command) {
         CHECK(trip.apply({1,55,command,1,0}, w.player) == Invalid);
         CHECK(trip.apply({1,55,command,0,1}, w.player) == Invalid);
         CHECK(trip.perform({0,55,command,0,0}, w.player, w.visit) == Invalid);
@@ -216,6 +217,56 @@ int main() {
     CHECK(trip.apply({1,55,ReturnToStart,0,1}, w.player) == Invalid);
     CHECK(run(Return) == NoReturn && run(ReturnToStart) == NoReturn && run(Visit) == NoPin);
     CHECK(run(UndoTrip) == NoReturn && !w.requests && !w.writes);
+    // Every destination has a fixed XY and level. The native path and
+    // verified floor supply the actual arrival, including the player's lift.
+    for (uint64_t command = FirstLandmark; command <= LastLandmark; ++command) {
+        trip = {};
+        w = {};
+        w.marker = false;
+        const auto target = landmark_centers[command - FirstLandmark];
+        CHECK(valid(target) && target.z != 0);
+        if (target.x > 50) w.road_height = target.z;
+        else { w.position.x = 100; w.west_height = target.z; }
+        w.path_height = target.z;
+        const auto start = w.position;
+        CHECK(run(command) == Arrived && w.requests == 2 && w.writes == 1);
+        CHECK(distance(w.position, target) < .01f && std::abs(w.position.z - target.z - .95f) < .01f);
+        CHECK(!w.waypoint_reads && !w.route_reads && !w.turns && !trip.mode);
+        CHECK(run(command) == AlreadyHere && w.writes == 1);
+        CHECK(run(UndoTrip) == Arrived && distance(w.position, start) < .01f);
+        CHECK(run(UndoTrip) == NoReturn && trip.returned);
+    }
+    trip = {};
+    w = {};
+    for (auto missing : {0x75BE663549E37178ull, 0x03AC94F6EDA40B54ull, 0x5729033625EDA6F2ull}) {
+        w.missing = missing;
+        CHECK(run(FirstLandmark) == Unsupported && !w.requests && !w.writes);
+    }
+    w.missing = 0;
+    w.cutscene = true;
+    CHECK(run(FirstLandmark) == NotReady && !w.requests && !w.writes);
+    w.cutscene = false;
+    w.after_wait = +[]{ w.playing = false; };
+    CHECK(run(FirstLandmark) == Changed && w.requests == 1 && !w.writes);
+    for (auto flag : {&w.road, &w.no_floor, &w.occupied, &w.unloaded, &w.blocked,
+                      &w.flooded, &w.slope, &w.unstable, &w.far, &w.no_path}) {
+        w = {};
+        // Close enough to use a waypoint shoulder, never a landmark fallback.
+        if (flag == &w.no_path) w.position = {122.f, 1166.f, 2.95f};
+        *flag = true;
+        CHECK(run(FirstLandmark) == NoLanding && !w.writes && !trip.returned);
+    }
+    w = {};
+    w.path_height = w.road_height = 10.f;
+    CHECK(run(FirstLandmark) == NoLanding && !w.writes && std::strstr(w.last, "different landmark level"));
+    CHECK(run(UndoTrip) == NoReturn);
+    w = {};
+    CHECK(run(Queue) == Queued && run(Mark) == Saved);
+    const auto reads = w.waypoint_reads;
+    CHECK(run(FirstLandmark) == Arrived && w.waypoint_reads == reads);
+    CHECK(trip.count == 1 && trip.marked && run(Return) == Arrived && run(Visit) == AlreadyHere);
+    trip = {};
+    w = {};
     for (auto missing : {0x53E25C7ADC65CCAEull, 0xAD6886E212DF34E0ull, 0x6BB683FC651CCE47ull}) {
         w.missing = missing;
         CHECK(run(Waypoint) == Unsupported && run(UndoTrip) == Unsupported);
@@ -469,6 +520,7 @@ int main() {
     };
     auto tick = [&]{ trip.tick(w.player, false); };
     CHECK(run(Once) == OnceReady && w.auto_mode == 1 && !w.writes);
+    CHECK(run(FirstLandmark) == StopFirst && trip.mode == 1 && !w.writes);
     w.visit = 4;
     tick(); // opened and closed but no different marker
     CHECK(!w.writes && trip.mode);
@@ -484,6 +536,7 @@ int main() {
     tick();
     CHECK(w.writes == 1 && run(Return) == Arrived && w.position.x == 20);
     CHECK(run(Every) == EveryReady && w.auto_mode == 2);
+    CHECK(run(LastLandmark) == StopFirst && trip.mode == 2);
     CHECK(run(Queue) == StopFirst);
     w.visit = 10; w.waypoint.x = 110; w.occupied = true;
     tick();
@@ -888,6 +941,7 @@ int main() {
     CHECK(run(NextObjective) == ObjectiveReady && w.auto_mode == 3 && !w.requests);
     CHECK(run(MarkHome) == StopFirst && run(VisitStunt) == StopFirst && trip.mode == 3);
     CHECK(run(UndoTrip) == StopFirst && trip.mode == 3);
+    CHECK(run(FirstLandmark) == StopFirst && trip.mode == 3);
     CHECK(run(Once) == StopFirst && run(NextObjective) == StopFirst && run(Next) == StopFirst);
     w.waypoint.x = 295;
     samples(5);

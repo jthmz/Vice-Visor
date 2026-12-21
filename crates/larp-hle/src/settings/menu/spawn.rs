@@ -287,17 +287,43 @@ pub(super) const GESTURES: &[&str] = &[
     "Mellow hip-hop", "Hands-up techno", "Squats", "Catching breath",
 ];
 const RETURN_LEAD: u32 = 63; // UI only, op 61 with value 0.
+const TRIAL_CHOICES: [&str; GUESTS.len() + 1] = {
+    let mut choices = ["Invited guest"; GUESTS.len() + 1];
+    let mut i = 0;
+    while i < GUESTS.len() {
+        choices[i + 1] = GUESTS[i];
+        i += 1;
+    }
+    choices
+};
+
+fn trial_value(i: usize) -> u64 {
+    if i == 0 { 1 } else { visor::NAMED_TRIAL + i as u64 }
+}
+
+fn trial_help(i: usize) -> String {
+    let target = if i == 0 {
+        "Control your invited guest within 8 m.".to_string()
+    } else {
+        let warning = if TRIAL_CHOICES[i] == "Mandy" { " Mandy can look like Lucia." } else { "" };
+        format!("Invite or replace your guest and play as {}.{warning}", TRIAL_CHOICES[i])
+    };
+    format!("{target} {{select}} starts a 15 sec trial. Stay on foot within 15 m. No phone, weapons or saves. Return to lead ends it early.")
+}
+
 fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
     [
         Item {
             name: "Play as guest",
-            value: "15 sec / test only".into(),
-            help: "Invite a guest first. Try walking as them for 15 seconds. Leave the phone, vehicles and saves alone. Return to lead ends the trial early.",
-            action: Action::Option(visor::CAST_PREVIEW, &["Start 15 sec trial?"]),
+            value: format!("{} guests / 15 sec", GUESTS.len()),
+            help: "Test copy only. Choose your invited guest or a name to invite and control. Up/Down jumps between Story guest pins. Stay on foot. Avoid phones, missions, weapons and saves.",
+            action: Action::Option(visor::CAST_PREVIEW, &TRIAL_CHOICES),
         },
         Item {
             name: "Return to lead",
-            value: "End guest trial".into(),
+            value: if enabled && let Some(lead) = visor::cast_return_lead() {
+                format!("Back to {lead}")
+            } else { "End guest trial".into() },
             help: "Return control to the story lead you left behind. Make sure you can move as the original character before continuing.",
             action: Action::Option(RETURN_LEAD, &["Return now?"]),
         },
@@ -1261,7 +1287,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if matches!(op, MANDY_OUTFIT | MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | GUEST_POSE | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
+        if matches!(op, teleport::OP | MANDY_OUTFIT | MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | GUEST_POSE | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
@@ -1278,6 +1304,14 @@ pub(super) fn act(s: &mut State, a: u32) {
                 && let Some(next) = next_pinned_guest(b, i, a == DOWN)
             {
                 b.choice = Some(next);
+                return;
+            }
+            if op == visor::CAST_PREVIEW && matches!(a, UP | DOWN)
+                && !b.guest_pins.is_empty()
+            {
+                // Invited guest sits immediately before the first cast ID.
+                let from = i.checked_sub(1).unwrap_or(if a == DOWN { GUESTS.len() - 1 } else { 0 });
+                b.choice = next_pinned_guest(b, from, a == DOWN).map(|next| next + 1);
                 return;
             }
             if op == GUEST_POSE && a == UP {
@@ -1379,7 +1413,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 GUEST_POSE => visor::submit(visor::GUEST_ORDERS, i as u64 + 4, 0, values[i]),
                 DISMISS_GUEST => visor::submit(visor::STORY_GUEST, 0, 0, row.name),
                 RETURN_LEAD => visor::submit(visor::CAST_PREVIEW, 0, 0, row.name),
-                visor::CAST_PREVIEW => visor::submit(op, 1, 0, row.name),
+                visor::CAST_PREVIEW => visor::submit(op, trial_value(i), 0, values[i]),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 night::MOOD => night::stage(i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
@@ -1397,6 +1431,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 b.last_guest = i;
             }
             if op == visor::CAST_PREVIEW && sent.is_ok() {
+                if i != 0 { b.last_guest = i - 1; }
                 // Leave Return selected so even a short trial can be ended
                 // immediately. Keep the response visible until the user exits.
                 s.menu.cursor[PLAYER] = at + 1;
@@ -1578,7 +1613,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             s.menu.note = b.storm.confirm(op, 0).err().map(String::from);
         }
         Action::Option(op, _) => {
-            if (world::APPLY..=world::LAST).contains(&op) {
+            if op == teleport::OP || (world::APPLY..=world::LAST).contains(&op) {
                 s.menu.repeat = None;
                 if a != CONFIRM { return; }
             }
@@ -1635,6 +1670,9 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
         return if m.kind == 1 { PARK_PAD } else { "A Spawn   B Cancel" };
     }
     if b.choice.is_some() {
+        if b.player_review == Some(visor::CAST_PREVIEW) {
+            return "Left/Right All   Up/Down Pins   A Start trial   B Cancel";
+        }
         if b.player_review == Some(visor::STORY_GUEST) {
             return if b.choice.is_some_and(|i| b.guest_pins.contains(&i)) {
                 "Left/Right All   Up/Down Pins   Y Unpin   A Invite   B Back"
@@ -1678,6 +1716,8 @@ pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
         PARK_KEYS
     } else if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
+    } else if b.player_review == Some(visor::CAST_PREVIEW) && b.choice.is_some() {
+        "Left/Right all   Up/Down pins   Enter start trial   Esc cancel"
     } else if b.player_review == Some(visor::STORY_GUEST) && b.choice.is_some() {
         if b.choice.is_some_and(|i| b.guest_pins.contains(&i)) {
             "Left/Right all   Up/Down pins   F unpin   Enter invite   Esc back"
@@ -1768,6 +1808,8 @@ pub(super) fn show(s: &State) {
         STORM_WARNING.into()
     } else if let (Some(Item { action: Action::Option(visor::STORY_GUEST, _), .. }), Some(i)) = (list.get(at), b.choice) {
         guest_help(b, i)
+    } else if let (Some(Item { action: Action::Option(visor::CAST_PREVIEW, _), .. }), Some(i)) = (list.get(at), b.choice) {
+        trial_help(i)
     } else if let (Some(Item { action: Action::Option(MANDY_WEAR, _), .. }), Some(i)) = (list.get(at), b.choice) {
         lead::wears_help(i).into()
     } else if let (Some(Item { action: Action::Option(13, _), .. }), Some(i)) = (list.get(at), b.choice) {

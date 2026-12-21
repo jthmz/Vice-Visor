@@ -9,6 +9,7 @@ mod gigs;
 mod homes;
 mod outfits;
 mod shop;
+pub(super) use shop::{focus_styled, styled_names};
 mod starter;
 pub(super) use starter::STREET_GUIDE;
 mod store;
