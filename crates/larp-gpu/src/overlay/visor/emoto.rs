@@ -112,7 +112,7 @@ pub(super) fn ride(c: &mut Canvas, plate: super::super::nameplate::Plate) {
     header(c, brand, &model, accent);
 }
 
-pub(super) fn header(c: &mut Canvas, brand: &str, model: &str, accent: Color) {
+pub(super) fn backdrop(c: &mut Canvas, accent: Color) {
     let width = super::RIDE_SIZE.0 as i32;
     {
         let bits = c.bits();
@@ -135,6 +135,11 @@ pub(super) fn header(c: &mut Canvas, brand: &str, model: &str, accent: Color) {
         c.poly(arm, ink);
         c.poly(arm.map(|(x, y)| (width - x, y)), ink);
     }
+}
+
+pub(super) fn header(c: &mut Canvas, brand: &str, model: &str, accent: Color) {
+    backdrop(c, accent);
+    let width = super::RIDE_SIZE.0 as i32;
     let size = (18..=27).rev().find(|&n| c.measure(brand, n, 700) <= width - 68).unwrap_or(18);
     c.text(brand, 0, 6, width, 31, size, 700, [171; 3], super::CENTER);
     c.text(model, 0, 34, width, 31, 27, 700, [249; 3], super::CENTER);
@@ -256,6 +261,27 @@ pub(super) fn draw(menu: &Menu<'_>, c: &mut Canvas) {
 mod tests {
     use super::*;
     use super::super::{Band, Look, Span, Tone, dock_size, render, tests::example};
+
+    #[test]
+    fn pending_bee_card_preserves_paint_without_interpolating_status_text() {
+        use crate::{emoto::Bike, overlay::{nameplate::Plate, visor::{checking_plate, ride_plate}}};
+        for bike in Bike::ALL {
+            let waiting = checking_plate(Look::menu(1), bike).unwrap();
+            let ink = waiting.pixels.iter().any(|p| p[1] > 120);
+            if matches!(bike, Bike::Light | Bike::Ultra) {
+                assert!(!ink, "{bike:?} showed letters before confirmation");
+                let ready = ride_plate(Look::menu(1), Plate { bike }).unwrap();
+                assert_eq!(waiting.pixels.len(), ready.pixels.len());
+                for (a, b) in waiting.pixels.chunks_exact(302).zip(ready.pixels.chunks_exact(302)) {
+                    assert_eq!(&a[..40], &b[..40]);
+                    assert_eq!(&a[262..], &b[262..]);
+                }
+                assert_ne!(waiting.pixels, ready.pixels);
+            } else {
+                assert!(ink, "{bike:?} lost its status text");
+            }
+        }
+    }
 
     #[test]
     fn ride_header_centers_both_lines_in_the_native_name_area() {
