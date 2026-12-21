@@ -2526,6 +2526,36 @@ void bee_parked_fade() {
     wait_count = 0;
 }
 
+void mounted_focus_diagnostics() {
+    for (unsigned bike : {1u, 2u}) for (bool enabled : {false, true}) {
+        emoto::Session session;
+        bind_bike(session, bike, true, enabled);
+        lab.foot = false;
+        lab.mounted = ride;
+        lab.driver = player;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.suppressed == 1);
+
+        lab.focused = false;
+        step(session);
+        step(session);
+        CHECK(lab.calls[4] == 1 && lab.resets == 1 && lab.alpha == lab.normal_alpha);
+        CHECK(lab.pose_logs == (enabled ? 1u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "gap=1 reason=window focus lost"));
+
+        lab.focused = true;
+        lab.answers[3] = 1;
+        step(session);
+        CHECK(lab.alpha == lab.normal_alpha && lab.pose_logs == (enabled ? 1u : 0u));
+        lab.answers[3] = 2;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.suppressed == 2 && lab.pose_logs == (enabled ? 2u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "gap=1 reason=mask confirmed") &&
+                           std::strstr(lab.last_pose, "elapsed_ms=60"));
+        CHECK(session.apply(stock, player) == 1 && lab.alpha == lab.normal_alpha);
+    }
+}
+
 void mounted_pose_diagnostics() {
     for (bool enabled : {false, true}) {
         emoto::Session session;
@@ -4565,6 +4595,7 @@ int main() {
     bee_pickup();
     bee_parked_fade();
     negotiated_parked_fade();
+    mounted_focus_diagnostics();
     mounted_pose_diagnostics();
     idle_orbit();
     live_exterior_cinema();
