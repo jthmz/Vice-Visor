@@ -54,6 +54,9 @@ struct World {
     int (*path_rule)(Vector3& nav) = nullptr;
     float road_height = 2.f, west_height = 2.f, path_height = 2.f;
     bool road = false, edge = false;
+    bool has_node = false, no_lane = false, roof = false, incomplete_node = false;
+    unsigned node_queries = 0;
+    Vector3 node{};
     float speed = 0;
     float heading = 0;
     unsigned turns = 0;
@@ -196,11 +199,24 @@ int GET_INTERIOR_AT_COORDS(Vector3) { return w.blocked; }
 int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
 }
 namespace PATHFIND {
+int GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(Vector3 at, Any output, Any heading, int type, float scale, int flags) {
+    CHECK(w.missing != 0x34DBCCABDC3002B3ull && output % 16 == 0 && heading % 16 == 0);
+    CHECK(type == 1 && scale == 3.f && !flags && std::isfinite(at.z));
+    ++w.node_queries;
+    if (!w.has_node) return 0x100;
+    auto& result = *reinterpret_cast<Vector3*>(output);
+    result.x = w.node.x;
+    result.y = w.node.y;
+    if (!w.incomplete_node) result.z = w.node.z;
+    *reinterpret_cast<float*>(heading) = 0;
+    return 0x101;
+}
 int GET_GPS_BLIP_ROUTE_FOUND() {
     CHECK(w.missing != 0x41605FF979625534ull);
     return w.route ? 0x101 : 0x100;
 }
 int IS_POINT_ON_ROAD(Vector3 at, Ped) {
+    if (w.has_node && !w.no_lane && std::hypot(at.x - w.node.x, at.y - w.node.y) <= 3.5f) return 0x101;
     // Only the east edge overlaps the lane. The center must look clear.
     return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
 }
@@ -233,6 +249,7 @@ int GET_WATER_HEIGHT_NO_WAVES(Vector3 at, Any z) {
 namespace MISC {
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3 at, Any z, Any n) {
     *reinterpret_cast<float*>(z) = at.x > 50 ? w.road_height : w.west_height;
+    if (w.roof && at.x > 50 && at.z > w.road_height + 9.f) *reinterpret_cast<float*>(z) += 4.f;
     reinterpret_cast<float*>(n)[2] = w.slope && at.x > 50 ? .65f : 1.f;
     return !(at.x > 50 ? w.no_floor : w.departure_no_floor);
 }
@@ -596,7 +613,72 @@ int main() {
     w = {};
     w.no_path = true;
     CHECK(run(Queue) == Queued && run(Next) == NoLanding && trip.count == 1);
-    CHECK(!w.writes && !w.starts && !w.stops_load);
+    CHECK(!w.writes && !w.starts && !w.stops_load && !w.node_queries);
+    // A 2D map icon over a building can land at a road edge outside
+    // the ordinary 7 m radius. Get the street level and curb twice.
+    const auto street_case = [&] {
+        trip = {};
+        w = {};
+        w.has_node = w.no_path = true;
+        w.waypoint = {3200, 450, 0};
+        w.node = {3220, 450, 8};
+        w.path_height = w.road_height = 8;
+    };
+    street_case();
+    CHECK(run(Waypoint) == Arrived && w.node_queries >= 2 && w.writes == 1);
+    CHECK(w.starts == 1 && w.stops_load == 1 && w.requests <= 32 && w.clock < 3000);
+    CHECK(w.streamed.z == 8.75f && std::abs(w.position.z - 8.95f) < .001f);
+    CHECK(distance(w.position, w.waypoint) > 7.f && distance(w.position, w.waypoint) <= 25.f);
+    CHECK(std::strstr(w.last, "checked curb") && !w.route_reads && !w.sweeps);
+    // Path searches themselves can recover at measured street height.
+    street_case();
+    w.after_wait = +[]{ if (w.node_queries) w.no_path = false; };
+    CHECK(run(Waypoint) == Arrived && std::strstr(w.last, "street path"));
+    for (auto flag : {&w.no_lane, &w.roof, &w.incomplete_node, &w.road, &w.occupied, &w.unloaded,
+                      &w.extra_blocked, &w.slope, &w.blocked, &w.no_floor, &w.flooded}) {
+        street_case();
+        *flag = true;
+        if (flag == &w.flooded) w.node.z = w.road_height = 2.f;
+        CHECK(run(Waypoint) == NoLanding && !w.writes && !trip.returned);
+        CHECK(w.node_queries && !w.sweeps && w.stops_load == 1);
+    }
+    street_case();
+    w.missing = 0x34DBCCABDC3002B3ull;
+    CHECK(run(Waypoint) == NoLanding && !w.node_queries && !w.writes);
+    for (float z : {0.f, 13.f, std::numeric_limits<float>::quiet_NaN()}) {
+        street_case();
+        w.node.z = z;
+        CHECK(run(Waypoint) == NoLanding && !w.writes);
+    }
+    street_case();
+    w.node.x += 12.f; // nearest 6 m edge lies outside 25 m
+    CHECK(run(Waypoint) == NoLanding && !w.writes);
+    street_case();
+    w.after_wait = +[]{ w.node.z = w.requests % 2 ? 8.2f : 8.f; };
+    CHECK(run(Waypoint) == NoLanding && !w.writes);
+    street_case();
+    w.ground_contact = true;
+    w.after_wait = +[]{ if (w.broad_checks) w.occupied = true; };
+    CHECK(run(Waypoint) == NoLanding && !w.writes && w.broad_checks);
+    // A mission can use the same evidence, never the wider map radius.
+    street_case();
+    w.route = true;
+    w.node = w.route_end = {3200, 450, 8};
+    CHECK(run(Objective) == Arrived && w.node_queries >= 2 && !w.waypoint_reads);
+    CHECK(distance(w.position, w.route_end) <= 7.f && w.route_reads == w.requests);
+    street_case();
+    w.route = true;
+    w.route_end = {3200, 450, 8};
+    CHECK(run(Objective) == NoLanding && !w.writes && !w.waypoint_reads);
+    street_case();
+    w.route = true;
+    w.route_end = {3220, 450, 13};
+    CHECK(run(Objective) == NoLanding && !w.writes);
+    street_case();
+    w.route = true;
+    w.route_end = w.node;
+    w.after_wait = +[]{ if (w.node_queries) w.route_end.x++; };
+    CHECK(run(Objective) == Changed && !w.writes && w.stops_load == 1);
     trip = {};
     for (void (*change)() : {+[]{ w.player.id++; }, +[]{ w.waypoint.x++; },
                               +[]{ w.position.y++; }, +[]{ w.loading = true; }}) {
@@ -1000,7 +1082,7 @@ int main() {
         w.visit += 2;
         tick();
         CHECK(w.outcome == NoLanding && w.requests == 32 && !w.writes);
-        CHECK(!w.starts && !w.stops_load);
+        CHECK(!w.starts && !w.stops_load && !w.node_queries);
     }
     trip = {};
     w = {};
