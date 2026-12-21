@@ -192,6 +192,19 @@ struct Controls {
 
     void bind_weather(StoryWeather::Bridge bridge) { sky_.bind(bridge); clock_.bind(bridge); }
 
+    // Keep the original mailbox ID until the second clock sample has a
+    // verdict. No reply (including success) while the check is in progress.
+    bool complete_photo_clock(Ped player, uint32_t& pending, uint32_t& done, int& result) {
+        if (!pending) return false;
+        const int status = clock_.finish(player);
+        if (status == PhotoClock::arming) return false;
+        done = pending;
+        pending = 0;
+        result = status;
+        return true;
+    }
+    void cancel_photo_clock() { clock_.stop(); }
+
     // The menu sends a selection index. Acknowledging a void SDK operation
     // means it was issued. The game may still override it during a scene.
     int apply(uint32_t op, uint64_t value, Ped player) {

@@ -417,6 +417,15 @@ pub struct Status {
 
 impl Status {
     fn new(bike: Bike, asset: &Asset) -> Self {
+        Self::defaults(bike, asset).0
+    }
+
+    fn defaults(bike: Bike, asset: &Asset) -> (Self, bool) {
+        let solo = std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1");
+        Self::with_output(bike, asset, solo_available(), solo)
+    }
+
+    fn with_output(bike: Bike, asset: &Asset, available: bool, solo: bool) -> (Self, bool) {
         let mode = asset.mode;
         // Match the manual Ultra Bee rig we rode, including its different
         // wheel radii. Repaints keep the fit. A new rig needs a fresh check.
@@ -474,9 +483,10 @@ impl Status {
         } else {
             (percent, height_cm, 0, front_in)
         };
-        let available = solo_available();
-        let solo = std::env::var("VICE_VISOR_ELECTRIC_SOLO").as_deref() == Ok("1");
-        Self {
+        // A Bee can bind before the host's first audio block. Remember only
+        // an unmet Street default, never a request to mute the game mix.
+        let pending_street = (tested_ultra || tested_light) && !available && !solo;
+        let fit = Self {
             front_in,
             rear_in,
             ground_cm: 0,
@@ -500,7 +510,8 @@ impl Status {
             occluded: false,
             waiting: WAIT_FOR_GUIDES,
             stationary: false,
-        }
+        };
+        (fit, pending_street)
     }
 }
 
@@ -732,6 +743,7 @@ struct Session {
     generation: u32,
     asset: Arc<Asset>,
     fit: Status,
+    pending_street: bool,
     roll: pose::Roll,
     frame: Option<Frame>,
     // One adjacent, already masked rider pose for a viewport recorded
@@ -762,6 +774,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 impl Session {
     fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
+        let (fit, pending_street) = Status::defaults(bike, &asset);
         Self {
             sprint: sprint::Sprint::default(),
             ground_samples: None,
@@ -769,13 +782,21 @@ impl Session {
             pending_chain: None,
             chain_test: None,
             preload: preload::RiderLoad::default(),
-            bike, generation, fit: Status::new(bike, &asset), asset, reported: 0, floor_m: None, road: None,
+            bike, generation, fit, pending_street, asset, reported: 0, floor_m: None, road: None,
             roll: pose::Roll::default(), sequence: 0, revision: 0, prior_fit: 0,
             interruptions: [0; 5], confirmed: false, mask_receipts: false, masked: None,
             last_pass: None, resume_card: false, announced: false,
             frame: None, previous_ride: None, chase: chase::Chase::default(), last_sample: None, acknowledged: None, seat_view: None, stand_since: None,
             ending_lens: None,
             paused_world: None,
+        }
+    }
+    fn refresh_street(&mut self, available: bool) {
+        if self.pending_street && available {
+            self.pending_street = false;
+            if self.fit.motor_sound == MotorMix::Off {
+                self.fit.motor_sound = MotorMix::Street;
+            }
         }
     }
     // A mounted pose counts only once the renderer confirms the rider's
@@ -927,6 +948,8 @@ impl Session {
                     }
                 }
                 self.fit.motor_sound = next;
+                // Cycling back to Off is an explicit choice too.
+                self.pending_street = false;
                 return Ok(());
             }
             if !current.stationary {
@@ -953,7 +976,9 @@ impl Session {
                 Adjustment::Forward => self.fit.forward_cm = (current.forward_cm+d).clamp(-60,60),
                 Adjustment::Height => self.fit.height_cm = (current.height_cm+d).clamp(-100,50),
                 Adjustment::Scale => self.fit.percent = (current.percent+d).clamp(80,120),
-                Adjustment::Reset => self.fit = Status::new(self.bike, &self.asset),
+                Adjustment::Reset => {
+                    (self.fit, self.pending_street) = Status::defaults(self.bike, &self.asset);
+                }
                 Adjustment::Trial if current.drawing && !current.stock && self.mask_ready() => {
                     self.fit.trial = true;
                     // Recheck riding after a refit on the same spawn. Keep the
@@ -2028,6 +2053,7 @@ pub fn approve_mount(bike: Bike, generation: u32) -> bool {
     let mut guard = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = guard.as_mut() else { return false };
     if !s.approve_mount(bike, generation, Instant::now()) { return false; }
+    s.refresh_street(solo_available());
     let prepare = s.fit.motor_sound == MotorMix::Street;
     drop(guard);
     if prepare { motor::prepare_street(); }
@@ -2136,6 +2162,7 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
     if matches!(command, 2 | 3)
         && let Some(mut next) = sample.and_then(|s| session.update_road(s, road, command == 3, now))
     {
+        session.refresh_street(solo_available());
         next.braking = braking;
         next.chain_broken = chain_broken;
         if session.frame.as_ref().is_some_and(|f| f.chain_broken != chain_broken) {

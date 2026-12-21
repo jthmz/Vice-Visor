@@ -1765,6 +1765,78 @@ fn ultra_fit_is_specific_to_the_tested_manual_rig_and_survives_reset() {
 }
 
 #[test]
+fn measured_bees_pick_up_late_street_output_once_without_resetting_the_ride() {
+    let now = Instant::now();
+    for bike in [Bike::Light, Bike::Ultra] {
+        let mut s = Session::new(bike, 7, pack::bundled(bike).unwrap());
+        // Simulate the host output appearing without touching shared audio state.
+        (s.fit, s.pending_street) = Status::with_output(bike, &s.asset, false, false);
+        s.fit.trial = true;
+        let f = s.update(Sample { speed_mps: 12., ..parked() }, true, now).unwrap();
+        s.acknowledge(&f, now);
+        s.refresh_street(false);
+        assert!(s.pending_street);
+        assert_eq!(s.fit.motor_sound, MotorMix::Off);
+        s.refresh_street(true);
+        assert!(!s.pending_street);
+        assert_eq!(s.fit.motor_sound, MotorMix::Street);
+        assert!(s.fit.trial && s.status(now).drawing);
+        s.edit(Adjustment::MotorSound, -1, now).unwrap();
+        s.refresh_street(true);
+        assert_eq!(s.fit.motor_sound, MotorMix::Strong);
+    }
+}
+
+#[test]
+fn late_street_output_respects_manual_choices_including_off() {
+    let now = Instant::now();
+    for (steps, expected) in [
+        ([1, -1], MotorMix::Off),
+        ([1, 0], MotorMix::Soft),
+        ([1, 1], MotorMix::Strong),
+    ] {
+        let mut s = Session::new(Bike::Ultra, 7, Arc::new(ultra_rig()));
+        (s.fit, s.pending_street) = Status::with_output(s.bike, &s.asset, false, false);
+        assert!(s.edit(Adjustment::MotorSound, 1, now).is_err());
+        assert!(s.pending_street);
+        s.update(parked(), false, now).unwrap();
+        for step in steps {
+            if step != 0 { s.edit(Adjustment::MotorSound, step, now).unwrap(); }
+        }
+        assert!(!s.pending_street);
+        s.refresh_street(true);
+        assert_eq!(s.fit.motor_sound, expected);
+        s.edit(Adjustment::Reset, 0, now).unwrap();
+        let (defaults, pending) = Status::defaults(s.bike, &s.asset);
+        assert_eq!((s.fit.motor_sound, s.pending_street), (defaults.motor_sound, pending));
+    }
+}
+
+#[test]
+fn late_street_output_is_only_pending_for_an_unmet_bee_default() {
+    let mut rig = ultra_rig();
+    for (available, solo, expected) in [
+        (false, true, MotorMix::Off),
+        (true, true, MotorMix::Solo),
+        (true, false, MotorMix::Street),
+    ] {
+        let (fit, pending) = Status::with_output(Bike::Ultra, &rig, available, solo);
+        assert!(!pending);
+        assert_eq!(fit.motor_sound, expected);
+    }
+    rig.rig.parts.steering.pivot[1] = 0.91;
+    for (bike, asset, expected) in [
+        (Bike::Ultra, rig, MotorMix::Off),
+        (Bike::Volta, volta_rig(), MotorMix::Strong),
+        (Bike::Ember, ember_rig(), MotorMix::Strong),
+    ] {
+        let (fit, pending) = Status::with_output(bike, &asset, false, false);
+        assert!(!pending);
+        assert_eq!(fit.motor_sound, expected);
+    }
+}
+
+#[test]
 fn solo_starts_only_on_a_measured_rig_with_an_enabled_output_and_explicit_opt_in() {
     for measured in [false, true] {
         for available in [false, true] {

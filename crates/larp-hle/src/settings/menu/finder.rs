@@ -38,6 +38,9 @@ const PICKS: &[&str] = &[
     "Random outfit",
     "Surron / Light Bee X",
     "Surron / Ultra Bee",
+    "Player stats",
+    "Repair",
+    "Wash",
     "My scenes",
     "God Mode",
     "E-Moto",
@@ -107,6 +110,12 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Boomazoom scooter" => &["mobility scooter", "rocket scooter"],
         "FAN-E" => &["electric scooter"],
         "Bike CVT" => &["bike speed", "speed limiter"],
+        "Repair" => &[
+            "fix car", "fix bike", "fix vehicle", "car repair", "repair car", "repair bike",
+        ],
+        "Wash" => &[
+            "car wash", "wash car", "wash bike", "clean car", "clean bike", "clean vehicle",
+        ],
         "Change clothes" => &[
             "clothes",
             "clothing",
@@ -194,14 +203,20 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Go to Home pin" => &["home pin", "tp home", "go home"],
         "Go to Meetup pin" => &["meetup pin", "tp meetup", "meet up"],
         "Go to Stunt pin" => &["stunt pin", "tp stunt", "stunt spot"],
-        "Current location" => &["coordinates", "xyz", "my position", "where am I", "location inspector"],
+        "Current location" => &[
+            "coordinates", "xyz", "my position", "where am I", "location inspector",
+            "nearby places", "places near me", "nearby landmarks",
+        ],
         "Wanted level" => &["wanted stars", "cops", "clear police", "clear wanted", "six stars"],
-        "Player stats" => &["vitals", "health and armor", "health meter", "self stats", "armour"],
+        "Player stats" => &[
+            "vitals", "health and armor", "health meter", "self stats", "armour",
+            "check stats", "check health", "check armor", "check armour", "player status",
+        ],
         "Next objective" => &["next mission", "next GPS route", "auto objective"],
         "Photo clock" => &["freeze time", "hold time", "clock lock", "freeze clock", "resume clock", "pause time"],
         "Current objective" => &[
             "objective", "live objective", "mission", "mission marker", "mission waypoint",
-            "teleport to objective", "TP objective", "GPS route",
+            "teleport to objective", "TP objective", "GPS route", "GPS objective", "mission GPS",
         ],
         "Switch character" => &[
             "swap", "character swap", "change character", "switch player", "swap character",
@@ -317,7 +332,11 @@ impl Entry {
                 "Check Mandy’s clothing and helmet settings. On a bike, choose Headgear in the game’s item wheel."
             }
             "Mandy's outfit" => "Choose one of Mandy’s saved looks. Jason has a separate wardrobe.",
-            "Current objective" => "Use the game's active GPS route. For a place you marked yourself, choose Map waypoint.",
+            "Current objective" => "Use the active GPS route on foot. For your own pin, choose Map waypoint.",
+            "Current location" => "Locate first. At Current location, V / RT / R2 opens Nearby places.",
+            "Player stats" => "Read health, equipped armor and wanted stars without changing them.",
+            "Repair" => "Take the driver's seat, then review and confirm to repair your ride.",
+            "Wash" => "Take the driver's seat, then review and confirm to remove exterior dirt.",
             "Switch character" => "Switch between the two story partners using the game's own controls. Mandy takes Lucia's place when active.",
             "Story guest" => "Invite a story character to follow you on foot. You keep control of your current character.",
             "Guest gestures" => "Type a full gesture name like Hands-up techno to review that choice.",

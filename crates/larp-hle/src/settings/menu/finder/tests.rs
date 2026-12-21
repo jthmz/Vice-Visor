@@ -175,6 +175,81 @@ fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
 }
 
 #[test]
+fn everyday_shortcuts_use_the_live_rows_and_respect_section_filters() {
+    let mut f = Finder::open(&state_for_search(), &[]);
+    for label in ["Player stats", "Repair", "Wash", "Current objective"] {
+        assert!(f.entries.iter().take(VISIBLE).any(|e| e.label == label), "{label}");
+        assert_eq!(f.entries.iter().filter(|e| e.label == label).count(), 1);
+    }
+    for (query, label, section) in [
+        ("check health", "Player stats", People),
+        ("check armour", "Player stats", People),
+        ("fix car", "Repair", Rides),
+        ("repair bike", "Repair", Rides),
+        ("car wash", "Wash", Rides),
+        ("clean vehicle", "Wash", Rides),
+        ("GPS objective", "Current objective", World),
+        ("mission GPS", "Current objective", World),
+        ("nearby places", "Current location", World),
+    ] {
+        f.filter = FILTERS.iter().position(|&(s, _)| s == section).unwrap();
+        assert_eq!(search(&mut f, query), Some(label), "{query}");
+        assert!(matches!(f.selected().unwrap().destination, TargetRow::Browser(_)));
+        f.filter = FILTERS.iter().position(|&(s, _)| s == Models).unwrap();
+        search(&mut f, query);
+        assert!(!f.matches.iter().any(|&i| f.entries[i].label == label));
+    }
+}
+
+#[test]
+fn held_locate_never_starts_a_check_repair_wash_or_jump() {
+    for (query, label, page) in [
+        ("check stats", "Player stats", PLAYER),
+        ("fix vehicle", "Repair", RIDE),
+        ("wash car", "Wash", RIDE),
+        ("GPS objective", "Current objective", WORLD),
+        ("places near me", "Current location", WORLD),
+    ] {
+        let mut s = state_for_search();
+        key(&mut s, 0, &[0xbf]);
+        assert_eq!(search(s.menu.finder.as_mut().unwrap(), query), Some(label));
+        for _ in 0..2 {
+            assert!(poll_devices(&mut s, 0, CONFIRM, true, true, &[], [0; BACK_PADS]));
+            assert!(s.menu.finder.is_none());
+            assert_eq!(s.menu.page, page);
+            assert!(!s.menu.spawn.busy(), "{query}");
+        }
+        assert!(poll_devices(&mut s, 0, 0, true, false, &[], [0; BACK_PADS]));
+        pad(&mut s, CONFIRM);
+        if label == "Current location" {
+            // This is an information row. Select cannot arm a teleport.
+            assert!(!s.menu.spawn.busy());
+            pad(&mut s, STUDIO_KEY);
+        }
+        assert!(s.menu.spawn.busy(), "{query}");
+        pad(&mut s, BACK);
+        assert!(!s.menu.spawn.busy());
+    }
+}
+
+#[test]
+fn stale_vehicle_shortcut_cannot_focus_the_replacement_row() {
+    let mut s = state_for_search();
+    let before = s.menu.page;
+    let mut f = Finder::open(&s, &[]);
+    assert_eq!(search(&mut f, "car wash"), Some("Wash"));
+    // A changing ride can move Wash. Simulate a stale row index without
+    // activating a test bike or depending on either live cursor number.
+    let stale = f.entries.iter().find(|e| e.label == "Repair").unwrap().destination;
+    f.entries[f.matches[f.at]].destination = stale;
+    s.menu.finder = Some(f);
+    pad(&mut s, CONFIRM);
+    assert_eq!(s.menu.page, before);
+    assert!(s.menu.note.as_deref().unwrap().contains("row changed"));
+    assert!(s.menu.finder.is_none() && !s.menu.spawn.busy());
+}
+
+#[test]
 fn wardrobe_results_follow_the_live_profile_and_preserve_the_first_five_picks() {
     let row = |label, section| Entry::new(label, "Player", section, TargetRow::Page(PLAYER, 0), "");
     let mut f = Finder::from_entries(

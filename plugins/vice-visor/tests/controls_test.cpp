@@ -3013,7 +3013,6 @@ void photo_clock() {
         scene.hour = 18;
         scene.minute = 43;
         scene.second = 12;
-        scene.on_wait = +[](unsigned) { scene.second += 2; };
         c.bind_weather(weather_bridge);
     };
     auto step = [](Controls& c) {
@@ -3022,12 +3021,44 @@ void photo_clock() {
         c.tick(scene.player);
     };
     Controls c;
+    constexpr uint32_t request = 0xF0011234u;
+    uint32_t pending = 0, done = 0;
+    int result = 0;
+    auto begin = [&] {
+        CHECK(!pending && c.apply(67, 1, joe) == visor::PhotoClock::arming && !scene.waits);
+        pending = request;
+        done = 0;
+        result = 0;
+    };
+    auto finish = [&](int expected) {
+        CHECK(c.complete_photo_clock(scene.player, pending, done, result));
+        CHECK(!pending && done == request && result == expected && !scene.waits);
+        done = 0;
+        CHECK(!c.complete_photo_clock(scene.player, pending, done, result) && !done);
+    };
+    auto arm = [&] {
+        begin();
+        scene.now += 200;
+        scene.second += 2;
+        finish(1);
+    };
     scene = {};
     CHECK(c.apply(67, 1, joe) == 2 && !scene.waits && !scene.time_writes);
     CHECK(c.apply(67, 2, joe) == 2 && c.apply(67, 0, joe) == 1);
     setup(c);
     CHECK(c.apply(67, 2, joe) == 91 && !scene.waits && !scene.time_writes);
-    CHECK(c.apply(67, 1, joe) == 1 && scene.waits == 1 && !scene.time_writes);
+    begin();
+    for (int frame = 1; frame < 10; ++frame) {
+        scene.now += 20;
+        if (frame == 5) ++scene.second;
+        CHECK(!c.complete_photo_clock(joe, pending, done, result));
+        CHECK(pending == request && !done && !result);
+        c.tick(joe);
+        CHECK(c.apply(67, 2, joe) == 91 && !scene.waits && !scene.time_writes);
+    }
+    scene.now += 20;
+    ++scene.second;
+    finish(1);
     CHECK(c.apply(67, 2, joe) == 92 && !scene.time_writes && !c.active());
     step(c);
     CHECK(scene.hour == 18 && scene.minute == 43 && scene.second == 14 && scene.time_writes == 1);
@@ -3036,7 +3067,7 @@ void photo_clock() {
     step(c);
     CHECK(scene.second == 16 && scene.time_writes == 1 && scene.pulses.empty());
     scene.atmosphere = 3; // Rain Fix explicitly off is still free roam.
-    CHECK(c.apply(67, 1, joe) == 1);
+    arm();
     CHECK(c.apply(20, 24, joe) == 5 && c.apply(67, 2, joe) == 92);
     CHECK(c.apply(20, 7, joe) == 1 && scene.hour == 7 && !scene.minute && !scene.second);
     step(c);
@@ -3063,26 +3094,71 @@ void photo_clock() {
     scene.cutscene = true;
     CHECK(c.apply(67, 1, joe) == 71 && !scene.waits);
     scene.cutscene = false;
-    scene.on_wait = nullptr;
-    CHECK(c.apply(67, 1, joe) == 94 && !scene.time_writes); // Never claim a stopped clock.
-    scene.on_wait = +[](unsigned) { scene.second += 2; scene.cutscene = true; };
-    CHECK(c.apply(67, 1, joe) == 71 && !scene.time_writes);
-    scene.cutscene = false;
-    scene.on_wait = +[](unsigned) { scene.second += 2; scene.player = other; };
-    CHECK(c.apply(67, 1, joe) == 71 && !scene.time_writes);
+    scene.minute = 60;
+    CHECK(c.apply(67, 1, joe) == 94 && !scene.waits && !scene.time_writes);
+    scene.minute = 43;
+    scene.ms_per_minute = 0;
+    CHECK(c.apply(67, 1, joe) == 94 && !scene.waits && !scene.time_writes);
+    scene.ms_per_minute = 5000;
+    begin();
+    scene.now += 200;
+    finish(94); // Never claim a stopped clock.
+    CHECK(c.apply(67, 2, joe) == 91 && !scene.time_writes);
 
-    for (void (*interrupt)() : {
-            +[]{ scene.atmosphere = 2; }, +[]{ scene.atmosphere = 0; },
-            +[]{ scene.player = other; }, +[]{ scene.player = {}; },
-            +[]{ scene.gameplay = false; }, +[]{ scene.faded = true; },
-            +[]{ scene.loading = true; }, +[]{ scene.switching = true; },
-            +[]{ scene.cutscene = true; }, +[]{ scene.paused = true; },
-            +[]{ scene.hour++; }, +[]{ scene.second = 5; }, +[]{ scene.minute = 60; },
-            +[]{ scene.ms_per_minute = 6000; }, +[]{ scene.now += 1100; },
-            +[]{ scene.missing_native = 0x04D21127C5AD3A60ull; }}) {
+    // Reject a transient scene or pause even before the second sample.
+    for (int failure : {2, 71, 93}) {
         setup(c);
-        CHECK(c.apply(67, 1, joe) == 1);
-        interrupt();
+        begin();
+        scene.now += 20;
+        if (failure == 2) scene.atmosphere = 0;
+        if (failure == 71) scene.cutscene = true;
+        if (failure == 93) scene.paused = true;
+        finish(failure);
+        scene.atmosphere = 1;
+        scene.cutscene = scene.paused = false;
+        step(c);
+        CHECK(c.apply(67, 2, joe) == 91 && !scene.time_writes);
+    }
+    setup(c);
+    begin();
+    CHECK(c.apply(67, 0, joe) == 1);
+    step(c);
+    finish(94);
+    CHECK(c.apply(67, 2, joe) == 91 && !scene.time_writes);
+    begin();
+    CHECK(c.apply(20, 7, joe) == 1);
+    step(c);
+    finish(94);
+    CHECK(c.apply(67, 2, joe) == 91 && scene.hour == 7 && scene.time_writes == 1);
+    begin();
+    c.cancel_photo_clock(); // Superseded request has no recipient.
+    pending = 0;
+    step(c);
+    CHECK(!c.complete_photo_clock(joe, pending, done, result) && !done);
+    CHECK(c.apply(67, 2, joe) == 91 && scene.time_writes == 1);
+
+    struct Fault { int code; void (*interrupt)(); };
+    const Fault faults[] = {
+        {71, []{ scene.atmosphere = 2; }}, {2, []{ scene.atmosphere = 0; }},
+        {71, []{ scene.player = other; }}, {71, []{ scene.player = {}; }},
+        {71, []{ scene.gameplay = false; }}, {71, []{ scene.faded = true; }},
+        {71, []{ scene.loading = true; }}, {71, []{ scene.switching = true; }},
+        {71, []{ scene.cutscene = true; }}, {93, []{ scene.paused = true; }},
+        {94, []{ scene.hour++; }}, {94, []{ scene.second = 5; }}, {94, []{ scene.minute = 60; }},
+        {94, []{ scene.ms_per_minute = 6000; }}, {94, []{ scene.now += 1100; }},
+        {2, []{ scene.missing_native = 0x04D21127C5AD3A60ull; }}
+    };
+    for (const auto& fault : faults) {
+        setup(c);
+        begin();
+        scene.now += 200;
+        scene.second += 2;
+        fault.interrupt();
+        finish(fault.code);
+        CHECK(!scene.time_writes);
+        setup(c);
+        arm();
+        fault.interrupt();
         step(c);
         CHECK(!scene.time_writes);
         // Return to clean free roam without rebinding or arming again.
@@ -3096,20 +3172,20 @@ void photo_clock() {
         CHECK(c.apply(67, 2, joe) == 91 && !scene.time_writes);
     }
     setup(c);
-    CHECK(c.apply(67, 1, joe) == 1);
+    arm();
     scene.reject_time = true;
     step(c);
     step(c);
     CHECK(c.apply(67, 2, joe) == 91 && scene.time_writes == 1);
     setup(c);
     scene.hour = 23; scene.minute = 59; scene.second = 57;
-    CHECK(c.apply(67, 1, joe) == 1);
+    arm();
     scene.hour = scene.minute = scene.second = 0;
     scene.now += 200;
     c.tick(joe);
     CHECK(!scene.time_writes && c.apply(67, 2, joe) == 91);
     setup(c);
-    CHECK(c.apply(67, 1, joe) == 1);
+    arm();
     for (int i = 1; i < 3000; ++i) step(c);
     CHECK(scene.time_writes == 2999 && c.apply(67, 2, joe) == 92);
     step(c); // Exactly ten minutes after confirmation.

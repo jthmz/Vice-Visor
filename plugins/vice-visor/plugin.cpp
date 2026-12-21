@@ -226,7 +226,7 @@ void story() {
     visor::Vitals vitals;
     scene::Scenes scenes;
     ULONGLONG next_sample = 0, next_scene = 0;
-    uint32_t done = 0;
+    uint32_t done = 0, photo_request = 0;
     int result = 0;
 #ifdef VV_BUILD_ID
     logLine("VODKA-BUILD-ID:" VV_STRINGIFY(VV_BUILD_ID) ";");
@@ -246,8 +246,19 @@ void story() {
             mandy_clothes.observe(p);
             guests_session.observe(p);
         }
+        if (controls.complete_photo_clock(audition ? Ped{} : p, photo_request, done, result)) {
+            char message[100]{};
+            std::snprintf(message, sizeof(message), "Vice Visor / request %u / action 67 / result %d", done, result);
+            logLine(message);
+        }
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
+        // The runner has a single outstanding request. If it replaces an
+        // unfinished check, discard the sample before accepting new work.
+        if (r.id && photo_request) {
+            controls.cancel_photo_clock();
+            photo_request = 0;
+        }
         if (audition || (r.id && r.op == guests::audition)) {
             // While the guest has control, never tick a player's other
             // effects, trigger automatic travel, spawn, or prune the actor.
@@ -298,7 +309,11 @@ void story() {
             const bool fan = r.op == 1 && (r.flags & visor::Controls::fan_spawn) && (r.flags & 16);
             if (r.op == 32 || r.op == 13 || fan) report(local_player(), controls, vitals);
             char status[100]{};
-            if (r.op == 13 && result == 1 &&
+            if (r.op == 67 && r.value == 1 && result == visor::PhotoClock::arming) {
+                photo_request = r.id;
+                done = 0;
+                std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 67 / checking clock", r.id);
+            } else if (r.op == 13 && result == 1 &&
                 (r.value == visor::Controls::live_cvt || r.value == visor::Controls::extended_cvt))
                 std::snprintf(status, sizeof(status), "Vice Visor / request %u / action 13 / result 1 / Bike CVT armed / %u mph assist",
                               r.id, controls.assist_mph());
@@ -345,7 +360,7 @@ void story() {
             if (life_report) report_life();
             next_scene = scene_now + 250;
         }
-        scriptWait((done || controls.active() || jets.visible() || vitals.active() || bikes.active()) ? 0 : 60);
+        scriptWait((done || photo_request || controls.active() || jets.visible() || vitals.active() || bikes.active()) ? 0 : 60);
     }
 }
 } // namespace

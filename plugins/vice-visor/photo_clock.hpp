@@ -18,7 +18,7 @@ class PhotoClock {
     };
 
     StoryWeather::Bridge scope_ = nullptr;
-    Ped owner_{};
+    Ped owner_{}, checking_{};
     int target_ = 0, rate_ = 0;
     uint64_t start_ = 0, last_ = 0;
 
@@ -62,8 +62,11 @@ class PhotoClock {
     }
 
 public:
+    // Internal dispatch signal only. The request stays open until finish()
+    // produces a normal response code on a subsequent story frame.
+    static constexpr int arming = 0;
     void bind(StoryWeather::Bridge scope) { stop(); scope_ = scope; }
-    void stop() { owner_ = {}; }
+    void stop() { owner_ = {}; checking_ = {}; }
 
     int apply(uint64_t value, Ped player) {
         if (value > 2) return Invalid;
@@ -74,17 +77,28 @@ public:
         const auto began = GetTickCount64();
         const int before = seconds(), rate = CLOCK::GET_MILLISECONDS_PER_GAME_MINUTE();
         if (before < 0 || rate <= 0) return Unconfirmed;
-        // Require positive evidence of an advancing story clock as well as
-        // the pause flag. This yield is on the script fiber, never the UI.
-        scriptWait(static_cast<unsigned>(interval_ms));
-        if (int state = guard(player); state != Accepted) return state;
+        // The same story fiber publishes the bike every frame. Keep the
+        // baseline here instead of sleeping through the observation window.
+        checking_ = player;
+        last_ = began;
+        target_ = before;
+        rate_ = rate;
+        return arming;
+    }
+
+    int finish(Ped player) {
+        if (!checking_.valid()) return Unconfirmed;
+        if (player != checking_) { stop(); return Scene; }
+        if (int state = guard(player); state != Accepted) { stop(); return state; }
         const auto now = GetTickCount64();
+        const auto elapsed = now - last_;
+        if (elapsed < interval_ms) return arming;
+        checking_ = {};
         const int current = seconds();
-        if (rate != CLOCK::GET_MILLISECONDS_PER_GAME_MINUTE() ||
-            !advanced(before, current, rate, now - began)) return Unconfirmed;
+        if (rate_ != CLOCK::GET_MILLISECONDS_PER_GAME_MINUTE() ||
+            !advanced(target_, current, rate_, elapsed)) return Unconfirmed;
         start_ = last_ = now;
         target_ = current;
-        rate_ = rate;
         owner_ = player;
         return Accepted;
     }
