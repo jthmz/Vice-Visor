@@ -118,7 +118,8 @@ struct Watch {
 
 inline bool supported(uint64_t command) {
     constexpr uint64_t required[] = {
-        0x6F9A64F38E2B40A7ull, // loading
+        0x6F9A64F38E2B40A7ull, 0xAD6886E212DF34E0ull, // loading, character switch
+        0x6BB683FC651CCE47ull, // active story character
         0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull, // gameplay camera, fade
         0x787C014AF7A11514ull, // a game teleport is already active
         0x7736AFC7CCE82124ull, 0x4C80A64DFE011982ull, 0xA8DDB87144F9D4D4ull,
@@ -154,10 +155,17 @@ inline int rejected(Result code, const char* reason) {
     logLine(line);
     return code;
 }
+inline bool player_transition() {
+    return (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
+           (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff);
+}
+inline uint32_t story_character() {
+    return static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
+}
 // A null reason means the sample passed. Check the same player after each yield.
 inline const char* departure_issue(Ped p, Vector3& at, bool initial = false) {
     if (!p.valid() || local_player() != p) return "player changed";
-    if (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) return "loading";
+    if (player_transition()) return "loading or switching character";
     if (!(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff)) return "gameplay camera";
     if (!(CAM::IS_SCREEN_FADED_IN() & 0xff)) return "screen fade";
     if (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) return "game teleport active";
@@ -313,6 +321,24 @@ struct Session {
     objective::Watch route{};
 
 private:
+    uint32_t owner_character = 0;
+    void remember_owner(Ped p, uint32_t character) {
+        owner = p;
+        owner_character = character;
+    }
+    // A transition seen during streaming can finish before observe() runs
+    // again. Check the original lead even on the first trip, before binding.
+    bool lost_player(Ped expected, uint32_t character, uint64_t automatic_visit) {
+        if (local_player() != expected || player_transition() || story_character() != character) {
+            *this = {};
+            // tick() reports an automatic outcome itself. Preserve the previous
+            // monitor mode until then so an objective keeps its own message.
+            if (!automatic_visit) notify();
+            return true;
+        }
+        return false;
+    }
+
     // The runner can ask for one undo. Positions never cross the command
     // boundary and observe() retires them with this character's other pins.
     static constexpr uint32_t history_limit = 10;
@@ -342,7 +368,7 @@ public:
     }
 
     void observe(Ped p) {
-        if (owner.valid() && (p != owner || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff))) {
+        if (owner.valid() && (p != owner || player_transition() || story_character() != owner_character)) {
             const bool watching = mode == watch_objective;
             *this = {};
             notify(watching ? Expired : 0);
@@ -357,12 +383,13 @@ public:
         if (r.value == Clear) { count = 0; notify(); return Cleared; }
         if (r.value == Queue) {
             if (mode) return StopFirst;
+            if (!p.valid() || local_player() != p || player_transition()) return NotReady;
             if (count >= 8) return Full;
             Vector3 at{};
             if (!waypoint(at)) return NoWaypoint;
             if (count && distance(stops[count - 1], at) < 2.f) return Duplicate;
             stops[count++] = at;
-            owner = p;
+            remember_owner(p, story_character());
             notify();
             return Queued;
         }
@@ -416,6 +443,7 @@ public:
         if (automatic_visit && r.value != Waypoint && r.value != Objective) return Invalid;
         Vector3 start{};
         if (const char* issue = departure_issue(p, start, true)) return rejected(NotReady, issue);
+        const auto character = story_character();
         if ((r.value == Objective || r.value == NextObjective) && guests::ready(p) != 1)
             return rejected(NotReady, "objective needs active gameplay");
         float floor_z;
@@ -431,7 +459,7 @@ public:
             visit = notify();
             if (!visit || (visit & 1)) { cancel(); return NoMapEvents; }
             deadline = GetTickCount64() + 120000;
-            owner = p;
+            remember_owner(p, character);
             return ObjectiveReady;
         }
         if (r.value == Once || r.value == Every) {
@@ -440,7 +468,7 @@ public:
             if (!visit || (visit & 1)) { cancel(); return NoMapEvents; }
             had_marker = waypoint(baseline);
             deadline = GetTickCount64() + 120000;
-            owner = p;
+            remember_owner(p, character);
             return mode == 1 ? OnceReady : EveryReady;
         }
         // Each label has one explicit Save/Go pair. Only Save can replace it.
@@ -461,7 +489,7 @@ public:
                 pin_floor = floor_z;
                 marked = true;
             }
-            owner = p;
+            remember_owner(p, character);
             return Saved;
         }
         Vector3 target{};
@@ -558,7 +586,7 @@ public:
                     std::abs(last.z - spot.z) < .15f) {
                     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, spot, FALSE, FALSE, FALSE, 0.f);
                     scriptWait(0);
-                    if (local_player() != p) return Unconfirmed;
+                    if (lost_player(p, character, automatic_visit)) return Unconfirmed;
                     const auto at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
                     if (!valid(at) || distance(spot, at) > 1.5f || std::abs(spot.z - at.z) > 1.5f)
                         return Unconfirmed;
@@ -576,7 +604,7 @@ public:
                     }
                     previous = start;
                     previous_floor = floor_z;
-                    owner = p;
+                    remember_owner(p, character);
                     returned = true;
                     // Recheck after the yield. Never rotate a new player,
                     // a vehicle or someone who has started moving on arrival.
@@ -600,6 +628,8 @@ public:
                 seen = false;
             }
             scriptWait(75);
+            if (lost_player(p, character, automatic_visit))
+                return rejected(Changed, "player or session changed");
         }
         return rejected(wrong_level ? ObjectiveLevel : NoLanding, issue ? issue : "unstable landing");
     }

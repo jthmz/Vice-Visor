@@ -4,9 +4,11 @@ This guide covers the **Windows development branch** for offline story mode. Che
 
 ## Start with the player
 
+- **Mandy’s photo looks** · With Mandy active, type `Mandy 02` or `Mandy leopard bikini` in **Find**. Locate opens the matching photo. Release the button, then confirm to apply the look or go back. The nine photos are separate from individual store pieces.
+
 - **Mandy or Jason** · In the Mandy profile, highlight **Life → Change clothes**. Choose **Y / Triangle / F** for Mandy or **A / Cross / Enter** for Jason. **RT / R2 / V** opens the gear setting for review. Canceling leaves the setting as it was.
 - **Keep the shoes, change everything else** · Open **More store items**, add your shoes to the outfit and press **Y / Triangle / F** on **Shoes**. Select **Random outfit** and check the result under **Wear outfit**. This preview changes only the list. Wear and inspect the look before saving.
-- **Find a color** · Open **Find in F10** with **/**, or use **X / Square** on Spawn and **Y / Triangle** to type. Try `Mandy 777 crop neon orange` for a quick pick, `Jason chronograph gunmetal` for a store item or `Jason midnight mile` for a complete preset. Locate the item first, then decide whether to wear it.
+- **Find a color** · Open **Find in F10** with **/**, or use **X / Square** on Spawn and **Y / Triangle** to type. Try `Mandy 777 crop black` for a quick pick, `Jason chronograph gunmetal` for a store item or `Jason midnight mile` for a complete preset. Locate the item first, then decide whether to wear it.
 - **Find a gesture** · Search for `hands up techno` and choose **Guest gestures**. Locate opens that gesture for review. Confirm again to play it or go back to keep your pinned choice. A broad search such as `dance` takes you to the row.
 - **Travel** · In **World → Teleport**, press **Up** twice from Map waypoint for the current GPS objective. One press selects a two-minute watch for the next destination. An icon without a GPS route may require a manual pin. Use **Stop auto jump** to cancel.
 

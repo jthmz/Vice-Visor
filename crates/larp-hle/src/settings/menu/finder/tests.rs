@@ -246,6 +246,43 @@ fn find_exact_store_colors_only_in_an_available_wardrobe() {
 }
 
 #[test]
+fn mandy_photos_require_an_exact_query_and_the_active_character_directory() {
+    for (slot, &label) in spawn::OUTFITS.iter().enumerate() {
+        let (number, title) = label.split_once(' ').unwrap();
+        for term in [number, title, label] {
+            assert_eq!(mandy_photo(&normalized(&format!("Mandy {term}"))), Some(slot), "{term}");
+        }
+    }
+    for term in ["Mandy", "02", "Mandy 00", "Mandy 10", "Mandy pink", "Mandy leopard",
+        "Mandy blue hoodie red", "Jason leopard bikini", "Mandy 02 blue hoodie"] {
+        assert_eq!(mandy_photo(&normalized(term)), None, "{term}");
+    }
+
+    let row = |label| Entry::new(label, "Player", People, TargetRow::Page(PLAYER, 0), "");
+    let mut f = Finder::from_entries(vec![row("Mandy's outfit")], &[]);
+    assert_eq!(search(&mut f, "Mandy 02"), None);
+    assert_eq!(search(&mut f, "Mandy leopard bikini"), None);
+    assert_eq!(f.selected_photo(), None);
+    f.entries.push(row("Mandy store clothes"));
+    for section in [All, People, World, Life, Rides, Models, Setup] {
+        f.filter = FILTERS.iter().position(|&(s, _)| s == section).unwrap();
+        let found = search(&mut f, "Mandy 02");
+        if matches!(section, All | People) {
+            assert_eq!(found, Some("Mandy's outfit"));
+            assert_eq!(f.selected_photo(), Some(1));
+        } else {
+            assert_eq!(found, None);
+            assert_eq!(f.selected_photo(), None);
+        }
+    }
+    f.filter = 0;
+    assert_eq!(search(&mut f, "Mandy LEOPARD bikini"), Some("Mandy's outfit"));
+    assert_eq!(f.selected_photo(), Some(1));
+    assert_eq!(search(&mut f, "Mandy outfits"), Some("Mandy's outfit"));
+    assert_eq!(f.selected_photo(), None);
+}
+
+#[test]
 fn only_full_picker_names_preview_guest_gestures() {
     let mut f = Finder::open(&state_for_search(), &[]);
     // Other categories can share a name. Select the gesture result by label.

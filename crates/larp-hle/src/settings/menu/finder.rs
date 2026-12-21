@@ -83,6 +83,17 @@ fn normalized(text: &str) -> String {
         .collect()
 }
 
+// Keep photo names out of substring search. A store query such as
+// "Mandy pink" or a model number on its own must keep its usual results.
+fn mandy_photo(query: &str) -> Option<usize> {
+    let wanted = query.strip_prefix("mandy")?;
+    if wanted.len() < 2 { return None; }
+    spawn::OUTFITS.iter().position(|label| {
+        let Some((number, title)) = label.split_once(' ') else { return false };
+        wanted == number || wanted == normalized(title) || wanted == normalized(label)
+    })
+}
+
 // Keep alternate names on the row that actually exists in this session.
 // In particular, a pack or character shortcut cannot appear via an alias
 // when the regular menu would omit it.
@@ -386,6 +397,7 @@ impl Entry {
 pub(super) struct Finder {
     entries: Vec<Entry>,
     matches: Vec<usize>,
+    photo: Option<(usize, usize)>, // Player row in entries, gallery slot
     filter: usize,
     at: usize,
     query: String,
@@ -396,11 +408,15 @@ pub(super) struct Finder {
 }
 
 impl Finder {
+    fn mandy_profile(&self) -> bool {
+        self.entries.iter().any(|e| e.label == "Mandy store clothes")
+    }
+
     // Build the larger index only after a search in a Mandy profile. Opening
     // F10, switching tabs and entering Recent do not parse the store.
     fn index_garments(&mut self) {
         if self.entries.last().is_some_and(|e| matches!(e.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. }))
-            || !self.entries.iter().any(|e| e.label == "Mandy store clothes") {
+            || !self.mandy_profile() {
             return;
         }
         for mandy in [true, false] {
@@ -475,6 +491,7 @@ impl Finder {
         Self {
             matches: (0..entries.len()).collect(),
             entries,
+            photo: None,
             filter: 0,
             at: 0,
             query: String::new(),
@@ -496,6 +513,7 @@ impl Finder {
         self.at = 0;
         self.repeat = None;
         self.matches.clear();
+        self.photo = None;
         // Snapshot when entering Recent or editing its query. A late reply
         // cannot move the selection under a player's confirmation.
         if section == Recent {
@@ -520,6 +538,16 @@ impl Finder {
         if !words.is_empty() {
             let query = words.concat();
             self.matches.sort_by_key(|&i| self.entries[i].rank(&query));
+            if matches!(section, All | People)
+                && let Some(slot) = mandy_photo(&query)
+                && self.mandy_profile()
+                && let Some(row) = self.entries.iter().position(|e|
+                    e.section == People && e.label == "Mandy's outfit")
+            {
+                self.matches.retain(|&i| i != row);
+                self.matches.insert(0, row);
+                self.photo = Some((row, slot));
+            }
         }
     }
 
@@ -538,6 +566,11 @@ impl Finder {
 
     fn selected(&self) -> Option<&Entry> {
         self.matches.get(self.at).map(|&i| &self.entries[i])
+    }
+
+    fn selected_photo(&self) -> Option<usize> {
+        let (row, slot) = self.photo?;
+        (self.matches.get(self.at) == Some(&row)).then_some(slot)
     }
 
     fn exact_gesture(&self) -> Option<usize> {
@@ -730,10 +763,22 @@ impl Finder {
                 format!("{who} / {} / {}", item.label, item.parent),
                 "Locate opens this exact color. Check or wear it separately.",
             )
+        } else if let Some(slot) = self.selected_photo() {
+            (
+                format!("Mandy / {}", spawn::OUTFITS[slot]),
+                "Locate opens the photo. Confirm separately to save the look.",
+            )
         } else if let Some(index) = self.exact_gesture() {
             (
                 format!("Guest gestures / {}", spawn::GESTURES[index]),
                 "Locate opens a review. Play or pin the gesture separately.",
+            )
+        } else if let Some(item) = self.selected()
+            && item.label == "Mandy's outfit" && self.mandy_profile()
+        {
+            (
+                "Find a photo by number or name. Try Mandy 02 or Mandy leopard bikini.".into(),
+                "Locate highlights the row. You choose what happens next.",
             )
         } else if let Some(item) = self.selected() {
             (
@@ -847,6 +892,8 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
         }
         if !entry.focus(s) {
             s.menu.note = Some("This row changed. Open Find again.".into());
+        } else if let Some(slot) = f.selected_photo() {
+            spawn::review_mandy_photo(s, slot);
         } else if entry.label == "Story guest" {
             // An exact name should preview that actor, yet Locate must not
             // invite anyone or skip the ordinary confirmation.

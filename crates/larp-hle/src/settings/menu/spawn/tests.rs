@@ -481,6 +481,54 @@ fn polar_bear_pins_resolve_without_rewriting_legacy_favorites() {
     fs::remove_dir(root).unwrap();
 }
 
+// Use the offline child process's isolated Mandy file and a separate menu
+// so the caller's selection and undo history are unaffected.
+fn check_photo_lookup(swap: &Path, original: &str) {
+    let mut s = super::super::tests::menu_with_options();
+    let find = |s: &mut State, query: &[u8]| {
+        for &vk in [0xbf].iter().chain(query) {
+            assert!(poll_devices(s, 0, 0, false, true, &[vk], [0; BACK_PADS]));
+            poll_devices(s, 0, 0, false, false, &[], [0; BACK_PADS]);
+        }
+    };
+    let pad = |s: &mut State, button| {
+        assert!(poll_devices(s, 0, button, true, true, &[], [0; BACK_PADS]));
+        poll_devices(s, 0, 0, true, false, &[], [0; BACK_PADS]);
+    };
+    find(&mut s, b"MANDY 02");
+    // The held Locate button must not become a second confirmation.
+    assert!(poll_devices(&mut s, 0, CONFIRM, true, true, &[], [0; BACK_PADS]));
+    pad(&mut s, CONFIRM);
+    assert!(s.menu.finder.is_none() && s.menu.page == PLAYER);
+    assert_eq!(s.menu.spawn.player_review, Some(MANDY_OUTFIT));
+    assert_eq!(s.menu.spawn.choice, Some(1));
+    assert_eq!(s.menu.cursor[PLAYER], wardrobe_index(&s.menu.spawn));
+    pad(&mut s, CONFIRM | RIGHT);
+    assert_eq!(s.menu.spawn.choice, Some(1));
+    assert_eq!(fs::read_to_string(swap).unwrap(), original);
+    pad(&mut s, BACK);
+    assert!(s.menu.spawn.lead_edit.is_none() && s.menu.spawn.lead_undo.is_none());
+    assert_eq!(fs::read_to_string(swap).unwrap(), original);
+
+    find(&mut s, b"MANDY LEOPARD BIKINI");
+    pad(&mut s, CONFIRM);
+    assert_eq!(s.menu.spawn.choice, Some(1));
+    assert_eq!(fs::read_to_string(swap).unwrap(), original);
+    pad(&mut s, CONFIRM);
+    assert_eq!(fs::read_to_string(swap).unwrap(), original.replace("look = 2", "look = 1"));
+    assert!(s.menu.spawn.lead_undo.is_some());
+
+    // The launcher can disable Mandy between typing a name and locating it.
+    find(&mut s, b"MANDY 09");
+    let disabled = original.replace("mod = on", "mod = off");
+    fs::write(swap, &disabled).unwrap();
+    pad(&mut s, CONFIRM);
+    assert!(!s.menu.spawn.busy() && s.menu.spawn.lead_edit.is_none());
+    assert_eq!(s.menu.note.as_deref(), Some(LEAD_CHANGED));
+    assert_eq!(fs::read_to_string(swap).unwrap(), disabled);
+    fs::write(swap, original).unwrap();
+}
+
 // Called only by the menu test's child process with an isolated LARP_MODS_DIR.
 fn check_life_fitting(swap: &Path) {
     assert!(Fitting::open().is_err()); // Previous step disabled Mandy.
@@ -1289,6 +1337,7 @@ fn offline_menu_to_plugin_and_back() {
     assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
     let own = "mod = on\nlucia = mandy\nlucia_clothes = off\nlucia_look = 2 ; keep\n";
     fs::write(&swap, own).unwrap();
+    check_photo_lookup(&swap, own);
     assert_eq!(lead_rows()[lead::BEACH_ROW].value, "Outside beachwear");
     assert!(matches!(lead_rows()[7].action, Action::MandyClothes));
     assert!(matches!(lead_rows()[8].action, Action::JasonClothes));

@@ -301,6 +301,7 @@ fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
 pub(super) use visor::GUESTS;
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
+const MANDY_OUTFIT: u32 = LEAD + 1;
 const MANDY_WEAR: u32 = LEAD + 2;
 const BEACHWEAR: u32 = LEAD + lead::BEACH_ROW as u32;
 const UNDO_LEAD: u32 = LEAD + 99;
@@ -559,9 +560,17 @@ pub(super) fn mandy_gear_active() -> bool {
     lead_file().is_some_and(|(_, text)| lead::active(&text) && lead::parse(&text).picks[2] == lead::GEAR)
 }
 
-// Life offers a shortcut to the same guarded Player review. Keep the exact
-// settings snapshot so a profile edit during the review invalidates it.
 pub(super) fn review_mandy_gear(s: &mut State) {
+    review_mandy_choice(s, MANDY_WEAR, lead::GEAR);
+}
+
+pub(super) fn review_mandy_photo(s: &mut State, slot: usize) {
+    review_mandy_choice(s, MANDY_OUTFIT, slot);
+}
+
+// Life and Find open the normal Player review. Keep the exact settings
+// snapshot so a profile edit during the review invalidates it.
+fn review_mandy_choice(s: &mut State, op: u32, pick: usize) {
     if s.menu.spawn.busy() || s.menu.edit.is_some() || s.menu.life.busy() {
         return;
     }
@@ -570,19 +579,24 @@ pub(super) fn review_mandy_gear(s: &mut State) {
         return;
     }
     let Some(file) = lead_file().filter(|(_, text)| lead::active(text)) else {
-        s.menu.note = Some("Check Mandy Love in Player before enabling game gear.".into());
+        let reason = if op == MANDY_OUTFIT {
+            LEAD_CHANGED
+        } else {
+            "Check Mandy Love in Player before enabling game gear."
+        };
+        s.menu.note = Some(reason.into());
         return;
     };
     let Some(at) = items(&s.menu.spawn, PLAYER).iter().position(|item|
-        matches!(item.action, Action::Option(MANDY_WEAR, _))
+        matches!(item.action, Action::Option(id, choices) if id == op && pick < choices.len())
     ) else {
         s.menu.note = Some(LEAD_CHANGED.into());
         return;
     };
     s.menu.repeat = None;
-    s.menu.spawn.choice = Some(lead::GEAR);
+    s.menu.spawn.choice = Some(pick);
     s.menu.spawn.lead_edit = Some(file);
-    s.menu.spawn.player_review = Some(MANDY_WEAR);
+    s.menu.spawn.player_review = Some(op);
     s.menu.cursor[PLAYER] = at;
     s.menu.page = PLAYER;
     scroll(s);
@@ -664,7 +678,7 @@ pub(super) fn life_guest(name: &'static str) -> Result<(), &'static str> {
 pub(super) fn wardrobe_index(b: &Browser) -> usize {
     items(b, PLAYER)
         .iter()
-        .position(|item| matches!(item.action, Action::Option(op, _) if op == LEAD + 1))
+        .position(|item| matches!(item.action, Action::Option(MANDY_OUTFIT, _)))
         .unwrap_or(0)
 }
 
@@ -1200,7 +1214,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | GUEST_POSE | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
+        if matches!(op, MANDY_OUTFIT | MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | GUEST_POSE | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;

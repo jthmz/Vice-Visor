@@ -20,6 +20,7 @@ struct Ped {
 struct Vector3 { float x = 0, y = 0, z = 0, w = 0; };
 struct World {
     Ped player{1};
+    uint32_t character = 0x072B3FF4u;
     Vector3 position{20, 25, 2.95f}, waypoint{100, 125, 0};
     Vector3 forward{1, 0, 0};
     Vector3 route_end{175, 80, 2};
@@ -44,9 +45,11 @@ struct World {
     unsigned logs = 0, script_checks = 0;
     uint64_t visit = 2;
     uint32_t auto_mode = 0, stops = 0;
+    uint32_t reported_mode = 0, reports = 0;
     int outcome = 0;
     char last[128]{};
     void (*after_wait)() = nullptr;
+    void (*after_write)() = nullptr;
 } w;
 void logLine(const char* text) {
     ++w.logs;
@@ -58,6 +61,7 @@ uint64_t GetTickCount64() { return w.clock; }
 void scriptWait(unsigned ms) {
     w.clock += ms ? ms : 16;
     if (w.after_wait) w.after_wait();
+    if (!ms && w.after_write) w.after_write();
 }
 namespace life {
 enum Site { Inside, Outside };
@@ -68,7 +72,10 @@ namespace CAM {
 int IS_GAMEPLAY_CAM_RENDERING() { return w.camera; }
 int IS_SCREEN_FADED_IN() { return w.fade; }
 }
-namespace PLAYER { int IS_PLAYER_TELEPORT_ACTIVE() { return w.other_jump; } }
+namespace PLAYER {
+int IS_PLAYER_TELEPORT_ACTIVE() { return w.other_jump; }
+uint32_t VI_GET_PLAYER_CHARACTER_HASH(int index) { CHECK(index == 0); return w.character; }
+}
 namespace guests {
 bool gameplay_supported() { return nativeExists(0x5729033625EDA6F2ull); }
 int ready(Ped p) {
@@ -140,7 +147,10 @@ R invoke(uint64_t key, int slot, int* index, Vector3* output) {
     return w.readable ? 0x101 : 0x100;
 }
 }
-namespace STREAMING { void REQUEST_COLLISION_AT_COORD(Vector3) { ++w.requests; } }
+namespace STREAMING {
+void REQUEST_COLLISION_AT_COORD(Vector3) { ++w.requests; }
+int IS_PLAYER_SWITCH_IN_PROGRESS() { return w.switching ? 0x101 : 0x100; }
+}
 namespace INTERIOR {
 int GET_INTERIOR_AT_COORDS(Vector3) { return w.blocked; }
 int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
@@ -206,8 +216,10 @@ int main() {
     CHECK(trip.apply({1,55,ReturnToStart,0,1}, w.player) == Invalid);
     CHECK(run(Return) == NoReturn && run(ReturnToStart) == NoReturn && run(Visit) == NoPin);
     CHECK(run(UndoTrip) == NoReturn && !w.requests && !w.writes);
-    w.missing = 0x53E25C7ADC65CCAEull;
-    CHECK(run(Waypoint) == Unsupported);
+    for (auto missing : {0x53E25C7ADC65CCAEull, 0xAD6886E212DF34E0ull, 0x6BB683FC651CCE47ull}) {
+        w.missing = missing;
+        CHECK(run(Waypoint) == Unsupported && run(UndoTrip) == Unsupported);
+    }
     w.missing = 0;
     w.marker = false;
     CHECK(run(Waypoint) == NoWaypoint);
@@ -215,7 +227,7 @@ int main() {
     w.waypoint.x = std::numeric_limits<float>::infinity();
     CHECK(run(Waypoint) == NoWaypoint && !w.writes);
     w = {};
-    for (auto flag : {&w.foot, &w.camera, &w.fade, &w.visible, &w.loading, &w.other_jump,
+    for (auto flag : {&w.foot, &w.camera, &w.fade, &w.visible, &w.loading, &w.switching, &w.other_jump,
                       &w.dying, &w.entering, &w.ragdoll, &w.air, &w.wet, &w.indoor}) {
         *flag = !*flag;
         CHECK(run(Waypoint) == NotReady && !w.writes && !w.requests);
@@ -419,17 +431,6 @@ int main() {
     w.position.x = 20;
     CHECK(run(UndoTrip) == Arrived && w.position.x == 100 && w.writes == 3);
     CHECK(run(UndoTrip) == NoReturn && trip.count == 1 && trip.stops[0].x == 75);
-    for (bool loading : {false, true}) {
-        w = {};
-        trip = {};
-        CHECK(run(Waypoint) == Arrived);
-        w.after_wait = loading ? +[]{ w.loading = true; } : +[]{ ++w.player.id; };
-        CHECK(run(UndoTrip) == Changed && w.writes == 1);
-        trip.observe(w.player);
-        w.loading = false;
-        w.after_wait = nullptr;
-        CHECK(run(UndoTrip) == NoReturn && w.writes == 1);
-    }
     w = {};
     trip = {};
     w.no_path = true;
@@ -457,9 +458,13 @@ int main() {
     trip = {};
     CHECK(run(Once) == NoMapEvents && !trip.mode);
     monitor = +[](uint32_t mode, uint32_t count, int outcome) {
+        if (outcome) {
+            w.reported_mode = w.auto_mode;
+            ++w.reports;
+            w.outcome = outcome;
+        }
         w.auto_mode = mode;
         w.stops = count;
-        if (outcome) w.outcome = outcome;
         return w.visit;
     };
     auto tick = [&]{ trip.tick(w.player, false); };
@@ -527,6 +532,48 @@ int main() {
     ++w.player.id;
     tick();
     CHECK(!trip.mode && !w.auto_mode && !trip.count && !w.stops && !trip.returned);
+
+    // A switch or load can start and finish between ordinary monitor ticks.
+    // Reset immediately, even if the original player is back on the next poll.
+    for (void (*interrupt)() : {+[]{ ++w.player.id; }, +[]{ w.loading = true; },
+                                +[]{ w.switching = true; }, +[]{ w.character = 0xD058819Fu; }}) {
+        for (bool after_write : {false, true}) {
+            w = {};
+            trip = {};
+            CHECK(run(MarkHome) == Saved && run(Queue) == Queued && run(Waypoint) == Arrived);
+            CHECK(run(Every) == EveryReady && w.stops == 1 && w.auto_mode == 2);
+            if (after_write) w.after_write = interrupt;
+            else w.after_wait = interrupt;
+            CHECK(run(UndoTrip) == (after_write ? Unconfirmed : Changed));
+            CHECK(w.writes == (after_write ? 2u : 1u));
+            CHECK(!trip.owner.valid() && !trip.returned && !trip.count && !trip.mode);
+            CHECK(!w.stops && !w.auto_mode && !w.reports);
+            w = {};
+            CHECK(run(UndoTrip) == NoReturn && run(Return) == NoReturn && run(VisitHome) == NoPin);
+            CHECK(run(Next) == Empty && !w.writes);
+        }
+        // No previous owner exists on the first departure. A new lead at
+        // the arrival coordinates must not inherit a Return or an undo.
+        w = {};
+        trip = {};
+        w.after_write = interrupt;
+        CHECK(run(Waypoint) == Unconfirmed && w.writes == 1 && !trip.owner.valid());
+        w = {};
+        CHECK(run(Return) == NoReturn && run(UndoTrip) == NoReturn);
+    }
+    for (bool switching : {false, true}) {
+        w = {};
+        trip = {};
+        CHECK(run(Queue) == Queued && run(Waypoint) == Arrived && run(NextObjective) == ObjectiveReady);
+        if (switching) w.switching = true;
+        else w.character = 0xD058819Fu; // different hero with the same ped handle
+        tick();
+        CHECK(!trip.mode && !w.auto_mode && !w.stops && !trip.returned);
+        CHECK(w.outcome == Expired && w.reports == 1 && w.reported_mode == 3);
+        if (switching) CHECK(run(Queue) == NotReady && !trip.count);
+        w.switching = false;
+        CHECK(run(UndoTrip) == NoReturn && w.writes == 1);
+    }
     w = {};
     trip = {};
     CHECK(run(VisitRunUp) == NoPin);
@@ -776,6 +823,36 @@ int main() {
     auto samples = [&](int count) {
         for (int i = 0; i < count; ++i) { w.clock += 250; tick(); }
     };
+    // The runner identifies objective results from the previous monitor
+    // mode. Report one final outcome without an intermediate idle event.
+    for (auto command : {Once, Every, NextObjective}) {
+        for (bool after_write : {false, true}) {
+            trip = {};
+            w = {};
+            CHECK(run(Queue) == Queued && run(Waypoint) == Arrived);
+            CHECK(run(command) == (command == Once ? OnceReady :
+                                   command == Every ? EveryReady : ObjectiveReady));
+            const auto armed = w.auto_mode;
+            CHECK(armed && w.stops == 1);
+            if (after_write) w.after_write = +[]{ w.loading = true; };
+            else w.after_wait = +[]{ w.character = 0xD058819Fu; };
+            if (command == NextObjective) {
+                w.route = true;
+                samples(5);
+            } else {
+                w.waypoint.x += 30;
+                w.visit += 2;
+                tick();
+            }
+            CHECK(!trip.mode && !w.auto_mode && !trip.returned && !w.stops);
+            CHECK(w.reports == 1 && w.reported_mode == armed);
+            CHECK(w.outcome == (after_write ? Unconfirmed : Changed));
+            CHECK(w.writes == (after_write ? 2u : 1u));
+            w.loading = false;
+            w.character = 0x072B3FF4u;
+            CHECK(run(UndoTrip) == NoReturn);
+        }
+    }
     // A missing elevation or mismatched deck consumes the one-shot watch.
     // Neither retires the player's earlier Return point or triggers a retry.
     for (float height : {0.f, 30.f}) {
