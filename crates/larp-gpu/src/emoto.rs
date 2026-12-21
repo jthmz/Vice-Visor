@@ -366,6 +366,7 @@ pub fn solo_active() -> bool { motor::solo_active() }
 
 /// Independent of Solo. A route request never authorizes fading a final output.
 pub fn street_ride() -> Option<u32> { motor::street_ride() }
+pub fn street_bee(ride: u32) -> bool { motor::street_bee(ride) }
 pub fn street_filter() -> StreetFilter { motor::street_filter() }
 pub fn street_filtered() -> bool { street_filter() != StreetFilter::Listening }
 pub fn record_street_block(ride: u32, starter: bool) { motor::record_street_block(ride, starter); }

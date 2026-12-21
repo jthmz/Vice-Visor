@@ -2765,6 +2765,7 @@ fn streamline_frame(
     let mut field = p.warp_field.take();
     let mut field_recorded = false;
     let mut field_failed = false;
+    let mut ride_buffers = None;
     let ran = p.run(host, |list| {
         // SAFETY: an open list of ours; the title's picture read where its
         // layout holds a copy's read or bracketed to where one does; our
@@ -2824,6 +2825,14 @@ fn streamline_frame(
                     crate::barriers::record_textures(list, &read);
                     list.ResourceBarrier(&[transition(kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
                     list.CopyResource(kept, fw_src.unwrap_or(&shown.texture));
+                    // A vehicle name can be baked into the title's first
+                    // plane. Guard this private copy before it becomes
+                    // DLSS-G history, not just the later presented image.
+                    // Leave any shared warp output used by Present intact.
+                    if fw_src.is_none() && crate::overlay::shown() {
+                        ride_buffers = crate::overlay::record(host, list, kept, format, window[0], window[1],
+                            crate::overlay::PresentPath::GeneratorInput);
+                    }
                     list.ResourceBarrier(&[transition(kept, D3D12_RESOURCE_STATE_COPY_DEST, PICTURE_REST)]);
                     crate::barriers::record_textures(list, &unread);
                     if fw_src.is_some() {
@@ -2860,7 +2869,7 @@ fn streamline_frame(
     });
     work.bind_private(&p.fence, p.sent, ran);
     let has_hudless = hudless.is_some();
-    p.retire(Box::new((hudless, inputs.copies.clone())));
+    p.retire(Box::new((hudless, inputs.copies.clone(), ride_buffers)));
     // NR can release its output on the very next present. Its own fence
     // covers evaluation, while this list has a later, independent fence.
     if shown.rest().is_some() {

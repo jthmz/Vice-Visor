@@ -42,6 +42,7 @@ const FRONT_DB: i32 = -42;
 const FRONT_GAIN: f32 = 0.007943282;
 const FRONT_MIN_POWER: f32 = 6.3e-6; // -52 dB before trim, 6 dB above the gate after
 static FRONT_BLOCKS: AtomicU32 = AtomicU32::new(0);
+static BEE_BLOCKS: AtomicU32 = AtomicU32::new(0);
 
 // Only the opt-in lab meter thread drains these first-seen events. A
 // 100 ms bin of independent channel peaks can hide an initial mono block.
@@ -61,6 +62,10 @@ const EXPIRED: u32 = 1 << 11;
 const EARLY_PAIR: u32 = 1 << 12;
 
 pub(super) fn take_start_blocks() -> u32 {
+    let deeper = BEE_BLOCKS.swap(0, Ordering::Relaxed);
+    if deeper > 0 {
+        tracing::info!(blocks=deeper, target_db=START_DB, "E-Moto Street Bee start attenuation");
+    }
     let front = FRONT_BLOCKS.swap(0, Ordering::Relaxed);
     if front > 0 {
         tracing::info!(blocks=front, witness="12/8 channels 0+1", target_db=FRONT_DB,
@@ -103,6 +108,7 @@ struct ColdStart {
     last_field: Option<Instant>,
     paired: bool,
     blocks: u32,
+    trim: BeeTrim,
 }
 
 #[derive(Clone, Copy)]
@@ -113,11 +119,47 @@ struct FrontStart {
     last_pair: Option<Instant>,
     pairs: u8,
     blocks: u32,
+    trim: BeeTrim,
+}
+
+// Only deepen an existing front or cold reduction. The first Bee sends
+// ranged from -51.6 dB to above -30 dB. At -54 dB the quiet ones could
+// disappear below the -100 dB witness gate and bring the engine back.
+// Require three fresh, interleaved sends with at least 12 dB of margin
+// at the deeper gain. A fading send gets one return to its normal trim.
+#[derive(Default, Clone, Copy)]
+struct BeeTrim {
+    strong: u8,
+    deep: bool,
+    retired: bool,
+}
+
+impl BeeTrim {
+    fn observe(&mut self, weakest: f32, normal: f32) {
+        if self.deep {
+            if weakest < 4e-10 { self.retired = true; } // 6 dB above the gate
+        } else if weakest >= 4e-4 * normal * normal {
+            self.strong = self.strong.saturating_add(1);
+        } else {
+            self.strong = 0;
+        }
+    }
+
+    fn current(self, normal: f32) -> f32 {
+        if self.deep { START_GAIN } else { normal }
+    }
+
+    fn step(&mut self, normal: f32, blocks: u32) -> Gain {
+        let from = if blocks == 0 { 1. } else { self.current(normal) };
+        self.deep = !self.retired && self.strong >= 3;
+        Gain::Ramp(from, self.current(normal))
+    }
 }
 
 #[derive(Default, Clone, Copy)]
 struct Route {
     ride: u32,
+    bee: bool,
     field: Option<Instant>,
     last: Option<(usize, Instant)>,
     conflict: Option<Instant>,
@@ -293,6 +335,11 @@ impl Route {
         }
         f.last_pair = Some(now);
         f.pairs = f.pairs.saturating_add(1);
+        if self.bee && f.blocks >= 2 {
+            // Skip the first ramp. Its louder leading samples can make
+            // a weak send look strong enough for a second reduction.
+            f.trim.observe(front[0].min(front[1]), FRONT_GAIN);
+        }
     }
 
     fn front_gain(&mut self, tick: Instant, now: Instant, dominant: bool) -> Option<Gain> {
@@ -309,11 +356,11 @@ impl Route {
         f.dominant_hits = f.dominant_hits.saturating_add(u8::from(dominant));
         let required = if f.left_first { 2 } else { 3 };
         if f.dominant_hits < 2 || f.pairs < required { return None; }
-        let from = if f.blocks == 0 { 1. } else { FRONT_GAIN };
+        let gain = f.trim.step(FRONT_GAIN, f.blocks);
         f.blocks += 1;
         self.cold = None;
         self.starter = None;
-        Some(Gain::Ramp(from, FRONT_GAIN))
+        Some(gain)
     }
 
     // Independent per-channel meter peaks in a 100 ms bin cannot prove
@@ -332,6 +379,10 @@ impl Route {
             if cold.last_field.is_some_and(|t| source <= t) { return; }
             cold.paired = cold.last_field.is_some();
             cold.last_field = Some(now);
+            if self.bee && cold.blocks >= 2 {
+                let weakest = front.into_iter().chain([rear[0], rear[1]]).fold(f32::INFINITY, f32::min);
+                cold.trim.observe(weakest, COLD_GAIN);
+            }
         } else if cold.last_field.is_some() || active == 4 || (active == 0 && rear[0] > 1e-10 && rear[1] > 1e-10) {
             // A few front channels may arrive first. A front-only bed,
             // rear-pair route or loss of a proven channel ends this try.
@@ -377,6 +428,7 @@ impl Route {
                         self.front = Some(FrontStart {
                             began, dominant_hits: u8::from(dominant), left_first: false,
                             last_pair: None, pairs: 0, blocks: 0,
+                            trim: BeeTrim::default(),
                         });
                     }
                 }
@@ -421,16 +473,16 @@ impl Route {
                 if cold.blocks >= COLD_LIMIT {
                     self.cold = None;
                 } else if cold.paired && (cold.blocks > 0 || (cold.dominant && dominant)) {
-                    let from = if cold.blocks == 0 { 1. } else { COLD_GAIN };
+                    let gain = cold.trim.step(COLD_GAIN, cold.blocks);
                     cold.blocks += 1;
-                    return Gain::Ramp(from, COLD_GAIN);
+                    return gain;
                 } else {
                     cold.dominant |= dominant;
                 }
             }
         }
         if !quarantined {
-            let was_cold = self.cold.take().is_some_and(|c| c.blocks != 0);
+            let cold = self.cold.take().filter(|c| c.blocks != 0);
             // After silencing the source its downstream signal naturally goes
             // quiet. Require a new witness after a gap, conflict or new ride.
             if self.locked {
@@ -439,10 +491,10 @@ impl Route {
             if self.field.is_some_and(|t| recent(now, t, 28)) {
                 self.locked = true;
                 self.note(NORMAL);
-                if self.front.take().is_some_and(|f| f.blocks > 0) {
-                    return Gain::Ramp(FRONT_GAIN, 0.);
+                if let Some(f) = self.front.take().filter(|f| f.blocks > 0) {
+                    return Gain::Ramp(f.trim.current(FRONT_GAIN), 0.);
                 }
-                if was_cold { return Gain::Ramp(COLD_GAIN, 0.); }
+                if let Some(c) = cold { return Gain::Ramp(c.trim.current(COLD_GAIN), 0.); }
                 if self.starter.take().is_some_and(|s| s.active) {
                     return Gain::Ramp(START_GAIN, 0.);
                 }
@@ -542,7 +594,10 @@ pub(super) unsafe fn visit(
     }
     let now = Instant::now();
     let mut state = ROUTE.get();
-    state.begin(ride);
+    if state.ride != ride {
+        state.begin(ride);
+        state.bee = larp_gpu::emoto::street_bee(ride);
+    }
     let pcm: [*mut [f32; FRAME]; 4] =
         std::array::from_fn(|c| unsafe { (*buffers.add(c)).cast_mut() });
     if !super::trial::separate(&pcm) {
@@ -601,7 +656,9 @@ pub(super) unsafe fn visit(
     let front = matches!(gain, Gain::Ramp(_, to) if to == FRONT_GAIN);
     let starter = cold || front || matches!(gain, Gain::Ramp(_, to) if to == START_GAIN);
     if starter && super::meters::enabled() {
-        let counter = if cold { &COLD_BLOCKS } else if front { &FRONT_BLOCKS } else { &START_BLOCKS };
+        let deeper = state.front.is_some_and(|f| f.trim.deep) || state.cold.is_some_and(|c| c.trim.deep);
+        let counter = if deeper { &BEE_BLOCKS } else if cold { &COLD_BLOCKS }
+            else if front { &FRONT_BLOCKS } else { &START_BLOCKS };
         counter.fetch_add(1, Ordering::Relaxed);
     }
     larp_gpu::emoto::record_street_block(ride, starter);
@@ -626,6 +683,64 @@ mod tests {
     const REAR: [f32; 4] = [0.004, 0.001, 0., 0.];
     const MONO_0: [f32; 4] = [0.004, 0., 0., 0.];
     const FRONT: [f32; 4] = [0.001, 0.001, 0., 0.];
+
+    #[test]
+    fn only_proven_bee_starts_with_sustained_headroom_get_the_deeper_gain() {
+        let zero = Instant::now();
+        let t = |ms| zero + Duration::from_millis(ms);
+        for (id, first, normal) in [(71, 20, FRONT_GAIN), (72, 15, COLD_GAIN)] {
+            for (bee, quiet) in [(false, false), (true, true), (true, false)] {
+                let mut r = Route::default();
+                r.begin(7);
+                r.bee = bee;
+                r.partial(id, zero, MONO_0);
+                let mut before = 1.;
+                for ms in (5..180).step_by(5) {
+                    let gain = r.source(id, t(ms), true);
+                    let target = if ms < first { 1. }
+                        else if bee && !quiet && ms >= first + 20 { START_GAIN }
+                        else { normal };
+                    let expected = if ms < first { Gain::Pass } else { Gain::Ramp(before, target) };
+                    assert_eq!(gain, expected, "group {id} at {ms} ms");
+                    before = target;
+                    // Feed back only the steady tail of the source. One dim
+                    // channel must veto the extra trim even on a loud bed.
+                    let loud = 0.002 * target * target;
+                    let low = if quiet { 1e-5 * target * target } else { loud };
+                    let (front, rear) = if id == 71 && ms < 175 {
+                        ([loud, low, 0., 0.], [0.; 4])
+                    } else {
+                        ([loud; 4], [loud, low, 0., 0.])
+                    };
+                    assert!(low > 1e-10);
+                    r.field_block(t(ms + 1), front, rear);
+                }
+                assert_eq!(r.source(id, t(180), true), Gain::Ramp(before, 0.));
+                assert_eq!(r.source(id, t(185), true), Gain::Silent);
+                assert_eq!(r.source(id + 1, t(190), true), Gain::Pass);
+                r.begin(8);
+                assert!(!r.bee && !r.locked && r.front.is_none() && r.cold.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_fading_bee_send_returns_to_normal_trim_once_without_pumping() {
+        for normal in [COLD_GAIN, FRONT_GAIN] {
+            let mut trim = BeeTrim::default();
+            for block in 2..=4 {
+                trim.observe(0.002 * normal * normal, normal);
+                assert_eq!(trim.step(normal, block),
+                    Gain::Ramp(normal, if block == 4 { START_GAIN } else { normal }));
+            }
+            trim.observe(2e-10, normal);
+            assert_eq!(trim.step(normal, 5), Gain::Ramp(START_GAIN, normal));
+            for block in 6..25 {
+                trim.observe(0.01 * normal * normal, normal);
+                assert_eq!(trim.step(normal, block), Gain::Ramp(normal, normal));
+            }
+        }
+    }
 
     #[test]
     fn staggered_bee_sends_reduce_the_source_before_full_lock_without_a_gain_bump() {

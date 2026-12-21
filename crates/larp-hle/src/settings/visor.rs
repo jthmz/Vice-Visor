@@ -223,6 +223,22 @@ enum GuestTrial {
     AwaitLife,
 }
 
+// GPS1 in teleport.hpp. This preview is informational. Only the story
+// thread reads the route again on confirmation and chooses a landing.
+const GPS_PREVIEW: u32 = 0x4750_5331;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ObjectiveGps {
+    Unavailable,
+    OnFoot,
+    Absent,
+    Pending,
+    Hidden,
+    Incomplete,
+    NoLevel,
+    Found(u32),
+}
+
 #[derive(Default)]
 struct Link {
     last: Option<Instant>,
@@ -233,6 +249,8 @@ struct Link {
     guest_trial: GuestTrial,
     return_lead: Option<&'static str>,
     travel_hint: Option<(u32, &'static str)>,
+    gps_wanted: Option<Instant>,
+    gps_preview: Option<(Instant, ObjectiveGps)>,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -248,6 +266,36 @@ struct Link {
 }
 
 impl Link {
+    fn objective_gps(&mut self, now: Instant) -> Option<ObjectiveGps> {
+        if self.unavailable(now).is_some() || self.lead_locked() { return None; }
+        self.gps_wanted = Some(now);
+        let (sampled, gps) = self.gps_preview?;
+        (now.saturating_duration_since(sampled) <= Duration::from_secs(1)).then_some(gps)
+    }
+
+    fn gps_event(&mut self, state: u32, meters: i32, now: Instant) -> u64 {
+        if self.gps_wanted.is_none_or(|at| now.saturating_duration_since(at) > Duration::from_secs(1))
+            || self.unavailable(now).is_some() || self.lead_locked() || self.work.is_some()
+        {
+            return 0;
+        }
+        use ObjectiveGps::*;
+        let status = match (state, meters) {
+            (0, 0) => return 1, // The plugin asks before calling any game natives.
+            (1, 0) => Unavailable,
+            (2, 0) => OnFoot,
+            (3, 0) => Absent,
+            (4, 0) => Pending,
+            (5, 0) => Hidden,
+            (6, 0) => Incomplete,
+            (7, 0) => NoLevel,
+            (8, 0..=300_000) => Found(meters as u32),
+            _ => return 0,
+        };
+        self.gps_preview = Some((now, status));
+        0
+    }
+
     // The plugin reports the failing departure guard immediately before
     // result 44. Match only a dispatched teleport or an idle automatic jump.
     fn record_travel_hint(&mut self, id: u32, reason: i32) {
@@ -513,6 +561,8 @@ impl Link {
         if state != 1 {
             self.scene = None;
             self.life = None;
+            self.gps_wanted = None;
+            self.gps_preview = None;
             self.partner_ready = None;
         }
         if let Some(p) = self.work.as_mut()
@@ -762,7 +812,7 @@ impl Link {
                     48 if p.request.op == 55 && p.request.value == 12 => "No clear landing 8 m ahead. Face open ground away from traffic.".into(),
                     48 if p.request.op == 55 && p.request.value == 14 => "No safe landing near the objective. Try an open street nearby.".into(),
                     49 if p.request.op == 55 && p.request.value == 14 => "Your position or objective route changed. Jump cancelled.".into(),
-                    64 if p.request.op == 55 && p.request.value == 14 => "No objective GPS route. Use Map waypoint for your own pin.".into(),
+                    64 if p.request.op == 55 && p.request.value == 14 => "No objective route ready. Use Map waypoint for your own pin.".into(),
                     90 if p.request.op == 55 && p.request.value == 15 => "Next objective armed for 2 min. Stop auto jump cancels it.".into(),
                     61 if p.request.op == 55 && p.request.value == 15 => "Map tracking unavailable. Use Current objective manually.".into(),
                     95 if p.request.op == 55 && matches!(p.request.value, 14 | 15) => "Cannot confirm the objective's level. Jump cancelled.".into(),
@@ -1062,9 +1112,17 @@ pub(super) fn travel_status() -> (u32, u32) {
     (bits >> 8, bits & 255)
 }
 
+pub(super) fn objective_gps() -> Option<ObjectiveGps> {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).objective_gps(Instant::now())
+}
+
 /// Called on state changes and while explicitly armed. No game memory or
 /// addresses cross this channel. The story thread owns all landing checks.
 pub fn travel_event(mode: u32, stops: u32, outcome: i32) -> u64 {
+    // The preview has no effect on map visits, queue state or receipts.
+    if mode == GPS_PREVIEW {
+        return LINK.lock().unwrap_or_else(|e| e.into_inner()).gps_event(stops, outcome, Instant::now());
+    }
     // TPH1 is an optional reason for result 44 (teleport.hpp). This call
     // carries request ID and hint, never changes mode, queue or map visit.
     if mode == 0x5450_4831 {
@@ -1576,6 +1634,39 @@ mod tests {
         assert!(link.lead_locked());
         assert_eq!(link.exchange(1, 0, 0, late + Duration::from_millis(400)).id, 0);
         assert!(link.work.is_none() && !link.lead_locked());
+    }
+
+    #[test]
+    fn objective_preview_needs_recent_demand_and_never_replays_a_destination() {
+        let mut link = Link::default();
+        let now = Instant::now();
+        assert_eq!(link.objective_gps(now), None);
+        link.exchange(1, 0, 0, now);
+        assert_eq!(link.gps_event(0, 0, now), 0);
+        link.gps_event(8, 80, now);
+        assert_eq!(link.objective_gps(now), None);
+        assert_eq!(link.gps_event(0, 0, now), 1);
+        for (state, meters, expected) in [
+            (1, 0, ObjectiveGps::Unavailable), (2, 0, ObjectiveGps::OnFoot),
+            (3, 0, ObjectiveGps::Absent), (4, 0, ObjectiveGps::Pending),
+            (5, 0, ObjectiveGps::Hidden), (6, 0, ObjectiveGps::Incomplete),
+            (7, 0, ObjectiveGps::NoLevel), (8, 125, ObjectiveGps::Found(125)),
+        ] {
+            assert_eq!(link.gps_event(state, meters, now), 0);
+            assert_eq!(link.objective_gps(now), Some(expected));
+        }
+        for (state, meters) in [(0, 1), (3, 1), (8, -1), (8, 300_001), (9, 0)] {
+            assert_eq!(link.gps_event(state, meters, now), 0);
+            assert_eq!(link.objective_gps(now), Some(ObjectiveGps::Found(125)));
+        }
+        let later = now + Duration::from_millis(1001);
+        assert_eq!(link.gps_event(0, 0, later), 0);
+        assert_eq!(link.objective_gps(later), None);
+        link.gps_event(8, 45, later);
+        link.exchange(3, 0, 0, later);
+        link.exchange(1, 0, 0, later);
+        assert_eq!(link.objective_gps(later), None);
+        assert!(link.work.is_none() && link.travel_hint.is_none());
     }
 
     #[test]
