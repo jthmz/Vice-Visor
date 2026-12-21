@@ -353,19 +353,39 @@ enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedLandmark, PinSweep 
 // layer even on an open parking lot. Require physical clearance of both
 // volumes independently. Only one asynchronous shape handle at a time.
 struct PinSweep {
+    static constexpr unsigned max_retries = 2;
     Vector3 base{};
     int handle = 0;
     uint32_t status = 0;
-    unsigned polls = 0;
+    unsigned polls = 0, retries = 0;
     bool started = false, upper = false;
 
-    void log_status() const {
+    void log_status(unsigned retry = 0) const {
         char value[16] = "unavailable";
         if (polls) std::snprintf(value, sizeof(value), "0x%08X", unsigned(status));
+        char suffix[32]{};
+        if (retry) std::snprintf(suffix, sizeof(suffix), " / retry %u of %u", retry, max_retries);
         char line[128]{};
-        std::snprintf(line, sizeof(line), "Vice Visor / Teleport / %s pin sweep / status %s / polls %u",
-                      upper ? "upper" : "lower", value, polls);
+        std::snprintf(line, sizeof(line), "Vice Visor / Teleport / %s pin sweep / status %s / polls %u%s",
+                      upper ? "upper" : "lower", value, polls, suffix);
         logLine(line);
+    }
+
+    const char* submit(Ped p, Vector3 at, bool& pending) {
+        // Sweep down through the leg and torso volumes used below.
+        // Trace all layers, ignoring the player and non-colliding shapes.
+        const Vector3 high{at.x, at.y, at.z + 1.5f};
+        const Vector3 low{at.x, at.y, at.z + (upper ? 1.4f : .6f)};
+        polls = 0;
+        handle = SHAPETEST::START_SHAPE_TEST_CAPSULE(high, low, upper ? 1.2f : .5f, -1, p, 4);
+        if (handle <= 0) {
+            log_status();
+            return "pin collision check could not start";
+        }
+        // The caller yields one frame and rechecks the entire landing
+        // before the first read, including after a replacement submission.
+        pending = true;
+        return nullptr;
     }
 
     const char* sample(Ped p, Vector3 at, bool& pending) {
@@ -379,24 +399,11 @@ struct PinSweep {
         }
         if (distance(base, at) > .01f || std::abs(base.z - at.z) > .01f)
             return "pin changed during collision check";
-        if (!handle) {
-            // Sweep down through the leg and torso volumes used below.
-            // Trace all layers, ignoring the player and non-colliding shapes.
-            const Vector3 high{at.x, at.y, at.z + 1.5f};
-            const Vector3 low{at.x, at.y, at.z + (upper ? 1.4f : .6f)};
-            polls = 0;
-            handle = SHAPETEST::START_SHAPE_TEST_CAPSULE(high, low, upper ? 1.2f : .5f, -1, p, 4);
-            if (handle <= 0) {
-                log_status();
-                return "pin collision check could not start";
-            }
-            // Let the asynchronous cast advance a frame before its first read.
-            pending = true;
-            return nullptr;
-        }
+        if (!handle) return submit(p, at, pending);
         // ViceHook 0.9.0. Each output needs its own aligned vector-sized
-        // storage, even the boolean. An unwritten hit byte is never clear.
-        alignas(16) uint64_t hit[2]{0xff}, end[2]{}, normal[2]{}, entity[2]{};
+        // storage. Distinguish untouched output from an explicit 0xff hit.
+        constexpr uint64_t untouched = 0xa5a5a5a5a5a5a5a5ull;
+        alignas(16) uint64_t hit[2]{untouched}, end[2]{}, normal[2]{}, entity[2]{};
         ++polls;
         status = SHAPETEST::GET_SHAPE_TEST_RESULT(handle, reinterpret_cast<Any>(hit),
             reinterpret_cast<Any>(end), reinterpret_cast<Any>(normal), reinterpret_cast<Any>(entity), FALSE);
@@ -404,11 +411,20 @@ struct PinSweep {
             pending = true;
             return nullptr;
         }
-        if (status != 2 || (hit[0] & 0xff) == 0xff) log_status();
+        // A nonexistent handle on the first poll yields no sample. Submit
+        // a fresh cast at this same height inside the original time budget.
+        // Never retry a hit, a later invalid poll or an unknown status.
+        if (status == 0 && polls == 1 && retries < max_retries &&
+            (hit[0] == untouched || !(hit[0] & 0xff))) {
+            log_status(++retries);
+            return submit(p, at, pending);
+        }
+        if (status != 2 || hit[0] == untouched || (hit[0] & 0xff) == 0xff) log_status();
         if (status != 2) return "invalid pin collision result";
         if (hit[0] & 0xff) return upper ? "landing obstructed above floor / upper pin sweep"
                                        : "landing obstructed above floor / lower pin sweep";
         handle = 0;
+        retries = 0;
         upper = !upper;
         pending = upper;
         return nullptr;

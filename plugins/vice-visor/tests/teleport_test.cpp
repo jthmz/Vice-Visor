@@ -40,6 +40,7 @@ struct World {
     float obstacle_height = -1.f;
     bool extra_blocked = false, delayed = false, fail_start = false, unwritten = false;
     int shape_status = 2, sweeps = 0, shape_reads = 0, shape_yields = 0, handle = 0;
+    int clear_sweeps = 0, invalid_hit = -1, retry_logs = 0;
     float sweep_low = 0, sweep_high = 0;
     Vector3 load_center{};
     bool unknown_site = false;
@@ -66,6 +67,7 @@ struct World {
 } w;
 void logLine(const char* text) {
     ++w.logs;
+    if (std::strstr(text, " / retry ")) ++w.retry_logs;
     if (std::strstr(text, " / polls ")) std::snprintf(w.sweep_log, sizeof(w.sweep_log), "%s", text);
     std::snprintf(w.last, sizeof(w.last), "%s", text);
 }
@@ -250,7 +252,8 @@ int START_SHAPE_TEST_CAPSULE(Vector3 high, Vector3 low, float radius, int flags,
     CHECK(w.missing != 0x7075537FD7A862E4ull && w.missing != 0xAEF704E212175383ull);
     CHECK(high.x == low.x && high.y == low.y && high.x == w.streamed.x && high.y == w.streamed.y);
     const float floor = high.x > 50 ? w.road_height : w.west_height;
-    const bool upper = w.sweeps % 2 != 0;
+    // A replacement must cover the same volume. Only clearance changes height.
+    const bool upper = w.clear_sweeps % 2 != 0;
     CHECK(radius == (upper ? 1.2f : .5f) && std::abs(high.z - floor - 1.5f) < .001f);
     CHECK(std::abs(low.z - floor - (upper ? 1.4f : .6f)) < .001f);
     w.sweep_low = low.z - floor - radius;
@@ -266,10 +269,16 @@ uint32_t GET_SHAPE_TEST_RESULT(int handle, Any hit, Any end, Any normal, Any ent
     for (Any out : {hit, end, normal, entity}) CHECK(out && out % 16 == 0);
     ++w.shape_reads;
     if (w.delayed && w.shape_reads % 2) return 1;
+    if (w.shape_status == 0) {
+        w.handle = 0; // Never poll this nonexistent handle again.
+        if (w.invalid_hit >= 0) *reinterpret_cast<uint64_t*>(hit) = w.invalid_hit;
+        return 0;
+    }
     if (w.shape_status != 2) return w.shape_status;
     w.handle = 0;
     const bool blocked = w.obstacle_height >= w.sweep_low && w.obstacle_height <= w.sweep_high;
     if (!w.unwritten) *reinterpret_cast<uint64_t*>(hit) = blocked ? 0x101 : 0x100;
+    if (!w.unwritten && !blocked) ++w.clear_sweeps;
     return 2;
 }
 }
@@ -607,20 +616,73 @@ int main() {
         CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes);
         CHECK(std::strstr(w.sweep_log, "status unavailable / polls 0"));
     }
-    for (int status : {0, 1, 3, 0x102}) {
+    for (int status : {1, 3, 0x100, 0x102}) {
         parking_lot();
         w.shape_status = status;
         CHECK(run(Visit) == NoLanding && w.sweeps == 1 && !w.writes && !trip.returned);
+        CHECK(!w.retry_logs);
         CHECK(w.shape_reads == (status == 1 ? 31 : 1));
         char expected[80]{};
         std::snprintf(expected, sizeof(expected), "lower pin sweep / status 0x%08X / polls %d",
                       unsigned(status), w.shape_reads);
         CHECK(std::strstr(w.sweep_log, expected));
     }
+    // Both heights on both samples can lose the first read. Every fresh
+    // submission gets a frame and a complete guard pass, even on retry.
+    for (int output : {-1, 0x100}) {
+        parking_lot();
+        w.invalid_hit = output; // Untouched or an explicit false low byte.
+        w.after_wait = +[]{ w.shape_status = w.sweeps % 3 ? 0 : 2; };
+        CHECK(run(Visit) == Arrived && w.writes == 1 && w.position.x == 80.f);
+        CHECK(w.sweeps == 12 && w.shape_reads == 12 && w.shape_yields == 12);
+        CHECK(w.clear_sweeps == 4 && w.broad_checks == 16 && w.retry_logs == 8);
+        CHECK(w.clock == 12 * 16 + 3 * 75 + 16);
+        CHECK(std::strstr(w.sweep_log, "upper pin sweep / status 0x00000000 / polls 1 / retry 2 of 2"));
+    }
+    for (int height : {0, 1}) {
+        parking_lot();
+        if (height == 0) w.shape_status = 0;
+        else w.after_wait = +[]{ if (w.sweeps >= 2) w.shape_status = 0; };
+        CHECK(run(Visit) == NoLanding && !w.writes && !trip.returned);
+        CHECK(w.sweeps == height + 3 && w.shape_reads == w.sweeps && w.retry_logs == 2);
+        CHECK(w.clear_sweeps == height && std::strstr(w.sweep_log, "status 0x00000000 / polls 1"));
+        CHECK(std::strstr(w.sweep_log, height ? "upper pin sweep" : "lower pin sweep"));
+    }
+    for (int hit : {1, 0x101, 0xff, 0xa5}) {
+        parking_lot();
+        w.shape_status = 0;
+        w.invalid_hit = hit;
+        CHECK(run(Visit) == NoLanding && !w.writes && w.sweeps == 1 && !w.retry_logs);
+    }
+    parking_lot();
+    w.shape_status = 0;
+    w.after_wait = +[]{ w.fail_start = true; };
+    CHECK(run(Visit) == NoLanding && !w.writes && w.sweeps == 1 && w.retry_logs == 1);
+    CHECK(std::strstr(w.last, "could not start"));
+    parking_lot();
+    w.shape_status = 0;
+    w.after_wait = +[]{ if (w.sweeps == 2) { w.shape_status = 2; w.obstacle_height = .2f; } };
+    CHECK(run(Visit) == NoLanding && !w.writes && w.sweeps == 2 && w.retry_logs == 1);
+    CHECK(std::strstr(w.last, "lower pin sweep"));
+    for (void (*change)() : {+[]{ if (w.sweeps == 2) w.occupied = true; },
+                              +[]{ if (w.sweeps == 2) w.unloaded = true; },
+                              +[]{ if (w.sweeps == 2) w.extra_blocked = false; },
+                              +[]{ if (w.sweeps == 2) w.road_height += .05f; },
+                              +[]{ if (w.sweeps == 2) w.clock += 3000; }}) {
+        parking_lot();
+        w.shape_status = 0;
+        w.after_wait = change;
+        CHECK(run(Visit) == NoLanding && !w.writes && !trip.returned);
+        CHECK(w.sweeps == 2 && w.shape_reads == 1 && w.retry_logs == 1);
+    }
+    parking_lot();
+    w.shape_status = 0;
+    w.after_wait = +[]{ if (w.sweeps == 2) w.speed = 1.f; };
+    CHECK(run(Visit) == Changed && !w.writes && w.shape_reads == 1 && w.retry_logs == 1);
     parking_lot();
     w.delayed = true;
     w.after_wait = +[]{ if (w.sweeps == 2) w.shape_status = 0; };
-    CHECK(run(Visit) == NoLanding && w.shape_reads == 4 && !w.writes);
+    CHECK(run(Visit) == NoLanding && w.shape_reads == 4 && !w.writes && !w.retry_logs);
     CHECK(std::strstr(w.sweep_log, "upper pin sweep / status 0x00000000 / polls 2"));
     parking_lot();
     w.fail_start = true;
@@ -628,7 +690,7 @@ int main() {
     CHECK(std::strstr(w.sweep_log, "status unavailable / polls 0"));
     parking_lot();
     w.unwritten = true;
-    CHECK(run(Visit) == NoLanding && !w.writes);
+    CHECK(run(Visit) == NoLanding && !w.writes && w.sweeps == 1 && !w.retry_logs);
     CHECK(std::strstr(w.sweep_log, "status 0x00000002 / polls 1"));
     parking_lot();
     w.position.x += 20.f;

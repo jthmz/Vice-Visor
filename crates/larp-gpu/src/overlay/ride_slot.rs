@@ -16,10 +16,15 @@ cbuffer Header : register(b0) {
     uint height;
     uint pitch;
     uint formatKind;
-    uint checking;
+    uint mode; // 0 bright only, 1/2 checking Sanchez/Manchez, otherwise packed Ultra minima
 };
 RWStructuredBuffer<uint> scratch : register(u0);
 groupshared uint counts;
+groupshared uint letters;
+
+uint4 votes(uint value) {
+    return uint4(value & 255u, (value >> 8u) & 255u, (value >> 16u) & 255u, value >> 24u);
+}
 
 // Pixel coordinates are relative to the reference 302 x 73 header.
 // The first 512 bytes are reserved for the 64-bit predicate and alignment.
@@ -36,30 +41,33 @@ float green(uint x, uint y) {
 }
 [numthreads(64, 1, 1)]
 void main(uint i : SV_GroupIndex) {
-    if (i == 0u) counts = 0u;
+    if (i == 0u) { counts = 0u; letters = 0u; }
     GroupMemoryBarrierWithGroupSync();
-    // Pending F10 status only. The fading card still shows the narrow
-    // vertical stems of MAIBATSU and the shared ANCHEZ ending. Check
-    // local contrast on both sides of each stem in four scan lines.
-    // A translucent background alone is never a match. This branch
-    // cannot authorize copying a replacement make or model.
-    if (checking != 0u) {
+    // A fading card still shows the narrow stems of MAIBATSU and ANCHEZ.
+    // The two checking modes can only copy the neutral F10 progress card.
+    // A confirmed Ultra needs additional row and margin tests below.
+    bool checking = mode == 1u || mode == 2u;
+    bool ultra = mode > 2u;
+    if (checking || ultra) {
         static const uint makerX[7] = {109, 117, 134, 141, 166, 186, 192};
         static const uint modelX[6] = {135, 142, 148, 160, 167, 173};
         static const uint makerY[4] = {18, 21, 24, 28};
         static const uint modelY[4] = {46, 49, 52, 56};
         if (i < 52u) {
             bool upper = i < 28u;
-            uint col = upper ? makerX[(i / 4u) % 7u] : modelX[((i / 4u) - 7u) % 6u] + checking - 1u;
+            uint col = upper ? makerX[(i / 4u) % 7u] : modelX[((i / 4u) - 7u) % 6u] + (mode == 1u ? 0u : 1u);
             uint row = upper ? makerY[i % 4u] : modelY[i % 4u];
             float stem = max(green(col, row), max(green(col - 1u, row), green(col + 1u, row)));
             float surround = max(green(col - 3u, row), green(col + 3u, row));
-            if (stem > surround + (upper ? 6.0 : 12.0))
-                InterlockedAdd(counts, upper ? 1u : 256u);
+            float contrast = upper ? 6.0 : 12.0;
+            if (stem > surround + contrast + (ultra ? 4.0 : 0.0))
+                InterlockedAdd(letters, upper ? 1u : 256u);
         }
+    }
+    if (checking) {
         GroupMemoryBarrierWithGroupSync();
         if (i == 0u) {
-            scratch[0] = (counts & 255u) >= 12u && (counts >> 8u) >= 18u ? 1u : 0u;
+            scratch[0] = (letters & 255u) >= 12u && (letters >> 8u) >= 18u ? 1u : 0u;
             scratch[1] = 0u;
         }
         return;
@@ -78,11 +86,19 @@ void main(uint i : SV_GroupIndex) {
               + (gap < 80.0 ? 65536u : 0u)
               + (side < 78.0 ? 16777216u : 0u);
     InterlockedAdd(counts, vote);
+    if (ultra) {
+        // Dim strokes must also span both full rows. Narrow vertical bars
+        // or a pair of solid bands cannot pass on their own.
+        uint coverage = (maker > gap + 16.0 ? 65536u : 0u)
+                      + (model > gap + 24.0 ? 16777216u : 0u);
+        InterlockedAdd(letters, coverage);
+    }
     GroupMemoryBarrierWithGroupSync();
     if (i == 0u) {
-        bool visible = (counts & 255u) >= 24u && ((counts >> 8u) & 255u) >= 24u
-                    && ((counts >> 16u) & 255u) >= 56u && (counts >> 24u) >= 60u;
-        scratch[0] = visible ? 1u : 0u;
+        bool margins = ((counts >> 16u) & 255u) >= 56u && (counts >> 24u) >= 60u;
+        bool bright = (counts & 255u) >= 24u && ((counts >> 8u) & 255u) >= 24u;
+        bool fading = ultra && all(votes(letters) >= votes(mode));
+        scratch[0] = margins && (bright || fading) ? 1u : 0u;
         scratch[1] = 0u;
     }
 }
@@ -132,6 +148,20 @@ impl Pass {
     }
 }
 
+// Independent byte counts for maker stems, model stems and row coverage.
+const ULTRA_FADE: u32 = u32::from_le_bytes([16, 16, 24, 24]);
+
+// The low-contrast measurements are for the Ultra Bee's Manchez name at
+// 1080p or larger in SDR. A bridged HUD frame retains the bright test.
+fn mounted_mode(bike: crate::emoto::Bike, kind: u32, width: u32, height: u32,
+                confirmed: impl FnOnce() -> bool) -> u32 {
+    if bike == crate::emoto::Bike::Ultra && kind == 0 && width >= 302 && height >= 73 && confirmed() {
+        ULTRA_FADE
+    } else {
+        0
+    }
+}
+
 /// On success the caller must call finish immediately after the name copy
 /// and retain the returned buffer until its list retires.
 pub(super) fn guard_copy(
@@ -152,14 +182,15 @@ pub(super) fn guard_copy(
         Texel::Rgb10a2 => 1,
         Texel::Rgba16f => 2,
     };
-    let checking = match notice {
-        super::nameplate::Header::Mounted(_) => 0,
+    let mode = match notice {
+        super::nameplate::Header::Mounted(n) =>
+            mounted_mode(n.plate.bike, kind, f.Width, f.Height, || n.confirmed_ride()),
         super::nameplate::Header::Checking(check) => match check.bike {
             crate::emoto::Bike::Light | crate::emoto::Bike::Volta => 1,
             _ => 2,
         },
     };
-    let params = [f.Width, f.Height, f.RowPitch / 4, kind, checking];
+    let params = [f.Width, f.Height, f.RowPitch / 4, kind, mode];
     let area = D3D12_BOX { left: x, top: y, front: 0, right: x + f.Width, bottom: y + f.Height, back: 1 };
     // Creating the first pipeline, texture or upload can outlast a pose.
     // Revalidate the exact spawn before changing any command-list state.
@@ -210,4 +241,48 @@ pub(super) fn finish(list: &ID3D12GraphicsCommandList, buffer: &ID3D12Resource) 
 #[test]
 fn vehicle_header_shader_compiles() {
     assert!(!shader().unwrap().is_empty());
+}
+
+#[test]
+fn dim_vehicle_header_requires_confirmed_ultra_and_full_size_sdr() {
+    use crate::emoto::Bike;
+    assert_eq!(mounted_mode(Bike::Ultra, 0, 302, 73, || true), ULTRA_FADE);
+    assert_eq!(mounted_mode(Bike::Ultra, 0, 604, 146, || false), 0);
+    for bike in Bike::ALL {
+        if bike != Bike::Ultra {
+            assert_eq!(mounted_mode(bike, 0, 604, 146, || true), 0);
+        }
+    }
+    for (kind, w, h) in [(0, 301, 73), (0, 302, 72), (1, 604, 146), (2, 604, 146), (3, 604, 146)] {
+        assert_eq!(mounted_mode(Bike::Ultra, kind, w, h, || true), 0);
+    }
+}
+
+#[test]
+fn manchez_fade_needs_local_strokes_and_both_rows_inside_dark_margins() {
+    // Reference for the shader's four independent votes. The 720p capture
+    // is a proxy for the source pixels, not a second runtime detector.
+    let matches = |mode: u32, margins: [u8; 2], letters: [u8; 4]| {
+        mode > 2 && margins[0] >= 56 && margins[1] >= 60
+            && letters.into_iter().zip(mode.to_le_bytes()).all(|(n, min)| n >= min)
+    };
+    // Menu 11 Ultra frame 31. Neither row cleared its bright threshold.
+    let fade = [25, 20, 51, 46];
+    assert!(matches(ULTRA_FADE, [64, 64], fade));
+    for other in [0, 1, 2] {
+        assert!(!matches(other, [64, 64], fade));
+    }
+    for unrelated in [
+        [0, 0, 0, 0],       // empty slot
+        [0, 0, 64, 64],     // two bands
+        [25, 0, 51, 0],     // single line
+        [25, 15, 51, 46],   // unrelated lower lettering
+        [15, 20, 51, 46],   // unrelated maker
+        [25, 20, 23, 46],   // narrow upper strokes
+        [25, 20, 51, 23],   // narrow lower strokes
+    ] {
+        assert!(!matches(ULTRA_FADE, [64, 64], unrelated));
+    }
+    assert!(!matches(ULTRA_FADE, [55, 64], fade));
+    assert!(!matches(ULTRA_FADE, [64, 59], fade));
 }

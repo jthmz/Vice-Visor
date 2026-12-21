@@ -88,6 +88,14 @@ pub(super) struct Notice {
 }
 
 impl Notice {
+    // Only a current mounted draw may use the low-contrast fade-in test.
+    // The short presentation bridge keeps the original bright-card guard.
+    pub(super) fn confirmed_ride(self) -> bool {
+        let now = Instant::now();
+        !self.suspended && !self.expired(now)
+            && emoto::mounted_ride(self.plate.bike, self.generation, now)
+    }
+
     pub(super) fn still_mounted(self) -> bool {
         let now = Instant::now();
         !self.expired(now) && emoto::mounted_header(self.plate.bike, self.generation, now)
