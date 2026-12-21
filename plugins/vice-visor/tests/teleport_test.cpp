@@ -33,7 +33,7 @@ struct World {
     unsigned gps_requests = 0, gps_reports = 0, gps_state = 0;
     int gps_meters = 0;
     uint64_t clock = 0, missing = 0;
-    unsigned requests = 0, writes = 0;
+    unsigned requests = 0, writes = 0, prior_writes = 0;
     bool marker = true, foot = true, camera = true, fade = true, visible = true;
     bool script_visible = false, departure_wet = false, departure_no_floor = false;
     bool loading = false, other_jump = false, dying = false, entering = false, ragdoll = false;
@@ -178,7 +178,7 @@ int IS_LOAD_SCENE_ACTIVE() {
 }
 int NEW_LOAD_SCENE_START_SPHERE(Vector3 at, float radius, int flags) {
     CHECK(!w.scene_active && w.missing != 0x40D0E830AEC0755Aull && w.missing != 0x63C1863CA574FEE6ull);
-    CHECK(radius == 64.f && !flags && !w.writes);
+    CHECK(radius == 64.f && !flags && w.writes == w.prior_writes);
     w.load_center = at;
     ++w.starts;
     w.scene_active = !w.decline_load;
@@ -291,7 +291,10 @@ uint32_t GET_SHAPE_TEST_RESULT(int handle, Any hit, Any end, Any normal, Any ent
 int main() {
     using namespace travel;
     Session trip;
-    auto run = [&](uint64_t command) { return trip.apply({1, 55, command, 0, 0}, w.player); };
+    auto run = [&](uint64_t command) {
+        w.prior_writes = w.writes;
+        return trip.apply({1, 55, command, 0, 0}, w.player);
+    };
     static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
     static_assert(ForwardStep == 12 && ReturnToStart == 13);
     static_assert(Objective == 14 && Expired == 63 && NoObjective == 64);
@@ -540,8 +543,61 @@ int main() {
         w = {};
         *flag = true;
         CHECK(run(Waypoint) == NoLanding && !w.writes && w.requests <= 32);
-        CHECK(w.logs == 1 && std::strstr(w.last, "result 48 / "));
+        CHECK(w.starts == unsigned(w.no_path) && w.stops_load == w.starts);
+        CHECK(w.logs == 1 + w.starts && std::strstr(w.last, "result 48 / "));
     }
+    // A confirmed distant map waypoint can stream its block once. The
+    // path returns before collision. Neither counts as a landing sample.
+    for (float z : {0.f, 8.f, -1000.f, 1500.f}) {
+        trip = {};
+        w = {};
+        w.waypoint = {3200, 450, z};
+        w.no_path = w.unloaded = true;
+        w.after_wait = +[]{
+            if (w.requests < 6) CHECK(!w.writes);
+            if (w.scene_active && w.requests == 3) w.no_path = false;
+            if (w.requests == 4) w.unloaded = false;
+        };
+        CHECK(run(Waypoint) == Arrived && w.requests == 6 && w.writes == 1);
+        CHECK(w.starts == 1 && w.stops_load == 1 && !w.scene_active && !w.route_reads);
+        CHECK(distance(w.load_center, w.waypoint) == 0.f && w.load_center.z == (z == 8.f ? z : 16.f));
+        CHECK(w.streamed.z == z && w.position.z == 2.95f && distance(w.position, w.waypoint) <= 7.f);
+    }
+    // A path appeared and one sample passed, then traffic blocked it.
+    trip = {};
+    w = {};
+    w.no_path = true;
+    w.after_wait = +[]{
+        w.no_path = false;
+        if (w.requests == 2) w.occupied = true;
+    };
+    CHECK(run(Waypoint) == NoLanding && !w.writes && !trip.returned);
+    CHECK(w.starts == 1 && w.stops_load == 1 && w.requests == 32);
+    // Optional helpers and another owner's scene never block a normal retry.
+    for (uint64_t missing : {0ull, 0x5729033625EDA6F2ull, 0x63C1863CA574FEE6ull}) {
+        trip = {};
+        w = {};
+        w.missing = missing;
+        w.scene_active = !missing;
+        w.no_path = true;
+        w.after_wait = +[]{ w.no_path = false; };
+        CHECK(run(Waypoint) == Arrived && w.requests == 3 && !w.starts && !w.stops_load);
+        CHECK(w.scene_active == !missing);
+    }
+    for (void (*change)() : {+[]{ w.waypoint.x++; }, +[]{ w.cutscene = true; }, +[]{ w.entering = true; }}) {
+        trip = {};
+        w = {};
+        w.no_path = true;
+        w.after_wait = change;
+        CHECK(run(Waypoint) == Changed && !w.writes && !trip.returned);
+        CHECK(w.starts == 1 && w.stops_load == 1 && !w.scene_active);
+    }
+    trip = {};
+    w = {};
+    w.no_path = true;
+    CHECK(run(Queue) == Queued && run(Next) == NoLanding && trip.count == 1);
+    CHECK(!w.writes && !w.starts && !w.stops_load);
+    trip = {};
     for (void (*change)() : {+[]{ w.player.id++; }, +[]{ w.waypoint.x++; },
                               +[]{ w.position.y++; }, +[]{ w.loading = true; }}) {
         w = {};
@@ -897,7 +953,7 @@ int main() {
     w.after_wait = nullptr;
     w.no_path = true;
     w.edge = true;
-    CHECK(run(Waypoint) == Arrived && w.writes == 1 && w.position.x == 86);
+    CHECK(run(Waypoint) == Arrived && w.writes == 1 && w.position.x == 86 && !w.starts);
     CHECK(std::strstr(w.last, "arrived via roadside"));
     CHECK(run(Return) == Arrived && w.position.x == 20);
     w.no_path = false;
@@ -934,6 +990,20 @@ int main() {
         return w.visit;
     };
     auto tick = [&]{ trip.tick(w.player, false); };
+    // Automatic marker visits may poll collision, never open a new scene.
+    for (auto mode : {Once, Every}) {
+        trip = {};
+        w = {};
+        CHECK(run(mode) == (mode == Once ? OnceReady : EveryReady));
+        w.waypoint.x = 3200;
+        w.no_path = true;
+        w.visit += 2;
+        tick();
+        CHECK(w.outcome == NoLanding && w.requests == 32 && !w.writes);
+        CHECK(!w.starts && !w.stops_load);
+    }
+    trip = {};
+    w = {};
     // The first failed guard owns the explanation. Neither the public
     // result, log message, queue nor automatic mode changes on a hint.
     w.indoor = true;

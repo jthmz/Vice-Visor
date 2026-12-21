@@ -330,7 +330,7 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
     return footprint_issue(origin_floor, nav);
 }
 // Collision alone need not bring in the pedestrian paths of a distant
-// block. Only request an extra scene for a landmark or verified game route.
+// block. A manual map waypoint can request one too, only on a missing path.
 // Never move streaming focus, freeze the player or replace an active load.
 class PathLoad {
     bool attempted = false, owned = false;
@@ -339,15 +339,22 @@ public:
     PathLoad(const PathLoad&) = delete;
     PathLoad& operator=(const PathLoad&) = delete;
 
-    void request(Vector3 at, bool game_route) {
+    void request(Vector3 at, uint64_t command) {
         if (attempted) return;
         attempted = true;
         if (!nativeExists(0x3888A0D530BA20AFull) || // IS_LOAD_SCENE_ACTIVE
             !nativeExists(0x40D0E830AEC0755Aull) || // NEW_LOAD_SCENE_START_SPHERE
             !nativeExists(0x63C1863CA574FEE6ull) || // NEW_LOAD_SCENE_STOP
             (STREAMING::IS_LOAD_SCENE_ACTIVE() & 0xff)) return;
+        // Map pins can be 2D or carry a placeholder altitude. Keep the
+        // 64 m streaming sphere near street level. This local copy never
+        // sets the path query, collision samples or arrival height.
+        if (command == Waypoint && !(at.z > 0.f && at.z <= 64.f)) at.z = 16.f;
         owned = (STREAMING::NEW_LOAD_SCENE_START_SPHERE(at, 64.f, 0) & 0xff) != 0;
-        if (game_route)
+        if (command == Waypoint)
+            logLine(owned ? "Vice Visor / Teleport / waypoint scene requested"
+                          : "Vice Visor / Teleport / waypoint scene request declined");
+        else if (command == Objective)
             logLine(owned ? "Vice Visor / Teleport / objective scene requested"
                           : "Vice Visor / Teleport / objective scene request declined");
         else
@@ -489,8 +496,10 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
         surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
-            if (landmark(command) || (command == Objective && distance(start, target) > 90.f)) {
+            if (landmark(command) || ((command == Objective || command == Waypoint) &&
+                                      distance(start, target) > 90.f)) {
                 surface = Surface::UnloadedPath;
+                if (command == Waypoint) return "no pedestrian path";
                 return command == Objective ? "no objective footpath" : "no landmark footpath";
             }
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
@@ -822,6 +831,8 @@ public:
         Surface last_surface{};
         PathLoad scene;
         PinSweep sweep;
+        const bool manual_waypoint = r.value == Waypoint && r.id && !automatic_visit;
+        bool waypoint_load = false;
         const bool search_paths = landmark(r.value) || r.value == Objective ||
             (r.value == Waypoint && !automatic_visit && nativeExists(0x03AC94F6EDA40B54ull));
         unsigned probe_index = 0;
@@ -832,6 +843,8 @@ public:
             if (automatic_visit && notify() != automatic_visit) return rejected(Changed, "map or focus changed");
             if (landmark(r.value) && guests::ready(p) != 1)
                 return rejected(Changed, "landmark gameplay interrupted");
+            if (waypoint_load && guests::ready(p) != 1)
+                return rejected(Changed, "waypoint gameplay interrupted");
             if (r.value == Objective) {
                 if (automatic_visit && GetTickCount64() >= deadline) return rejected(Expired, "objective watch expired");
                 if (guests::ready(p) != 1) return rejected(Changed, "objective gameplay interrupted");
@@ -936,8 +949,16 @@ public:
                 last = spot;
             } else if (!pending) {
                 seen = false;
-                if (surface == Surface::UnloadedPath && distance(start, target) > 90.f)
-                    scene.request(target, r.value == Objective);
+                if (surface == Surface::UnloadedPath && distance(start, target) > 90.f) {
+                    // Never start an extra scene for an automatic map visit
+                    // or a queued stop. Keep normal collision polling if
+                    // the optional gameplay or streaming checks are absent.
+                    if (manual_waypoint && !waypoint_load && guests::gameplay_supported()) {
+                        if (guests::ready(p) != 1) return rejected(Changed, "waypoint gameplay interrupted");
+                        waypoint_load = true;
+                    }
+                    if (r.value != Waypoint || waypoint_load) scene.request(target, r.value);
+                }
                 if (search_paths) ++probe_index;
             }
             // Only a live asynchronous cast needs polling on the next frame.
