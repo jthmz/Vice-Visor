@@ -25,6 +25,11 @@ on:
       - 'crates/larp-hle/src/settings/visor.rs'
       - 'crates/larp-gpu/src/emoto*'
       - 'crates/larp-gpu/src/emoto/**'
+      - 'crates/larp-gpu/src/vendor.rs'
+      - 'crates/larp-gpu/src/arc_compute.rs'
+      - 'crates/larp-gpu/src/drivercache.rs'
+      - 'crates/larp-gpu/src/rt.rs'
+      - 'crates/larp-gpu/src/pipeline/manifest.rs'
       - 'crates/larp-gpu/src/dlssfg.rs'
       - 'crates/larp-gpu/src/overlay/visor/emoto.rs'
       - 'crates/larp-gpu/src/overlay/visor.rs'
@@ -93,7 +98,7 @@ jobs:
       - name: Check the ride renderer, rider bridge and F9 and F10 panels
         shell: pwsh
         run: |
-          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'modules::gameinput::' 'host::photo::' 'ride_slot::' 'run::' 'rain::' 'weather::'
+          cargo test --locked -p larp-gpu -p larp-hle -p larp -p larp-overlay --no-fail-fast -- 'emoto::' 'dlssfg::' 'mouselook::' 'overlay::' 'settings::' 'capture::' 'modules::display::' 'modules::gameinput::' 'host::photo::' 'ride_slot::' 'run::' 'rain::' 'weather::' 'drivercache::' 'vendor::' 'arc_compute::' 'rt::cpu_overhaul_tests::' 'host::fed_prelude_tests::' 'pipeline::manifest::'
           if ($LASTEXITCODE) { throw "Ride renderer tests failed" }
       - name: Render the F10 wardrobe and bike fit previews
         shell: pwsh
