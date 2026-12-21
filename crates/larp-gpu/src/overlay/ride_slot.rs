@@ -17,7 +17,7 @@ cbuffer Header : register(b0) {
     uint pitch;
     uint formatKind;
     uint mode; // low byte: checking, Manchez offset, exact fade, generator input
-               // upper bytes: Light Bee leading stroke thresholds
+               // upper bytes: profile limits for exact SDR cards
     uint strongMin;
     uint faintMin;
     uint localMin;
@@ -27,7 +27,7 @@ groupshared uint counts;
 groupshared uint letters;
 groupshared uint faint;
 groupshared uint quiet;
-groupshared uint leadingModel;
+groupshared uint shapeVotes;
 
 uint4 votes(uint value) {
     return uint4(value & 255u, (value >> 8u) & 255u, (value >> 16u) & 255u, value >> 24u);
@@ -47,7 +47,15 @@ float green(uint x, uint y) {
     return 255.0 * g;
 }
 
-// In the last few frames the wall behind the fading card can break both
+// Sparse second difference of the stroke-minus-cutout signal. An
+// affine brightness ramp or a pair of solid bands contributes zero.
+float curvature(uint x, uint cut, uint y, float centre) {
+    float a = green(x - 3u, y) - green(cut - 3u, y);
+    float b = green(x + 3u, y) - green(cut + 3u, y);
+    return 2.0 * centre - a - b;
+}
+
+// On either fade the wall behind the card can break both
 // far margins. Match the letter shapes instead. Each lane checks a bright
 // stroke against an adjacent cutout and against its own local gutter.
 // Four slices per row, eight pairs per slice, in 302 x 73 coordinates.
@@ -87,20 +95,25 @@ uint pairedStroke(uint i, bool manchez) {
     }
     uint gutter = i < 16u ? 7u : (i < 48u ? 37u : 66u);
     float background = green(x, gutter);
-    bool gutterOk = abs(background - green(cut, gutter)) <= 12.0;
+    float gutterDelta = background - green(cut, gutter);
+    bool gutterOk = abs(gutterDelta) <= 12.0;
     float ink = green(x, row), cutout = green(cut, row);
-    // Across a sloping kerb the space above SANCHEZ can be brighter
-    // than its strokes. Keep a separate horizontal vote on these same
-    // samples. A busy gutter or solid band still contributes nothing.
-    if (!upper && !manchez && gutterOk && ink > cutout + 2.0)
-        InterlockedAdd(leadingModel, 1u);
+    // Compare the same signed shape inside and outside the text. A
+    // stripe continuing through the gutter cancels. Cap each response so
+    // one bright edge cannot stand in for the other letters. Bias even
+    // discarded pairs to zero evidence in two independent 16-bit sums.
+    float limit = float((mode >> 8u) & 255u);
+    float response = gutterOk ? curvature(x, cut, row, ink - cutout)
+                              - curvature(x, cut, gutter, gutterDelta) : 0.0;
+    uint weighted = uint(clamp(response, -limit, limit) + limit);
+    InterlockedAdd(shapeVotes, upper ? weighted : weighted << 16u);
     bool stroke = ink > max(background, cutout) + (upper ? 0.0 : 2.0);
     return gutterOk && stroke ? (upper ? 65536u : 16777216u) : 0u;
 }
 
 [numthreads(64, 1, 1)]
 void main(uint i : SV_GroupIndex) {
-    if (i == 0u) { counts = 0u; letters = 0u; faint = 0u; quiet = 0u; leadingModel = 0u; }
+    if (i == 0u) { counts = 0u; letters = 0u; faint = 0u; quiet = 0u; shapeVotes = 0u; }
     GroupMemoryBarrierWithGroupSync();
     // A fading card still shows the narrow stems of MAIBATSU and ANCHEZ.
     // Checking can only copy the neutral F10 progress card.
@@ -155,7 +168,7 @@ void main(uint i : SV_GroupIndex) {
         float sides = max(abs(green(edge-3u, y) - green(edge+3u, y)),
                           abs(green(298u-edge, y) - green(304u-edge, y)));
         uint localVotes = (gutters <= 12.0 ? 1u : 0u) + (sides <= 12.0 ? 256u : 0u);
-        if (!checking || !manchez) localVotes += pairedStroke(i, manchez);
+        localVotes += pairedStroke(i, manchez);
         InterlockedAdd(quiet, localVotes);
         InterlockedAdd(faint, (maker > gap + 2.0 ? 65536u : 0u) + (model > gap + 8.0 ? 16777216u : 0u));
     }
@@ -169,14 +182,18 @@ void main(uint i : SV_GroupIndex) {
         uint4 localThresholds = votes(localMin);
         bool first = fade && all(votes(faint) >= votes(faintMin)) && all(localCounts.xy >= localThresholds.xy);
         // A pending seat still has only the neutral checking plate.
-        uint3 leadMin = votes(mode).yzw;
-        bool leading = fade && !manchez && leadMin.x != 0u &&
-            all(uint3(localCounts.z, leadingModel, localCounts.w) >= leadMin);
+        uint4 limits = votes(mode);
+        uint2 shape = uint2(shapeVotes & 65535u, shapeVotes >> 16u);
+        // At least 1/4 of full signed agreement per row, 1/2 overall,
+        // plus actual ink above the background and cutouts in both rows.
+        bool aligned = fade && limits.y != 0u && all(localCounts.zw >= limits.ww)
+            && all(shape >= 32u * (limits.y + limits.z))
+            && shape.x + shape.y >= 96u * limits.y;
         bool tail = !checking && fade && all(localCounts.zw >= localThresholds.zw);
         // Never inject a name into the generator's scene from two bright
         // bands alone. Its private input must contain the donor lettering.
         bool card = !checking && !source && margins && bright;
-        scratch[0] = (neutral || fading || first || leading || tail || card) ? 1u : 0u;
+        scratch[0] = (neutral || fading || first || aligned || tail || card) ? 1u : 0u;
         scratch[1] = 0u;
     }
 }
@@ -237,13 +254,12 @@ const MANCHEZ: u32 = 2;
 const FADE: u32 = 4;
 const INPUT: u32 = 8;
 
-// Require a stronger maker match, model stroke/cutout pairs and a
-// separately verified subset of those model pairs above the background.
-// Reuse the unused mode bytes without changing the root signature.
-const LEADING: u32 = u32::from_le_bytes([0, 26, 23, 16]);
+// The upper mode bytes carry the response cap, minimum signed mean
+// per row and minimum count of independently verified ink pairs.
+const PROFILE: u32 = u32::from_le_bytes([0, 12, 3, 10]);
 
 fn shader_mode(flags: u32) -> u32 {
-    if flags & (FADE | MANCHEZ) == FADE { flags | LEADING } else { flags }
+    if flags & FADE != 0 { flags | PROFILE } else { flags }
 }
 
 // Only the two measured name slots at full-size SDR can use the faint
@@ -407,36 +423,48 @@ fn fading_donor_strokes_require_both_rows_and_a_confirmed_mount() {
 }
 
 #[test]
-fn light_leading_fade_preserves_shape_across_a_sloping_background() {
+fn both_fades_match_signed_letter_shapes_across_slopes_and_stripes() {
     use crate::emoto::Bike;
     use PresentPath::{Game, Generated, GeneratorInput};
-    let leading = |flags, [maker, across, above]: [u8; 3]| {
-        let [mode, m, x, y] = shader_mode(flags).to_le_bytes();
-        assert_eq!(u32::from(mode), flags);
-        m != 0 && maker >= m && across >= x && above >= y
+    // Scores below are signed (before adding the shader's cap per lane).
+    let aligned = |flags, [top, bottom, maker, model]: [i32; 4]| {
+        let [mode, cap, mean, pairs] = shader_mode(flags).to_le_bytes().map(i32::from);
+        assert_eq!(mode as u32, flags);
+        cap > 0 && maker.min(model) >= pairs && top.min(bottom) >= 32 * mean
+            && top + bottom >= 32 * cap
     };
-    // Menu 16 RC4 Light, frame 37. Project the 720p recording to the
-    // 1440p card footprint with linear and nearest samples respectively.
+    // Menu 16/17 RC4. Project each 720p recording to the 1440p card
+    // footprint. Both pending checks and confirmed mounts retain their
+    // own header, never a name for a pending check.
     for path in [Game, Generated, GeneratorInput] {
         for checking in [false, true] {
-            let flags = mode_for(path, Bike::Light, 0, [403, 97], checking, || true).unwrap();
-            assert_eq!(flags & CHECKING != 0, checking);
-            assert!(leading(flags, [29, 24, 18]));
-            assert!(leading(flags, [28, 28, 19]));
-            let other = mode_for(path, Bike::Ultra, 0, [403, 97], checking, || true).unwrap();
-            assert!(!leading(other, [32, 32, 32]));
+            for (bike, votes) in [
+                (Bike::Light, [294, 316, 28, 18]), // Menu 16 frame 37
+                (Bike::Light, [208, 297, 25, 14]), // Menu 17 frame 41
+                (Bike::Light, [229, 181, 22, 21]), // frame 160
+                (Bike::Ultra, [162, 300, 24, 29]), // frame 34
+                (Bike::Ultra, [133, 305, 16, 22]), // frame 149
+            ] {
+                let flags = mode_for(path, bike, 0, [403, 97], checking, || true).unwrap();
+                assert_eq!(flags & CHECKING != 0, checking);
+                assert!(aligned(flags, votes));
+            }
         }
         for (kind, size, confirmed) in [(0, [403, 97], false), (0, [301, 73], true), (3, [403, 97], true)] {
             let flags = mode_for(path, Bike::Light, kind, size, false, || confirmed);
-            assert!(!flags.is_some_and(|mode| leading(mode, [32, 32, 32])));
+            assert!(!flags.is_some_and(|mode| aligned(mode, [384, 384, 32, 32])));
         }
     }
     for votes in [
-        [11, 9, 1],   // frame 36, bare wall
-        [17, 15, 15], // frame 38, Light Bee plate
-        [25, 32, 32], [32, 22, 22], [32, 32, 15],
+        [-56, 56, 7, 0],   // Light 40, sloping wall
+        [62, 23, 17, 14],  // Light 42, new plate
+        [38, 72, 8, 11],   // Light 161, road stripes
+        [60, 171, 15, 22], // Ultra 33, new plate
+        [0, 0, 32, 32],    // bands or stripes repeated in the gutter
+        [95, 384, 32, 32], [384, 95, 32, 32], [192, 191, 32, 32],
+        [384, 384, 9, 32], [384, 384, 32, 9],
     ] {
-        assert!(!leading(FADE, votes));
+        assert!(!aligned(FADE, votes));
     }
 }
 
