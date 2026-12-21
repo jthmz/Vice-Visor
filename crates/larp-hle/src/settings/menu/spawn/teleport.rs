@@ -17,11 +17,11 @@ pub(super) fn entry() -> Item {
     Item {
         name: "Teleport",
         value: match (auto, count) {
-            (0, 0) => "Map / pin / run-up".into(),
+            (0, 0) => "Objective / waypoint".into(),
             (0, _) => format!("Route / {count} of 8"),
             _ => format!("{} / {count} of 8", auto_label(auto)),
         },
-        help: "Jump 8 m forward, use map markers, plan up to 8 stops or save a run-up. Stand still outdoors on foot in free roam. End bike trials first.",
+        help: "Go to the current objective, use a map marker or plan up to 8 stops. Stand still outdoors on foot. End bike trials first.",
         action: Action::Teleport,
     }
 }
@@ -38,7 +38,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
         Item {
             name: "Map waypoint",
             value: "Nearby safe ground".into(),
-            help: "Set a waypoint on an open street and close the map first. The game must find clear, dry ground near the pin. Vehicles stay behind.",
+            help: "Set your own marker on an open street and close the map. For the game's GPS route instead, go up one row to Current objective.",
             action: Action::Option(OP, &["Go to waypoint?"]),
         },
         Item {
@@ -127,6 +127,12 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
             help: "Go back to where you started your first jump this session, even after several stops. Use Return to undo the trip back. Reloading or changing characters clears both points.",
             action: Action::Option(OP, &["Return to start?"]),
         },
+        Item {
+            name: "Current objective",
+            value: "Active GPS route".into(),
+            help: "Go near the end of the active objective route. Stop outdoors on foot first. A map icon alone has no route. Your personal waypoint stays separate.",
+            action: Action::Option(OP, &["Go to objective?"]),
+        },
     ]
 }
 
@@ -136,7 +142,7 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         "Map waypoint", "Return", "Mark this spot", "Go to my pin",
         "Jump on next marker", "Every new marker", "Stop auto jump",
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
-        "Teleport forward", "Return to start",
+        "Teleport forward", "Return to start", "Current objective",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
     // particular, neither row that saves a position may move the player.

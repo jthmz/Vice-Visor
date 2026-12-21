@@ -55,6 +55,7 @@ pub(super) struct Browser {
     last_animal: Option<Model>,
     last_shot: Option<usize>,
     last_set: usize,
+    last_guest: usize,
     world_root: Option<(usize, WorldView)>,
     scenes: world::Scenes,
     night: night::Book,
@@ -268,6 +269,11 @@ const HOURS: &[&str] = &[
 // every scene or a single trip's own. LEAD + n is a line of the Mandy Love
 // mod's settings file. NOW sends this PC's hour as the game clock.
 const PLACE: u32 = 100;
+const DISMISS_GUEST: u32 = 61; // UI only, op 59 with value 0 on the wire.
+const GUESTS: &[&str] = &[
+    "Cal", "Raul", "Boobie Ike", "Brian Heder", "Dre'Quan", "Bae-Luxe",
+    "Roxy", "Mandy", "Chester", "Shanese", "Vicki", "Ricky Miller",
+];
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
 const MANDY_WEAR: u32 = LEAD + 2;
@@ -554,7 +560,7 @@ fn lead_rows(undo: Option<&lead::Undo>) -> Vec<Item> {
     .chain(lead::COLLECTIONS.iter().enumerate().map(|(i, group)| collection_item(now, i, group)))
     .chain(active.then(|| Item {
         name: "Jason's clothes",
-        value: "12 outfits / 48 items".into(),
+        value: life::jason_summary(),
         help: "Playing as Mandy? Close F10, then {partner} to switch to Jason. On foot, open Life > Change clothes. Mandy's look stays the same.",
         action: Action::JasonClothes,
     }))
@@ -829,6 +835,24 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 },
                 choice("Weapon sets", 38, SET_NAMES,
                     "Preview with {select}. Left or Right cycles sets, including Explosives. Confirm again to add missing items to this character."),
+                Item {
+                    name: "Switch character",
+                    value: if mandy_active() { "Jason / Mandy" } else { "Jason / Lucia" }.into(),
+                    help: "Switch to your other story lead. Stand still away from interactions. Confirm and let go. This uses the game's Partner menu when available.",
+                    action: Action::Option(visor::PARTNER, &["Switch partner?"]),
+                },
+                Item {
+                    name: "Story guest",
+                    value: format!("{} guests / on foot", GUESTS.len()),
+                    help: "Choose a guest to follow you on foot. Left or Right changes the name. Confirm to invite or replace your guest. You keep playing your lead.",
+                    action: Action::Option(visor::STORY_GUEST, GUESTS),
+                },
+                Item {
+                    name: "Dismiss guest",
+                    value: "Leave the scene".into(),
+                    help: "Say goodbye to your temporary guest. Story partners and nearby pedestrians stay where they are.",
+                    action: Action::Option(DISMISS_GUEST, &["Dismiss guest?"]),
+                },
             ]
             .into_iter()
             .chain(lead_rows(b.lead_undo.as_ref()))
@@ -1045,7 +1069,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if matches!(op, MANDY_WEAR | UNDO_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
+        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | DISMISS_GUEST) || (world::APPLY..=world::LAST).contains(&op) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
@@ -1116,6 +1140,11 @@ pub(super) fn act(s: &mut State, a: u32) {
                 }
                 sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
                 teleport::OP => visor::submit(teleport::OP, at as u64, 0, row.name),
+                visor::PARTNER => visor::check_partner().map(|id| {
+                    s.menu.partner = Some(partner::Switch::checking(id));
+                }),
+                visor::STORY_GUEST => visor::submit(op, i as u64 + 1, 0, values[i]),
+                DISMISS_GUEST => visor::submit(visor::STORY_GUEST, 0, 0, row.name),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 night::MOOD => night::stage(i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
@@ -1128,6 +1157,9 @@ pub(super) fn act(s: &mut State, a: u32) {
             };
             if op == 38 && sent.is_ok() {
                 b.last_set = i;
+            }
+            if op == visor::STORY_GUEST && sent.is_ok() {
+                b.last_guest = i;
             }
             s.menu.note = sent.err().map(String::from);
         } else if a & (UP | LEFT | DOWN | RIGHT) != 0 {
@@ -1319,6 +1351,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                     _ => 12,
                 },
                 38 => b.last_set,
+                visor::STORY_GUEST => b.last_guest,
                 _ => 0,
             })
         }
@@ -1511,7 +1544,7 @@ pub(super) fn show(s: &State) {
                 Action::Inspect => "scan",
                 Action::ChainTest(_) => "test",
                 Action::Option(storm::START, _) => "review",
-                Action::Option(teleport::OP | visor::STORY_CASH | UNDO_LEAD, _) => "review",
+                Action::Option(teleport::OP | visor::STORY_CASH | visor::PARTNER | DISMISS_GUEST | UNDO_LEAD, _) => "review",
                 Action::Option(..) => "choose",
                 Action::Unavailable => "off",
                 _ => "open",

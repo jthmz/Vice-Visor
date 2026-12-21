@@ -139,7 +139,17 @@ The weather flags and type names follow Kerosene’s [weather research](https://
 
 The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them independently with its own Windows plugin and landing checks.
 
-**Experimental on Windows since 0.4.1** · Requires a matching runner and Vice Visor plugin. Try it in offline free roam with a backed-up save. Stay out of missions. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting.
+**Experimental on Windows since 0.4.1** · Requires a matching runner and Vice Visor plugin. Start in offline free roam with a backed-up save. Close the editor. If a custom electric bike is still parked, choose **Restore original** in its bike menu before teleporting.
+
+### Current objective
+
+In the test build, **F10 → World → Teleport → Current objective** uses the end of the game's active objective GPS route. A map icon or an instruction on screen may have no route. For a pin you placed yourself, choose **Map waypoint**.
+
+Stand still outdoors on foot. Press **Enter / A / Cross** once to review and again to confirm. Vice Visor looks for a clear, dry landing within seven meters of the route's end. If the destination changes or the route disappears during the check, the jump stops. If the ground hasn't loaded, try again closer to the destination.
+
+Each request follows one route. Your waypoint and queued stops stay intact. The game decides when an objective is complete and which route comes next. Jumping past an encounter or leaving a required vehicle behind can interrupt a mission. Keep automatic jumps off during missions.
+
+### Map waypoint and return trips
 
 1. Stand still on foot outdoors on level ground. On the game map, set a waypoint on a nearby open street. Close the map.
 2. Open **F10 → World → Teleport → Map waypoint**. Press **Enter / A / Cross** to review, then press again to confirm. **Esc / B / Circle** cancels the review. Vehicles stay behind.
@@ -162,9 +172,11 @@ The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them i
 
 If you see **Map tracking unavailable**, use **Map waypoint** manually after closing the map. The automatic options need the matching Windows runner with map input support. They start off and are never saved. End automatic travel before starting a mission or opening the wardrobe.
 
-### Visit several objectives in order
+<a id="visit-several-objectives-in-order"></a>
 
-The game build exposes your own marker. It does not provide a verified list of story objectives. In free roam, place your marker beside a point of interest, close the map and choose **Queue map stop**. Repeat in the order you want to visit, up to eight stops. Keep automatic travel off while planning.
+### Queue your own map stops
+
+In free roam, place your marker beside a point of interest, close the map and choose **Queue map stop**. Repeat in the order you want to visit, up to eight stops. Keep automatic travel off while planning.
 
 **Next stop** visits the first remaining marker. If you arrive or are already there, the next one moves to the front. A failed landing leaves the queue intact. Walk closer or choose **Clear stops** to start over. Your separate saved pin and Return point are unaffected by clearing the queue. Loading a save or changing characters clears the route.
 
@@ -232,6 +244,14 @@ Version **0.4.0** expands the offline catalog to 12 sets and remembers the last 
 Vice Visor requests only missing items. The game decides which items stay in your inventory. If the first check is incomplete, the next plugin checks again for a short time without repeating the request. If a set is partial or interrupted, check your inventory before retrying. The plugin stops if your character changes.
 
 The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identifiers from the [ViceHook 0.9.0 catalog](https://github.com/0x000NULL/vicehook/blob/v0.9.0/menu/weaponlist.h) under the [MIT license](../third-party/vicehook/LICENSE).
+
+## Story guests and character switching
+
+In the test build, stand still on foot in an open spot in free roam. End any bike trial first. Open **F10 → Player**.
+
+- **Story guest** · Press **Enter / A / Cross** to see a name. Use **Left / Right** to choose from 12 guests, including Cal, Raul and Boobie Ike. Confirm again to invite one to follow you on foot. You keep playing your current character. Choose another name and confirm to replace your guest.
+- **Dismiss guest** · Select the row and confirm to send your temporary guest away. Getting into a vehicle, switching characters or moving more than 60 meters apart can also end the visit.
+- **Switch character** · Stand clear of interactions. Press **Enter / A / Cross** to review, press again to confirm, then release the controls. Vice Visor asks the game's Partner menu to switch between Jason and Lucia, or Jason and Mandy when Mandy Love is active. The game decides whether your partner is available.
 
 ## Play as Mandy in place of Lucia
 

@@ -9,6 +9,8 @@ mod drive;
 mod finder;
 mod fov;
 mod life;
+mod partner;
+pub(crate) use partner::Gesture;
 mod quick;
 mod prompts;
 mod routes;
@@ -198,6 +200,7 @@ struct CloseHold {
 #[derive(Default)]
 pub(super) struct Menu {
     open: bool,
+    partner: Option<partner::Switch>,
     finder: Option<finder::Finder>,
     find_held: bool,
     replay_focus: Option<std::cell::RefCell<String>>,
@@ -318,13 +321,14 @@ pub(crate) fn input_devices(keys: u32, pad: u32, ps: bool, anything: bool, raw_v
 /// from gameplay together, using the same poll and connection identities.
 pub(crate) fn input_with_pad_ids(
     keys: u32, pad: u32, ps: bool, anything: bool, raw_vks: &[u8], ids: [u64; BACK_PADS],
-) -> (bool, u32) {
+) -> (bool, u32, Option<Gesture>) {
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
-        return (false, 0);
+        return (false, 0, None);
     };
     let stats = s.menu.open && pad & !s.menu.held & PAD_STATS != 0;
     let taken = poll_devices(s, keys, pad, ps, anything, raw_vks, ids);
+    let gesture = partner::tick(s, taken, anything, Instant::now());
     // The street prompt never captures the controller or owns F9.
     s.menu.street.refresh(&s.menu.life, s.menu.open, s.menu.prompts, s.menu.replay_focus.is_some());
     let closing = s.menu.swallow.as_ref().map_or(0, |hold| hold.sources);
@@ -332,13 +336,14 @@ pub(crate) fn input_with_pad_ids(
         drop(guard);
         overlay::perf::toggle();
     }
-    (taken, closing)
+    (taken, closing, gesture)
 }
 
 /// A background window can still hear controllers. Keep the menu and any
 /// outfit preview open, without taking a binding or repeating a direction.
 pub(crate) fn suspend() -> bool {
     let mut guard = state();
+    if let Some(s) = guard.as_mut() { s.menu.partner = None; }
     let Some(s) = guard.as_mut().filter(|s| s.menu.open) else { return false };
     suspend_menu(s);
     true
@@ -585,6 +590,7 @@ fn close(s: &mut State) {
 }
 
 fn close_with(s: &mut State, sources: u32) {
+    s.menu.partner = None;
     s.menu.finder = None;
     // Hand the player straight back to the street for a walk-up or ride.
     // GameInput masks just the confirming press until release. A neutral

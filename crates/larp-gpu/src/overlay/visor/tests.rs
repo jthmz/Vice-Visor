@@ -263,7 +263,7 @@ fn mandy_player_previews_a_filtered_candidate_in_the_existing_inspector() {
         ("Beachwear", "< 05 Red wrap + shorts >", "confirm"),
         ("Streetwear", "07 Grey cami + denim", "choose"),
         ("Activewear", "Outside activewear", "choose"),
-        ("Jason's clothes", "12 outfits / 48 items", "open"),
+        ("Jason's clothes", "36 outfits / 48 items", "open"),
     ].into_iter().enumerate() {
         let row = &mut panel.rows[3 + i];
         row.band = if i == 4 { Band::Selected } else { Band::Plain };

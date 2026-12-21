@@ -16,6 +16,36 @@ pub(super) type Choices = [usize; GROUPS.len() + 1];
 pub(super) const MIX_ROW: usize = GROUPS.len() + 1;
 // Op 57 reserves 0x4A followed by top, bottoms and shoes keys in jason.hpp.
 const MIX: u8 = 0x4A;
+// Stable top, bottoms and shoes keys from jason_items.hpp. These are named
+// combinations of existing pieces, so an installed mix-capable plugin can
+// check or wear them as a single request without a new selection ID.
+const EXTRA_LOOKS: &[(&str, [u8; 3])] = &[
+    ("Midnight Mile", [11, 14, 31]),
+    ("Coast Road", [1, 15, 26]),
+    ("Harbor Club", [6, 17, 34]),
+    ("Courtside", [10, 22, 25]),
+    ("Paddock Pass", [3, 20, 27]),
+    ("Beach Patrol", [2, 24, 36]),
+    ("Back Roads", [8, 13, 30]),
+    ("Island Time", [7, 23, 35]),
+    ("Sunrise Sprint", [4, 19, 29]),
+    ("Game Night", [5, 15, 32]),
+    ("Bike Meet", [12, 21, 28]),
+    ("Campfire", [9, 18, 30]),
+    ("White Sands", [1, 17, 35]),
+    ("Southbound", [8, 14, 28]),
+    ("First Serve", [4, 22, 26]),
+    ("Last Call", [7, 14, 34]),
+    ("Race Day", [12, 20, 32]),
+    ("Open Gym", [5, 19, 29]),
+    ("Canal Walk", [2, 16, 33]),
+    ("Trail Crew", [3, 18, 31]),
+    ("Street Lights", [11, 13, 27]),
+    ("Bleacher Seats", [10, 15, 26]),
+    ("Poolside", [9, 23, 36]),
+    ("Sunset Cruise", [6, 16, 25]),
+];
+
 #[derive(Clone, Copy)]
 struct Item<'a> {
     id: u32,
@@ -27,6 +57,7 @@ type Catalog<'a> = [Vec<Item<'a>>; GROUPS.len()];
 static CATALOG: LazyLock<Option<Catalog<'static>>> = LazyLock::new(|| parse(SOURCE));
 struct Look<'a> {
     id: u32,
+    mix: u32,
     name: &'a str,
     pieces: [&'a str; 3],
     effect: &'static str,
@@ -34,6 +65,42 @@ struct Look<'a> {
 static LOOKS: LazyLock<Option<Vec<Look<'static>>>> = LazyLock::new(|| {
     parse_looks(LOOKS_SOURCE, CATALOG.as_ref()?)
 });
+
+fn mix_id([top, legs, shoes]: [Item<'_>; 3]) -> u32 {
+    u32::from_be_bytes([MIX, top.mix_key, legs.mix_key, shoes.mix_key])
+}
+
+impl<'a> Look<'a> {
+    fn new(name: &'a str, parts: [Item<'a>; 3], original: Option<u32>) -> Self {
+        let mix = mix_id(parts);
+        Self {
+            id: original.unwrap_or(mix),
+            mix,
+            name,
+            pieces: parts.map(|piece| piece.name),
+            effect: parts[0].effect,
+        }
+    }
+}
+
+// The plugin only accepts the check flag on a mix. Keep the original
+// selection IDs for wearing the first twelve outfits on older plugins.
+pub(super) fn check_id(id: u32) -> Option<u32> {
+    if id >> 24 == u32::from(MIX) {
+        return Some(id);
+    }
+    LOOKS.as_ref()?.iter().find(|look| look.id == id).map(|look| look.mix)
+}
+
+pub(super) fn summary() -> String {
+    match (CATALOG.as_ref(), LOOKS.as_ref()) {
+        (Some(groups), Some(looks)) => {
+            let items = groups.iter().map(Vec::len).sum::<usize>();
+            format!("{} outfits / {items} items", looks.len())
+        }
+        _ => "Catalog unavailable".into(),
+    }
+}
 
 fn hash(field: &str) -> Option<u32> {
     let digits = field.strip_prefix("0x")?;
@@ -105,19 +172,25 @@ fn parse_looks<'a>(source: &'a str, groups: &Catalog<'a>) -> Option<Vec<Look<'a>
         {
             return None;
         }
-        let mut pieces = [""; 3];
-        let mut effect = "";
         let mut fields = parts.split(", ");
-        for (group, piece) in pieces.iter_mut().enumerate() {
+        let mut part = |group: usize| {
             let key = hash(fields.next()?)?;
-            let item = groups[group].iter().find(|item| item.id == key)?;
-            *piece = item.name;
-            if group == 0 { effect = item.effect; }
-        }
+            groups[group].iter().find(|item| item.id == key).copied()
+        };
+        let parts = [part(0)?, part(1)?, part(2)?];
         if fields.next().is_some() { return None; }
-        looks.push(Look { id, name, pieces, effect });
+        looks.push(Look::new(name, parts, Some(id)));
     }
-    (!looks.is_empty()).then_some(looks)
+    if looks.is_empty() { return None; }
+    for &(name, keys) in EXTRA_LOOKS {
+        let part = |group: usize| {
+            groups[group].iter().find(|item| item.mix_key == keys[group]).copied()
+        };
+        looks.push(Look::new(name, [part(0)?, part(1)?, part(2)?], None));
+    }
+    let mut names = std::collections::HashSet::new();
+    let mut mixes = std::collections::HashSet::new();
+    looks.iter().all(|look| names.insert(look.name) && mixes.insert(look.mix)).then_some(looks)
 }
 
 pub(super) fn cycle(choices: &mut Choices, row: usize, forward: bool) {
@@ -136,8 +209,8 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
     if let (Some(groups), Some(looks)) = (CATALOG.as_ref(), LOOKS.as_ref()) {
         let look = &looks[choices[0]];
         rows.push(Line(
-            "Jason's outfit", format!("< {} >", look.name), "wear",
-            format!("{} of {}   /   {}. {} On foot as Jason, press {{select}} to wear all three. Story saves may keep this outfit.",
+            "Jason's outfit", format!("< {} >", look.name), "wear / check",
+            format!("{} of {}   /   {}. {} On foot as Jason, {{pin}} checks on a copy. {{select}} wears all three. Story saves may keep it.",
                 choices[0] + 1, looks.len(), look.pieces.join(", "), look.effect),
             Pick::Dress(look.id, look.name),
         ));
@@ -156,7 +229,7 @@ pub(super) fn rows(choices: &Choices) -> Vec<Line> {
             ));
         }
         let [top, legs, shoes] = [0, 1, 2].map(|i| groups[i][choices[i + 1]]);
-        let mix = u32::from_be_bytes([MIX, top.mix_key, legs.mix_key, shoes.mix_key]);
+        let mix = mix_id([top, legs, shoes]);
         rows.push(Line(
             "Wear my mix", "Top + bottoms + shoes".into(), "wear / check",
             format!("{} + {} + {}. {} On foot as Jason, {{pin}} checks all three on a copy. {{select}} wears them. Story saves may keep the outfit.",
@@ -239,21 +312,40 @@ mod tests {
     #[test]
     fn outfits_wrap_as_one_request_and_only_reference_matching_categories() {
         let looks = LOOKS.as_ref().unwrap();
-        assert_eq!(looks.len(), 12);
+        let groups = CATALOG.as_ref().unwrap();
+        assert_eq!(looks.len(), 36);
+        assert_eq!(summary(), "36 outfits / 48 items");
+        assert_eq!(check_id(0), None);
+        assert!(groups.iter().flatten().all(|item| check_id(item.id).is_none()));
+        let mut checked = std::collections::HashSet::new();
         let mut picks = Choices::default();
         cycle(&mut picks, 0, false);
         assert_eq!(picks[0], looks.len() - 1);
         cycle(&mut picks, 0, true);
-        for look in looks {
+        for (n, look) in looks.iter().enumerate() {
             let lines = rows(&picks);
             assert!(lines[0].4 == Pick::Dress(look.id, look.name));
             assert!(lines[0].3.contains(&look.pieces.join(", ")));
             assert!(lines[0].1.len() <= 25);
+            for device in [Device::Keyboard, Device::Xbox, Device::PlayStation] {
+                let help = device.help(&lines[0].3);
+                assert!(!help.contains('{') && super::super::wrap(&help, 74).len() <= 3, "{help}");
+            }
+            let mix = check_id(look.id).unwrap();
+            assert!(checked.insert(mix));
+            assert_eq!(look.id, if n < 12 { 0x101 + n as u32 } else { mix });
+            let [prefix, top, legs, shoes] = mix.to_be_bytes();
+            assert_eq!(prefix, 0x4A);
+            for (i, key) in [top, legs, shoes].into_iter().enumerate() {
+                let picked = groups[i].iter().find(|item| item.mix_key == key).unwrap();
+                assert_eq!(picked.name, look.pieces[i]);
+            }
             cycle(&mut picks, 0, true);
         }
         assert_eq!(picks, Choices::default());
-        let groups = CATALOG.as_ref().unwrap();
         for invalid in [
+            LOOKS_SOURCE.replace("Ocean Drive", "Midnight Mile"),
+            LOOKS_SOURCE.replace("0x0CDBDA20, 0xB2C8256D, 0xED1C2082", "0xB8D6C42A, 0x4F1FD997, 0xC906E1C8"),
             LOOKS_SOURCE.replace("0x00000101", "0x4A010D19"),
             LOOKS_SOURCE.replace("0x00000101", "0x00000102"),
             LOOKS_SOURCE.replace("0x00000101", "0xAFEC22C6"),
@@ -264,6 +356,9 @@ mod tests {
         ] {
             assert!(parse_looks(&invalid, groups).is_none());
         }
+        let mut retired = groups.clone();
+        retired[2].retain(|item| item.mix_key != 34); // Black Oxfords, only used by new presets.
+        assert!(parse_looks(LOOKS_SOURCE, &retired).is_none());
     }
 
     #[test]

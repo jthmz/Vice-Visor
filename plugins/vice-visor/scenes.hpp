@@ -204,7 +204,7 @@ inline int compact_single(Request r, Ped p) {
     if (!on_foot(p)) return 4;
     if (!supported(false)) return 26;
     StreamReport stream{r.value, true};
-    return load_animal(p, stream, [&] {
+    return load_ped(p, stream, [&] {
         const Vector3 offset{r.flags == 1 ? -2.5f : r.flags == 2 ? 2.5f : 0.f,
                              r.flags ? 0.f : 2.5f, 0.f, 0.f};
         const auto at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, offset);

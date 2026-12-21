@@ -100,6 +100,8 @@ fn all_positions_and_option_ranges_fit() {
                     night::MOOD => 5,
                     night::THEORY => 4,
                     teleport::OP => 1,
+                    visor::PARTNER | DISMISS_GUEST => 1,
+                    visor::STORY_GUEST => 12,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
                     MANDY_WEAR => {
@@ -884,7 +886,7 @@ fn offline_menu_to_plugin_and_back() {
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
         (50, "Run-up saved"), (1, "Run-up reached"),
-        (1, "Return"), (1, "Return"),
+        (1, "Return"), (1, "Return"), (1, "objective"),
     ].into_iter().enumerate() {
         if i != 0 { press(DOWN); }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
@@ -904,6 +906,7 @@ fn offline_menu_to_plugin_and_back() {
             11 => &[(47, "Mark jump run-up"), (48, "landing"), (39, "Restore original")],
             12 => &[(44, "Stand still"), (48, "landing"), (49, "cancelled")],
             13 => &[(46, "Return unlocks"), (48, "landing"), (39, "Restore original")],
+            14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
             _ => &[],
         };
         for &(code, reason) in refusals {
@@ -1114,6 +1117,29 @@ fn offline_menu_to_plugin_and_back() {
         ack(request, 38);
         assert_eq!(visor::status(), format!("{name} / All 3 items confirmed."));
     }
+    keys(&[DOWN, CONFIRM, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, CONFIRM]);
+    let partner = poll();
+    assert_eq!((partner.op, partner.value, partner.flags, partner.reserved), (60, 0, 0, 0));
+    assert_eq!(visor::poll(1, partner.id, 4).id, 0);
+    assert!(visor::status().contains("on foot"));
+    keys(&[DOWN, CONFIRM, LEFT, BACK]);
+    assert_eq!(poll().id, 0);
+    for (i, name) in GUESTS.iter().enumerate() {
+        press(CONFIRM);
+        if i > 0 { press(RIGHT); }
+        press(CONFIRM);
+        let r = poll();
+        assert_eq!((r.op, r.value, r.flags, r.reserved), (59, i as u64 + 1, 0, 0));
+        ack(r, visor::STORY_GUEST);
+        assert!(visor::status().contains(name));
+    }
+    keys(&[DOWN, CONFIRM, CONFIRM]);
+    let dismiss = poll();
+    assert_eq!((dismiss.op, dismiss.value), (59, 0));
+    ack(dismiss, visor::STORY_GUEST);
+    assert!(visor::status().contains("dismissed"));
     // Only the child's isolated mod folder may receive these edits.
     let plugin = root.join("mandy-love.asi");
     let swap = root.join(lead::FILE);
@@ -1152,7 +1178,7 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!(fs::read_to_string(&swap).unwrap(), before.replace("off", "on"));
     keys(&[CONFIRM, CONFIRM]);
     assert_eq!(fs::read_to_string(&swap).unwrap(), before);
-    assert_eq!(state().as_ref().unwrap().menu.cursor[PLAYER], 18);
+    assert_eq!(state().as_ref().unwrap().menu.cursor[PLAYER], 21);
     assert_eq!(lead_rows().last().unwrap().value, "Nothing to undo");
     press(CONFIRM);
     assert!(!state().as_ref().unwrap().menu.spawn.busy());

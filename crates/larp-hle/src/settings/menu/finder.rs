@@ -30,6 +30,9 @@ const FILTERS: [(Section, &str); 8] = [
 const PICKS: &[&str] = &[
     "Change clothes",
     "Teleport",
+    "Switch character",
+    "Current objective",
+    "Story guest",
     "Surron / Light Bee X",
     "Surron / Ultra Bee",
     "My scenes",
@@ -140,6 +143,9 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "teleport to waypoint",
         ],
         "Teleport" => &["TP", "fast travel"],
+        "Current objective" => &["objective", "mission", "teleport to objective", "TP objective", "GPS route"],
+        "Switch character" => &["swap", "switch player", "swap character", "partner", "switch to Jason", "switch to Lucia"],
+        "Story guest" => &["story cast", "companion", "guest", "Cal", "Raul", "Boobie Ike", "Brian Heder", "DreQuan", "Bae Luxe", "Roxy", "Chester", "Shanese", "Vicki", "Ricky Miller"],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
         "Night cases" => &["paranormal", "mystery", "clues", "cemetery"],
@@ -224,6 +230,9 @@ impl Entry {
                 "Check Mandy’s clothing and helmet settings. On a bike, choose Headgear in the game’s item wheel."
             }
             "Mandy's outfit" => "Choose one of Mandy’s saved looks. Jason has a separate wardrobe.",
+            "Current objective" => "Use the game's active GPS route. For a place you marked yourself, choose Map waypoint.",
+            "Switch character" => "Switch between the two story partners using the game's own controls. Mandy takes Lucia's place when active.",
+            "Story guest" => "Invite a story character to follow you on foot. You keep control of your current character.",
             "Teleport" | "Map waypoint" => {
                 "Stand still on foot outdoors. Place a waypoint on an open street or save a pin for a return trip."
             }

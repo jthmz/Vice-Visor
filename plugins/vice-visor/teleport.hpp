@@ -4,13 +4,14 @@
 namespace travel {
 enum Command : uint64_t {
     Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear,
-    MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13
+    MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13,
+    Objective = 14
 };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
     NoReturn = 46, NoPin = 47, NoLanding = 48, Changed = 49, Saved = 50,
     Unconfirmed = 51, AlreadyHere = 52, OnceReady, EveryReady, Stopped, Queued, Cleared,
-    Full, Empty, Duplicate, NoMapEvents, StopFirst, Expired
+    Full, Empty, Duplicate, NoMapEvents, StopFirst, Expired, NoObjective = 64
 };
 
 // The runner reports map activity only. No waypoint, save, ped handle or
@@ -25,6 +26,36 @@ inline bool valid(Vector3 v) {
 inline float distance(Vector3 a, Vector3 b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
+
+// Game 1.0.2.1, ragetools/vi-natives a8b3491, natives/PATH/
+// _StopRouteInGpsSlot.md and _GetPointOfRouteInGpsSlot.md. The game's
+// GET_GPS_BLIP_ROUTE_FOUND reads slot 1. Slot 0 belongs to the personal
+// waypoint (VISE v0.5.2 docs/gps-route.md). Never scan other scripts' slots.
+namespace objective {
+constexpr int slot = 1;
+constexpr uint64_t render = 0xA6B3CD9B125884DCull; // _GET_RENDER_ROUTE_IN_GPS_SLOT
+constexpr uint64_t pending = 0x985F76BAEAD4B959ull; // _IS_PENDING_ROUTE_IN_GPS_SLOT
+constexpr uint64_t count = 0x5A9D873E78161EBAull; // _GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT
+constexpr uint64_t point = 0xD60E129B40A3CD50ull; // _GET_POINT_OF_ROUTE_IN_GPS_SLOT
+
+inline const char* read(Vector3& at) {
+    if (!(PATHFIND::GET_GPS_BLIP_ROUTE_FOUND() & 0xff)) return "no objective GPS route";
+    if (vh::invoke<int>(pending, slot) & 0xff) return "objective route pending";
+    if (!(vh::invoke<int>(render, slot) & 0xff)) return "objective route hidden";
+    const int points = vh::invoke<int>(count, slot);
+    if (points < 2) return "objective route incomplete";
+    // The index is passed by reference. The native bounds-checks it and
+    // writes one 16-byte vector. Use only the final road point as a search
+    // center. The player's actual landing still needs a checked pedestrian path.
+    alignas(16) int index[4]{points - 1};
+    alignas(16) Vector3 end{100000.f, 100000.f, 5000.f};
+    if (!(vh::invoke<int>(point, slot, index, &end) & 0xff) ||
+        !valid(end) || (end.x == 0 && end.y == 0)) return "invalid objective route endpoint";
+    at = end;
+    return nullptr;
+}
+} // namespace objective
+
 inline bool supported(uint64_t command) {
     constexpr uint64_t required[] = {
         0x6F9A64F38E2B40A7ull, // loading
@@ -40,6 +71,10 @@ inline bool supported(uint64_t command) {
         0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
     };
     for (auto key : required) if (!nativeExists(key)) return false;
+    if (command == Objective)
+        return nativeExists(0x41605FF979625534ull) && nativeExists(objective::render) &&
+            nativeExists(objective::pending) && nativeExists(objective::count) &&
+            nativeExists(objective::point) && nativeExists(0x75BE663549E37178ull);
     if (command == ForwardStep)
         return nativeExists(0xA44F6468DBED263Full) && nativeExists(0x03AC94F6EDA40B54ull); // forward, road
     if (command == MarkRunUp || command == VisitRunUp)
@@ -163,7 +198,7 @@ inline const char* landing_issue(Ped p, Vector3 target, uint64_t command, float 
         // Never shift a forward step sideways to get around a blocked landing.
         surface = Surface::Ahead;
         if (const char* why = footprint_issue(origin_floor, nav)) return why;
-    } else if (command == Waypoint || command == Next) {
+    } else if (command == Waypoint || command == Next || command == Objective) {
         surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
         if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
@@ -221,7 +256,7 @@ struct Session {
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > ReturnToStart || r.flags || r.reserved) return Invalid;
+        if (r.value > Objective || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
@@ -306,6 +341,12 @@ struct Session {
         if (r.value == Waypoint) {
             if (!waypoint(target)) return NoWaypoint;
             if (automatic_visit && distance(target, baseline) > .1f) return Changed;
+        } else if (r.value == Objective) {
+            if (const char* why = objective::read(target)) return rejected(NoObjective, why);
+            char line[96]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / Teleport / objective GPS slot %d / %.0f m",
+                          objective::slot, distance(start, target));
+            logLine(line);
         } else if (r.value == Next) {
             target = stops[0];
         } else if (r.value == ForwardStep) {
@@ -339,6 +380,11 @@ struct Session {
                 return rejected(Changed, "player moved");
             if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
                 return rejected(Changed, "waypoint changed");
+            if (r.value == Objective && i > 0) {
+                if (const char* why = objective::read(check)) return rejected(Changed, why);
+                if (distance(check, target) > .1f || std::abs(check.z - target.z) > .1f)
+                    return rejected(Changed, "objective route changed");
+            }
             if (r.value == ForwardStep && (!ahead(p, now, check) || distance(check, target) > .35f))
                 return rejected(Changed, "facing changed");
             STREAMING::REQUEST_COLLISION_AT_COORD(target);
@@ -374,7 +420,9 @@ struct Session {
                         if (const char* why = departure_issue(p, arrived)) return rejected(Unconfirmed, why);
                         ENTITY::SET_ENTITY_HEADING(p, run_up.heading);
                     }
-                    if (r.value == Waypoint || r.value == Next)
+                    if (r.value == Objective)
+                        logLine("Vice Visor / Teleport / arrived near objective GPS endpoint");
+                    else if (r.value == Waypoint || r.value == Next)
                         logLine(surface == Surface::Shoulder ? "Vice Visor / Teleport / arrived via roadside"
                                                             : "Vice Visor / Teleport / arrived via path");
                     return Arrived;

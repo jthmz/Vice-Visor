@@ -1002,6 +1002,23 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
     for row in &menu {
         assert!(row.1.len() <= 25 && wrap(&row.3, 74).len() <= 3);
     }
+    // One step back reaches the newest outfit. Checking it must leave the
+    // original look, independent mix, and Mandy settings alone.
+    assert!(keys(&s, false).contains("F Check") && keys(&s, true).contains("Y Check"));
+    act_on(&mut s, LEFT);
+    let last = options(&s.menu.life, None);
+    assert_eq!(last[0].1, "< Sunset Cruise >");
+    assert!(last[0].3.contains("Black Palm Shirt, Olive Chinos, White Sneakers"));
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    for (button, flags) in [(PIN | CONFIRM, 1), (CONFIRM, 0)] {
+        act_on(&mut s, button);
+        let req = visor::poll(1, 0, 0);
+        assert_eq!((req.op, req.value, req.flags, req.reserved), (57, 0x4A06_1019, flags, 0));
+        assert_eq!(visor::poll(1, req.id, 1).id, 0);
+        assert_eq!(s.menu.life.clothes, [35, 0, 0, 0, 0]);
+        assert_eq!(fs::read_to_string(config).unwrap(), original);
+    }
+    act_on(&mut s, RIGHT);
     for (row, key) in [RIGHT, LEFT, RIGHT, LEFT, RIGHT].into_iter().enumerate() {
         act_on(&mut s, key);
         assert_eq!((s.menu.page, s.menu.cursor[LIFE]), (LIFE, row));
@@ -1010,6 +1027,15 @@ fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {
         assert_ne!(id, 0);
         assert_ne!(line.1, menu[row].1);
         act_on(&mut s, PIN);
+        if row == 0 {
+            // Pit Lane still wears via the original ID. Only its check
+            // uses the mix representation, even if the plugin rejects it.
+            assert_eq!(id, 0x102);
+            let req = visor::poll(1, 0, 0);
+            assert_eq!((req.op, req.value, req.flags), (57, 0x4A0C_0E1B, 1));
+            assert_eq!(visor::poll(1, req.id, 5).id, 0);
+            assert!(visor::status().contains("unavailable"));
+        }
         assert_eq!(visor::poll(1, 0, 0).id, 0);
         act_on(&mut s, CONFIRM);
         let request = visor::poll(1, 0, 0);
@@ -1763,6 +1789,63 @@ fn studio_wardrobe_shortcut_opens_once_and_preserves_the_resident() {
         !wardrobe::request_clothes(),
         "the runner leaked its event handle"
     );
+    assert_eq!(s.menu.life.book, book);
+    assert!(!Life::path(&path).exists());
+}
+
+#[test]
+fn saved_outfits_shortcut_opens_the_editor_once_without_changing_the_profile() {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{CreateEventW, WaitForSingleObject},
+    };
+    let path = std::env::temp_dir()
+        .join(format!("vv-saved-outfits-{}", std::process::id()))
+        .join("settings.ini");
+    let mut s = state_for(&path);
+    s.menu.open = true;
+    s.menu.page = LIFE;
+    s.menu.life.story_editor = true;
+    let book = s.menu.life.book.clone();
+    assert!(keys(&s, false).contains("F outfits"));
+    assert!(keys(&s, true).contains("Y Outfits"));
+    for (device, pin) in [
+        (prompts::Device::Keyboard, "F"),
+        (prompts::Device::Xbox, "Y"),
+        (prompts::Device::PlayStation, "Triangle"),
+    ] {
+        let help = options(&s.menu.life, None)[0].3.clone();
+        assert!(device.help(&help).contains(&format!("{pin} for saved Outfits")));
+        s.menu.prompts = device;
+        act_on(&mut s, PIN);
+        let note = s.menu.note.as_deref().unwrap();
+        assert!(note.contains(wardrobe::shortcut(device)) && note.contains("Choose Outfits."));
+        assert!(note.len() <= 74 && s.menu.open && !s.menu.life.busy());
+    }
+    let name: Vec<_> = format!(r"Local\ViceVisor.Outfits.v1.{}", std::process::id())
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: this test owns the process-local auto-reset event until CloseHandle.
+    let listener = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+    assert!(!listener.is_null());
+    for (keyboard, pad, ps) in [(PIN, 0, false), (0, PIN, false), (0, PIN | CONFIRM, true)] {
+        s.menu.open = true;
+        poll_devices(&mut s, keyboard, pad, ps, true, &[], [0; BACK_PADS]);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_OBJECT_0);
+        poll_devices(&mut s, keyboard, pad, ps, true, &[], [0; BACK_PADS]);
+        assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+        assert!(!s.menu.open && !s.menu.life.busy());
+        poll_devices(&mut s, 0, 0, ps, false, &[], [0; BACK_PADS]);
+    }
+    s.menu.life.story_editor = false;
+    s.menu.life.bike_lab = true;
+    s.menu.open = true;
+    act_on(&mut s, PIN);
+    assert!(s.menu.open && !keys(&s, true).contains("Y Outfits"));
+    assert_eq!(unsafe { WaitForSingleObject(listener, 0) }, WAIT_TIMEOUT);
+    assert_ne!(unsafe { CloseHandle(listener) }, 0);
+    assert!(!wardrobe::Section::Outfits.open());
     assert_eq!(s.menu.life.book, book);
     assert!(!Life::path(&path).exists());
 }

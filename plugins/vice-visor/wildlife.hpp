@@ -71,7 +71,7 @@ struct StreamReport {
 };
 
 template <class Spawn>
-int load_animal(Ped p, StreamReport& report, Spawn spawn) {
+int load_ped(Ped p, StreamReport& report, Spawn spawn) {
     if (!p.valid() || local_player() != p) return 7;
     if (!(PED::IS_PED_ON_FOOT(p) & 0xff)) return 4;
     const auto started = GetTickCount64();
@@ -100,7 +100,7 @@ int create_streamed(const Request& r, Ped p, Entity* out, PedVisibility* check, 
     }
     if (!report.wildlife) return create(r, p, out, check);
     if (r.reserved || r.flags >= 16 || (r.flags & 3) == 3 || (r.flags & 12) == 12) return 5;
-    return load_animal(p, report, [&] {
+    return load_ped(p, report, [&] {
         auto selected = r;
         selected.value = report.key;
         return create(selected, p, out, check);

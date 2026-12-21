@@ -791,7 +791,7 @@ fn menu_input(
     let (keyboard, buttons) = menu_held(&keys, actions, back.held);
     let anything = !keys.is_empty() || physical;
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
-    let (taken, closing) = crate::settings::input_with_pad_ids(keyboard, buttons, playstation, anything, &raw_vks, back.ids);
+    let (taken, closing, gesture) = crate::settings::input_with_pad_ids(keyboard, buttons, playstation, anything || holding, &raw_vks, back.ids);
     filter_menu_input(&mut pad, &mut keys, back.held, closing);
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
     mnk::set_menu_open(taken);
@@ -799,6 +799,12 @@ fn menu_input(
         mnk::update_pad_cursor(physical, !raw_vks.is_empty());
     }
     larp_gpu::framewarp::set_menu_locked(taken || holding);
+    if !holding && !taken && let Some(g) = gesture {
+        pad.buttons = match g {
+            crate::settings::Gesture::PartnerMenu => RIGHT,
+            crate::settings::Gesture::Switch => RIGHT | RIGHT_SHOULDER,
+        };
+    }
     if taken {
         (None, Vec::new())
     } else {

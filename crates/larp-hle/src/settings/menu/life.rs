@@ -835,9 +835,9 @@ fn options_on(l: &Life, loc: Location, page: PageLife) -> Vec<Line> {
             let mut v=Vec::with_capacity(18);
             if l.has_editor() {
                 let hint = if l.story_editor {
-                    "Press {select} for Clothes. Use {editor_tabs} to find Outfits. Changes may carry into your regular save."
+                    "Press {select} for Clothes or {pin} for saved Outfits. Use {editor_tabs} to switch tabs. Changes may carry into your regular save."
                 } else {
-                    "Press {select} for Clothes. Use {editor_tabs} to find Outfits and save or wear a set."
+                    "Press {select} for Clothes or {pin} for Outfits to save or wear a set. Use {editor_tabs} to switch tabs."
                 };
                 v.push(Line("Change clothes","Live wardrobe".into(),"open",hint.into(),Do(Wardrobe)));
             } else if l.bike_lab {
@@ -914,6 +914,10 @@ pub(super) fn refresh_mandy(s: &mut State) {
             s.menu.top[LIFE] = 0;
         }
     }
+}
+
+pub(super) fn jason_summary() -> String {
+    clothes::summary()
 }
 
 pub(super) fn open_jason_clothes(s: &mut State) {
@@ -1130,8 +1134,10 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     }
     let lines = options(l, loc);
     // Check wins over a simultaneous Wear. Never turn a check into an edit.
-    let check_mix = page == PageLife::Clothes && at == clothes::MIX_ROW && a & PIN != 0;
-    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix) {
+    let check_mix = page == PageLife::Clothes && matches!(at, 0 | clothes::MIX_ROW) && a & PIN != 0;
+    let outfits = l.has_editor() && a & PIN != 0
+        && lines.get(at).is_some_and(|line| line.4 == Pick::Do(Wardrobe));
+    if navigate(s, a, lines.len()) || (a & CONFIRM == 0 && !check_mix && !outfits) {
         return;
     }
     let Some(line) = lines.get(at) else {
@@ -1167,10 +1173,11 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             if !s.menu.life.mandy {
                 s.menu.note = Some("Mandy Love is off. Check your Player settings.".into());
             } else {
-                let (flags, label) = if check_mix {
-                    (visor::CHECK_MIX, "Checking your mix on a copy")
+                let (id, flags, label) = if check_mix {
+                    let Some(mix) = clothes::check_id(id) else { return };
+                    (mix, visor::CHECK_MIX, "Checking all three on a copy")
                 } else {
-                    (0, label)
+                    (id, 0, label)
                 };
                 s.menu.note = visor::submit(visor::JASON_CLOTHES, u64::from(id), flags, label)
                     .err().map(String::from);
@@ -1190,12 +1197,13 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
             }
         }
         Pick::Do(Wardrobe) if l.has_editor() => {
-            if wardrobe::request_clothes() {
-                close_with(s, CONFIRM | NEXT_PAGE | RIGHT);
+            let section = if outfits { wardrobe::Section::Outfits } else { wardrobe::Section::Clothes };
+            if section.open() {
+                close_with(s, PIN | CONFIRM | NEXT_PAGE | RIGHT);
             } else {
                 let shortcut = wardrobe::shortcut(s.menu.prompts);
                 let back = s.menu.prompts.help("{back}");
-                s.menu.note = Some(format!("Press {back} to close. {shortcut}. Choose Clothes."));
+                s.menu.note = Some(format!("Press {back} to close. {shortcut}. Choose {}.", section.label()));
             }
         }
         Pick::Do(Wardrobe) if l.bike_lab => {
@@ -1233,6 +1241,20 @@ fn scroll_after_action(s: &mut State) {
 }
 pub(super) fn keys(s: &State, pad: bool) -> &'static str {
     let l = &s.menu.life;
+    if l.page == PageLife::Today && l.has_editor() && !l.busy() && s.menu.cursor[LIFE] == 0 {
+        return if pad {
+            "Up/Down Move   A Clothes   Y Outfits   B Back   LB/RB Tabs"
+        } else {
+            "Up/Down move   Enter clothes   F outfits   Esc back   Left/Right tabs"
+        };
+    }
+    if l.page == PageLife::Clothes && s.menu.cursor[LIFE] == 0 {
+        return if pad {
+            "Up/Down Move   Left/Right Outfit   Y Check   A Wear   B Back"
+        } else {
+            "Up/Down move   Left/Right outfit   F Check   Enter wear   Esc back"
+        };
+    }
     if l.page == PageLife::Clothes && s.menu.cursor[LIFE] == clothes::MIX_ROW {
         return if pad {
             "Up/Down Move   Y Check my mix   A Wear   B Back"

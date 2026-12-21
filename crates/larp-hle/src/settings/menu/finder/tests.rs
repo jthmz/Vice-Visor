@@ -143,6 +143,11 @@ fn phrases_rank_specific_character_and_world_rows_above_generic_matches() {
         ("waypoint", "Map waypoint"),
         ("teleport to waypoint", "Map waypoint"),
         ("tp", "Teleport"),
+        ("tp objective", "Current objective"),
+        ("mission", "Current objective"),
+        ("swap character", "Switch character"),
+        ("raul", "Story guest"),
+        ("companion", "Story guest"),
         ("jump forward", "Teleport forward"),
     ] {
         assert_eq!(search(&mut f, query), Some(expected), "{query}");

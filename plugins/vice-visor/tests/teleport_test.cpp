@@ -22,6 +22,10 @@ struct World {
     Ped player{1};
     Vector3 position{20, 25, 2.95f}, waypoint{100, 125, 0};
     Vector3 forward{1, 0, 0};
+    Vector3 route_end{175, 80, 2};
+    bool route = false, pending = false, rendered = true, readable = true;
+    int points = 19;
+    unsigned route_reads = 0, waypoint_reads = 0;
     uint64_t clock = 0, missing = 0;
     unsigned requests = 0, writes = 0;
     bool marker = true, foot = true, camera = true, fade = true, visible = true;
@@ -101,14 +105,37 @@ void SET_ENTITY_COORDS_NO_OFFSET(Ped p, Vector3 at, int a, int b, int c, float d
     if (!w.ignore) w.position = at;
 }
 }
-namespace HUD { int IS_WAYPOINT_ACTIVE() { return w.marker; } }
-namespace MAP { Vector3 _GET_WAYPOINT_COORDS() { return w.waypoint; } }
+namespace HUD { int IS_WAYPOINT_ACTIVE() { ++w.waypoint_reads; return w.marker; } }
+namespace MAP { Vector3 _GET_WAYPOINT_COORDS() { ++w.waypoint_reads; return w.waypoint; } }
+namespace vh {
+template<typename R>
+R invoke(uint64_t key, int slot) {
+    CHECK(slot == 1 && w.route && key != w.missing);
+    if (key == 0x985F76BAEAD4B959ull) return w.pending ? 0x180 : 0x100;
+    if (key == 0xA6B3CD9B125884DCull) return w.rendered ? 0x101 : 0x100;
+    CHECK(key == 0x5A9D873E78161EBAull && !w.pending && w.rendered);
+    return w.points;
+}
+template<typename R>
+R invoke(uint64_t key, int slot, int* index, Vector3* output) {
+    CHECK(slot == 1 && w.route && !w.pending && w.rendered && w.points >= 2);
+    CHECK(key == 0xD60E129B40A3CD50ull && key != w.missing);
+    CHECK(*index == w.points - 1 && reinterpret_cast<uintptr_t>(output) % 16 == 0);
+    ++w.route_reads;
+    *output = w.route_end;
+    return w.readable ? 0x101 : 0x100;
+}
+}
 namespace STREAMING { void REQUEST_COLLISION_AT_COORD(Vector3) { ++w.requests; } }
 namespace INTERIOR {
 int GET_INTERIOR_AT_COORDS(Vector3) { return w.blocked; }
 int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
 }
 namespace PATHFIND {
+int GET_GPS_BLIP_ROUTE_FOUND() {
+    CHECK(w.missing != 0x41605FF979625534ull);
+    return w.route ? 0x101 : 0x100;
+}
 int IS_POINT_ON_ROAD(Vector3 at, Ped) {
     // Only the east edge overlaps the lane. The center must look clear.
     return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
@@ -146,7 +173,10 @@ int main() {
     auto run = [&](uint64_t command) { return trip.apply({1, 55, command, 0, 0}, w.player); };
     static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
     static_assert(ForwardStep == 12 && ReturnToStart == 13);
-    CHECK(run(14) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    static_assert(Objective == 14 && Expired == 63 && NoObjective == 64);
+    CHECK(run(15) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,Objective,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,Objective,0,1}, w.player) == Invalid);
     CHECK(trip.apply({1,55,ForwardStep,1,0}, w.player) == Invalid);
     CHECK(trip.apply({1,55,ReturnToStart,0,1}, w.player) == Invalid);
     CHECK(run(Return) == NoReturn && run(ReturnToStart) == NoReturn && run(Visit) == NoPin);
@@ -464,6 +494,68 @@ int main() {
     trip.observe(w.player);
     w.loading = false;
     CHECK(run(ReturnToStart) == NoReturn);
+    trip = {};
+    w = {};
+    // A personal marker alone is never an objective, even with a valid path.
+    CHECK(w.marker && run(Objective) == NoObjective && !w.requests && !w.writes);
+    CHECK(std::strstr(w.last, "no objective GPS route") && !w.waypoint_reads);
+    w.route = true;
+    for (auto missing : {0x41605FF979625534ull, 0x985F76BAEAD4B959ull, 0xA6B3CD9B125884DCull,
+                         0x5A9D873E78161EBAull, 0xD60E129B40A3CD50ull, 0x75BE663549E37178ull}) {
+        w.missing = missing;
+        CHECK(run(Objective) == Unsupported && !w.requests && !w.route_reads);
+    }
+    w.missing = 0;
+    for (bool* flag : {&w.pending, &w.rendered, &w.readable}) {
+        *flag = !*flag;
+        CHECK(run(Objective) == NoObjective && !w.requests && !w.writes);
+        *flag = !*flag;
+    }
+    for (int points : {-1, 0, 1}) {
+        w.points = points;
+        CHECK(run(Objective) == NoObjective && !w.requests);
+    }
+    w.points = 2;
+    for (auto end : {Vector3{}, Vector3{0,0,10}, Vector3{150, 50, std::numeric_limits<float>::infinity()},
+                     Vector3{std::numeric_limits<float>::quiet_NaN(), 35, 2}}) {
+        w.route_end = end;
+        CHECK(run(Objective) == NoObjective && !w.requests && !w.writes);
+    }
+    for (void (*change)() : {+[]{ w.route = false; }, +[]{ w.pending = true; },
+                              +[]{ w.rendered = false; }, +[]{ w.route_end.z++; },
+                              +[]{ w.route_end.x++; }, +[]{ w.readable = false; }}) {
+        w = {};
+        w.route = true;
+        w.after_wait = change;
+        CHECK(run(Objective) == Changed && w.requests == 1 && !w.writes && !trip.returned);
+        CHECK(!w.waypoint_reads);
+    }
+    w = {};
+    w.route = true;
+    w.foot = false;
+    CHECK(run(Objective) == NotReady && !w.requests && !w.route_reads);
+    w.foot = true;
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.unloaded, &w.no_path, &w.far}) {
+        *flag = true;
+        CHECK(run(Objective) == NoLanding && !w.writes && !trip.returned);
+        *flag = false;
+    }
+    w = {};
+    w.route = true;
+    CHECK(run(Queue) == Queued && run(Mark) == Saved);
+    w.waypoint_reads = 0;
+    w.missing = 0x3C0878C4D64CF2F8ull; // The objective has no dependency on waypoint reads.
+    CHECK(run(Objective) == Arrived && w.writes == 1 && w.route_reads == 2);
+    CHECK(w.position.x == 175 && w.position.y == 80 && w.position.z == 2.95f);
+    CHECK(!w.waypoint_reads && w.marker && trip.count == 1 && trip.stops[0].x == 100);
+    CHECK(std::strstr(w.last, "arrived near objective") && trip.marked && trip.pin.x == 20);
+    CHECK(run(Objective) == AlreadyHere && w.writes == 1);
+    w.route = false;
+    CHECK(run(ReturnToStart) == Arrived && w.position.x == 20);
+    CHECK(run(Objective) == NoObjective && w.writes == 2); // Never reuse the old route.
+    w.missing = 0;
+    CHECK(run(Next) == Arrived && w.position.x == 100);
+    std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
     std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");
     std::puts("PASS jump run-up, facing, visited floor, repeat visits and independent personal pin");

@@ -43,6 +43,15 @@ struct Entry {
 };
 struct Game {
     Ped me = joe;
+    Ped partner{}, persistent{}, following{};
+    uint32_t lead = 0x072B3FF4u;
+    bool camera = true, faded_in = true, playing = true, control = true;
+    bool teleporting = false, ragdoll = false, entering = false, switching = false;
+    bool loading = false, movie = false, swapping = false, ped_ready = true;
+    bool switch_on_wait = false, guest_dead = false;
+    bool defer_ped_delete = false, switch_on_cleanup = false;
+    float frame = .016f;
+    unsigned follows = 0;
     uint64_t now = 0xffffff80ull, unavailable = 0, requested = 0;
     bool foot = true, dying = false, loaded = true, switch_on_spawn = false;
     unsigned ped_latency = 0;
@@ -73,11 +82,11 @@ struct Game {
         auto& item = get(copy);
         CHECK(copy == item.ref && item.car == car && !item.mission &&
               !item.occupied && !item.passengers && !item.protected_ped);
-        CHECK(copy != me && copy != joe);
+        CHECK(copy != me && copy != joe && copy != partner && copy != persistent);
         ++deletes;
         copy = {};
         if (refuse_delete) return;
-        if (car && defer_vehicle_delete) item.pending = true;
+        if (car ? defer_vehicle_delete : defer_ped_delete) item.pending = true;
         else item.ref = {};
     }
 } game;
@@ -87,13 +96,44 @@ int flag(bool b) { return b ? 0x101 : 0x100; }
 uint64_t GetTickCount64() { return game.now; }
 void scriptWait(unsigned t) {
     ++game.waits;
+    if (game.switch_on_wait || (game.switch_on_cleanup && t == 100)) game.me = replacement;
     game.now += t ? t : 16;
     for (auto& slot : game.slots) if (slot.pending && t >= 100) slot = {};
 }
 bool nativeExists(uint64_t id) { return game.unavailable != id; }
 void logLine(const char*) {}
 Ped local_player() { return game.me; }
-namespace PLAYER { Ped PLAYER_PED_ID() { return game.me; } }
+namespace PLAYER {
+Ped PLAYER_PED_ID() { return game.me; }
+Ped VI_GET_SECONDARY_PLAYER_PED() { return game.partner; }
+int IS_PLAYER_TELEPORT_ACTIVE() { return flag(game.teleporting); }
+int IS_PLAYER_PLAYING(int id) { CHECK(id == 0); return flag(game.playing); }
+int _0xBF3072E0CFFAE89E(int id) { CHECK(id == 0); return flag(game.control); }
+int VI_GET_PLAYER_CHARACTER_HASH(int id) { CHECK(id == 0); return static_cast<int>(game.lead); }
+}
+namespace PERSCHAR {
+Entity _GET_PERSCHAR_INDEX_FROM_PED_INDEX(Ped p) { return p == game.persistent ? p : Ped{}; }
+}
+namespace AUDIO { int _0x5729033625EDA6F2() { return flag(game.movie); } }
+namespace DLC { int GET_IS_LOADING_SCREEN_ACTIVE() { return flag(game.loading); } }
+namespace STREAMING { int IS_PLAYER_SWITCH_IN_PROGRESS() { return flag(game.switching); } }
+namespace CAM {
+int IS_GAMEPLAY_CAM_RENDERING() { return flag(game.camera); }
+int IS_SCREEN_FADED_IN() { return flag(game.faded_in); }
+}
+namespace TASK {
+void TASK_FOLLOW_TO_OFFSET_OF_ENTITY(Ped ped, Ped leader, Vector3 offset, float pace,
+                                      int duration, float stop, int follow, int a, int b, int c, int d) {
+    const auto& actor = game.get(ped);
+    CHECK(leader == game.me && ped != leader && ped != game.partner && ped != game.persistent);
+    CHECK(actor.ref == ped && actor.held && actor.visible && actor.ready && !actor.mission);
+    CHECK(!actor.protected_ped && !actor.car && game.foot && !game.guest_dead);
+    CHECK(offset.y < 0 && pace > 0 && duration == -1 && stop > 0 && follow == TRUE);
+    CHECK(!a && !b && !c && !d);
+    ++game.follows;
+    game.following = ped;
+}
+}
 
 namespace ENTITY {
 int DOES_ENTITY_EXIST(Entity ref) { return flag(game.get(ref).ref == ref); }
@@ -104,6 +144,7 @@ int DOES_ENTITY_BELONG_TO_THIS_SCRIPT(Entity ref) {
     return flag(game.get(ref).held && !game.get(ref).mission);
 }
 void SET_ENTITY_AS_MISSION_ENTITY(Entity ref, BOOL owned, BOOL grab) {
+    CHECK(ref != game.partner && ref != game.persistent);
     CHECK(owned == TRUE && !game.get(ref).mission && !game.get(ref).car);
     CHECK(grab == TRUE || grab == FALSE);
     game.get(ref).held = true;
@@ -122,6 +163,8 @@ void SET_ENTITY_VISIBLE(Entity ref, int) { game.get(ref).visible = true; }
 int IS_ENTITY_VISIBLE(Entity ref) { return flag(game.get(ref).visible); }
 }
 namespace MISC {
+int _0xDDDB538E4C474272() { return flag(game.swapping); }
+float GET_FRAME_TIME() { return game.frame; }
 int GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(Vector3, Any height, Any) {
     ++game.probes;
     *reinterpret_cast<float*>(height) = 5.f;
@@ -139,7 +182,13 @@ int IS_POSITION_OCCUPIED(Vector3 at, float radius, int, int cars, int peds, int,
 }
 namespace PED {
 int IS_PED_ON_FOOT(Ped p) { CHECK(p == game.me); return flag(game.foot); }
-int IS_PED_DEAD_OR_DYING(Ped p, int) { CHECK(p == game.me); return flag(game.dying); }
+int IS_PED_DEAD_OR_DYING(Ped p, int) {
+    if (p == game.me) return flag(game.dying);
+    CHECK(game.get(p).held && p == game.get(p).ref);
+    return flag(game.guest_dead);
+}
+int IS_PED_RAGDOLL(Ped p) { CHECK(p == game.me); return flag(game.ragdoll); }
+int IS_PED_GETTING_INTO_A_VEHICLE(Ped p) { CHECK(p == game.me); return flag(game.entering); }
 int IS_PED_A_PLAYER(Ped ref) { return flag(game.get(ref).protected_ped); }
 int IS_PED_READY_TO_RENDER(Ped ref) { return flag(game.get(ref).ready); }
 void DELETE_PED(Any ref) { game.erase(ref, false); }
@@ -181,7 +230,7 @@ bool spawnPed(uint64_t key, Vector3 at, float h, Ped* out) {
     CHECK(game.requested == key);
     game.now += game.ped_latency;
     if (game.reject_ped) return false;
-    game.spawn(key, at, h, false, out);
+    game.spawn(key, at, h, false, out).ready = game.ped_ready;
     return true;
 }
 bool spawnObject(uint64_t, Vector3, Object*) { CHECK(false); return false; }
@@ -242,6 +291,7 @@ T invoke(uint64_t native, Key id, Args...) {
 #include "../spawn.hpp"
 #include "../wildlife.hpp"
 #include "../scenes.hpp"
+#include "../guests.hpp"
 
 struct Run {
     scene::Scenes scenes{};
@@ -255,6 +305,154 @@ struct Run {
         scenes.tick(game.me, idle);
     }
 };
+
+void lead_readiness() {
+    guests::Session session;
+    constexpr Request check{1, 60, 0, 0, 0};
+    const auto probe = [&] { return session.apply(check, game.me, false); };
+    game = {};
+    CHECK(probe() == 1);
+    game.lead = 0xD058819Fu;
+    CHECK(probe() == 1);
+    game.lead = 0;
+    CHECK(probe() == 7);
+    CHECK(session.apply(check, game.me, true) == 39);
+    CHECK(session.apply({0, 60, 0, 0, 0}, game.me, false) == 5);
+    CHECK(session.apply({1, 60, 1, 0, 0}, game.me, true) == 5);
+    CHECK(session.apply({1, 60, 0, 1, 0}, game.me, false) == 5);
+    CHECK(session.apply({1, 60, 0, 0, 1}, game.me, false) == 5);
+    game = {};
+    for (auto* value : {&game.camera, &game.faded_in, &game.playing, &game.control,
+                        &game.teleporting, &game.ragdoll, &game.switching, &game.loading,
+                        &game.movie, &game.swapping, &game.dying}) {
+        *value = !*value;
+        CHECK(probe() == 7);
+        *value = !*value;
+    }
+    game.frame = 0.f;
+    CHECK(probe() == 7);
+    game.frame = std::numeric_limits<float>::quiet_NaN();
+    CHECK(probe() == 7);
+    game.frame = .016f;
+    game.entering = true;
+    CHECK(probe() == 4);
+    game.entering = false;
+    game.foot = false;
+    CHECK(probe() == 4);
+    game.foot = true;
+    CHECK(session.apply(check, replacement, false) == 7);
+    game.unavailable = 0xBF3072E0CFFAE89Eull;
+    CHECK(probe() == 7);
+    CHECK(!game.spawns && !game.deletes && !game.follows && !game.requests && !game.waits);
+}
+
+struct GuestRun {
+    guests::Session session;
+    GuestRun() { game = {}; }
+    int send(uint64_t id, bool bike = false) {
+        return session.apply({1, 59, id, 0, 0}, game.me, bike);
+    }
+};
+
+void companion() {
+    GuestRun x;
+    CHECK(x.send(0) == 82 && x.send(1, true) == 39);
+    CHECK(x.send(13) == 5 && x.send(0x100000001ull) == 5);
+    CHECK(x.session.apply({0, 59, 1, 0, 0}, joe, false) == 5);
+    CHECK(x.session.apply({1, 59, 1, 1, 0}, joe, false) == 5);
+    CHECK(x.session.apply({1, 59, 1, 0, 1}, joe, false) == 5);
+    game.unavailable = 0xCA847381CFB51BD1ull;
+    CHECK(x.send(1) == 2);
+    game.unavailable = 0;
+    game.foot = false;
+    CHECK(x.send(1) == 4);
+    game.foot = true;
+    game.movie = true;
+    CHECK(x.send(1) == 7);
+    game.movie = false;
+    CHECK(!game.requests && !game.waits && !game.spawns);
+    static_assert(sizeof guests::models / sizeof *guests::models == 12);
+    for (unsigned i = 1; i <= 12; ++i) {
+        const auto prior = game.following;
+        CHECK(x.send(i) == 1 && game.follows == i && game.spawns == i);
+        CHECK(game.get(game.following).key == guests::models[i - 1]);
+        CHECK(game.releases == i && !game.requested && game.deletes == i - 1);
+        if (i > 1) CHECK(!game.get(prior).ref.valid());
+        CHECK(x.session.apply({1, 60, 0, 0, 0}, game.me, false) == 1);
+        CHECK(game.get(game.following).ref.valid() && game.deletes == i - 1);
+    }
+    CHECK(x.send(0, true) == 1 && game.deletes == 12 && x.send(0) == 82);
+    game.defer_ped_delete = true;
+    CHECK(x.send(2) == 1 && x.send(3) == 1 && game.deletes == 13);
+    CHECK(x.send(0) == 1 && game.deletes == 14);
+    CHECK(x.send(1) == 1);
+    game.switch_on_cleanup = true;
+    CHECK(x.send(2) == 25 && game.follows == 15);
+    scriptWait(100);
+    CHECK(x.send(0) == 82 && game.deletes == 16);
+}
+
+void guest_failures() {
+    GuestRun x;
+    CHECK(x.send(1) == 1);
+    const auto first = game.following;
+    game.occupied = true;
+    CHECK(x.send(2) == 24);
+    game.occupied = false;
+    game.reject_ped = true;
+    CHECK(x.send(2) == 81);
+    game.reject_ped = false;
+    game.is_ped = false;
+    CHECK(x.send(2) == 81);
+    game.is_ped = true;
+    game.loaded = false;
+    CHECK(x.send(2) == 81);
+    game.loaded = true;
+    game.ped_ready = false;
+    CHECK(x.send(2) == 81 && game.deletes == 1);
+    game.ped_ready = true;
+    CHECK(game.get(first).ref == first && game.follows == 1 && game.releases == 6);
+    game.refuse_delete = true;
+    CHECK(x.send(2) == 25 && game.follows == 1);
+    CHECK(x.send(3) == 25 && game.spawns == 3);
+    game.refuse_delete = false;
+    CHECK(x.send(0) == 1 && !game.get(first).ref.valid() && !game.slots[4].ref.valid());
+    for (int i = 0; i < 4; ++i) {
+        GuestRun y;
+        if (i == 0) game.switch_on_spawn = true;
+        if (i == 1) game.switch_on_wait = true;
+        if (i == 2) game.partner = {2, 13};
+        if (i == 3) game.persistent = {2, 13};
+        CHECK(y.send(1) == (i < 2 ? 7 : 81));
+        CHECK(game.deletes == (i < 2 ? 1u : 0u) && !game.follows && game.releases == 1);
+        CHECK(y.send(0) == 82);
+    }
+}
+
+void guest_lifecycle() {
+    for (int i = 0; i < 12; ++i) {
+        GuestRun x;
+        CHECK(x.send(1) == 1);
+        auto& e = game.get(game.following);
+        switch (i) {
+            case 0: game.me = replacement; break;
+            case 1: game.loading = true; break;
+            case 2: game.foot = false; break;
+            case 3: game.origin.x += 80.f; break;
+            case 4: game.guest_dead = true; break;
+            case 5: e.ref.generation++; break;
+            case 6: e.key ^= 1ull << 49; break;
+            case 7: e.protected_ped = true; break;
+            case 8: e.mission = true; break;
+            case 9: e.held = false; break;
+            case 10: game.partner = e.ref; break;
+            case 11: game.persistent = e.ref; break;
+        }
+        x.session.observe(game.me);
+        CHECK(game.deletes == (i < 5 ? 1u : 0u));
+        CHECK(x.send(0) == 82 && game.follows == 1);
+    }
+}
 
 void garage() {
     Run x;
@@ -627,6 +825,10 @@ void isolation() {
 } // namespace
 
 int main() {
+    lead_readiness();
+    companion();
+    guest_failures();
+    guest_lifecycle();
     garage();
     malformed();
     compact();
@@ -635,5 +837,5 @@ int main() {
     aftershock_rounds();
     interruptions();
     isolation();
-    std::puts("Vice Visor offline scenes passed all 108 custom combinations and 7 presets.");
+    std::puts("Vice Visor offline scenes passed 108 custom combinations, 7 presets, 12 guests and lead checks.");
 }

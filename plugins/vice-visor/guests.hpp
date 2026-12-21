@@ -1,0 +1,216 @@
+#pragma once
+
+// Story thread only. A guest is an independent spawn. Never resolve a
+// character by name in the world, take control of a ped or change a save.
+namespace guests {
+constexpr uint32_t invite = 59, switch_check = 60;
+
+// Wire IDs 1..12, 0 dismisses. Kerosene data/peds.txt, Story Characters.
+// ViceHook tools/spawnlist.py name64, full width. Kit names can exist even
+// when the model isn't available in this build, so check every selection.
+constexpr uint64_t models[] = {
+    0x78B26FDE46360CD8ull, // cs_cal
+    0x0520920FDF951443ull, // cs_raul
+    0x1AC332332A7E7C3Full, // cs_boobie_ike
+    0xB6912A80ED6C91A8ull, // cs_brian_heder
+    0x7BECE0542858499Bull, // cs_drequan
+    0x83B2F7D66155D398ull, // cs_nastydimez_baelux
+    0x607D06DA3E308A2Cull, // cs_nastydimez_roxyrashad
+    0x95460BFDB3907738ull, // cs_mandy
+    0x0273B6861BEE4F7Bull, // cs_chester
+    0xE4D48E328CA57B92ull, // cs_shanese
+    0x63073D1EE4A0783Aull, // cs_vicki
+    0x416789C687BFC390ull, // cs_ricky_miller
+};
+
+// Names of the three unnamed ViceHook 0.9.0 natives follow VISE 0.5.2
+// sdk/include/vise_natives.hpp. The SDK groups them by hash, not function.
+inline bool gameplay_supported() {
+    constexpr uint64_t checks[] = {
+        0x6F9A64F38E2B40A7ull, 0xAD6886E212DF34E0ull, // loading, switch
+        0xB7CB1BED799F158Eull, 0x0430B50DC8065BD9ull, // gameplay camera, fade
+        0xEB31C3C7A18DFDD6ull, 0x93551A734004CA67ull, // frame time, playing
+        0x787C014AF7A11514ull, 0x7736AFC7CCE82124ull, // teleport, dying
+        0x4C80A64DFE011982ull, 0xA8DDB87144F9D4D4ull, // on foot, entering
+        0xA7E3A4AAB81B1688ull, 0x5729033625EDA6F2ull, // ragdoll, cutscene
+    };
+    for (auto key : checks) if (!nativeExists(key)) return false;
+    return true;
+}
+
+inline int ready(Ped p) {
+    if (!p.valid() || local_player() != p || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
+        (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff) ||
+        (PLAYER::IS_PLAYER_TELEPORT_ACTIVE() & 0xff) || !(PLAYER::IS_PLAYER_PLAYING(0) & 0xff) ||
+        !(CAM::IS_GAMEPLAY_CAM_RENDERING() & 0xff) || !(CAM::IS_SCREEN_FADED_IN() & 0xff) ||
+        (AUDIO::_0x5729033625EDA6F2() & 0xff) || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff) ||
+        (PED::IS_PED_RAGDOLL(p) & 0xff)) return 7;
+    const float dt = MISC::GET_FRAME_TIME();
+    if (!std::isfinite(dt) || dt <= 0.f) return 7;
+    return (PED::IS_PED_ON_FOOT(p) & 0xff) && !(PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff) ? 1 : 4;
+}
+
+// Read-only. The host may ask for a controller gesture on a fresh reply.
+// Story progression, availability of the partner and the switch itself
+// remain the game's decision. No direct change of lead or persistent ped.
+inline int check_lead(Ped p) {
+    if (!gameplay_supported() || !nativeExists(0x6BB683FC651CCE47ull) ||
+        !nativeExists(0xBF3072E0CFFAE89Eull) || !nativeExists(0xDDDB538E4C474272ull)) return 7;
+    if (int status = ready(p); status != 1) return status;
+    if (!(PLAYER::_0xBF3072E0CFFAE89E(0) & 0xff) || // IS_PLAYER_CONTROL_ON
+        (MISC::_0xDDDB538E4C474272() & 0xff)) return 7; // character swap active
+    const auto lead = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
+    return lead == 0x072B3FF4u || lead == 0xD058819Fu ? 1 : 7;
+}
+
+inline bool supported() {
+    constexpr uint64_t checks[] = {
+        0x9DB903CF05D701C5ull, 0x622A2E49ED7C4747ull, // model request, loaded
+        0x292E82253C0F6216ull, 0xD742B065B5269106ull, // ped model, release
+        0x91D0AAF83DCF226Aull, 0x4F1ED7B7E7660CD7ull, // heading, offset
+        0x6C660BB25792A0F9ull, 0x805BFB3500369134ull, // coordinates, visible
+        0x37B27ED0E86B4B03ull, 0x273014C35F437051ull, // set visible, ready
+        0xDA47D31E9BE29968ull, 0xC2AFEF69CD5E1C47ull, // partner, persistent character
+        0xCA847381CFB51BD1ull, // TASK_FOLLOW_TO_OFFSET_OF_ENTITY
+    };
+    for (auto key : checks) if (!nativeExists(key)) return false;
+    return gameplay_supported() && scene::supported(false);
+}
+
+// Exclude story actors before even trying to claim a fresh spawn. For all
+// later actions require the original two-cell reference AND script ownership.
+inline bool independent(const scene::Owned& actor) {
+    return actor.matches(false) && actor.ref != PLAYER::VI_GET_SECONDARY_PLAYER_PED() &&
+           !PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(actor.ref).valid();
+}
+inline bool ours(const scene::Owned& actor) {
+    return independent(actor) && (ENTITY::IS_ENTITY_A_MISSION_ENTITY(actor.ref) & 0xff) &&
+           (ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT(actor.ref) & 0xff);
+}
+
+class Session {
+    Ped owner_{};
+    scene::Owned guest_{}, staged_{};
+    uint64_t next_check_ = 0;
+
+    static void prune(scene::Owned& actor) {
+        if (actor.ref.valid() && !ours(actor)) actor = {};
+    }
+    static void remove(scene::Owned& actor) {
+        prune(actor);
+        if (actor.ref.valid()) actor.remove(false);
+    }
+    int dismiss(bool wait) {
+        prune(guest_);
+        prune(staged_);
+        if (!guest_.ref.valid() && !staged_.ref.valid()) return 82;
+        remove(guest_);
+        remove(staged_);
+        owner_ = {};
+        if (wait && (guest_.ref.valid() || staged_.ref.valid())) {
+            scriptWait(100);
+            prune(guest_);
+            prune(staged_);
+        }
+        // Retain handles if native deletion is deferred. No automatic
+        // retries or additional spawns until cleanup has been confirmed.
+        return guest_.ref.valid() || staged_.ref.valid() ? 25 : 1;
+    }
+
+    int stage(Ped p, uint64_t key) {
+        if (const int status = ready(p); status != 1) return status;
+        const float heading = ENTITY::GET_ENTITY_HEADING(p) + scene::pi;
+        if (!std::isfinite(heading)) return 7;
+        Vector3 at{};
+        constexpr Vector3 offsets[] = {{1.5f, 3.f, 0.f, 0.f}, {-1.5f, 3.f, 0.f, 0.f}, {0.f, 4.f, 0.f, 0.f}};
+        bool clear = false;
+        for (auto offset : offsets) {
+            at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(p, offset);
+            if (scene::free_space(p, at, 1.f)) { clear = true; break; }
+        }
+        if (!clear) return 24;
+        Ped made{};
+        if (!spawnPed(key, at, heading, &made) || !made.valid() || made == p ||
+            made == guest_.ref) return 81;
+        const scene::Owned fresh{made, key};
+        if (!independent(fresh)) return 81;
+        if (!(ENTITY::IS_ENTITY_A_MISSION_ENTITY(made) & 0xff))
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(made, TRUE, FALSE);
+        if (!ours(fresh)) return 81;
+        staged_ = fresh;
+        if (const int status = ready(p); status != 1) return status;
+        ENTITY::SET_ENTITY_VISIBLE(made, TRUE);
+        PedVisibility check{};
+        const auto start = GetTickCount64();
+        for (;;) {
+            scriptWait(check.checks ? 50 : 0);
+            if (const int status = ready(p); status != 1) return status;
+            if (!ours(staged_) || (PED::IS_PED_DEAD_OR_DYING(made, FALSE) & 0xff)) return 81;
+            const int status = poll_visibility(made, p, check, start);
+            if (status) return status == 1 ? 1 : 81;
+        }
+    }
+
+public:
+    void observe(Ped p) {
+        if (!guest_.ref.valid() && !staged_.ref.valid()) return;
+        const auto now = GetTickCount64();
+        if (now < next_check_ && (!owner_.valid() || p == owner_)) return;
+        next_check_ = now + 300;
+        prune(guest_);
+        prune(staged_);
+        if (!owner_.valid() || !guest_.ref.valid()) return;
+        if (owner_ != p || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff) ||
+            (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff) || !(PED::IS_PED_ON_FOOT(p) & 0xff) ||
+            (PED::IS_PED_DEAD_OR_DYING(guest_.ref, FALSE) & 0xff) ||
+            !(scene::distance2(ENTITY::GET_ENTITY_COORDS(p, FALSE),
+                               ENTITY::GET_ENTITY_COORDS(guest_.ref, FALSE)) <= 60.f * 60.f))
+            dismiss(false);
+    }
+
+    int apply(const Request& r, Ped p, bool bike_active) {
+        if (!r.id || r.flags || r.reserved) return 5;
+        if (r.op == switch_check) return r.value ? 5 : bike_active ? 39 : check_lead(p);
+        if (r.op != invite || r.value > sizeof models / sizeof *models) return 5;
+        if (!r.value) return dismiss(true);
+        if (bike_active) return 39;
+        if (!supported()) return 2;
+        if (const int status = ready(p); status != 1) return status;
+        prune(staged_);
+        prune(guest_);
+        if (staged_.ref.valid() || (guest_.ref.valid() && owner_ != p)) return 25;
+
+        StreamReport stream{models[r.value - 1]};
+        int status = load_ped(p, stream, [&] { return stage(p, stream.key); });
+        // Keep the previous guest until the replacement is visible and
+        // ready to render. A failed cleanup keeps both handles retrievable.
+        if (status == 1) {
+            remove(guest_);
+            if (guest_.ref.valid()) {
+                // Some deletions complete a few frames later. No second
+                // delete. Recheck both actors and the leader after waiting.
+                scriptWait(100);
+                prune(guest_);
+                status = ready(p);
+                if (status == 1 && (!ours(staged_) ||
+                    (PED::IS_PED_DEAD_OR_DYING(staged_.ref, FALSE) & 0xff) ||
+                    !(ENTITY::IS_ENTITY_VISIBLE(staged_.ref) & 0xff) ||
+                    !(PED::IS_PED_READY_TO_RENDER(staged_.ref) & 0xff))) status = 81;
+            }
+        }
+        if (status != 1 || guest_.ref.valid()) {
+            remove(staged_);
+            if (staged_.ref.valid() || status == 1) return 25;
+            return status == 16 || status == 17 ? 81 : status;
+        }
+        guest_ = staged_;
+        staged_ = {};
+        owner_ = p;
+        // One walking task, matching the SDK's full signature. The native
+        // is void. Success confirms the actor and task submission only.
+        TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(guest_.ref, p, {1.2f, -1.6f, 0.f, 0.f},
+            2.f, -1, .75f, TRUE, FALSE, FALSE, FALSE, FALSE);
+        return 1;
+    }
+};
+} // namespace guests

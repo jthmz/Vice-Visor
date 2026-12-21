@@ -41,6 +41,8 @@ pub(super) const CHECK_MIX: u32 = 1;
 // One explicit invocation of ViceHook's fixed story cash cheat. No amount
 // parameter, background deposits, or changes to the separate Life wallet.
 pub(super) const STORY_CASH: u32 = 58;
+pub(super) const STORY_GUEST: u32 = 59;
+pub(super) const PARTNER: u32 = 60;
 // Op 1 only. This one-shot intent never goes into Garage's saved build.
 // Seat bit 16 selects Ride + 72V. Without it the same shortcut parks stock.
 pub(super) const FAN_RIDE: u32 = 32;
@@ -118,6 +120,7 @@ struct Link {
     last_bike: Option<Instant>,
     bike_done: Option<(u32, i32)>,
     mount_done: Option<(u32, i32)>,
+    partner_ready: Option<(u32, Instant)>,
     state: u32,
     next: u32,
     work: Option<Pending>,
@@ -172,7 +175,11 @@ impl Link {
             let age = now.saturating_duration_since(p.since);
             // Power and jet requests refer to the current driver's seat.
             // Never deliver one long after a frame stall or character switch.
-            let limit = if matches!(p.request.op, 13 | 56 | STORY_CASH) {
+            let limit = if p.request.op == STORY_GUEST && p.sent {
+                // Loading a guest model and verifying visibility can take
+                // several seconds. Never allow a second invite in that window.
+                LIMIT
+            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST) {
                 if p.sent { FRESH } else { Duration::from_millis(350) }
             } else if p.sent { LIMIT } else { FRESH };
             if age > limit {
@@ -303,6 +310,7 @@ impl Link {
         if state != 1 {
             self.scene = None;
             self.life = None;
+            self.partner_ready = None;
         }
         if let Some(p) = self.work.as_mut()
             && p.sent
@@ -340,6 +348,9 @@ impl Link {
                 if p.request.op == 53 {
                     self.last_bike = Some(now);
                 }
+                if p.request.op == PARTNER {
+                    self.partner_ready = (state == 1 && result == 1).then_some((p.request.id, now));
+                }
                 let fan_ride = p.request.op == 1 && p.request.flags & FAN_RIDE != 0;
                 if p.request.op == 1 && (matches!(result, 1 | 8 | 9) || tire_warning
                     || (fan_ride && matches!(result, 41 | 42 | 44))) {
@@ -357,6 +368,26 @@ impl Link {
                 let road = p.request.op == 13 && matches!(p.request.value, ROCKET_STREET | ROCKET_GRIP);
                 let rocket = road || (p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF));
                 self.message = match result {
+                    code if p.request.op == PARTNER => match code {
+                        1 if state == 1 => "Release the controls. The game decides if your partner is available.",
+                        4 => "Get off your ride first. Switch on foot in free roam.",
+                        39 => "End your bike trial before switching partners.",
+                        2 | 5 => "Update the story plugin to switch partners.",
+                        _ => "Partner unavailable. Try again in free roam.",
+                    }.into(),
+                    code if p.request.op == STORY_GUEST => match code {
+                        1 if p.request.value == 0 => "Guest dismissed.".into(),
+                        1 => format!("{} joined you. Walk together or choose Dismiss guest.", p.label),
+                        2 | 5 => "Guest unavailable. Check the game and plugin versions.".into(),
+                        4 => "Get on foot first, then invite a guest.".into(),
+                        7 => "Wait for free roam before inviting a guest.".into(),
+                        24 => "Move to an open spot on foot, then try again.".into(),
+                        25 => "Guest cleanup pending. Try Dismiss guest again.".into(),
+                        39 => "End your bike trial before inviting a guest.".into(),
+                        81 => format!("{} could not appear here. Try another guest.", p.label),
+                        82 => "No guest to dismiss.".into(),
+                        _ => "Guest change unconfirmed. Check the scene.".into(),
+                    },
                     71 if p.request.op == 21 =>
                         "Story weather is active. Try again in free roam.".into(),
                     72 if p.request.op == 21 =>
@@ -427,6 +458,7 @@ impl Link {
                     }
                     1 if p.request.op == 55 && p.request.value == 11 => "Run-up reached. Spawn a bike when the road is clear.".into(),
                     1 if p.request.op == 55 && p.request.value == 12 => "Moved ahead. Return goes back to your departure point.".into(),
+                    1 if p.request.op == 55 && p.request.value == 14 => "Near the objective. Choose Return to go back.".into(),
                     1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
                     2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
                     39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),
@@ -437,6 +469,9 @@ impl Link {
                     47 if p.request.op == 55 && p.request.value == 13 => "Complete a jump first to remember your starting point.".into(),
                     47 if p.request.op == 55 => "Choose Mark this spot first.".into(),
                     48 if p.request.op == 55 && p.request.value == 12 => "No clear landing 8 m ahead. Face open ground away from traffic.".into(),
+                    48 if p.request.op == 55 && p.request.value == 14 => "No safe landing near the objective. Try an open street nearby.".into(),
+                    49 if p.request.op == 55 && p.request.value == 14 => "Your position or objective route changed. Jump cancelled.".into(),
+                    64 if p.request.op == 55 && p.request.value == 14 => "No objective GPS route. Use Map waypoint for your own pin.".into(),
                     48 if p.request.op == 55 => "No clear landing found. Try a closer open street.".into(),
                     49 if p.request.op == 55 => "Character, position or waypoint changed. Jump cancelled.".into(),
                     50 if p.request.op == 55 && p.request.value == 10 => "Run-up saved for this session. Choose Go to run-up to retry.".into(),
@@ -1000,6 +1035,28 @@ pub(super) fn vehicle(
     )
 }
 
+pub(super) fn check_partner() -> Result<u32, &'static str> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    link.expire(now);
+    if link.work.is_some() { return Err("Wait for the current action to finish."); }
+    link.partner_ready = None;
+    link.submit(Request { op: PARTNER, ..Request::default() }, None, "Switch character", now)?;
+    Ok(link.next)
+}
+
+// Only a fresh, matching reply from this foreground free-roam check can
+// permit the partner gesture. None means the plugin is still checking.
+pub(super) fn partner_ready(id: u32, now: Instant) -> Option<bool> {
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.expire(now);
+    if link.work.as_ref().is_some_and(|w| w.request.id == id && w.request.op == PARTNER) {
+        return None;
+    }
+    Some(link.next == id && link.state == 1 && link.partner_ready.is_some_and(|(ticket, at)|
+        ticket == id && now.saturating_duration_since(at) < Duration::from_millis(600)))
+}
+
 pub(super) fn submit(
     op: u32,
     value: u64,
@@ -1139,6 +1196,35 @@ mod tests {
         spawn(&mut link, 4, 7);
         assert_eq!(link.recent_models[0], (4, 7));
         assert_eq!(link.recent_models.map(|m| m.1), [7, 11, 10, 9, 8, 6, 5, 4, 3, 2]);
+    }
+
+    #[test]
+    fn partner_reply_matches_the_exact_ticket_and_guest_streaming_can_finish() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        link.exchange(1, 0, 0, now);
+        let req = Request { op: PARTNER, ..Request::default() };
+        link.submit(req, None, "Partner", now).unwrap();
+        let late = now + Duration::from_millis(355);
+        assert_eq!(link.exchange(1, 0, 0, late).id, 0);
+        link.submit(req, None, "Partner", late).unwrap();
+        let id = link.exchange(1, 0, 0, late).id;
+        assert_ne!(id, 0);
+        link.exchange(1, id + 1, 1, late);
+        assert_eq!(link.partner_ready, None);
+        link.exchange(1, id, 1, late);
+        assert_eq!(link.partner_ready, Some((id, late)));
+        link.exchange(3, 0, 0, late);
+        assert_eq!(link.partner_ready, None);
+        link.exchange(1, 0, 0, late);
+        let guest = Request { op: STORY_GUEST, value: 1, ..Request::default() };
+        link.submit(guest, None, "Cal", late).unwrap();
+        let invite = link.exchange(1, 0, 0, late).id;
+        assert_ne!(invite, 0);
+        let ready = late + Duration::from_secs(5);
+        assert!(link.submit(req, None, "Partner", ready).is_err());
+        link.exchange(1, invite, 1, ready);
+        assert!(link.message.contains("Cal joined"));
     }
 
     #[test]
