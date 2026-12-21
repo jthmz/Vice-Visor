@@ -82,7 +82,7 @@ pub fn screenshot_png() -> io::Result<Vec<u8>> {
     // its decision (visible composite or base scene), in the presenter's
     // own lock order. Never wait for a present while holding submitted.
     let presenter = host.presenter.lock().unwrap_or_else(|e| e.into_inner());
-    let submitted = host.submitted.lock().unwrap_or_else(|e| e.into_inner());
+    let submitted = super::SubmissionGuard::lock(&host.submitted);
     let (scene, hdr) = {
         let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         last.as_ref()

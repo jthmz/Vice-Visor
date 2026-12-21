@@ -183,6 +183,7 @@ fn seat() -> &'static str {
         Seat::Driver => "Driving",
         Seat::BoatDriver => "Boat",
         Seat::AircraftPilot => "Aircraft",
+        Seat::DronePilot => "Drone",
         Seat::Passenger => "Passenger",
         Seat::None if vehicle::in_world() => "On foot",
         Seat::None => "No vehicle",
