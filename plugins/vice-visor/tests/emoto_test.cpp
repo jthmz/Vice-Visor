@@ -263,6 +263,8 @@ struct Lab {
     bool telemetry = false;
     unsigned ground_logs = 0;
     char last_ground[256]{};
+    unsigned pose_logs = 0;
+    char last_pose[200]{};
     bool switch_on_create = false, visible = true, allow_restore = true, allow_hide = true;
     int creates = 0, passengers = 0, create_code = 1, hides = 0, restores = 0;
     bool script_only = false;
@@ -300,6 +302,10 @@ void logLine(const char* s) {
     if (std::strstr(s, "E-Moto / mounted ground")) {
         ++lab.ground_logs;
         std::snprintf(lab.last_ground, sizeof(lab.last_ground), "%s", s);
+    }
+    if (std::strstr(s, "E-Moto / mounted pose")) {
+        ++lab.pose_logs;
+        std::snprintf(lab.last_pose, sizeof(lab.last_pose), "%s", s);
     }
     if (std::strstr(s, "rider moving")) {
         const char* labels[] = {"", "Light Bee X", "Ultra Bee", "Volta 72", "Ember MX", "XE Pro R"};
@@ -2099,9 +2105,10 @@ void confirmed_entry_handoff() {
     }
 }
 
-void bind_bike(emoto::Session& session, unsigned bike, bool receipts = true) {
+void bind_bike(emoto::Session& session, unsigned bike, bool receipts = true, bool telemetry = false) {
     world = {};
     lab = {};
+    lab.telemetry = telemetry;
     wait_count = 0;
     driver_after = visible_after = -1;
     world.speed = 0.f;
@@ -2517,6 +2524,62 @@ void bee_parked_fade() {
         CHECK(lab.visible && lab.alpha == lab.normal_alpha && lab.resets == 1 && !session.active());
     }
     wait_count = 0;
+}
+
+void mounted_pose_diagnostics() {
+    for (bool enabled : {false, true}) {
+        emoto::Session session;
+        bind_bike(session, 1, true, enabled);
+        lab.telemetry = !enabled; // sampled at spawn
+        lab.foot = false;
+        lab.mounted = ride;
+        lab.driver = player;
+        step(session);
+        CHECK(lab.suppressed == 1 && lab.alpha == 1 && !lab.pose_logs);
+
+        // A single invalid lens tick still releases the chassis immediately.
+        world.fov = 0.f;
+        step(session);
+        CHECK(lab.resets == 1 && lab.calls[4] == 1 && lab.alpha == lab.normal_alpha);
+        CHECK(!session.light_trial(player).valid() && lab.pose_logs == (enabled ? 1u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "spawn 7 / gap=1 reason=camera transform"));
+        world.fov = 65.f;
+        lab.answers[3] = 1; // a probe cannot hide or report recovery
+        step(session);
+        CHECK(lab.fades == 1 && lab.suppressed == 1 && lab.pose_logs == (enabled ? 1u : 0u));
+        lab.answers[3] = 2;
+        lab.mask_answer = 0;
+        step(session);
+        CHECK(lab.alpha == lab.normal_alpha && lab.pose_logs == (enabled ? 1u : 0u));
+        lab.mask_answer = 1;
+        step(session);
+        CHECK(session.light_trial(player) == ride && lab.pose_logs == (enabled ? 2u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "gap=1 reason=mask confirmed") &&
+                           std::strstr(lab.last_pose, "elapsed_ms=60"));
+
+        world.gameplay = 0x100;
+        world.cockpit = 0x101;
+        step(session);
+        step(session);
+        CHECK(lab.alpha == lab.normal_alpha && lab.pose_logs == (enabled ? 3u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "gap=2 reason=protected camera"));
+        world.gameplay = 0x101;
+        world.cockpit = 0x100;
+        step(session);
+        CHECK(lab.alpha == 1 && lab.pose_logs == (enabled ? 4u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "elapsed_ms=40"));
+        for (int gap = 3; gap <= 32; ++gap) {
+            world.fov = 0.f;
+            step(session);
+            CHECK(lab.alpha == lab.normal_alpha);
+            world.fov = 65.f;
+            step(session);
+            CHECK(lab.alpha == 1);
+        }
+        CHECK(lab.pose_logs == (enabled ? 10u : 0u));
+        if (enabled) CHECK(std::strstr(lab.last_pose, "gap=16 reason=mask confirmed"));
+        CHECK(session.apply(stock, player) == 1 && lab.alpha == lab.normal_alpha);
+    }
 }
 
 void idle_orbit() {
@@ -4502,6 +4565,7 @@ int main() {
     bee_pickup();
     bee_parked_fade();
     negotiated_parked_fade();
+    mounted_pose_diagnostics();
     idle_orbit();
     live_exterior_cinema();
     airborne_camera_handoff();

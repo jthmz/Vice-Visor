@@ -167,7 +167,7 @@ struct Session {
             chain_test_ = flag_enabled(L"VICE_VISOR_RIDE_REPLAY");
             chain_log("armed");
         }
-        ground_trace_.enabled = contact_ && ride_diagnostics();
+        ride_trace_enabled_ = contact_ && ride_diagnostics();
         return 1;
     }
 
@@ -213,6 +213,7 @@ struct Session {
             return;
         }
         if (restore_attempts_ || !focused() || (PED::IS_PED_DEAD_OR_DYING(p, FALSE) & 0xff)) {
+            ride_gap_.pending = false;
             suspend();
             return;
         }
@@ -224,7 +225,10 @@ struct Session {
                               (PED::IS_PED_GETTING_INTO_A_VEHICLE(p) & 0xff);
         const bool parking = on_foot && !entering && !using_car.valid() && empty(car_, driver);
         const bool changing = !mounted && !parking;
-        if (!mounted) interrupt_chain();
+        if (!mounted) {
+            ride_gap_.pending = false;
+            interrupt_chain();
+        }
         // An ejected rider can be off the seat but not yet on foot.
         // Continue only the verified, now empty vehicle image. This
         // never reserves a seat or grants drive, tuning or mount access.
@@ -241,6 +245,7 @@ struct Session {
             (changing && !coast && !seat_change(p, driver, using_car, entering, now_ms, waiting_for_target))) {
             // Outside a confirmed parking handoff, leave the donor visible
             // and drop all GPU proof. Only an exact target may restart probes.
+            ride_gap_.pending = false;
             const auto parked = seat_;
             if (suspend() && active() && waiting_for_target) {
                 seat_ = parked;
@@ -306,6 +311,7 @@ struct Session {
                     }
                 }
                 log_camera(camera);
+                if (mounted) trace_ride_gap(camera_label(camera), now_ms);
                 suspend();
                 return;
             }
@@ -324,6 +330,7 @@ struct Session {
         const bool owned_image = lighting_ && !suspended_ && (hidden_ || faded_);
         if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image,
                              &camera, bike_)) {
+            if (mounted) trace_ride_gap(tracker_.reason(), now_ms);
             if (++missed_ == 30) {
                 char msg[120]{};
                 std::snprintf(msg, sizeof(msg), "Vice Visor / E-Moto / no pose: %s", tracker_.reason());
@@ -452,6 +459,7 @@ struct Session {
         if (!mounted || response != 2) rolling_ = {};
         const auto confirm_pose = [&](bool required = false) {
             if (!confirm_suppression(required)) return false;
+            if (mounted && ride_gap_.pending) trace_ride_gap(nullptr, now_ms);
             if (mounted && airborne && exterior && receipts_ && mask_confirmed_ &&
                 sample.pose.speed_mps > 1.5f) airborne_ride_ms_ = now_ms;
             if (lineup && bike_ == 2 && parking && mask_confirmed_ && exterior &&
@@ -614,19 +622,22 @@ private:
     uint64_t airborne_cinema_ms_ = 0;
     uint64_t airborne_ride_ms_ = 0;
     bool in_studio_ = false;
-    void log_camera(const Tracker::CameraCheck& camera) {
-        const unsigned bit = 1u << camera.state;
-        if (logged_camera_ & bit) return;
-        logged_camera_ |= bit;
+    static const char* camera_label(const Tracker::CameraCheck& camera) {
         static constexpr const char* labels[] = {
             "gameplay", "frozen hold", "stationary hold", "protected camera",
             "chassis moved", "invalid pose", "ownership changed", "renderer declined", "stationary idle orbit",
             "live exterior cinema", "parked inspection", "airborne cinema exit"
         };
+        return labels[camera.state];
+    }
+    void log_camera(const Tracker::CameraCheck& camera) {
+        const unsigned bit = 1u << camera.state;
+        if (logged_camera_ & bit) return;
+        logged_camera_ |= bit;
         char line[224]{};
         const auto n = std::snprintf(line, sizeof(line),
             "Vice Visor / E-Moto / spawn %u / detached camera: %s / clock delta %u ms, frame %.6f, system %.6f",
-            generation_, labels[camera.state], camera.elapsed, camera.frame, camera.real_step);
+            generation_, camera_label(camera), camera.elapsed, camera.frame, camera.real_step);
         if (camera.state == Tracker::CameraCheck::Moving && n > 0 && unsigned(n) < sizeof(line))
             std::snprintf(line + n, sizeof(line) - n, " / idle %u cinema %u", camera.idle_flag, camera.cinema_flag);
         logLine(line);
@@ -1000,8 +1011,38 @@ private:
         return flag_enabled(L"VODKA_RIDE_TELEMETRY") ||
                (flag_enabled(L"VICE_VISOR_BIKE_LAB") && flag_enabled(L"VICE_VISOR_RIDE_REPLAY"));
     }
+    bool ride_trace_enabled_ = false;
+    struct RideGap {
+        uint64_t since = 0;
+        unsigned count = 0;
+        bool pending = false;
+    } ride_gap_{};
+    // Measure from a rejected mounted camera or pose to the next mask
+    // receipt. This does not measure how long the donor was visible.
+    void trace_ride_gap(const char* reason, uint64_t now) {
+        auto& gap = ride_gap_;
+        if (!ride_trace_enabled_ || !mask_confirmed_ || !faded_ || suspended_ ||
+            !seat_.riding || seat_.active || seat_.retry) return;
+        if (reason) {
+            // Sample gaps 1, 2, 4, 8 and 16 per spawn, never each missed tick.
+            if (gap.pending || gap.count >= 16) return;
+            ++gap.count;
+            if (gap.count & (gap.count - 1)) return;
+            gap.since = now;
+            gap.pending = true;
+        } else {
+            if (!gap.pending) return;
+            gap.pending = false;
+        }
+        char msg[200]{};
+        std::snprintf(msg, sizeof(msg),
+            "Vice Visor / E-Moto / mounted pose / %s / spawn %u / gap=%u reason=%s at_ms=%llu elapsed_ms=%llu",
+            bike_name(), generation_, gap.count, reason ? reason : "mask confirmed",
+            static_cast<unsigned long long>(now),
+            static_cast<unsigned long long>(now >= gap.since ? now - gap.since : 0));
+        logLine(msg);
+    }
     struct GroundTrace {
-        bool enabled = false;
         const char* reason = nullptr;
         uint64_t since = 0;
         unsigned lines = 0;
@@ -1012,7 +1053,7 @@ private:
     void mounted_ground(const char* reason, const Sample& s, uint64_t now) {
         auto& t = ground_trace_;
         constexpr unsigned limit = 32;
-        if (!t.enabled || t.lines >= limit ||
+        if (!ride_trace_enabled_ || t.lines >= limit ||
             (!reason && !t.reason) || (reason && t.reason && !std::strcmp(reason, t.reason))) return;
         if (!t.reason || now < t.since) t.since = now;
         ++t.lines;
