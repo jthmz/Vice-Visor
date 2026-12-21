@@ -47,11 +47,21 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 | Mandy | **Player → Mandy wears → Own + game gear**, then **Player → Mandy store clothes** | 304 | 1,551 |
 | Jason | **Player → Jason’s clothes** or **Life → Change clothes** | 96 | 2,000 |
 
-These counts include colors. Fit can vary across character models. Mandy’s nine presets remain under **Mandy’s outfit**. Jason has 36 named combinations. In **Life → Change clothes**, two presses of **Up** from the first row take you to the other wardrobe. Browsing a wardrobe leaves the active character in place.
+**Shortcut from Life → Change clothes** in the Mandy profile
+
+| Action | Keyboard | Xbox | PlayStation controller on PC |
+| --- | --- | --- | --- |
+| Browse Mandy’s wardrobe | F | Y | Triangle |
+| Browse Jason’s wardrobe | Enter | A | Cross |
+| Review Mandy’s **Own + game gear** setting | V | RT | R2 |
+
+The gear shortcut opens **Player → Mandy wears** with **Own + game gear** highlighted. Confirm separately to allow store clothes, shops and barber, or cancel to leave the setting alone. Return to Life or use **Mandy store clothes** on Player. Changing gear mode can affect your next autosave.
+
+These counts include colors. Fit can vary across character models. Mandy’s nine presets remain under **Mandy’s outfit**. Jason has 36 named combinations. Inside either wardrobe, two presses of **Up** from the first row take you to the other wardrobe shortcut. Browsing leaves the active character in place.
 
 1. For a quick look, press **Up** once from the first row to reach **Random outfit**. Use **Left / Right** to reroll all three pieces. For individual choices, change **Tops**, **Bottoms** and **Shoes**, then use **Wear my mix**.
 2. To browse the larger collection, press **Up** three times from the first row for **More store items**. Choose category, item and color. **RT / R2 / V** skips ten products on **Item**. Search in Find for a product or color, for example `Mandy chug pink`. Selecting a result opens that exact color.
-3. **Add to outfit** changes one part of the preview. On **Top**, **Bottoms** or **Shoes**, **Left / Right** rolls just that part. **Random outfit** rerolls the whole set. Hats, eyewear, chains and watches are worn separately.
+3. **Add to outfit** changes one part of the preview. On **Top**, **Bottoms** or **Shoes**, **Left / Right** rolls just that part. Press **F / Y / Triangle** on one of those three rows to keep it through **Random outfit**. Press again to unlock it. These locks last for the session and are separate for each character. Manual edits and recalling a saved look can still change a locked piece. Hats, eyewear, chains and watches are worn separately.
 4. On **Wear this piece**, **Wear outfit** or a quick set, **F / Y / Triangle** checks a copy. This checks whether the game accepts the items. You still need to inspect the fit. **Enter / A / Cross** wears the choice. Quick single pieces apply immediately on confirmation.
 5. To save a set, press **V / RT / R2** on **Wear outfit**, a named quick outfit, **Wear my mix** or a quick **Random outfit**. Choose an empty slot, then confirm. On a filled slot, **Enter / A / Cross** recalls a preview and **F / Y / Triangle** reviews a replacement. Confirm separately to replace it.
 

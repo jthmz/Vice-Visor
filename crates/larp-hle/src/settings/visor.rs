@@ -649,6 +649,14 @@ impl Link {
                     1 if p.request.op == 55 && p.request.value == 11 => "Run-up reached. Spawn a bike when the road is clear.".into(),
                     1 if p.request.op == 55 && p.request.value == 12 => "Moved ahead. Return goes back to your departure point.".into(),
                     1 if p.request.op == 55 && p.request.value == 14 => "Near the objective. Choose Return to go back.".into(),
+                    1 | 47 | 50 if p.request.op == 55 && (16..=21).contains(&p.request.value) => {
+                        let slot = ["Home", "Meetup", "Stunt"][((p.request.value - 16) / 2) as usize];
+                        match result {
+                            47 => format!("Choose Save {slot} pin first."),
+                            50 => format!("{slot} pin saved for this session. Other pins are unchanged."),
+                            _ => format!("{slot} pin reached. Choose Return to go back."),
+                        }
+                    }
                     1 if p.request.op == 55 => format!("{} reached. Return goes back to your departure point.", p.label),
                     2 | 5 if p.request.op == 55 => "Teleport needs the matching plugin and supported game build.".into(),
                     39 if p.request.op == 55 => "Choose Restore original in the bike menu before teleporting.".into(),

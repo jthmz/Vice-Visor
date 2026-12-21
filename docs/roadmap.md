@@ -22,7 +22,7 @@
 
 Check [signed Windows releases](https://github.com/jthmz/Vice-Visor/releases/latest) for regular Play. Checked items below describe work completed in the named build or test. The [street test](https://jthmz.github.io/Vice-Visor/street-test/) shows development footage.
 
-## Launcher and F10 rebuild · deferred
+## Launcher and F10 development
 
 These two walkthroughs are design targets. Test each on a fresh Windows setup and an existing profile before checking it off. See [current controls](spawn.md) for what's playable today.
 
@@ -36,6 +36,8 @@ These two walkthroughs are design targets. Test each on a fresh Windows setup an
 
 ### First priority · From any F10 page
 
+The [F10 comparison](f10-coverage.md) covers all 15 reference sections. It separates what the Windows branch implements from open gaps and in-game checks. Start with the [Mandy and Jason shortcuts](mods-manager.md#change-clothes-in-mandy-mode), [story guests](spawn.md#story-guests-and-character-switching) and [objective travel](spawn.md#current-objective).
+
 - [ ] **Find it again.** Search for “clothes” or “bike” from any page, open the result, pin it and return with Back. Reopen from Recents or Favorites after restarting.
 - [ ] **Play from the couch.** Complete the same steps with a keyboard, Xbox pad and DualSense. Check large text, a focus marker visible without color, matching prompts and no input leaking into play.
 - [ ] **Try on a look.** Start from the current character. Preview one piece, turn and zoom, then cancel. Confirm a full outfit and undo it. Restore only what Vice Visor changed. Mark session-only items and verify Jason's clothes in Mandy mode.
@@ -48,7 +50,7 @@ These two walkthroughs are design targets. Test each on a fresh Windows setup an
 - [ ] Select nearby characters individually or as a group, preview outfits and poses, place props, save and reload the scene. Undo must leave bystanders and pre-existing objects alone.
 - [ ] Extend our original [Night cases](night-cases.md) with an optional cemetery investigation. Let players skip flashing effects and leave at any step. Restore the previous clock and weather on exit.
 
-**Design references and credits.** We reviewed the archive listings, **Leonida Menu v0.5b** release notes and menu labels, and **Leonida Menu v0.7** release notes for game version 01.002.001. Both packages target PS5. Neither contains a Windows launcher. Their search, wardrobe, garage and scene tools inspire independent Windows designs. The v0.5b notes credit OpenVI-CE GTA6-StringsDatabase, ahmed605 and ViceViewerVI for part names. We couldn't verify a dedicated cemetery menu or automatic travel to the next story objective from those materials.
+**Design references and credits.** We compared labels and notes from the supplied PS5 editions of **Leonida Menu v0.5b** and **v0.7** with the Windows source. A label alone cannot establish behavior or availability. The v0.5b notes credit OpenVI-CE GTA6-StringsDatabase, ahmed605 and ViceViewerVI for part names. We couldn't verify a dedicated cemetery menu from those materials. Our Next objective feature watches changes to the active GPS route.
 
 ## Vice Life
 

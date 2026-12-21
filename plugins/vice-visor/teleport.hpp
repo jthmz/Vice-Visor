@@ -5,7 +5,9 @@ namespace travel {
 enum Command : uint64_t {
     Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear,
     MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13,
-    Objective = 14, NextObjective = 15
+    Objective = 14, NextObjective = 15,
+    MarkHome = 16, VisitHome = 17, MarkMeetup = 18, VisitMeetup = 19,
+    MarkStunt = 20, VisitStunt = 21
 };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
@@ -288,6 +290,13 @@ struct Session {
     Vector3 pin{}, previous{}, first{};
     float pin_floor = 0, previous_floor = 0, first_floor = 0;
     bool marked = false, returned = false;
+    // Home, Meetup and Stunt are labels for places the current player
+    // stood. observe() clears all three along with the original session pin.
+    struct NamedPin {
+        Vector3 at{};
+        float floor = 0;
+        bool marked = false;
+    } named[3]{};
     // An approach belongs to the same player and session as the personal
     // pin. Never write either one to the save or capture the bike itself.
     struct RunUp {
@@ -321,7 +330,7 @@ struct Session {
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > NextObjective || r.flags || r.reserved) return Invalid;
+        if (r.value > VisitStunt || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
@@ -385,6 +394,7 @@ struct Session {
         logLine(line);
     }
     int perform(const Request& r, Ped p, uint64_t automatic_visit = 0) {
+        if (automatic_visit && r.value != Waypoint && r.value != Objective) return Invalid;
         Vector3 start{};
         if (const char* issue = departure_issue(p, start, true)) return rejected(NotReady, issue);
         if ((r.value == Objective || r.value == NextObjective) && guests::ready(p) != 1)
@@ -414,7 +424,10 @@ struct Session {
             owner = p;
             return mode == 1 ? OnceReady : EveryReady;
         }
-        if (r.value == Mark || r.value == MarkRunUp) {
+        // Each label has one explicit Save/Go pair. Only Save can replace it.
+        NamedPin* label = r.value >= MarkHome && r.value <= VisitStunt
+            ? &named[(r.value - MarkHome) / 2] : nullptr;
+        if (r.value == Mark || r.value == MarkRunUp || (label && (r.value & 1) == 0)) {
             if (INTERIOR::GET_INTERIOR_AT_COORDS(start) != 0 ||
                 INTERIOR::GET_INTERIOR_FROM_COLLISION(start) != 0)
                 return rejected(NotReady, "pin overlaps interior");
@@ -422,6 +435,8 @@ struct Session {
                 const float heading = ENTITY::GET_ENTITY_HEADING(p);
                 if (!std::isfinite(heading)) return rejected(NotReady, "invalid run-up heading");
                 run_up = {start, floor_z, heading, true};
+            } else if (label) {
+                *label = {start, floor_z, true};
             } else {
                 pin = start;
                 pin_floor = floor_z;
@@ -456,6 +471,10 @@ struct Session {
             if (!run_up.marked) return NoPin;
             target = run_up.at;
             saved_floor = run_up.floor;
+        } else if (label) {
+            if (!label->marked) return NoPin;
+            target = label->at;
+            saved_floor = label->floor;
         } else {
             if (!marked) return NoPin;
             target = pin;
@@ -467,6 +486,8 @@ struct Session {
         if (r.value == Objective) on_level = objective::same_level(floor_z, target.z);
         if (r.value == Return || r.value == ReturnToStart)
             on_level = objective::same_level(floor_z, saved_floor);
+        if (label || r.value == Visit)
+            on_level = std::abs(floor_z - saved_floor) <= .15f;
         if (on_level && distance(start, target) < 2.f) return AlreadyHere;
         const auto began = GetTickCount64();
         // Request streaming without relocating or freezing the character.

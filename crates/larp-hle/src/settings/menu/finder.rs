@@ -174,6 +174,14 @@ fn aliases(label: &str) -> &'static [&'static str] {
             "TP waypoint",
         ],
         "Teleport" => &["TP", "fast travel"],
+        "Mark this spot" => &["save location", "save position", "set pin"],
+        "Go to my pin" => &["saved location", "saved locations", "return to pin"],
+        "Save Home pin" => &["mark home", "save home"],
+        "Save Meetup pin" => &["mark meetup", "save meetup"],
+        "Save Stunt pin" => &["mark stunt", "save stunt spot"],
+        "Go to Home pin" => &["home pin", "tp home", "go home"],
+        "Go to Meetup pin" => &["meetup pin", "tp meetup", "meet up"],
+        "Go to Stunt pin" => &["stunt pin", "tp stunt", "stunt spot"],
         "Current location" => &["coordinates", "xyz", "my position", "where am I", "location inspector"],
         "Wanted level" => &["wanted stars", "cops", "clear police", "clear wanted", "six stars"],
         "Player stats" => &["vitals", "health and armor", "health meter", "self stats", "armour"],
@@ -195,7 +203,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Guest gestures" => &[
             "animations", "poses", "dance", "cheer", "arms crossed", "stretch", "hip hop",
             "latin", "rock dance", "techno", "mellow hip hop", "hands up techno", "squats",
-            "catching breath", "exhausted",
+            "catching breath", "exhausted", "pin gesture", "favorite gesture",
         ],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
@@ -300,6 +308,12 @@ impl Entry {
             "Story guest" => "Invite a story character to follow you on foot. You keep control of your current character.",
             "Teleport" | "Map waypoint" => {
                 "Stand still on foot outdoors. Place a waypoint on an open street or save a pin for a return trip."
+            }
+            "Save Home pin" | "Save Meetup pin" | "Save Stunt pin" => {
+                "Open the row and confirm to replace only this pin. It lasts until you switch characters, reload or exit."
+            }
+            "Go to Home pin" | "Go to Meetup pin" | "Go to Stunt pin" => {
+                "Visit a place you marked on foot. Save the matching pin first. These locations are separate from Vice Life homes."
             }
             "Teleport forward" => {
                 "Face clear, level ground. A short move checks for a safe landing eight metres ahead."

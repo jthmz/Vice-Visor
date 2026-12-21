@@ -170,6 +170,8 @@ Route height must agree with the measured floor to within three meters. A route 
 
 **Mark this spot** saves your position and the ground height under your feet. **Go to my pin** can bring you back to that spot even if the game has no pedestrian path there. You can change the map waypoint without losing the pin. Marking a new spot replaces the old pin. Changing characters, loading a save or closing the game can clear both the pin and Return.
 
+**Home, Meetup and Stunt pins** · Keep three more places during the same session. Stand still outdoors on foot and choose **Save Stunt pin** to mark where you are, then **Go to Stunt pin** when you want to return. Confirm each action separately. F10 checks the ground again before moving you. Changing characters, loading a save or exiting clears all three. The Home label works anywhere and has no effect on Vice Life property or money. For a repeat jump with the same heading, use **Mark jump run-up** instead.
+
 **Roadside stops** · When the game has no pedestrian path to a marker within 90 meters, Vice Visor looks for a dry, level patch off the road near your elevation. It checks the center and four edges of that patch and requires two matching readings before moving you. For a long trip, try shorter hops along an open street.
 
 ### Jump when I close the map
@@ -259,7 +261,7 @@ In the test build, stand still on foot in an open spot in free roam. End any bik
 
 - **Story guest** · Press **Enter / A / Cross** to see a name. Use **Left / Right** to choose from 32 guests, including Cal, Raul and Boobie Ike. Confirm again to invite one to follow you on foot. You keep playing your current character. Choose another name and confirm to replace your guest. Some models may be unavailable in the current scene.
 - **Guest commands** · Check your guest’s name and distance, ask them to follow or wait, or choose **Regroup** to ask them to walk closer.
-- **Guest gestures** · Choose a pose, stretch, cheer or dance. This requests up to eight seconds of movement for your invited guest. If they stay put, choose **Guest commands → Follow**. The game decides which scenarios play.
+- **Guest gestures** · Choose one of 12 actions, including a stretch, cheer, squats or a dance. While choosing, press **F / Y / Triangle** to pin a favorite for this session. Press again to unpin it. Reopening highlights your favorite. Confirm to request up to eight seconds of movement for the invited guest. If they stay put, choose **Guest commands → Follow**. The game decides which scenarios play.
 - **Dismiss guest** · Select the row and confirm to send your temporary guest away. Getting into a vehicle, switching characters or moving more than 60 meters apart can also end the visit.
 - **Switch character** · Stand clear of interactions. Press **Enter / A / Cross** to review, press again to confirm, then release the controls. Vice Visor asks the game's Partner menu to switch between Jason and Lucia, or Jason and Mandy when Mandy Love is active. The game decides whether your partner is available.
 
@@ -277,7 +279,9 @@ Invite one guest and wait for them to appear. Stand nearby with your weapon put 
 
 ### Change clothes without starting a new character
 
-As Jason in Mandy mode, open **F10 → Life → Change clothes → Jason's outfit**. Use **Left / Right** to browse 36 combinations. Press **F / Y / Triangle** to test the three pieces on a copy, or **Enter / A / Cross** to wear them. A successful check means the game accepted the pieces. Look for gaps and overlaps before saving. **Restore starting outfit** works until you switch characters or reload.
+In the Mandy profile, highlight **F10 → Life → Change clothes**. **F / Y / Triangle** opens Mandy’s store clothes. **Enter / A / Cross** opens Jason’s. **V / RT / R2** opens a separate review of **Own + game gear**, which Mandy needs to wear store clothes. These shortcuts leave you in control of the current character.
+
+As Jason, use **Left / Right** on **Jason's outfit** to browse 36 combinations. Press **F / Y / Triangle** to test the three pieces on a copy, or **Enter / A / Cross** to wear them. A successful check means the game accepted the pieces. Look for gaps and overlaps before saving. **Restore starting outfit** works until you switch characters or reload.
 
 For Mandy and Jason, see [how to search store colors, shuffle individual pieces and save outfits](mods-manager.md#change-clothes-in-mandy-mode).
 

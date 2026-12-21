@@ -189,7 +189,14 @@ int main() {
     static_assert(ForwardStep == 12 && ReturnToStart == 13);
     static_assert(Objective == 14 && Expired == 63 && NoObjective == 64);
     static_assert(NextObjective == 15 && ObjectiveReady == 90 && ObjectiveLevel == 95);
-    CHECK(run(16) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    static_assert(MarkHome == 16 && VisitHome == 17 && MarkMeetup == 18 && VisitMeetup == 19);
+    static_assert(MarkStunt == 20 && VisitStunt == 21);
+    CHECK(run(22) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    for (uint64_t command = MarkHome; command <= VisitStunt; ++command) {
+        CHECK(trip.apply({1,55,command,1,0}, w.player) == Invalid);
+        CHECK(trip.apply({1,55,command,0,1}, w.player) == Invalid);
+        CHECK(trip.perform({0,55,command,0,0}, w.player, w.visit) == Invalid);
+    }
     CHECK(trip.apply({1,55,NextObjective,1,0}, w.player) == Invalid);
     CHECK(trip.apply({1,55,NextObjective,0,1}, w.player) == Invalid);
     CHECK(trip.apply({1,55,Objective,1,0}, w.player) == Invalid);
@@ -286,6 +293,76 @@ int main() {
     trip.observe(w.player);
     w.loading = false;
     CHECK(run(Visit) == NoPin);
+    // Save three distinct standing positions. The labels do not replace
+    // the personal pin, map route, run-up or either Return point.
+    auto mark_places = [&] {
+        CHECK(run(VisitHome) == NoPin && run(VisitMeetup) == NoPin && run(VisitStunt) == NoPin);
+        w.position.x = 60;
+        CHECK(run(MarkHome) == Saved && run(VisitHome) == AlreadyHere);
+        w.position.x = 80;
+        CHECK(run(MarkMeetup) == Saved && run(VisitMeetup) == AlreadyHere);
+        w.position.x = 100;
+        CHECK(run(MarkStunt) == Saved && run(VisitStunt) == AlreadyHere);
+        CHECK(!w.requests && !w.writes && !w.turns && !trip.returned);
+    };
+    w = {};
+    trip = {};
+    CHECK(run(Mark) == Saved && run(MarkRunUp) == Saved && run(Queue) == Queued);
+    const auto marker_reads = w.waypoint_reads;
+    w.marker = false;
+    w.missing = 0x3C0878C4D64CF2F8ull; // A named place never asks for the personal waypoint.
+    w.no_path = true;
+    mark_places();
+    w.position.x = 30;
+    w.blocked = true;
+    CHECK(run(MarkHome) == NotReady);
+    w.blocked = false;
+    w.foot = false;
+    CHECK(run(MarkMeetup) == NotReady && run(VisitHome) == NotReady);
+    w.foot = true;
+    w.departure_wet = true;
+    CHECK(run(MarkStunt) == NotReady);
+    w.departure_wet = false;
+    w.road_height = 2.3f;
+    CHECK(run(VisitHome) == NoLanding && std::strstr(w.last, "saved floor changed"));
+    w.road_height = 2.f;
+    for (auto flag : {&w.occupied, &w.blocked, &w.flooded, &w.slope, &w.unloaded, &w.no_floor}) {
+        *flag = true;
+        CHECK(run(VisitMeetup) == NoLanding && !w.writes && !trip.returned);
+        *flag = false;
+    }
+    CHECK(run(VisitHome) == Arrived && w.position.x == 60 && trip.previous.x == 30);
+    CHECK(run(VisitMeetup) == Arrived && w.position.x == 80);
+    CHECK(run(VisitStunt) == Arrived && w.position.x == 100);
+    CHECK(run(Return) == Arrived && w.position.x == 80);
+    CHECK(run(ReturnToStart) == Arrived && w.position.x == 30);
+    CHECK(run(MarkMeetup) == Saved && trip.previous.x == 80 && trip.first.x == 30);
+    CHECK(run(Visit) == Arrived && w.position.x == 20);
+    CHECK(run(VisitMeetup) == Arrived && w.position.x == 30);
+    CHECK(run(VisitHome) == Arrived && w.position.x == 60);
+    CHECK(run(VisitStunt) == Arrived && w.position.x == 100);
+    CHECK(trip.run_up.marked && trip.run_up.at.x == 20 && !w.turns);
+    CHECK(trip.count == 1 && trip.stops[0].x == 100 && w.waypoint_reads == marker_reads);
+    // Same map vicinity on another deck still needs a verified floor.
+    w = {};
+    trip = {};
+    w.road_height = 15.f;
+    w.position = {50.5f, 25, 15.95f};
+    CHECK(run(MarkHome) == Saved);
+    w.position = {49.5f, 25, 2.95f};
+    CHECK(run(VisitHome) == Arrived && w.requests == 2 && w.position.x == 50.5f);
+    CHECK(run(Return) == Arrived && w.position.x == 49.5f);
+    for (bool loading : {false, true}) {
+        w = {};
+        trip = {};
+        mark_places();
+        w.after_wait = loading ? +[]{ w.loading = true; } : +[]{ ++w.player.id; };
+        CHECK(run(VisitHome) == Changed && w.requests == 1 && !w.writes);
+        trip.observe(w.player);
+        w.loading = false;
+        w.after_wait = nullptr;
+        CHECK(run(VisitHome) == NoPin && run(VisitMeetup) == NoPin && run(VisitStunt) == NoPin);
+    }
     w = {};
     trip = {};
     w.no_path = true;
@@ -665,6 +742,7 @@ int main() {
     CHECK(run(Queue) == Queued && run(Mark) == Saved);
     w.waypoint_reads = 0;
     CHECK(run(NextObjective) == ObjectiveReady && w.auto_mode == 3 && !w.requests);
+    CHECK(run(MarkHome) == StopFirst && run(VisitStunt) == StopFirst && trip.mode == 3);
     CHECK(run(Once) == StopFirst && run(NextObjective) == StopFirst && run(Next) == StopFirst);
     w.waypoint.x = 295;
     samples(5);
@@ -773,6 +851,7 @@ int main() {
     std::puts("PASS one-shot next objective, stable GPS, stop, expiry, cutscenes and Return");
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
+    std::puts("PASS Home, Meetup and Stunt pins, replacement, floor checks and session reset");
     std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");
     std::puts("PASS jump run-up, facing, visited floor, repeat visits and independent personal pin");
     std::puts("PASS forward landing, facing changes and first departure across eight stops");

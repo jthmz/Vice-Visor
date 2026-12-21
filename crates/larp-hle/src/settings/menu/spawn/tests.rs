@@ -942,13 +942,17 @@ fn offline_menu_to_plugin_and_back() {
     assert!(state().as_ref().unwrap().menu.spawn.world_root.is_some());
     #[cfg(debug_assertions)]
     preview("world-teleport");
-    for (i, (result, message)) in [
+    for (i, (result, message)) in (0..14).chain(16..22).chain(14..16).zip([
         (45, "map waypoint"), (46, "Return unlocks"), (50, "Spot marked"), (48, "landing"),
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
         (50, "Run-up saved"), (1, "Run-up reached"),
-        (1, "Return"), (1, "Return"), (1, "objective"), (90, "Next objective"),
-    ].into_iter().enumerate() {
+        (1, "Return"), (1, "Return"),
+        (50, "Home pin saved"), (1, "Home pin reached"),
+        (50, "Meetup pin saved"), (1, "Meetup pin reached"),
+        (50, "Stunt pin saved"), (1, "Stunt pin reached"),
+        (1, "objective"), (90, "Next objective"),
+    ]) {
         if i != 0 { press(DOWN); }
         if i == 4 {
             press(CONFIRM);
@@ -973,6 +977,10 @@ fn offline_menu_to_plugin_and_back() {
             11 => &[(47, "Mark jump run-up"), (48, "landing"), (39, "Restore original")],
             12 => &[(44, "Stand still"), (48, "landing"), (49, "cancelled")],
             13 => &[(46, "Return unlocks"), (48, "landing"), (39, "Restore original")],
+            16 | 18 | 20 => &[(44, "Stand still"), (5, "matching plugin")],
+            17 => &[(47, "Save Home pin"), (48, "landing")],
+            19 => &[(47, "Save Meetup pin"), (49, "cancelled")],
+            21 => &[(47, "Save Stunt pin"), (39, "Restore original")],
             14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (95, "level"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
             15 => &[(64, "unsettled"), (62, "Stop auto jump"), (61, "Use Current objective"), (95, "level"), (39, "Restore original"), (44, "Stand still")],
             _ => &[],
@@ -1381,11 +1389,44 @@ fn offline_menu_to_plugin_and_back() {
     assert!(visor::status().contains("walk closer"));
     keys(&[DOWN, CONFIRM, LEFT, BACK]);
     assert_eq!(poll().id, 0);
-    keys(&[CONFIRM, LEFT, CONFIRM]);
+    // A held pad pin toggles only once. Neither pinning nor reopening the
+    // chooser should send a task, even if Pin and Confirm arrive together.
+    keys(&[CONFIRM, RIGHT, PIN | CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.gesture_pin, None);
+    assert!(input_devices(0, PIN, true, true, &[]));
+    assert!(input_devices(0, PIN, true, true, &[]));
+    input_devices(0, 0, true, false, &[]);
+    {
+        let lock = state();
+        let s = lock.as_ref().unwrap();
+        assert_eq!(s.menu.spawn.gesture_pin, Some(1));
+        assert!(pad_keys(s).contains("Y Unpin"));
+        assert!(super::keys(&s.menu.spawn, PLAYER).contains("F unpin"));
+    }
+    press(BACK);
+    {
+        let lock = state();
+        let s = lock.as_ref().unwrap();
+        assert_eq!(items(&s.menu.spawn, PLAYER)[s.menu.cursor[PLAYER]].value, "Pinned / Cheer");
+    }
+    press(CONFIRM);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
+    assert_eq!(poll().id, 0);
+    // Replace the favorite and close F10. The pin survives, the review does not.
+    keys(&[LEFT, LEFT, PIN, TOGGLE, TOGGLE, CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(11));
+    assert_eq!(poll().id, 0);
+    assert_eq!(fs::read_to_string(&favorite).unwrap(), "banshee\n");
+    assert_eq!(Browser::load(&ini).gesture_pin, None);
+    press(CONFIRM);
     let gesture = poll();
     assert_eq!((gesture.op, gesture.value), (68, 15));
     assert_eq!(visor::poll(1, gesture.id, 1).id, 0);
     assert!(visor::status().contains("Gesture requested"));
+    keys(&[CONFIRM, PIN, BACK, CONFIRM]);
+    assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(0));
+    press(BACK);
+    assert_eq!(poll().id, 0);
     keys(&[UP; 11]);
     keys(&[DOWN, DOWN]);
     fs::write(&swap, &disabled).unwrap();

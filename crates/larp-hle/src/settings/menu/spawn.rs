@@ -56,6 +56,7 @@ pub(super) struct Browser {
     last_shot: Option<usize>,
     last_set: usize,
     last_guest: usize,
+    gesture_pin: Option<usize>, // Session only. Never written to Spawn favorites.
     world_root: Option<(usize, WorldView)>,
     scenes: world::Scenes,
     night: night::Book,
@@ -953,8 +954,11 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 },
                 Item {
                     name: "Guest gestures",
-                    value: format!("{} poses and dances", GESTURES.len()),
-                    help: "Invite a Story guest first. Choose a pose or dance for up to 8 seconds in free roam. Use Guest commands to ask them to follow again.",
+                    value: match b.gesture_pin {
+                        Some(i) => format!("Pinned / {}", GESTURES[i]),
+                        None => format!("{} poses and dances", GESTURES.len()),
+                    },
+                    help: "Invite a Story guest in free roam. While choosing, press {pin} to pin one gesture for this session. Reopen to review it. Poses last up to 8 seconds. Use Guest commands to resume Follow.",
                     action: Action::Option(GUEST_POSE, GESTURES),
                 },
             ])
@@ -1189,6 +1193,16 @@ pub(super) fn act(s: &mut State, a: u32) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
+            if op == GUEST_POSE && a == PIN {
+                let pin = b.gesture_pin != Some(i);
+                b.gesture_pin = pin.then_some(i);
+                s.menu.note = Some(if pin {
+                    format!("Pinned {} for this session. Reopen to review.", values[i])
+                } else {
+                    format!("Unpinned {}.", values[i])
+                });
+                return;
+            }
             if a & BACK == 0 && !matches!(a, UP | DOWN | LEFT | RIGHT | CONFIRM) {
                 return;
             }
@@ -1487,6 +1501,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 visor::WANTED => 7, // Default to read-only even after an edit.
                 visor::PHOTO_CLOCK => 2,
                 visor::STORY_GUEST => b.last_guest,
+                GUEST_POSE => b.gesture_pin.unwrap_or(0),
                 _ => 0,
             })
         }
@@ -1512,6 +1527,13 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
         return if m.kind == 1 { PARK_PAD } else { "A Spawn   B Cancel" };
     }
     if b.choice.is_some() {
+        if b.player_review == Some(GUEST_POSE) {
+            return if b.gesture_pin == b.choice {
+                "Left/Right Choose   Y Unpin   A Play   B Back"
+            } else {
+                "Left/Right Choose   Y Pin   A Play   B Back"
+            };
+        }
         return "Left/Right Choose   A Confirm   B Cancel";
     }
     if s.menu.page == SPAWN
@@ -1538,6 +1560,12 @@ pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
         PARK_KEYS
     } else if b.confirm.is_some() {
         "Enter/A spawn     Esc/B cancel     F10 close"
+    } else if b.player_review == Some(GUEST_POSE) && b.choice.is_some() {
+        if b.gesture_pin == b.choice {
+            "Left/Right choose   F unpin   Enter play   Esc back"
+        } else {
+            "Left/Right choose   F pin   Enter play   Esc back"
+        }
     } else if b.choice.is_some() {
         "Left/Right choose    Enter/A confirm    Esc/B cancel"
     } else if page == SPAWN && b.shelf == Shelf::Electric {

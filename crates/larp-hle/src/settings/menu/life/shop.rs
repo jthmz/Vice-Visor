@@ -172,7 +172,9 @@ impl Rack {
             let Some(part) = p.lookup(key) else {
                 return Vec::new();
             };
-            names.push(part.product);
+            // A saved outfit can differ from another only by dye. The wear
+            // row must identify all three variants before a check or wear.
+            names.push(format!("{} / {}", part.product, part.color));
             let locked = self.locked[i];
             let toggle = if locked { "unlocks" } else { "locks" };
             row(
@@ -189,10 +191,7 @@ impl Rack {
             "Wear outfit",
             "Three pieces".into(),
             "wear / check",
-            format!(
-                "{}. {{studio}} opens saved store outfits. {{pin}} checks a copy. {{select}} wears all three. Restore before saving.",
-                names.join(", ")
-            ),
+            format!("{}. Restore before saving.", names.join(" + ")),
         );
         let locked = self.locked.iter().filter(|&&v| v).count();
         let summary = match locked {
@@ -364,8 +363,8 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
     match (at, pad) {
         (PIECE, true) => "Up/Down Move   Y Check   A Wear   B Back",
         (PIECE, false) => "Up/Down move   F Check   Enter wear   Esc back",
-        (OUTFIT, true) => "RT Saved outfits   Y Check   A Wear   B Back",
-        (OUTFIT, false) => "V saved outfits   F Check   Enter wear   Esc back",
+        (OUTFIT, true) => "RT Saved outfits   Y Check copy   A Wear   B Back",
+        (OUTFIT, false) => "V saved outfits   F Check copy   Enter wear   Esc back",
         (PRODUCT, true) => "Left/Right Browse   RT Skip 10   A Color   B Back",
         (PRODUCT, false) => "Left/Right browse   V skip 10   Enter color   Esc back",
         (TOP..=SHOES, true) => "Left/Right Shuffle piece   Y Lock/Unlock   A Edit   B Back",
@@ -378,6 +377,54 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wear_preview_distinguishes_dyes_when_recalling_and_editing_the_same_product() {
+        let mut s = super::super::super::tests::menu_with_options();
+        s.menu.page = LIFE;
+        s.menu.life.page = PageLife::Store;
+        for (mandy, ids, white_id) in [
+            (false, [0x5F24_D28A, 0xFD8E_278A, 0x32ED_DEE1], 0x0DD2_2C86),
+            (true, [0x164B_3906, 0x7C2F_E4B0, 0xF3A2_81F3], 0xF44E_F832),
+        ] {
+            let index = usize::from(mandy);
+            s.menu.life.mandy_store = mandy;
+            let rack = &mut s.menu.life.shop[index];
+            rack.open(mandy);
+            let saved = rack.picker.outfit_by_id(ids).unwrap();
+            rack.preview(saved);
+            let teal = rack.rows()[OUTFIT].3.clone();
+            assert!(teal.contains("247 Road Sign Tank / Light Teal"));
+
+            // Edit the recalled top, change only its color and add it back.
+            s.menu.cursor[LIFE] = TOP;
+            for key in [CONFIRM, CONFIRM, RIGHT, DOWN, DOWN, CONFIRM] {
+                super::act(&mut s, key);
+            }
+            assert_eq!(s.menu.cursor[LIFE], TOP);
+            let rack = &mut s.menu.life.shop[index];
+            let parts = rack.picker.pieces(rack.outfit.unwrap()).unwrap();
+            assert_eq!(parts.map(|p| p.id), [white_id, ids[1], ids[2]]);
+            let white = rack.rows()[OUTFIT].3.clone();
+            assert_eq!(white, teal.replace("Light Teal", "White"));
+            for piece in parts {
+                assert!(white.contains(&format!("{} / {}", piece.product, piece.color)));
+            }
+            rack.preview(saved);
+            assert_eq!(rack.rows()[OUTFIT].3, teal);
+        }
+    }
+
+    #[test]
+    fn long_product_and_dye_names_leave_room_for_the_restore_reminder() {
+        let mut rack = Rack::default();
+        let ids = [0x2BCA_6492, 0xECAE_0CB1, 0x450D_2A58];
+        rack.preview(rack.picker.outfit_by_id(ids).unwrap());
+        let rows = rack.rows();
+        let help = &rows[OUTFIT].3;
+        assert!(help.ends_with("Restore before saving."));
+        assert!(wrap(help, 74).len() <= 3);
+    }
 
     #[test]
     fn random_outfit_respects_every_lock_combination_for_both_leads() {

@@ -8,8 +8,17 @@ const LOCATION: usize = 4;
 // The read-only row has no wire command. Never shift the commands sent
 // to a matching plugin or let the inspector arm an automatic jump.
 pub(super) fn command(row: usize) -> Option<u64> {
-    if row == LOCATION || row > 16 { return None; }
-    Some((row - usize::from(row > LOCATION)) as u64)
+    // Keep Current and Next objective at Up twice / once from the top.
+    // Each pair of new pin rows uses a new command, even on older plugins.
+    match row {
+        0..=3 => Some(row as u64),
+        LOCATION => None,
+        5..=14 => Some((row - 1) as u64),
+        15..=20 => Some((row + 1) as u64),
+        21 => Some(14),
+        22 => Some(15),
+        _ => None,
+    }
 }
 
 fn location(sample: Option<super::visor::LifeSite>) -> Item {
@@ -172,6 +181,42 @@ fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<It
             action: Action::Option(OP, &["Return to start?"]),
         },
         Item {
+            name: "Save Home pin",
+            value: "This character only".into(),
+            help: "Stand still outside your front door. Confirm to replace only your Home pin. Switching characters or loading clears all pins.",
+            action: Action::Option(OP, &["Replace Home pin?"]),
+        },
+        Item {
+            name: "Go to Home pin",
+            value: "This session only".into(),
+            help: "Visit your Home pin on foot. The plugin checks the ground again. Choose Return to come back. Vehicles stay behind.",
+            action: Action::Option(OP, &["Go to Home pin?"]),
+        },
+        Item {
+            name: "Save Meetup pin",
+            value: "This character only".into(),
+            help: "Stand still outdoors where you want to meet up. Confirm to replace only your Meetup pin. Switching characters or loading clears all pins.",
+            action: Action::Option(OP, &["Replace Meetup pin?"]),
+        },
+        Item {
+            name: "Go to Meetup pin",
+            value: "This session only".into(),
+            help: "Visit your Meetup pin on foot. The plugin checks the ground again. Choose Return to come back. Vehicles stay behind.",
+            action: Action::Option(OP, &["Go to Meetup pin?"]),
+        },
+        Item {
+            name: "Save Stunt pin",
+            value: "This character only".into(),
+            help: "Stand still outdoors near your next stunt. Confirm to replace only your Stunt pin. Switching characters or loading clears all pins.",
+            action: Action::Option(OP, &["Replace Stunt pin?"]),
+        },
+        Item {
+            name: "Go to Stunt pin",
+            value: "This session only".into(),
+            help: "Visit your Stunt pin on foot. The plugin checks the ground again. Choose Return to come back. Vehicles stay behind.",
+            action: Action::Option(OP, &["Go to Stunt pin?"]),
+        },
+        Item {
             name: "Current objective",
             value: "Active GPS route".into(),
             help: "Go near the end of the active objective route. Stop outdoors on foot first. A map icon alone has no route. Your personal waypoint stays separate.",
@@ -192,16 +237,18 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         "Map waypoint", "Return", "Mark this spot", "Go to my pin",
         "Current location", "Jump on next marker", "Every new marker", "Stop auto jump",
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
-        "Teleport forward", "Return to start", "Current objective", "Next objective",
+        "Teleport forward", "Return to start",
+        "Save Home pin", "Go to Home pin", "Save Meetup pin", "Go to Meetup pin",
+        "Save Stunt pin", "Go to Stunt pin", "Current objective", "Next objective",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
-    // particular, neither row that saves a position may move the player.
+    // particular, no row that saves a position may move the player.
     assert_eq!(OP, 55);
     for auto in 0..=3 {
         for count in 0..=8 {
             let page = rows(auto, count, None);
             assert_eq!(page.len(), expected.len());
-            let mut wire = 0;
+            let mut wire = (0..14).chain(16..22).chain(14..16);
             for (i, (row, name)) in page.iter().zip(expected).enumerate() {
                 assert_eq!(row.name, name);
                 assert!(row.name.len() <= 31 && row.value.len() <= 25);
@@ -211,18 +258,17 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
                     assert!(matches!(row.action, Action::Unavailable));
                     continue;
                 }
-                assert_eq!(command(i), Some(wire));
-                wire += 1;
+                assert_eq!(command(i), wire.next());
                 let Action::Option(OP, options) = row.action else { panic!("Missing teleport review") };
                 assert_eq!(options.len(), 1);
                 assert!(options[0].len() <= 21);
             }
-            assert_eq!(wire, 16);
+            assert_eq!(wire.next(), None);
             assert_eq!(command(page.len()), None);
             assert_eq!(page[5].value.starts_with("Armed"), auto == 1);
             assert_eq!(page[6].value.starts_with("On"), auto == 2);
             assert_eq!(page[7].value, ["Off", "Next marker", "Every marker", "Next objective"][auto as usize]);
-            assert_eq!(page[16].value.starts_with("Armed"), auto == 3);
+            assert_eq!(page.last().unwrap().value.starts_with("Armed"), auto == 3);
             assert_eq!(page[8].value.starts_with("Full"), count == 8);
             assert_eq!(page[9].value == "Queue empty", count == 0);
             assert_eq!(page[10].value == "Queue empty", count == 0);
