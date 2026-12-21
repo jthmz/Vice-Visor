@@ -48,6 +48,17 @@ $required = @(
     'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt'
 )
 
+# Reject a source model in Git even if export-ignore hides it from the ZIP.
+# Only already declared runtime packs belong in the public source build.
+$privateModel = '\.(glb|gltf|blend\d*|fbx|obj|stl|usd[azc]?|dae|ply|3ds|uasset|umap)(\.|$)'
+$paths = git -C $root -c core.quotepath=false ls-tree -r --name-only $commit
+if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect committed assets.' }
+foreach ($path in $paths) {
+    if ($path -match $privateModel -or ($path -match '\.vvbike(\.|$)' -and $path -cnotin $required)) {
+        throw "Keep model sources and unlisted ride packs out of Git: $path"
+    }
+}
+
 $zip = $null
 try {
     git -C $root archive --format=zip "--prefix=$prefix" "--output=$archive" @options $commit
@@ -59,6 +70,9 @@ try {
     $total = 0L
     foreach ($entry in $zip.Entries) {
         $name = $entry.FullName.Substring($prefix.Length)
+        if ($name -match $privateModel -or ($name -match '\.vvbike(\.|$)' -and $name -cnotin $required)) {
+            throw "Unexpected model in the setup ZIP: $name"
+        }
         if ($name -match '^docs/art/.*\.(mp4|webm|mov)$') {
             throw "Website film in source ZIP: $name. Check export-ignore in .gitattributes."
         }
