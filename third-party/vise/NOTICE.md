@@ -1,4 +1,4 @@
-# Clothing catalogs
+# Clothing and guest catalogs
 
 Vice Visor’s [Jason catalog](../../plugins/vice-visor/jason_items.hpp) uses 96 garment IDs
 and the [Mandy catalog](../../plugins/vice-visor/mandy_items.hpp) uses 304
@@ -10,6 +10,10 @@ The [Jason outfit loader](../../plugins/vice-visor/jason_stream.hpp) adapts the 
 and collection request interface documented in VISE 0.5.2's `scarlett_runtime.cpp`.
 VISE credits [Kerosene](https://github.com/ACDevkit/Kerosene) for the underlying
 `src/wardrobe_catalog.inc` catalog.
+
+The [story guests](../../plugins/vice-visor/guests.hpp) use 32 model identifiers from
+the Story Characters section of [VISE 0.5.2's ped catalog](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/ped_catalog_data.hpp).
+VISE credits Kerosene's `data/peds.txt` for that catalog.
 
 - VISE, Copyright (c) 2026 letilav0. [MIT license](LICENSE)
 - Kerosene, Copyright (c) 2026 ACDevkit and the Kerosene contributors. [MIT license](../kerosene/LICENSE)

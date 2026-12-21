@@ -5,13 +5,14 @@ namespace travel {
 enum Command : uint64_t {
     Waypoint, Return, Mark, Visit, Once, Every, Stop, Queue, Next, Clear,
     MarkRunUp = 10, VisitRunUp = 11, ForwardStep = 12, ReturnToStart = 13,
-    Objective = 14
+    Objective = 14, NextObjective = 15
 };
 enum Result : int {
     Arrived = 1, Unsupported = 2, Invalid = 5, NotReady = 44, NoWaypoint = 45,
     NoReturn = 46, NoPin = 47, NoLanding = 48, Changed = 49, Saved = 50,
     Unconfirmed = 51, AlreadyHere = 52, OnceReady, EveryReady, Stopped, Queued, Cleared,
-    Full, Empty, Duplicate, NoMapEvents, StopFirst, Expired, NoObjective = 64
+    Full, Empty, Duplicate, NoMapEvents, StopFirst, Expired, NoObjective = 64,
+    ObjectiveReady = 90
 };
 
 // The runner reports map activity only. No waypoint, save, ped handle or
@@ -38,8 +39,17 @@ constexpr uint64_t pending = 0x985F76BAEAD4B959ull; // _IS_PENDING_ROUTE_IN_GPS_
 constexpr uint64_t count = 0x5A9D873E78161EBAull; // _GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT
 constexpr uint64_t point = 0xD60E129B40A3CD50ull; // _GET_POINT_OF_ROUTE_IN_GPS_SLOT
 
-inline const char* read(Vector3& at) {
-    if (!(PATHFIND::GET_GPS_BLIP_ROUTE_FOUND() & 0xff)) return "no objective GPS route";
+inline const char* read(Vector3& at, bool* absent = nullptr) {
+    if (absent) *absent = false;
+    if (!(PATHFIND::GET_GPS_BLIP_ROUTE_FOUND() & 0xff)) {
+        // A route being calculated at arm time might already belong to the
+        // current objective. Do not treat that slot as an empty baseline.
+        if (absent) {
+            if (vh::invoke<int>(pending, slot) & 0xff) return "objective route pending";
+            *absent = true;
+        }
+        return "no objective GPS route";
+    }
     if (vh::invoke<int>(pending, slot) & 0xff) return "objective route pending";
     if (!(vh::invoke<int>(render, slot) & 0xff)) return "objective route hidden";
     const int points = vh::invoke<int>(count, slot);
@@ -54,6 +64,39 @@ inline const char* read(Vector3& at) {
     at = end;
     return nullptr;
 }
+inline bool changed(Vector3 a, Vector3 b) {
+    return distance(a, b) > .1f || std::abs(a.z - b.z) > .1f;
+}
+
+// Slot 1 gives us a road endpoint, not a mission ID. Ignore small shifts
+// around the old destination, including a disappearing and returning route.
+struct Watch {
+    Vector3 original{}, candidate{};
+    bool had_route = false, tracking = false;
+    uint64_t sample_at = 0, since = 0;
+
+    bool settled(uint64_t now, Ped p) {
+        if (now < sample_at) return false;
+        if (now - sample_at > 500) tracking = false; // stalled or paused
+        sample_at = now + 250;
+        Vector3 end{};
+        if (read(end) || (had_route && distance(original, end) < 15.f)) {
+            tracking = false;
+            return false;
+        }
+        const float speed = ENTITY::GET_ENTITY_SPEED(p);
+        if (!(speed >= 0.f && speed < .35f)) {
+            tracking = false;
+            return false;
+        }
+        if (!tracking || changed(end, candidate)) {
+            candidate = end;
+            tracking = true;
+            since = now;
+        }
+        return now - since >= 1000;
+    }
+};
 } // namespace objective
 
 inline bool supported(uint64_t command) {
@@ -71,8 +114,11 @@ inline bool supported(uint64_t command) {
         0x53E25C7ADC65CCAEull // SET_ENTITY_COORDS_NO_OFFSET
     };
     for (auto key : required) if (!nativeExists(key)) return false;
-    if (command == Objective)
-        return nativeExists(0x41605FF979625534ull) && nativeExists(objective::render) &&
+    // The same story gameplay gates used for guest checks cover cutscenes,
+    // character switches, pause and loss of play. They cannot classify missions.
+    if (command == Objective || command == NextObjective)
+        return guests::gameplay_supported() &&
+            nativeExists(0x41605FF979625534ull) && nativeExists(objective::render) &&
             nativeExists(objective::pending) && nativeExists(objective::count) &&
             nativeExists(objective::point) && nativeExists(0x75BE663549E37178ull);
     if (command == ForwardStep)
@@ -239,6 +285,8 @@ struct Session {
     uint64_t deadline = 0, visit = 0;
     Vector3 baseline{};
     bool had_marker = false;
+    static constexpr uint32_t watch_objective = 3;
+    objective::Watch route{};
 
     uint64_t notify(int outcome = 0) const {
         return monitor ? monitor(mode, count, outcome) : 0;
@@ -246,20 +294,23 @@ struct Session {
     void cancel(int outcome = 0) {
         mode = 0;
         deadline = visit = 0;
+        route = {};
         notify(outcome);
     }
 
     void observe(Ped p) {
         if (owner.valid() && (p != owner || (DLC::GET_IS_LOADING_SCREEN_ACTIVE() & 0xff))) {
+            const bool watching = mode == watch_objective;
             *this = {};
-            notify();
+            notify(watching ? Expired : 0);
         }
     }
     int apply(const Request& r, Ped p) {
-        if (r.value > Objective || r.flags || r.reserved) return Invalid;
+        if (r.value > NextObjective || r.flags || r.reserved) return Invalid;
         if (r.value == Stop) { cancel(); return Stopped; }
         if (!supported(r.value)) return Unsupported;
         observe(p);
+        if (mode == watch_objective || (r.value == NextObjective && mode)) return StopFirst;
         if (r.value == Clear) { count = 0; notify(); return Cleared; }
         if (r.value == Queue) {
             if (mode) return StopFirst;
@@ -287,8 +338,20 @@ struct Session {
         if (!mode) return;
         observe(p);
         if (!mode) return;
-        if (trial || (mode == 1 && GetTickCount64() >= deadline)) { cancel(Expired); return; }
+        const auto now = GetTickCount64();
+        if (trial || (mode != 2 && now >= deadline)) { cancel(Expired); return; }
         const auto stamp = notify();
+        if (mode == watch_objective) {
+            if (stamp != visit || guests::ready(p) != 1) { cancel(Changed); return; }
+            if (!route.settled(now, p)) return;
+            // Exactly one attempt. Failed landings never follow a later route.
+            const int outcome = perform({0,55,Objective,0,0}, p, stamp);
+            cancel(outcome);
+            char line[96]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / Teleport / next objective / result %d", outcome);
+            logLine(line);
+            return;
+        }
         if (!stamp) { cancel(Expired); return; }
         if ((stamp & 1) || stamp == visit) return;
         visit = stamp;
@@ -307,10 +370,25 @@ struct Session {
     int perform(const Request& r, Ped p, uint64_t automatic_visit = 0) {
         Vector3 start{};
         if (const char* issue = departure_issue(p, start, true)) return rejected(NotReady, issue);
+        if ((r.value == Objective || r.value == NextObjective) && guests::ready(p) != 1)
+            return rejected(NotReady, "objective needs active gameplay");
         float floor_z;
         if (const char* issue = ground_issue(start, floor_z)) return rejected(NotReady, issue);
         const float lift = start.z - floor_z;
         if (lift < -.05f || lift > 1.5f) return rejected(NotReady, "player height above floor");
+        if (r.value == NextObjective) {
+            route = {};
+            bool absent = false;
+            const char* why = objective::read(route.original, &absent);
+            if (why && !absent) return rejected(NoObjective, why);
+            route.had_route = !absent;
+            mode = watch_objective;
+            visit = notify();
+            if (!visit || (visit & 1)) { cancel(); return NoMapEvents; }
+            deadline = GetTickCount64() + 120000;
+            owner = p;
+            return ObjectiveReady;
+        }
         if (r.value == Once || r.value == Every) {
             mode = r.value == Once ? 1u : 2u;
             visit = notify();
@@ -343,6 +421,8 @@ struct Session {
             if (automatic_visit && distance(target, baseline) > .1f) return Changed;
         } else if (r.value == Objective) {
             if (const char* why = objective::read(target)) return rejected(NoObjective, why);
+            if (automatic_visit && objective::changed(target, route.candidate))
+                return rejected(Changed, "objective candidate changed");
             char line[96]{};
             std::snprintf(line, sizeof(line), "Vice Visor / Teleport / objective GPS slot %d / %.0f m",
                           objective::slot, distance(start, target));
@@ -374,6 +454,10 @@ struct Session {
         const char* issue = nullptr;
         for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
             if (automatic_visit && notify() != automatic_visit) return rejected(Changed, "map or focus changed");
+            if (r.value == Objective) {
+                if (automatic_visit && GetTickCount64() >= deadline) return rejected(Expired, "objective watch expired");
+                if (guests::ready(p) != 1) return rejected(Changed, "objective gameplay interrupted");
+            }
             Vector3 now{}, check{}, spot{};
             if (const char* why = departure_issue(p, now)) return rejected(Changed, why);
             if (distance(start, now) > .35f || std::abs(start.z - now.z) > .35f)
@@ -382,7 +466,7 @@ struct Session {
                 return rejected(Changed, "waypoint changed");
             if (r.value == Objective && i > 0) {
                 if (const char* why = objective::read(check)) return rejected(Changed, why);
-                if (distance(check, target) > .1f || std::abs(check.z - target.z) > .1f)
+                if (objective::changed(check, target))
                     return rejected(Changed, "objective route changed");
             }
             if (r.value == ForwardStep && (!ahead(p, now, check) || distance(check, target) > .35f))

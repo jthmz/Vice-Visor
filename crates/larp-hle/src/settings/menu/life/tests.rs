@@ -921,6 +921,8 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     fs::write(&config, original).unwrap();
     // This child already has its own mod directory and story mailbox.
     check_mandy_clothes(&path, &config, original);
+    check_saved_outfits(&path);
+    assert_eq!(fs::read_to_string(&config).unwrap(), original);
     let mut s = state_for(&path);
     s.menu.page = LIFE;
     let keys = |s: &mut State, buttons: &[u32]| {
@@ -982,6 +984,74 @@ fn life_fitting_room_undo_keep_and_failed_save() {
     }
     fs::remove_dir(root.join("ram-assist")).unwrap();
     fs::remove_dir(root).unwrap();
+}
+
+fn check_saved_outfits(path: &Path) {
+    let file = path.with_file_name("ram-assist").join("vice-outfits.txt");
+    let mut s = state_for(path);
+    let press = |s: &mut State, buttons: &[u32]| {
+        for &button in buttons {
+            act_on(s, button);
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+    };
+    // Named looks use their three catalog keys, even for older preset IDs.
+    open_jason_clothes(&mut s);
+    assert!(keys(&s, true).contains("RT Saved outfits"));
+    press(&mut s, &[RIGHT, STUDIO_KEY | CONFIRM]);
+    assert!(s.menu.life.page == PageLife::SavedOutfits);
+    assert_eq!(options(&s.menu.life, None).len(), 6);
+    press(&mut s, &[PIN | CONFIRM]);
+    assert!(s.menu.life.busy() && !file.exists());
+    press(&mut s, &[BACK, PIN, CONFIRM]);
+    let first = fs::read_to_string(&file).unwrap();
+    assert_eq!(first.lines().nth(1), Some("12 14 27"));
+    press(&mut s, &[BACK]);
+    assert_eq!(s.menu.cursor[LIFE], 0);
+    // A different manual mix can replace the slot only after review.
+    press(&mut s, &[DOWN, DOWN, DOWN, DOWN, RIGHT, DOWN, STUDIO_KEY, PIN]);
+    assert!(options(&s.menu.life, None)[0].3.contains("Replace Slot 1"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), first);
+    press(&mut s, &[BACK, CONFIRM]);
+    assert_eq!(s.menu.cursor[LIFE], clothes::MIX_ROW);
+    assert_eq!(s.menu.life.clothes[0].choices[4], 1);
+    assert!(options(&s.menu.life, None)[5].4 == Pick::Dress(0x4A0C_0E1B, "your three-piece mix"));
+    press(&mut s, &[UP, UP, UP, UP, RIGHT, DOWN, DOWN, DOWN, DOWN, STUDIO_KEY, PIN, CONFIRM]);
+    let edited = fs::read_to_string(&file).unwrap();
+    assert_ne!(edited, first);
+    let jason = s.menu.life.clothes[0];
+    open_mandy_clothes(&mut s);
+    press(&mut s, &[UP, RIGHT]);
+    let roll = s.menu.life.clothes[1].random.unwrap();
+    press(&mut s, &[STUDIO_KEY]);
+    assert!(options(&s.menu.life, None).iter().all(|r| r.1 == "Empty"));
+    press(&mut s, &[PIN, CONFIRM, BACK]);
+    assert_eq!(s.menu.cursor[LIFE], clothes::RANDOM_ROW - 1);
+    assert_eq!(s.menu.life.clothes[0], jason);
+    let both = fs::read_to_string(&file).unwrap();
+    assert_eq!(both.lines().nth(1), edited.lines().nth(1));
+    assert_ne!(both.lines().nth(7), Some("-"));
+    // Reopen from a clean menu. Preview is separate from wear and shuffle.
+    let mut s = state_for(path);
+    open_mandy_clothes(&mut s);
+    let before = s.menu.life.clothes[1].random;
+    press(&mut s, &[UP, STUDIO_KEY, CONFIRM]);
+    assert_eq!(s.menu.cursor[LIFE], clothes::MIX_ROW - 1);
+    assert_eq!(s.menu.life.clothes[1].choices[1..=3], roll);
+    assert_eq!(s.menu.life.clothes[1].random, before);
+    assert!(!Life::path(path).exists());
+    // A newer local edit wins, even between review and confirm.
+    press(&mut s, &[STUDIO_KEY, DOWN, PIN]);
+    fs::write(&file, &first).unwrap();
+    press(&mut s, &[CONFIRM]);
+    assert!(s.menu.note.as_deref().unwrap().contains("changed"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), first);
+    assert_eq!(options(&s.menu.life, None)[1].1, "Empty");
+    fs::write(&file, "future version").unwrap();
+    press(&mut s, &[BACK, STUDIO_KEY]);
+    assert!(s.menu.life.page == PageLife::Clothes);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "future version");
+    fs::remove_file(file).unwrap();
 }
 
 fn check_mandy_clothes(path: &Path, config: &Path, original: &str) {

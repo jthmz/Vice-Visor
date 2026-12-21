@@ -8,6 +8,7 @@ fn auto_label(auto: u32) -> &'static str {
     match auto {
         1 => "Next marker",
         2 => "Every marker",
+        3 => "Next objective",
         _ => "Off",
     }
 }
@@ -21,7 +22,7 @@ pub(super) fn entry() -> Item {
             (0, _) => format!("Route / {count} of 8"),
             _ => format!("{} / {count} of 8", auto_label(auto)),
         },
-        help: "Go to the current objective, use a map marker or plan up to 8 stops. Stand still outdoors on foot. End bike trials first.",
+        help: "From Map waypoint, press Up once for Next objective or twice for Current objective. Stand still outdoors on foot in free roam. End bike trials first.",
         action: Action::Teleport,
     }
 }
@@ -38,7 +39,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
         Item {
             name: "Map waypoint",
             value: "Nearby safe ground".into(),
-            help: "Set your own marker on an open street and close the map. For the game's GPS route instead, go up one row to Current objective.",
+            help: "Set your own marker on an open street and close the map. For the game's GPS route, press Up twice for Current objective. Up once arms a different route after confirmation.",
             action: Action::Option(OP, &["Go to waypoint?"]),
         },
         Item {
@@ -74,7 +75,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
         Item {
             name: "Stop auto jump",
             value: auto_label(auto).into(),
-            help: "Turn off automatic jumps. Your map marker, saved pin and queued stops stay in place.",
+            help: "Cancel Next objective or automatic marker jumps. Your map marker, saved pin, Return point and queued stops stay in place.",
             action: Action::Option(OP, &["Turn auto jump off?"]),
         },
         Item {
@@ -133,6 +134,12 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
             help: "Go near the end of the active objective route. Stop outdoors on foot first. A map icon alone has no route. Your personal waypoint stays separate.",
             action: Action::Option(OP, &["Go to objective?"]),
         },
+        Item {
+            name: "Next objective",
+            value: if auto == 3 { "Armed / 2 min limit" } else { "Once / 2 min limit" }.into(),
+            help: "Confirm in outdoor free roam on foot. Stand still for 1 sec when a new GPS route appears. One try in 2 min. Stop auto jump or open the map to cancel. Avoid missions.",
+            action: Action::Option(OP, &["Arm next objective?"]),
+        },
     ]
 }
 
@@ -142,12 +149,12 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
         "Map waypoint", "Return", "Mark this spot", "Go to my pin",
         "Jump on next marker", "Every new marker", "Stop auto jump",
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
-        "Teleport forward", "Return to start", "Current objective",
+        "Teleport forward", "Return to start", "Current objective", "Next objective",
     ];
     // Keep the numeric command contract in sync with teleport.hpp. In
     // particular, neither row that saves a position may move the player.
     assert_eq!(OP, 55);
-    for auto in 0..=2 {
+    for auto in 0..=3 {
         for count in 0..=8 {
             let page = rows(auto, count);
             assert_eq!(page.len(), expected.len());
@@ -161,7 +168,8 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
             }
             assert_eq!(page[4].value.starts_with("Armed"), auto == 1);
             assert_eq!(page[5].value.starts_with("On"), auto == 2);
-            assert_eq!(page[6].value, ["Off", "Next marker", "Every marker"][auto as usize]);
+            assert_eq!(page[6].value, ["Off", "Next marker", "Every marker", "Next objective"][auto as usize]);
+            assert_eq!(page[15].value.starts_with("Armed"), auto == 3);
             assert_eq!(page[7].value.starts_with("Full"), count == 8);
             assert_eq!(page[8].value == "Queue empty", count == 0);
             assert_eq!(page[9].value == "Queue empty", count == 0);

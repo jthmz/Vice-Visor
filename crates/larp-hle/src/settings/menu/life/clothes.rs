@@ -96,6 +96,15 @@ fn mix_id([top, legs, shoes]: [Item<'_>; 3]) -> u32 {
     u32::from_be_bytes([MIX, top.mix_key, legs.mix_key, shoes.mix_key])
 }
 
+// Slots persist catalog keys. Only the live catalog can turn them into
+// positions in the menu, and only within the matching lead and layer.
+pub(super) fn resolve(keys: [u8; 3], mandy: bool) -> Option<(Roll, [&'static str; 3])> {
+    let groups = catalog(mandy)?;
+    let find = |i: usize| groups[i].iter().position(|piece| piece.mix_key == keys[i]);
+    let picks = [find(0)?, find(1)?, find(2)?];
+    Some((picks, [0, 1, 2].map(|i| groups[i][picks[i]].name)))
+}
+
 // Pick each layer from its entire catalog, skipping only its last preview.
 // Sampling without retries also works if a category has just one item.
 fn draw(count: usize, previous: Option<usize>, sample: usize) -> usize {

@@ -287,9 +287,15 @@ fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
         },
     ].into_iter().take(if enabled { 2 } else { 0 })
 }
-const GUESTS: &[&str] = &[
+// One-based wire IDs in plugins/vice-visor/guests.hpp. Append only.
+pub(super) const GUESTS: &[&str] = &[
     "Cal", "Raul", "Boobie Ike", "Brian Heder", "Dre'Quan", "Bae-Luxe",
     "Roxy", "Mandy", "Chester", "Shanese", "Vicki", "Ricky Miller",
+    "Kent Paul", "Jimmy De Santa", "Phil Cassidy", "Ricardo Diaz",
+    "Fabien Larouche", "Dr. Ray Dangelo", "Dr. Bill", "Dr. Merle",
+    "Farmer Ronny", "Farmer Wendy", "Pilot Pete", "President Russo",
+    "Sam the Bookie", "DJ Pretzel", "DJ Tipdollaz", "Hector (bookie)",
+    "Rob (car salesman)", "Lance the Dancer", "Lucky the Dancer", "Mario the Dancer",
 ];
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
@@ -872,7 +878,7 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 Item {
                     name: "Story guest",
                     value: format!("{} guests / on foot", GUESTS.len()),
-                    help: "Choose a guest to follow you on foot. Left or Right changes the name. Confirm to invite or replace your guest. You keep playing your lead.",
+                    help: "Left or Right changes the name. Confirm to invite or replace a walking companion. You keep control of your lead. The Mandy slot can look like Lucia.",
                     action: Action::Option(visor::STORY_GUEST, GUESTS),
                 },
                 Item {

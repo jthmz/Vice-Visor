@@ -148,10 +148,15 @@ class Session {
         if (valid(streaming_)) vh::invoke<void>(release, streaming_);
         streaming_ = invalid;
         ticks_left_ = 0;
+        // After restoring, the last streaming ticket is the only reason
+        // to remember this model. A later preset may change the body.
+        if (!valid(original_)) outfit_model_ = 0;
     }
 
     void retain(Ped p, uint32_t& collection) {
+        const auto model = outfit_model_;
         retire();
+        outfit_model_ = model;
         owner_ = p;
         streaming_ = collection;
         collection = invalid;
@@ -230,6 +235,7 @@ public:
 
     int apply(const Request& r, Ped p) {
         if (r.op != (mandy_ ? mandy_op : 57u) || r.reserved || r.value > UINT32_MAX) return 5;
+        if (!active()) outfit_model_ = 0;
         const bool check = r.flags == check_mix;
         if (r.flags && (!check || (r.value >> 24) != mix_prefix)) return 5;
         // One request, one working collection and at most one wear. Never

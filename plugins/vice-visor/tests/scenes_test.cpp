@@ -72,13 +72,13 @@ struct Game {
     unsigned waits = 0, requests = 0;
     Vector3 origin{10, 15, 6, 0};
     float heading = 0.f;
-    Entry slots[24]{};
+    Entry slots[40]{};
     Entry& get(Entity ref) {
-        CHECK(ref.id >= 2 && ref.id < 24);
+        CHECK(ref.id >= 2 && ref.id < sizeof slots / sizeof *slots);
         return slots[ref.id];
     }
     Entry& spawn(uint64_t key, Vector3 at, float h, bool car, Entity* out) {
-        CHECK(!occupied && key && spawns < 22);
+        CHECK(!occupied && key && spawns < sizeof slots / sizeof *slots - 2);
         *out = {2 + spawns++, 13};
         auto& item = get(*out);
         item = {*out, key, at, car};
@@ -581,9 +581,14 @@ void audition_recovery() {
 }
 
 void companion() {
+    constexpr unsigned count = sizeof guests::models / sizeof *guests::models;
+    static_assert(count == 32);
+    static_assert(guests::models[0] == 0x78B26FDE46360CD8ull && guests::models[7] == 0x95460BFDB3907738ull);
+    static_assert(guests::models[11] == 0x416789C687BFC390ull && guests::models[12] == 0x7836E06DB44B1C9Aull);
+    static_assert(guests::models[count - 1] == 0x319748DE90CE237Cull);
     GuestRun x;
     CHECK(x.send(0) == 82 && x.send(1, true) == 39);
-    CHECK(x.send(13) == 5 && x.send(0x100000001ull) == 5);
+    CHECK(x.send(count + 1) == 5 && x.send(0x100000001ull) == 5);
     CHECK(x.session.apply({0, 59, 1, 0, 0}, joe, false) == 5);
     CHECK(x.session.apply({1, 59, 1, 1, 0}, joe, false) == 5);
     CHECK(x.session.apply({1, 59, 1, 0, 1}, joe, false) == 5);
@@ -597,8 +602,8 @@ void companion() {
     CHECK(x.send(1) == 7);
     game.movie = false;
     CHECK(!game.requests && !game.waits && !game.spawns);
-    static_assert(sizeof guests::models / sizeof *guests::models == 12);
-    for (unsigned i = 1; i <= 12; ++i) {
+    for (unsigned i = 1; i <= count; ++i) {
+        for (unsigned j = 1; j < i; ++j) CHECK(guests::models[j - 1] != guests::models[i - 1]);
         const auto prior = game.following;
         CHECK(x.send(i) == 1 && game.follows == i && game.spawns == i);
         CHECK(game.get(game.following).key == guests::models[i - 1]);
@@ -607,15 +612,15 @@ void companion() {
         CHECK(x.session.apply({1, 60, 0, 0, 0}, game.me, false) == 1);
         CHECK(game.get(game.following).ref.valid() && game.deletes == i - 1);
     }
-    CHECK(x.send(0, true) == 1 && game.deletes == 12 && x.send(0) == 82);
+    CHECK(x.send(0, true) == 1 && game.deletes == count && x.send(0) == 82);
     game.defer_ped_delete = true;
-    CHECK(x.send(2) == 1 && x.send(3) == 1 && game.deletes == 13);
-    CHECK(x.send(0) == 1 && game.deletes == 14);
+    CHECK(x.send(2) == 1 && x.send(3) == 1 && game.deletes == count + 1);
+    CHECK(x.send(0) == 1 && game.deletes == count + 2);
     CHECK(x.send(1) == 1);
     game.switch_on_cleanup = true;
-    CHECK(x.send(2) == 25 && game.follows == 15);
+    CHECK(x.send(2) == 25 && game.follows == count + 3);
     scriptWait(100);
-    CHECK(x.send(0) == 82 && game.deletes == 16);
+    CHECK(x.send(0) == 82 && game.deletes == count + 4);
 }
 
 void guest_failures() {
@@ -1067,5 +1072,5 @@ int main() {
     aftershock_rounds();
     interruptions();
     isolation();
-    std::puts("Vice Visor offline scenes passed 108 custom combinations, 7 presets, 12 guests, lead and audition checks.");
+    std::puts("Vice Visor offline scenes passed 108 custom combinations, 7 presets, 32 guests, lead and audition checks.");
 }

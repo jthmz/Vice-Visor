@@ -178,7 +178,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
         ],
         "Play as guest" => &["play as npc", "guest trial", "become guest"],
         "Return to lead" => &["return to player", "end guest trial", "restore character"],
-        "Story guest" => &["story cast", "companion", "guest", "Cal", "Raul", "Boobie Ike", "Brian Heder", "DreQuan", "Bae Luxe", "Roxy", "Chester", "Shanese", "Vicki", "Ricky Miller"],
+        "Story guest" => &["story cast", "companion", "guest"],
         "Dismiss guest" => &["remove guest", "dismiss companion", "stop following"],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
@@ -209,12 +209,18 @@ impl Entry {
             _ => "",
         };
         // Keep aliases separate. Joining "job" and "work" would also match "obwo".
-        let aliases = aliases(label)
+        let mut aliases: Vec<_> = aliases(label)
             .iter()
             .copied()
             .map(normalized)
             .chain((!key.is_empty()).then(|| normalized(key)))
             .collect();
+        if label == "Story guest" {
+            // Keep a search for Mandy on her existing character and wardrobe rows.
+            aliases.extend(
+                spawn::GUESTS.iter().copied().filter(|name| *name != "Mandy").map(normalized),
+            );
+        }
         Self {
             label,
             parent,

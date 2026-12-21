@@ -5,9 +5,10 @@
 namespace guests {
 constexpr uint32_t invite = 59, switch_check = 60;
 
-// Wire IDs 1..12, 0 dismisses. Kerosene data/peds.txt, Story Characters.
-// ViceHook tools/spawnlist.py name64, full width. Kit names can exist even
-// when the model isn't available in this build, so check every selection.
+// Wire IDs are one-based, append only. Zero dismisses. Keep the order in
+// menu/spawn.rs GUESTS. VISE 0.5.2 ped_catalog_data.hpp, Story Characters,
+// from Kerosene data/peds.txt (MIT, see third-party/vise/NOTICE.md).
+// Kit names do not guarantee a loadable actor or a distinct appearance.
 constexpr uint64_t models[] = {
     0x78B26FDE46360CD8ull, // cs_cal
     0x0520920FDF951443ull, // cs_raul
@@ -21,6 +22,26 @@ constexpr uint64_t models[] = {
     0xE4D48E328CA57B92ull, // cs_shanese
     0x63073D1EE4A0783Aull, // cs_vicki
     0x416789C687BFC390ull, // cs_ricky_miller
+    0x7836E06DB44B1C9Aull, // cs_kent_paul
+    0x3C8873A0ACCDAB46ull, // cs_jimmy_de_santa
+    0xEB357E38621B8C2Eull, // cs_phil_cassidy
+    0xAFE577CB43D52A4Bull, // cs_ricardo_diaz
+    0x8AF7967D74B6EC24ull, // cs_fabien_larouche
+    0x8D3C013202AE605Dull, // cs_dr_ray_dangelo
+    0x89A8C70FDD1586B4ull, // cs_dr_bill
+    0xED445A06288453DEull, // cs_dr_merle
+    0xC0E7588F4EBEC5F4ull, // cs_farmer_ronny
+    0x43192BCCFBD93D93ull, // cs_farmer_wendy
+    0xB1F37F6DA0F3B21Dull, // cs_pilot_pete
+    0xEAC9AC776ADC479Aull, // cs_president_russo
+    0x6B9599B1BFD25C45ull, // cs_sam_the_bookie
+    0x23A7832683914DDCull, // cs_dj_pretzel
+    0xBB8132D80F85861Bull, // cs_dj_tipdollaz
+    0x7993F6D07473025Aull, // cs_hector_bookie
+    0xF21B7DB3C98F9A00ull, // cs_rob_car_salesman
+    0x97EB860B08D7BFB4ull, // cs_lance_the_dancer
+    0x67BDB9CC6A2F38BDull, // cs_lucky_the_dancer
+    0x319748DE90CE237Cull, // cs_mario_the_dancer
 };
 
 // Only an explicit check or trial start supplies a scope. Never log from

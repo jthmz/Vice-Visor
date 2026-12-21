@@ -24,6 +24,7 @@ struct World {
     Vector3 forward{1, 0, 0};
     Vector3 route_end{175, 80, 2};
     bool route = false, pending = false, rendered = true, readable = true;
+    bool cutscene = false, switching = false, playing = true;
     int points = 19;
     unsigned route_reads = 0, waypoint_reads = 0;
     uint64_t clock = 0, missing = 0;
@@ -67,6 +68,15 @@ int IS_GAMEPLAY_CAM_RENDERING() { return w.camera; }
 int IS_SCREEN_FADED_IN() { return w.fade; }
 }
 namespace PLAYER { int IS_PLAYER_TELEPORT_ACTIVE() { return w.other_jump; } }
+namespace guests {
+bool gameplay_supported() { return nativeExists(0x5729033625EDA6F2ull); }
+int ready(Ped p) {
+    CHECK(gameplay_supported());
+    return p.valid() && !(p != w.player) && w.camera && w.fade && !w.cutscene &&
+        !w.loading && !w.switching && !w.other_jump && w.playing && !w.dying &&
+        !w.ragdoll && w.foot && !w.entering ? 1 : 7;
+}
+}
 namespace PED {
 int IS_PED_DEAD_OR_DYING(Ped, int) { return w.dying; }
 int IS_PED_ON_FOOT(Ped) { return w.foot ? 0x101 : 0x100; }
@@ -110,8 +120,9 @@ namespace MAP { Vector3 _GET_WAYPOINT_COORDS() { ++w.waypoint_reads; return w.wa
 namespace vh {
 template<typename R>
 R invoke(uint64_t key, int slot) {
-    CHECK(slot == 1 && w.route && key != w.missing);
+    CHECK(slot == 1 && key != w.missing);
     if (key == 0x985F76BAEAD4B959ull) return w.pending ? 0x180 : 0x100;
+    CHECK(w.route);
     if (key == 0xA6B3CD9B125884DCull) return w.rendered ? 0x101 : 0x100;
     CHECK(key == 0x5A9D873E78161EBAull && !w.pending && w.rendered);
     return w.points;
@@ -174,7 +185,10 @@ int main() {
     static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
     static_assert(ForwardStep == 12 && ReturnToStart == 13);
     static_assert(Objective == 14 && Expired == 63 && NoObjective == 64);
-    CHECK(run(15) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    static_assert(NextObjective == 15 && ObjectiveReady == 90);
+    CHECK(run(16) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,NextObjective,1,0}, w.player) == Invalid);
+    CHECK(trip.apply({1,55,NextObjective,0,1}, w.player) == Invalid);
     CHECK(trip.apply({1,55,Objective,1,0}, w.player) == Invalid);
     CHECK(trip.apply({1,55,Objective,0,1}, w.player) == Invalid);
     CHECK(trip.apply({1,55,ForwardStep,1,0}, w.player) == Invalid);
@@ -501,14 +515,17 @@ int main() {
     CHECK(std::strstr(w.last, "no objective GPS route") && !w.waypoint_reads);
     w.route = true;
     for (auto missing : {0x41605FF979625534ull, 0x985F76BAEAD4B959ull, 0xA6B3CD9B125884DCull,
-                         0x5A9D873E78161EBAull, 0xD60E129B40A3CD50ull, 0x75BE663549E37178ull}) {
+                         0x5A9D873E78161EBAull, 0xD60E129B40A3CD50ull, 0x75BE663549E37178ull,
+                         0x5729033625EDA6F2ull}) {
         w.missing = missing;
         CHECK(run(Objective) == Unsupported && !w.requests && !w.route_reads);
+        CHECK(run(NextObjective) == Unsupported && !trip.mode);
     }
     w.missing = 0;
     for (bool* flag : {&w.pending, &w.rendered, &w.readable}) {
         *flag = !*flag;
         CHECK(run(Objective) == NoObjective && !w.requests && !w.writes);
+        CHECK(run(NextObjective) == NoObjective && !trip.mode);
         *flag = !*flag;
     }
     for (int points : {-1, 0, 1}) {
@@ -523,7 +540,8 @@ int main() {
     }
     for (void (*change)() : {+[]{ w.route = false; }, +[]{ w.pending = true; },
                               +[]{ w.rendered = false; }, +[]{ w.route_end.z++; },
-                              +[]{ w.route_end.x++; }, +[]{ w.readable = false; }}) {
+                              +[]{ w.route_end.x++; }, +[]{ w.readable = false; },
+                              +[]{ w.cutscene = true; }, +[]{ w.switching = true; }}) {
         w = {};
         w.route = true;
         w.after_wait = change;
@@ -555,6 +573,135 @@ int main() {
     CHECK(run(Objective) == NoObjective && w.writes == 2); // Never reuse the old route.
     w.missing = 0;
     CHECK(run(Next) == Arrived && w.position.x == 100);
+
+    // Slot 1 is independent of the map pin. A pending calculation cannot
+    // establish an empty baseline and a live marker mode must be stopped.
+    auto samples = [&](int count) {
+        for (int i = 0; i < count; ++i) { w.clock += 250; tick(); }
+    };
+    trip = {};
+    w = {};
+    w.pending = true;
+    CHECK(run(NextObjective) == NoObjective && !trip.mode);
+    w.pending = false;
+    w.cutscene = true;
+    CHECK(run(NextObjective) == NotReady && run(Objective) == NotReady);
+    w.cutscene = false;
+    for (auto visit : {0u, 3u}) {
+        w.visit = visit;
+        CHECK(run(NextObjective) == NoMapEvents && !trip.mode && !w.auto_mode);
+    }
+    w.visit = 2;
+    CHECK(run(Every) == EveryReady && run(NextObjective) == StopFirst && trip.mode == 2);
+    CHECK(run(Stop) == Stopped);
+    CHECK(run(Queue) == Queued && run(Mark) == Saved);
+    w.waypoint_reads = 0;
+    CHECK(run(NextObjective) == ObjectiveReady && w.auto_mode == 3 && !w.requests);
+    CHECK(run(Once) == StopFirst && run(NextObjective) == StopFirst && run(Next) == StopFirst);
+    w.waypoint.x = 295;
+    samples(5);
+    CHECK(!w.requests && !w.waypoint_reads);
+    w.route = true;
+    samples(4);
+    w.pending = true;
+    samples(2);
+    w.pending = false;
+    samples(4);
+    w.route_end.x++;
+    samples(4);
+    w.speed = 1.f;
+    samples(5);
+    w.speed = 0;
+    samples(4);
+    CHECK(trip.mode == 3 && !w.requests && !w.writes);
+    samples(1);
+    CHECK(w.outcome == Arrived && !trip.mode && !w.auto_mode && w.position.x == 176);
+    CHECK(!w.waypoint_reads && trip.count == 1 && trip.pin.x == 20 && trip.stops[0].x == 100);
+    w.route_end.x += 30;
+    samples(6);
+    CHECK(w.writes == 1 && run(Return) == Arrived && w.position.x == 20);
+    CHECK(run(ReturnToStart) == AlreadyHere);
+
+    // Route disappearance, reappearance and small adjustments are not a
+    // new destination. An explicit Stop immediately retires the candidate.
+    trip = {};
+    w = {};
+    w.route = true;
+    CHECK(run(NextObjective) == ObjectiveReady);
+    samples(5);
+    w.route = false;
+    samples(3);
+    w.route = true;
+    w.route_end.x += 14;
+    samples(5);
+    w.route_end.x += 20;
+    samples(4);
+    CHECK(!w.requests && trip.mode == 3 && run(Stop) == Stopped);
+    samples(5);
+    CHECK(!w.auto_mode && !w.writes);
+    CHECK(run(NextObjective) == ObjectiveReady);
+    w.route_end.x += 20;
+    samples(5);
+    CHECK(w.outcome == Arrived && w.position.x == 229 && w.writes == 1);
+
+    for (void (*change)() : {+[]{ w.visit = 0; }, +[]{ w.visit = 3; }, +[]{ w.visit = 4; },
+                              +[]{ w.camera = false; }, +[]{ w.cutscene = true; },
+                              +[]{ w.switching = true; }, +[]{ w.playing = false; },
+                              +[]{ w.foot = false; }, +[]{ w.player.id++; }, +[]{ w.loading = true; }}) {
+        trip = {};
+        w = {};
+        CHECK(run(NextObjective) == ObjectiveReady);
+        w.route = true;
+        samples(4);
+        change();
+        tick();
+        CHECK(!trip.mode && !w.auto_mode && !w.requests && !w.writes);
+    }
+    trip = {};
+    w = {};
+    CHECK(run(NextObjective) == ObjectiveReady);
+    trip.tick(w.player, true);
+    CHECK(!trip.mode && w.outcome == Expired);
+    CHECK(run(NextObjective) == ObjectiveReady);
+    w.clock = 120000;
+    tick();
+    CHECK(!trip.mode && w.outcome == Expired && !w.requests);
+
+    // A move must still be authorized after the streaming yield.
+    for (void (*change)() : {+[]{ w.route = false; }, +[]{ w.route_end.z++; },
+                              +[]{ w.pending = true; }, +[]{ w.cutscene = true; },
+                              +[]{ w.visit = 0; }, +[]{ w.speed = 1; }}) {
+        trip = {};
+        w = {};
+        CHECK(run(NextObjective) == ObjectiveReady);
+        w.route = true;
+        w.after_wait = change;
+        samples(5);
+        CHECK(!trip.mode && w.outcome == Changed && w.requests == 1 && !w.writes);
+    }
+    trip = {};
+    w = {};
+    CHECK(run(NextObjective) == ObjectiveReady);
+    w.route = true;
+    w.clock = 118700; // Candidate settles 50 ms before the two-minute limit.
+    samples(5);
+    CHECK(!trip.mode && w.outcome == Expired && w.requests == 1 && !w.writes);
+    for (bool uncertain : {false, true}) {
+        trip = {};
+        w = {};
+        CHECK(run(NextObjective) == ObjectiveReady);
+        w.route = true;
+        w.ignore = uncertain;
+        w.occupied = !uncertain;
+        samples(5);
+        CHECK(!trip.mode && !trip.returned && w.outcome == (uncertain ? Unconfirmed : NoLanding));
+        const auto attempts = w.requests;
+        w.ignore = w.occupied = false;
+        w.route_end.x += 30;
+        samples(6);
+        CHECK(attempts && attempts == w.requests && !w.waypoint_reads && w.writes == unsigned(uncertain));
+    }
+    std::puts("PASS one-shot next objective, stable GPS, stop, expiry, cutscenes and Return");
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");
     std::puts("PASS marker arming, map-close checks, expiry, queue order and disarm");

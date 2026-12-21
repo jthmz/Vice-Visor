@@ -513,6 +513,9 @@ impl Link {
                     48 if p.request.op == 55 && p.request.value == 14 => "No safe landing near the objective. Try an open street nearby.".into(),
                     49 if p.request.op == 55 && p.request.value == 14 => "Your position or objective route changed. Jump cancelled.".into(),
                     64 if p.request.op == 55 && p.request.value == 14 => "No objective GPS route. Use Map waypoint for your own pin.".into(),
+                    90 if p.request.op == 55 && p.request.value == 15 => "Next objective armed for 2 min. Stop auto jump cancels it.".into(),
+                    64 if p.request.op == 55 && p.request.value == 15 => "Current GPS route is unsettled. Wait and try again.".into(),
+                    62 if p.request.op == 55 && p.request.value == 15 => "Stop auto jump first, then arm Next objective.".into(),
                     48 if p.request.op == 55 => "No clear landing found. Try a closer open street.".into(),
                     49 if p.request.op == 55 => "Character, position or waypoint changed. Jump cancelled.".into(),
                     50 if p.request.op == 55 && p.request.value == 10 => "Run-up saved for this session. Choose Go to run-up to retry.".into(),
@@ -792,25 +795,43 @@ pub(super) fn travel_status() -> (u32, u32) {
 /// Called on state changes and while explicitly armed. No game memory or
 /// addresses cross this channel. The story thread owns all landing checks.
 pub fn travel_event(mode: u32, stops: u32, outcome: i32) -> u64 {
-    if mode > 2 || stops > 8 { return 0; }
+    if mode > 3 || stops > 8 { return 0; }
     let bits = (mode << 8) | stops;
-    if TRAVEL.swap(bits, Ordering::Relaxed) != bits || outcome != 0 {
+    let previous = TRAVEL.swap(bits, Ordering::Relaxed);
+    if previous != bits || outcome != 0 {
         if outcome != 0 {
             let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
             if link.work.is_none() {
-                link.message = match outcome {
+                link.message = if previous >> 8 == 3 {
+                    match outcome {
+                        1 => "Near the next objective. Return takes you back.",
+                        44 => "Objective skipped. Stand still on foot outdoors in free roam.",
+                        48 => "No clear landing near the next objective. Jump cancelled.",
+                        49 => "Focus, map or GPS route changed. Objective jump cancelled.",
+                        51 => "Arrival unconfirmed. Check your position.",
+                        52 => "Already near the next objective. Return is unchanged.",
+                        63 => "Next objective expired. Arm it again when ready.",
+                        _ => "Objective jump stopped. Check the route before trying again.",
+                    }.into()
+                } else { match outcome {
                     1 => "New marker reached. Return takes you back.",
                     48 => "No clear landing near that marker. Try a closer street.",
                     51 => "Check your location. Arrival could not be verified.",
                     52 => "Already at the new marker. Return is unchanged.",
                     63 => "Auto jump off. Arm it again when ready.",
                     _ => "Skipped this marker. Stand still outdoors on foot.",
-                }.into();
+                }.into() };
             }
         }
         STATUS_CHANGED.store(true, Ordering::Relaxed);
     }
     if mode == 0 || !crate::modules::gameinput::travel_focused() { return 0; }
+    // The story thread can be waiting on collision streaming. Do not
+    // finish a jump while a cancellation is queued for its next poll.
+    if mode == 3 && LINK.lock().unwrap_or_else(|e| e.into_inner()).work.as_ref()
+        .is_some_and(|w| w.request.op == 55 && w.request.value == 6) {
+        return 0;
+    }
     crate::mouselook::travel_map_visit()
 }
 static STATUS_CHANGED: AtomicBool = AtomicBool::new(false);

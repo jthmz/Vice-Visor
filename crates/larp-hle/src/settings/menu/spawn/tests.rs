@@ -101,7 +101,13 @@ fn all_positions_and_option_ranges_fit() {
                     night::THEORY => 4,
                     teleport::OP => 1,
                     visor::PARTNER | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD => 1,
-                    visor::STORY_GUEST => 12,
+                    visor::STORY_GUEST => {
+                        assert_eq!(values[7], "Mandy");
+                        assert_eq!(&values[11..13], &["Ricky Miller", "Kent Paul"]);
+                        assert_eq!(values.last(), Some(&"Mario the Dancer"));
+                        assert!(row.help.contains("Mandy slot can look like Lucia"));
+                        32
+                    }
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
                     MANDY_WEAR => {
@@ -895,7 +901,7 @@ fn offline_menu_to_plugin_and_back() {
         (53, "Next marker"), (54, "Every marker"), (55, "Auto jump off"),
         (56, "Stop added"), (1, "reached"), (57, "Stops cleared"),
         (50, "Run-up saved"), (1, "Run-up reached"),
-        (1, "Return"), (1, "Return"), (1, "objective"),
+        (1, "Return"), (1, "Return"), (1, "objective"), (90, "Next objective"),
     ].into_iter().enumerate() {
         if i != 0 { press(DOWN); }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
@@ -916,6 +922,7 @@ fn offline_menu_to_plugin_and_back() {
             12 => &[(44, "Stand still"), (48, "landing"), (49, "cancelled")],
             13 => &[(46, "Return unlocks"), (48, "landing"), (39, "Restore original")],
             14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
+            15 => &[(64, "unsettled"), (62, "Stop auto jump"), (61, "Map tracking"), (39, "Restore original"), (44, "Stand still")],
             _ => &[],
         };
         for &(code, reason) in refusals {
