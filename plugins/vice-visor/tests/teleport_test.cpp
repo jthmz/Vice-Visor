@@ -592,6 +592,9 @@ int main() {
     w.route_end = {49.5f, 25, 2}; // Same XY vicinity, confirmed lower path.
     CHECK(run(Objective) == Arrived && w.requests == 2 && w.writes == 1);
     CHECK(std::abs(w.position.z - 2.95f) < .01f);
+    CHECK(run(Return) == Arrived && std::abs(w.position.z - 15.95f) < .01f);
+    CHECK(run(Objective) == Arrived && std::abs(w.position.z - 2.95f) < .01f);
+    CHECK(run(ReturnToStart) == Arrived && std::abs(w.position.z - 15.95f) < .01f);
     trip = {};
     w = {};
     w.route = true;

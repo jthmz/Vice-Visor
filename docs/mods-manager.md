@@ -38,19 +38,26 @@ Use [Windows setup](install.md) from the [latest release ZIP](https://github.com
 
 **Want to ride as Mandy?** With Vice Visor 0.4.4 and dashboard 1.2.6, choose Mandy and start Play. Open [**F10 → Spawn → E-Moto**](e-moto.md#ride-in-regular-play-or-mandy-mode) for the same four built-in bikes as regular Play. Save a fit in each story if you want different rims or paint.
 
-**Dressing Jason in Mandy mode · in development after 0.4.4**
+### Change clothes in Mandy mode
 
-Switch to Jason in free play, get off your vehicle and open **F10 → Life → Change clothes**. The first row, **Jason’s outfit**, has 12 combinations. Browse with Left and Right, then press **Enter / A / Cross** once to wear the top, bottoms and shoes together. Try **Dirt Circuit** for a yellow racing tee with black cargos or **Marina Nights** for a linen and silk look. Keep the menu open to try another.
+**Windows development branch, after 0.4.4.** Use a matching runner and plugin in a backed-up offline story. Stand on foot as the person you want to dress. Story autosaves can keep changes. Use **Restore starting outfit** before switching characters, changing Mandy presets, loading or saving.
 
-Already in **F10 → Player**? Choose **Jason’s clothes** just below **Beachwear**. **Mandy’s outfit** always edits Mandy, even when you’re playing Jason.
+| Who you’re playing | Where to start in F10 | Quick choices | More store items |
+| --- | --- | ---: | ---: |
+| Mandy | **Player → Mandy wears → Own + game gear**, then **Player → Mandy store clothes** | 304 | 1,551 |
+| Jason | **Player → Jason’s clothes** or **Life → Change clothes** | 96 | 2,000 |
 
-Browse **Tops**, **Bottoms**, **Shoes** or **Extras** without changing Jason. Press **Enter / A / Cross** to wear your selection. A new shirt removes jackets that would cover it. Give the game a moment to load the clothing.
+These counts include colors. Fit can vary across character models. Mandy’s nine presets remain under **Mandy’s outfit**. Jason has 36 named combinations. In **Life → Change clothes**, two presses of **Up** from the first row take you to the other wardrobe. Browsing a wardrobe leaves the active character in place.
 
-To build a set, choose a top, bottoms and shoes with **Left / Right**, then highlight **Wear my mix**. Press **F / Y / Triangle** to check all three on a copy of Jason’s outfit. The check leaves Jason and his restore point unchanged. It can flag a rejected piece, but you’ll need to wear the set to see how it looks. If the check is unavailable, update `ViceVisor.asi`. Press **Enter / A / Cross** on the same row to wear all three. Extras stay separate.
+1. For a quick look, press **Up** once from the first row to reach **Random outfit**. Use **Left / Right** to reroll all three pieces. For individual choices, change **Tops**, **Bottoms** and **Shoes**, then use **Wear my mix**.
+2. To browse the larger collection, press **Up** three times from the first row for **More store items**. Choose category, item and color. **RT / R2 / V** skips ten products on **Item**. Search in Find for a product or color, for example `Mandy chug pink`. Selecting a result opens that exact color.
+3. **Add to outfit** changes one part of the preview. On **Top**, **Bottoms** or **Shoes**, **Left / Right** rolls just that part. **Random outfit** rerolls the whole set. Hats, eyewear, chains and watches are worn separately.
+4. On **Wear this piece**, **Wear outfit** or a quick set, **F / Y / Triangle** checks a copy. This checks whether the game accepts the items. You still need to inspect the fit. **Enter / A / Cross** wears the choice. Quick single pieces apply immediately on confirmation.
+5. To save a set, press **V / RT / R2** on **Wear outfit**, a named quick outfit, **Wear my mix** or a quick **Random outfit**. Choose an empty slot, then confirm. On a filled slot, **Enter / A / Cross** recalls a preview and **F / Y / Triangle** reviews a replacement. Confirm separately to replace it.
 
-If the camera starts moving on its own and black bars appear, close F10, nudge the right stick or move the mouse, then reopen **Life → Change clothes** and select the item again. The same applies to **Restore starting outfit**. Check Jason on screen before saving.
+Each character has six quick slots in `ram-assist/vice-outfits.txt` and six store slots in `ram-assist/vice-store-outfits.txt`. These files keep tops, bottoms and shoes. They don’t store faces, accessories or story progress.
 
-**Restore starting outfit** returns to the outfit Jason wore before the first accepted change in this session. Restore before switching characters or loading another save. Story autosaves can keep a changed outfit. **Mandy’s outfits** takes you to her usual presets. This smaller Jason wardrobe uses 48 items and leaves the full editor in the Lucia profile.
+If the camera moves on its own and black bars appear, close F10, nudge the right stick or mouse, then retry in free roam. The full character editor stays in the Lucia profile.
 
 **Since dashboard 1.2.5.** New separate Mandy profiles start with her own complete preset, with the in-game shops and wardrobe option off. Some story saves supply only clothes. On a fresh copy of the same saves, this setting restored the portrait, face and body on the first switch. Existing profiles, Lucia’s editor and Americas Launcher settings stay as configured.
 

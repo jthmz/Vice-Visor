@@ -85,7 +85,7 @@ These two walkthroughs are design targets. Test each on a fresh Windows setup an
 - [x] **Vice Visor 0.4.1** · [F10 → World → Night cases](night-cases.md) has four original investigations. Follow six clues in **Missing in Grayson**, mark sightings for this session, preview an hour or open travel. Each case has three personal endings. Editing an observation reopens the case. Community leads can't guarantee encounters or award collectibles.
 - [x] Opened the Grayson clues on the controller, marked one and returned from travel without jumping. All four cases accepted their clock and weather settings in a Windows test. Cleared the weather override afterwards.
 - [ ] Check all four cases at the reported places. Record any differences between the reports and a live encounter.
-- [ ] Recheck [on-foot Teleport](spawn.md#teleport) with manual and automatic markers, eight queued stops, Return and blocked landings. Vehicles stay behind. Automatic story-objective detection still lacks a verified source.
+- [ ] Recheck [on-foot Teleport](spawn.md#teleport) with manual and automatic markers, eight queued stops, Return and blocked landings. Verify Current and Next objective against a moving GPS destination, a stacked road and a route with no endpoint. Vehicles stay behind.
 
 ## Garage and wildlife
 

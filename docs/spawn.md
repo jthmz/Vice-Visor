@@ -145,9 +145,17 @@ The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them i
 
 In the test build, **F10 → World → Teleport → Current objective** uses the end of the game's active objective GPS route. A map icon or an instruction on screen may have no route. For a pin you placed yourself, choose **Map waypoint**.
 
-Stand still outdoors on foot. Press **Enter / A / Cross** once to review and again to confirm. Vice Visor looks for a clear, dry landing within seven meters of the route's end. If the destination changes or the route disappears during the check, the jump stops. If the ground hasn't loaded, try again closer to the destination.
+Stand still outdoors on foot. Press **Enter / A / Cross** once to review and again to confirm. Vice Visor looks for a clear, dry landing within seven meters of the route's end. It also checks the height against the route to avoid landing under a bridge. A missing or changing route, uncertain level or unloaded ground can prevent a jump.
 
 Each request follows one route. Your waypoint and queued stops stay intact. The game decides when an objective is complete and which route comes next. Jumping past an encounter or leaving a required vehicle behind can interrupt a mission. Keep automatic jumps off during missions.
+
+### Next objective and current location
+
+From **Map waypoint**, press **Up** once for **Next objective** or twice for **Current objective**. Confirm **Next objective** on foot in free roam to watch for a different GPS destination for up to two minutes. The new endpoint must be at least 15 meters from the previous one. Stand still for one second when the route appears. The watch makes one attempt. **Stop auto jump**, opening the map or losing focus cancels it. If map tracking is unavailable, use **Current objective** manually.
+
+Route height must agree with the measured floor to within three meters. A route reporting zero elevation is treated as missing height. That can also reject a real destination at sea level. Set your own map pin on an open street nearby if that happens.
+
+**Current location** shows recent X, Y and Z coordinates in meters with travel guidance. Selecting this line cannot save a pin or move you. Use **Mark this spot** to keep a pin for the session.
 
 ### Map waypoint and return trips
 
@@ -249,9 +257,17 @@ The [inventory plugin](../plugins/vice-visor/loadouts.hpp) uses game item identi
 
 In the test build, stand still on foot in an open spot in free roam. End any bike trial first. Open **F10 → Player**.
 
-- **Story guest** · Press **Enter / A / Cross** to see a name. Use **Left / Right** to choose from 12 guests, including Cal, Raul and Boobie Ike. Confirm again to invite one to follow you on foot. You keep playing your current character. Choose another name and confirm to replace your guest.
+- **Story guest** · Press **Enter / A / Cross** to see a name. Use **Left / Right** to choose from 32 guests, including Cal, Raul and Boobie Ike. Confirm again to invite one to follow you on foot. You keep playing your current character. Choose another name and confirm to replace your guest. Some models may be unavailable in the current scene.
+- **Guest commands** · Check your guest’s name and distance, ask them to follow or wait, or choose **Regroup** to ask them to walk closer.
+- **Guest gestures** · Choose a pose, stretch, cheer or dance. This requests up to eight seconds of movement for your invited guest. If they stay put, choose **Guest commands → Follow**. The game decides which scenarios play.
 - **Dismiss guest** · Select the row and confirm to send your temporary guest away. Getting into a vehicle, switching characters or moving more than 60 meters apart can also end the visit.
 - **Switch character** · Stand clear of interactions. Press **Enter / A / Cross** to review, press again to confirm, then release the controls. Vice Visor asks the game's Partner menu to switch between Jason and Lucia, or Jason and Mandy when Mandy Love is active. The game decides whether your partner is available.
+
+### Player and photo controls
+
+**Player → Player stats** reads health, equipped armor and stars. **Wanted level** opens on a read-only check. Choose Clear or a level from one to six and confirm to make one request. Story rules can limit the result.
+
+**World → Photo clock** opens on a status check. Choose **Hold for photos** in free roam to keep the current light for up to ten minutes while characters can still move. Seconds may drift slightly. **Resume clock** ends the hold early. Setting another hour or leaving free roam can also end it.
 
 ### Try a guest in a separate test profile
 
@@ -262,6 +278,8 @@ Invite one guest and wait for them to appear. Stand nearby with your weapon put 
 ### Change clothes without starting a new character
 
 As Jason in Mandy mode, open **F10 → Life → Change clothes → Jason's outfit**. Use **Left / Right** to browse 36 combinations. Press **F / Y / Triangle** to test the three pieces on a copy, or **Enter / A / Cross** to wear them. A successful check means the game accepted the pieces. Look for gaps and overlaps before saving. **Restore starting outfit** works until you switch characters or reload.
+
+For Mandy and Jason, see [how to search store colors, shuffle individual pieces and save outfits](mods-manager.md#change-clothes-in-mandy-mode).
 
 In the full wardrobe profile, **F / Y / Triangle** on **Change clothes** opens saved outfits on matching editors. If the shortcut is missing, open Clothes and move two sections to Outfits.
 
@@ -295,7 +313,7 @@ Enable native mods and Mandy Love on the launcher's **Mods** page. Start VODKA o
 
 **Shuffle Mandy outfit** picks a different preset for review. Confirm to save it. The shuffle uses the same setting as **Mandy's outfit**.
 
-**Undo character settings** is the last row in **F10 → Player** in the test build. Review the previous value and confirm to undo your most recent Lucia or Mandy setting change in Player. You get one undo per change during this session. If another editor changed `protagonist-swap.ini`, Undo leaves it alone. Reload your save if the character still looks the same. Jason’s outfit restore and story saves are separate.
+**F10 → Player → Undo character settings** shows your previous Lucia or Mandy setting. Review the value and confirm to undo the most recent change in Player. You get one undo per change during this session. If another editor changed `protagonist-swap.ini`, Undo leaves it alone. Reload your save if the character still looks the same. Jason’s outfit restore and story saves are separate.
 
 The mod rereads its file every second, so a choice applies without a restart. **After switching character or wardrobe, save your game and load that save once.** The mod's author asks for this so the game's wardrobe follows the change. Before removing the mod for good, follow the removal steps in its README, which start with switching back to Lucia here.
 

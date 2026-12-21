@@ -461,8 +461,13 @@ struct Session {
             target = pin;
             saved_floor = pin_floor;
         }
-        if (distance(start, target) < 2.f &&
-            (r.value != Objective || objective::same_level(floor_z, target.z))) return AlreadyHere;
+        // A bridge and the road below can share map coordinates. Keep the
+        // return trip available after an objective jump between those decks.
+        bool on_level = true;
+        if (r.value == Objective) on_level = objective::same_level(floor_z, target.z);
+        if (r.value == Return || r.value == ReturnToStart)
+            on_level = objective::same_level(floor_z, saved_floor);
+        if (on_level && distance(start, target) < 2.f) return AlreadyHere;
         const auto began = GetTickCount64();
         // Request streaming without relocating or freezing the character.
         // Require two consistent samples across a yield. Abort on any change.
@@ -500,7 +505,7 @@ struct Session {
             wrong_level = !issue && r.value == Objective && !objective::same_level(spot.z - lift, target.z);
             if (wrong_level) issue = "landing on different objective level";
             if (!issue) {
-                if (distance(start, spot) < 2.f &&
+                if (on_level && distance(start, spot) < 2.f &&
                     (r.value != Objective || objective::same_level(start.z, spot.z))) return AlreadyHere;
                 // The pedestrian path can stream in and out. A path sample
                 // cannot replace the second footprint check on a shoulder.

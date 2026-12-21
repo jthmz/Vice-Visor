@@ -19,6 +19,23 @@ pub(super) fn preview(name: &str) {
 }
 
 #[test]
+fn player_review_cannot_be_retargeted_by_a_profile_change() {
+    let mut b = Browser::default();
+    let rows = items(&b, PLAYER);
+    let named = |name| rows.iter().find(|r| r.name == name);
+    b.player_review = Some(visor::WANTED);
+    b.choice = Some(7);
+    assert!(!stale_review(&b, PLAYER, named("Wanted level")));
+    assert!(stale_review(&b, PLAYER, named("Player stats")));
+    assert!(stale_review(&b, PLAYER, None));
+    b.choice = Some(0);
+    assert!(stale_review(&b, PLAYER, named("Guest gestures")));
+    b.cancel();
+    assert!(!stale_review(&b, PLAYER, named("Guest gestures")));
+    assert!(b.player_review.is_none());
+}
+
+#[test]
 fn all_positions_and_option_ranges_fit() {
     let mut b = Browser::default();
     for side in 0..3 {
@@ -531,6 +548,7 @@ fn offline_menu_to_plugin_and_back() {
             .env(CHILD, id.to_string())
             .env("LARP_MODS_DIR", &root)
             .env_remove("LARP_NO_MODS")
+            .env_remove("VICE_VISOR_CAST_PREVIEW")
             .output()
             .unwrap();
         assert!(
@@ -952,8 +970,8 @@ fn offline_menu_to_plugin_and_back() {
             11 => &[(47, "Mark jump run-up"), (48, "landing"), (39, "Restore original")],
             12 => &[(44, "Stand still"), (48, "landing"), (49, "cancelled")],
             13 => &[(46, "Return unlocks"), (48, "landing"), (39, "Restore original")],
-            14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
-            15 => &[(64, "unsettled"), (62, "Stop auto jump"), (61, "Map tracking"), (39, "Restore original"), (44, "Stand still")],
+            14 => &[(64, "No objective"), (49, "route changed"), (48, "landing"), (95, "level"), (39, "Restore original"), (44, "Stand still"), (2, "matching plugin")],
+            15 => &[(64, "unsettled"), (62, "Stop auto jump"), (61, "Use Current objective"), (95, "level"), (39, "Restore original"), (44, "Stand still")],
             _ => &[],
         };
         for &(code, reason) in refusals {

@@ -796,6 +796,14 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
         }
         if !entry.focus(s) {
             s.menu.note = Some("This row changed. Open Find again.".into());
+        } else if entry.label == "Story guest" {
+            // An exact name should preview that actor, yet Locate must not
+            // invite anyone or skip the ordinary confirmation.
+            let name = normalized(&f.query);
+            if let Some(id) = spawn::GUESTS.iter().position(|guest| normalized(guest) == name) {
+                spawn::preview_guest(&mut s.menu.spawn, id);
+                s.menu.note = Some(format!("{} selected. Open Story guest to review.", spawn::GUESTS[id]));
+            }
         }
         s.menu.sweep = Some(Instant::now());
         s.menu.frame = 0;

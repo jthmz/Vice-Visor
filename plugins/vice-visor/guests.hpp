@@ -21,7 +21,7 @@ constexpr uint32_t gestures[] = {
 };
 
 // Wire IDs are one-based, append only. Zero dismisses. Keep the order in
-// menu/spawn.rs GUESTS. VISE 0.5.2 ped_catalog_data.hpp, Story Characters,
+// settings/visor.rs GUESTS. VISE 0.5.2 ped_catalog_data.hpp, Story Characters,
 // from Kerosene data/peds.txt (MIT, see third-party/vise/NOTICE.md).
 // Kit names do not guarantee a loadable actor or a distinct appearance.
 constexpr uint64_t models[] = {

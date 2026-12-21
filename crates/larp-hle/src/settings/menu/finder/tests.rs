@@ -233,6 +233,21 @@ fn find_exact_store_colors_only_in_an_available_wardrobe() {
 }
 
 #[test]
+fn a_guest_name_preselects_the_actor_without_inviting_them() {
+    let mut s = state_for_search();
+    key(&mut s, 0, &[0xbf]);
+    for &vk in b"KENT PAUL" { key(&mut s, 0, &[vk]); }
+    key(&mut s, CONFIRM, &[13]);
+    assert_eq!(s.menu.page, PLAYER);
+    assert!(!s.menu.spawn.busy());
+    assert!(s.menu.note.as_deref().unwrap().contains("Kent Paul selected"));
+    key(&mut s, CONFIRM, &[13]);
+    assert!(s.menu.spawn.busy());
+    key(&mut s, BACK, &[27]);
+    assert!(!s.menu.spawn.busy());
+}
+
+#[test]
 fn locating_an_alias_still_requires_a_separate_action() {
     let mut s = state_for_search();
     key(&mut s, 0, &[0xbf]);

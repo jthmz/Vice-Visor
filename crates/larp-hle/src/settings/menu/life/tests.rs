@@ -882,10 +882,12 @@ fn viewing_costs_nothing_and_f10_close_discards_a_pending_deed() {
     assert_eq!(s.menu.life.book, Book::default());
 }
 
-#[test]
-fn life_fitting_room_undo_keep_and_failed_save() {
+// Isolate both the profile directory and the story mailbox in a child. Each
+// test uses its own prefix so their parallel parent runners cannot collide.
+fn fitting_test_root(prefix: &str) -> Option<std::path::PathBuf> {
     use std::process::{Command, id};
     const FLAG: &str = "VICE_LIFE_FITTING_CHILD";
+    let folder = |pid: u32| std::env::temp_dir().join(format!("{prefix}-{pid}"));
     let Some(parent) = std::env::var(FLAG).ok() else {
         let output = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -894,10 +896,7 @@ fn life_fitting_room_undo_keep_and_failed_save() {
                 "--nocapture",
             ])
             .env(FLAG, id().to_string())
-            .env(
-                "LARP_MODS_DIR",
-                std::env::temp_dir().join(format!("vv-fitting-{}", id())),
-            )
+            .env("LARP_MODS_DIR", folder(id()))
             .env_remove("LARP_NO_MODS")
             .output()
             .unwrap();
@@ -908,10 +907,106 @@ fn life_fitting_room_undo_keep_and_failed_save() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        return;
+        return None;
     };
-    let root = std::env::temp_dir().join(format!("vv-fitting-{}", parent.parse::<u32>().unwrap()));
+    let root = folder(parent.parse::<u32>().unwrap());
     fs::create_dir(&root).unwrap();
+    Some(root)
+}
+
+#[test]
+fn finder_locates_exact_store_color_without_wearing() {
+    let Some(root) = fitting_test_root("vv-store-find") else { return };
+    let path = root.join("settings.ini");
+    let config = root.join("protagonist-swap.ini");
+    let plugin = root.join("mandy-love.asi");
+    let original = "mod = on\nlucia = mandy\nlucia_look = 6\nwardrobe = on\nlucia_clothes = off\n";
+    fs::write(&plugin, []).unwrap();
+    fs::write(&config, original).unwrap();
+    let mut s = state_for(&path);
+    s.menu.open = true;
+    let profile = s.menu.life.book.clone();
+    let release = |s: &mut State| {
+        assert!(poll_devices(s, 0, 0, false, false, &[], [0; BACK_PADS]));
+    };
+    let search = |s: &mut State, query: &str| {
+        for vk in std::iter::once(0xbf).chain(query.bytes()) {
+            let mask = match vk {
+                b'S' => SPAWN_KEY,
+                b'P' => PERFORMANCE_KEY,
+                b'R' => RAM_KEY,
+                _ => 0,
+            };
+            assert!(poll_devices(s, mask, 0, false, true, &[vk], [0; BACK_PADS]));
+            release(s);
+            assert!(s.menu.finder.is_some());
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+    };
+    for (mandy, query, product, color, op, id) in [
+        (true, "MANDY 247 BIG CHUG LIGHT PINK", "247 Big Chug T-Shirt", "Light Pink", 62, 0xC289_6A70u64),
+        (false, "JASON CHRONOGRAPH GUNMETAL", "Triple Chronograph Watch", "Gunmetal Chainlink", 57, 0x79EE_EBD3),
+    ] {
+        search(&mut s, query);
+        let press = |s: &mut State, button| {
+            if mandy {
+                let vk = if button == PIN { b'F' } else { 13 };
+                assert!(poll_devices(s, button, 0, false, true, &[vk], [0; BACK_PADS]));
+            } else {
+                assert!(poll_devices(s, 0, button, true, true, &[], [0; BACK_PADS]));
+            }
+        };
+        // Enter or Cross locates the row. Holding it across the transition
+        // cannot move to Color, trigger a check or submit a wear request.
+        for _ in 0..2 {
+            press(&mut s, CONFIRM);
+            assert!(s.menu.finder.is_none() && s.menu.life.page == PageLife::Store);
+            assert_eq!((s.menu.page, s.menu.cursor[LIFE], s.menu.life.mandy_store), (LIFE, 1, mandy));
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        release(&mut s);
+        let rows = options(&s.menu.life, None);
+        assert_eq!(rows[1].1, product);
+        assert_eq!(rows[2].1, color);
+        for row in [2, 3] {
+            press(&mut s, CONFIRM);
+            release(&mut s);
+            assert_eq!(s.menu.cursor[LIFE], row);
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        for (button, flags) in [(PIN, 2), (CONFIRM, 0)] {
+            press(&mut s, button);
+            release(&mut s);
+            let req = visor::poll(1, 0, 0);
+            assert_eq!((req.op, req.value, req.flags, req.reserved), (op, id, flags, 0));
+            assert_eq!(visor::poll(1, req.id, 1).id, 0);
+        }
+        assert!(poll_devices(&mut s, 0, PAD_BACK, true, true, &[], [0; BACK_PADS]));
+        release(&mut s);
+        assert!(s.menu.life.page == PageLife::Clothes);
+        assert_eq!(s.menu.cursor[LIFE], clothes::STORE_ROW - usize::from(mandy));
+        assert_eq!(fs::read_to_string(&config).unwrap(), original);
+    }
+    // The result became stale while the user was typing. Recheck the
+    // profile on Locate and leave the original page and cursor alone.
+    search(&mut s, "MANDY 247 BIG CHUG LIGHT PINK");
+    fs::write(&config, "mod = off\nlucia = mandy\n").unwrap();
+    assert!(poll_devices(&mut s, CONFIRM, 0, false, true, &[13], [0; BACK_PADS]));
+    release(&mut s);
+    assert!(s.menu.finder.is_none() && s.menu.life.page == PageLife::Clothes);
+    assert_eq!(s.menu.cursor[LIFE], clothes::STORE_ROW);
+    assert!(s.menu.note.as_deref().unwrap().contains("changed"));
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    assert_eq!(s.menu.life.book, profile);
+    assert!(!Life::path(&path).exists());
+    fs::remove_file(plugin).unwrap();
+    fs::remove_file(config).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn life_fitting_room_undo_keep_and_failed_save() {
+    let Some(root) = fitting_test_root("vv-fitting") else { return };
     let config = root.join("protagonist-swap.ini");
     let plugin = root.join("mandy-love.asi");
     let path = root.join("settings.ini");
@@ -1099,11 +1194,12 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         for part in parts {
             assert!(empty[0].3.contains(&format!("{} / {}", part.product, part.color)));
         }
-        browse(&mut s, &[PIN | CONFIRM, PIN | CONFIRM]);
+        browse(&mut s, &[PIN | CONFIRM, PIN | CONFIRM, STUDIO_KEY | CONFIRM]);
         assert!(s.menu.life.busy());
         assert!(!focus_store(&mut s, !mandy, 1));
         assert_eq!(fs::read_to_string(&slots).ok(), previous);
         browse(&mut s, &[PAD_BACK, CONFIRM, CONFIRM]);
+        assert!(!s.menu.life.busy());
         let saved = fs::read_to_string(&slots).unwrap();
         let hashes = parts.map(|piece| format!("{:08X}", piece.id)).join(" ");
         assert_eq!(saved.lines().nth(if mandy { 7 } else { 1 }), Some(hashes.as_str()));
@@ -1115,6 +1211,11 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert!(s.menu.life.page == PageLife::Store && s.menu.cursor[LIFE] == 10);
         browse(&mut s, &[DOWN, CONFIRM, STUDIO_KEY, PIN | CONFIRM]);
         assert_eq!(options(&s.menu.life, None)[0].1, "Replace Slot 1?");
+        // The pad router masks RT while a confirmation is open. Its A must
+        // not count as a standalone press, including on occupied slots.
+        browse(&mut s, &[STUDIO_KEY | CONFIRM]);
+        assert_eq!(s.menu.life.pending, Some(Action::SaveMix(0)));
+        assert_eq!(fs::read_to_string(&slots).unwrap(), saved);
         browse(&mut s, &[PAD_BACK, CONFIRM]);
         assert!(s.menu.life.page == PageLife::Store && s.menu.cursor[LIFE] == 10);
         assert_eq!(request(&mut s, PIN, 1, 1), edited);
@@ -1134,7 +1235,17 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert_eq!(request(&mut fresh, PIN, 1, 1), edited);
         browse(&mut fresh, &[DOWN, CONFIRM]);
         let replacement = request(&mut fresh, PIN, 1, 1);
-        browse(&mut fresh, &[STUDIO_KEY, PIN, CONFIRM]);
+        browse(&mut fresh, &[STUDIO_KEY]);
+        // Start the review with Y, keep Y down while pressing A, then
+        // release Y before A. Only a new A press after neutral may save.
+        for held in [PIN, PIN | CONFIRM, CONFIRM, 0] {
+            assert!(poll_devices(&mut fresh, 0, held, mandy, held != 0, &[], [0; BACK_PADS]));
+            assert_eq!(fresh.menu.life.pending, Some(Action::SaveMix(0)));
+            assert_eq!(fs::read_to_string(&slots).unwrap(), saved);
+            assert_eq!(visor::poll(1, 0, 0).id, 0);
+        }
+        browse(&mut fresh, &[CONFIRM]);
+        assert!(!fresh.menu.life.busy());
         let changed = fs::read_to_string(&slots).unwrap();
         assert_ne!(saved, changed);
         browse(&mut fresh, &[CONFIRM]);

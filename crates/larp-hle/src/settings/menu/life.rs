@@ -1152,8 +1152,10 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     if let Some(pending) = l.pending {
         if a & BACK != 0 {
             l.cancel();
-        } else if matches!(pending, SaveMix(_)) && a != CONFIRM {
+        } else if matches!(pending, SaveMix(_)) && (a != CONFIRM || s.menu.held & !CONFIRM != 0) {
             // Require a fresh, unambiguous press after the review appears.
+            // The pad router masks shortcuts while a review is open. A
+            // held trigger must not turn a chord into a bare confirmation.
             return;
         } else if a & CONFIRM != 0 {
             let changed = matches!(

@@ -61,6 +61,9 @@ pub(super) struct Browser {
     night: night::Book,
     storm: storm::Plan,
     choice: Option<usize>,
+    // Mandy toggles add or remove rows while F10 is open. A confirmation
+    // belongs to the command shown, never just to the old cursor position.
+    player_review: Option<u32>,
     lead_edit: Option<LeadFile>,
     lead_undo: Option<lead::Undo>,
     placement: [usize; 3],
@@ -125,6 +128,7 @@ impl Browser {
         self.confirm = None;
         self.parking = None;
         self.choice = None;
+        self.player_review = None;
         self.lead_edit = None;
         self.garage.cancel();
     }
@@ -1083,6 +1087,18 @@ fn toggle_pin(s: &mut State, model: Model) {
     }
 }
 
+pub(super) fn preview_guest(b: &mut Browser, index: usize) {
+    if !b.busy() && index < GUESTS.len() {
+        b.last_guest = index;
+    }
+}
+
+fn stale_review(b: &Browser, page: usize, row: Option<&Item>) -> bool {
+    let Some(i) = b.choice else { return false };
+    page == PLAYER && !matches!(row.map(|row| &row.action),
+        Some(Action::Option(op, values)) if Some(*op) == b.player_review && i < values.len())
+}
+
 pub(super) fn act(s: &mut State, a: u32) {
     let page = s.menu.page;
     if page == RIDE && s.menu.spawn.inspection.is_some() {
@@ -1105,13 +1121,15 @@ pub(super) fn act(s: &mut State, a: u32) {
     let b = &mut s.menu.spawn;
     let at = s.menu.cursor[page];
     let list = items(b, page);
+    if stale_review(b, page, list.get(at)) {
+        b.cancel();
+        s.menu.repeat = None;
+        if a & BACK == 0 { s.menu.note = Some(LEAD_CHANGED.into()); }
+        s.menu.cursor[page] = at.min(list.len().saturating_sub(1));
+        scroll(s);
+        return;
+    }
     let Some(row) = list.get(at) else {
-        // A launcher edit can hide Jason's shortcut while Undo is open.
-        // Never carry the pending confirmation onto the next visible row.
-        if page == PLAYER && b.lead_edit.is_some() {
-            b.cancel();
-            if a & BACK == 0 { s.menu.note = Some(LEAD_CHANGED.into()); }
-        }
         s.menu.cursor[page] = 0;
         scroll(s);
         return;
@@ -1149,6 +1167,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
         } else if a & CONFIRM != 0 {
             b.choice = None;
+            b.player_review = None;
             if (world::HOUR..=world::LAST).contains(&op) {
                 s.menu.note = b.scenes.confirm(&s.path, op, i).unwrap_or_else(Some).map(String::from);
                 return;
@@ -1402,6 +1421,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                     Some(lead.picks[(op - LEAD) as usize])
                 };
                 b.lead_edit = Some(file);
+                b.player_review = Some(op);
             }
             None => s.menu.note = Some(LEAD_MISSING.into()),
         },
@@ -1413,6 +1433,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 s.menu.repeat = None;
                 if a != CONFIRM { return; }
             }
+            b.player_review = (page == PLAYER).then_some(op);
             b.choice = Some(match op {
                 world::HOUR..=world::LAST => b.scenes.pick(op),
                 FAN_E => usize::from(overlay::perf::fan_e_enabled()),
@@ -1536,7 +1557,10 @@ pub(super) fn show(s: &State) {
             Shelf::Trip(i) => TRIPS[i].name,
         },
     };
-    let help = if let Some(m) = b.confirm {
+    let stale = stale_review(b, page, list.get(at));
+    let help = if stale {
+        LEAD_CHANGED.into()
+    } else if let Some(m) = b.confirm {
         let [side, dist, _] = b.placement;
         if m.kind == 1 {
             b.vehicle_help(m)
@@ -1609,8 +1633,8 @@ pub(super) fn show(s: &State) {
                         "review"
                     }
                 }
-                Action::Option(_, options) if i == at && b.choice.is_some() => {
-                    value = format!("< {} >", options[b.choice.unwrap()]);
+                Action::Option(_, options) if i == at && !stale && b.choice.is_some() => {
+                    value = format!("< {} >", options.get(b.choice.unwrap()).unwrap_or(&"Unavailable"));
                     "confirm"
                 }
                 Action::GodMode => "toggle",
