@@ -3,7 +3,7 @@
 // Story thread only. A guest is an independent spawn. Only the explicitly
 // enabled audition can hand off control. Guests never edit story outfits.
 namespace guests {
-constexpr uint32_t invite = 59, switch_check = 60;
+constexpr uint32_t invite = 59, switch_check = 60, orders = 68;
 
 // Wire IDs are one-based, append only. Zero dismisses. Keep the order in
 // menu/spawn.rs GUESTS. VISE 0.5.2 ped_catalog_data.hpp, Story Characters,
@@ -186,6 +186,46 @@ class Session {
         prune(actor);
         if (actor.ref.valid()) actor.remove(false);
     }
+    // Orders always refer to the existing guest. No target handle or model
+    // is accepted from the caller. Never reacquire an actor by proximity.
+    int order(Ped p, uint64_t action) const {
+        if (!supported()) return 2;
+        if (const int status = ready(p); status != 1) return status;
+        if (staged_.ref.valid() || (guest_.ref.valid() && !owner_.valid())) return 25;
+        if (owner_ != p || !ours(guest_)) return 82;
+        const Ped actor = guest_.ref;
+        if (PED::IS_PED_DEAD_OR_DYING(actor, FALSE) & 0xff) return 82;
+        const float d2 = scene::distance2(ENTITY::GET_ENTITY_COORDS(p, FALSE),
+                                          ENTITY::GET_ENTITY_COORDS(actor, FALSE));
+        if (!std::isfinite(d2)) return 7;
+        if (d2 > 60.f * 60.f) return 82;
+        if (!action) {
+            // Report the verified model's one-based menu ID and rounded
+            // distance in meters. No task is issued or assumed to be live.
+            int id = 0;
+            for (auto key : models) {
+                ++id;
+                if (key == guest_.key)
+                    return 0x02000000 | (id << 8) | static_cast<int>(std::sqrt(d2) + .5f);
+            }
+            return 82;
+        }
+        if (!(PED::IS_PED_ON_FOOT(actor) & 0xff) || (PED::IS_PED_GETTING_INTO_A_VEHICLE(actor) & 0xff) ||
+            (PED::IS_PED_RAGDOLL(actor) & 0xff) || !(ENTITY::IS_ENTITY_VISIBLE(actor) & 0xff) ||
+            !(PED::IS_PED_READY_TO_RENDER(actor) & 0xff)) return 7;
+        // Each task is submitted once. The game decides how the guest
+        // moves. Regroup follows more closely without warping the guest.
+        if (action == 1) {
+            follow(actor, p);
+        } else if (action == 2) {
+            if (!nativeExists(0x126CE6A66E641EC1ull)) return 2;
+            TASK::TASK_STAND_STILL(actor, -1);
+        } else {
+            TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(actor, p, {0.f, -1.1f, 0.f, 0.f},
+                2.f, -1, .75f, TRUE, FALSE, FALSE, FALSE, FALSE);
+        }
+        return 1;
+    }
     int dismiss(bool wait) {
         prune(guest_);
         prune(staged_);
@@ -261,6 +301,7 @@ public:
     int apply(const Request& r, Ped p, bool bike_active, bool conflict = false) {
         if (previewing() && r.op != audition) return 84;
         if (!r.id || r.flags || r.reserved) return 5;
+        if (r.op == orders) return r.value > 3 ? 5 : bike_active ? 39 : order(p, r.value);
         if (r.op == audition) {
             if (r.value > 1) return 5;
             if (!r.value && previewing()) return preview_.back(guest_);

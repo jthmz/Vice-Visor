@@ -136,7 +136,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
     if (r.op == 53 || r.op == 54 || r.op == 56) return bikes.apply(r, p);
     if (r.op == 57) return clothes.apply(r, p);
     if (r.op == jason::mandy_op) return mandy_clothes.apply(r, p);
-    if (r.op == guests::invite || r.op == guests::switch_check)
+    if (r.op == guests::invite || r.op == guests::switch_check || r.op == guests::orders)
         return guests_session.apply(r, p, bikes.active());
     if (spotlight::handles(r.op)) return spotlight::apply(r, p);
     if (r.op == story_cash::op) {
@@ -287,7 +287,7 @@ void story() {
                 (r.flags == jason::check_mix || r.flags == jason::check_store);
             const bool ready = r.op == 55 ? (!bikes.active() || r.value == travel::Stop)
                 : check_mix ? !bikes.active()
-                : r.op == guests::invite || r.op == guests::switch_check ||
+                : r.op == guests::invite || r.op == guests::switch_check || r.op == guests::orders ||
                   spotlight::handles(r.op) || bikes.before_request(r.op);
             done = r.id;
             const auto started = GetTickCount64();

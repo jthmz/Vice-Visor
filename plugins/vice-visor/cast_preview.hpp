@@ -15,6 +15,7 @@ class Preview {
     Ped lead_{};
     uint32_t identity_ = 0;
     uint64_t model_ = 0, deadline_ = 0, retry_ = 0;
+    uint64_t pending_until_ = 0;
     unsigned attempts_ = 0;
 
     static bool supported_here() {
@@ -80,6 +81,10 @@ class Preview {
     }
 
     int confirm(scene::Owned& actor) {
+        // A still-visible lead immediately after a timed-out start may
+        // precede a late transfer. Neither a manual return nor a normal
+        // tick may unlock edits during this short observation window.
+        if (pending_until_ && GetTickCount64() < pending_until_) return 87;
         if (PLAYER::PLAYER_PED_ID() != lead_ || !original() ||
             static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0)) != identity_ ||
             !story_ped(identity_, lead_)) return 87;
@@ -148,12 +153,13 @@ public:
             return status;
         };
         if (actual == actor.ref && local_player() == actor.ref && original()) return report(1);
-        if (actual == lead_ && original() && story_ped(identity_, lead_)) {
-            *this = {};
-            return report(85);
-        }
-        // Missing or surprising readback. Keep the return path armed.
+        // No trial time on an inconclusive start. Retain the original
+        // handle while the game settles and return any late guest at once.
+        // The timer only permits a fresh confirmation, never an unlock
+        // based on elapsed time alone.
         deadline_ = 0;
+        if (actual != actor.ref) pending_until_ = GetTickCount64() + 4000;
+        if (actual == lead_ && original() && story_ped(identity_, lead_)) return report(85);
         return report(87);
     }
 
@@ -165,6 +171,7 @@ public:
         // Never take control from a third character chosen by the game.
         // Return remains available across pauses, bikes and phone use.
         if (actual != actor.ref || !original() || !nativeExists(0x0AB768C90340657Cull)) return 87;
+        pending_until_ = 0; // The guest actually took control. Return now.
         if (handoff(actor.ref, lead_) != lead_) return 87;
         return confirm(actor);
     }

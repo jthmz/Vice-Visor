@@ -34,7 +34,7 @@ pub(super) const ROCKET_ON: u64 = 0x105;
 pub(super) const ROCKET_OFF: u64 = 0x106;
 pub(super) const ROCKET_STREET: u64 = 0x107;
 pub(super) const ROCKET_GRIP: u64 = 0x108;
-// A catalog item, preset or mix in the low word, or zero to restore.
+// An item, preset, quick mix or extended store set, or zero to restore.
 pub(super) const JASON_CLOTHES: u32 = 57;
 pub(super) const MANDY_CLOTHES: u32 = 62;
 // Clothing ops only. Older plugins reject unknown actions or nonzero flags.
@@ -49,6 +49,38 @@ pub(super) const CAST_PREVIEW: u32 = 61;
 pub(super) const WANTED: u32 = 65;
 pub(super) const PLAYER_STATS: u32 = 66;
 pub(super) const PHOTO_CLOCK: u32 = 67;
+pub(super) const GUEST_ORDERS: u32 = 68;
+// One-based wire IDs in plugins/vice-visor/guests.hpp. Append only.
+pub(super) const GUESTS: &[&str] = &[
+    "Cal", "Raul", "Boobie Ike", "Brian Heder", "Dre'Quan", "Bae-Luxe",
+    "Roxy", "Mandy", "Chester", "Shanese", "Vicki", "Ricky Miller",
+    "Kent Paul", "Jimmy De Santa", "Phil Cassidy", "Ricardo Diaz",
+    "Fabien Larouche", "Dr. Ray Dangelo", "Dr. Bill", "Dr. Merle",
+    "Farmer Ronny", "Farmer Wendy", "Pilot Pete", "President Russo",
+    "Sam the Bookie", "DJ Pretzel", "DJ Tipdollaz", "Hector (bookie)",
+    "Rob (car salesman)", "Lance the Dancer", "Lucky the Dancer", "Mario the Dancer",
+];
+
+fn guest_report(action: u64, result: i32) -> String {
+    let meters = result & 0xff;
+    let id = ((result >> 8) & 0xff) as usize;
+    if action == 0 && result >> 16 == 0x200 && meters <= 60 && id > 0
+        && let Some(name) = GUESTS.get(id - 1)
+    {
+        return format!("{name} / {meters} m away");
+    }
+    match (action, result) {
+        (1, 1) => "Asked your guest to follow you.",
+        (2, 1) => "Asked your guest to wait here. Stay nearby.",
+        (3, 1) => "Asked your guest to walk closer.",
+        (_, 2 | 5) => "Guest commands unavailable. Check the plugin version.",
+        (_, 4) => "Get off your ride before giving guest commands.",
+        (_, 25) => "Guest cleanup pending. Try Dismiss guest again.",
+        (_, 39) => "End your bike trial before giving guest commands.",
+        (_, 82) => "No nearby guest. Invite one under Story guest.",
+        _ => "Guest unconfirmed. Stand nearby on foot in free roam.",
+    }.into()
+}
 
 fn player_report(op: u32, requested: u64, result: i32) -> String {
     if result == 7 { return "Player unavailable. Wait for free roam.".into(); }
@@ -265,7 +297,7 @@ impl Link {
                 // Loading a guest model and verifying visibility can take
                 // several seconds. Never allow a second invite in that window.
                 LIMIT
-            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST | WANTED | PLAYER_STATS)
+            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST | WANTED | PLAYER_STATS | GUEST_ORDERS | PHOTO_CLOCK)
                 || p.request.starts_guest_trial() {
                 if p.sent { FRESH } else { Duration::from_millis(350) }
             } else if p.sent { LIMIT } else { FRESH };
@@ -490,7 +522,7 @@ impl Link {
                         7 => "Wait for free roam and stand still before trying a guest.",
                         39 => "End the active bike trial first.",
                         82 => "Invite a Story guest first. Stand close to them.",
-                        85 => "Guest control unconfirmed. Check who you control.",
+                        85 => "Handoff unconfirmed. Wait for your lead. Do not save.",
                         86 => "No active guest trial.",
                         87 => "Return unconfirmed. Try Return to lead. Do not save.",
                         88 => "Back on your lead. Invite a new guest to walk together.",
@@ -503,6 +535,7 @@ impl Link {
                         2 | 5 => "Update the story plugin to switch partners.",
                         _ => "Partner unavailable. Try again in free roam.",
                     }.into(),
+                    code if p.request.op == GUEST_ORDERS => guest_report(p.request.value, code),
                     code if p.request.op == STORY_GUEST => match code {
                         1 if p.request.value == 0 => "Guest dismissed.".into(),
                         1 => format!("{} joined you. Walk together or choose Dismiss guest.", p.label),
@@ -1467,6 +1500,20 @@ mod tests {
         link.exchange(1, 0, 0, fresh);
         normal(&mut link, fresh);
         assert!(!link.lead_locked() && link.life_site(fresh).is_some());
+    }
+
+    #[test]
+    fn guest_status_accepts_only_known_ids_and_sensible_distances() {
+        for (i, name) in GUESTS.iter().enumerate() {
+            let report = 0x0200_003c | (((i + 1) as i32) << 8);
+            assert_eq!(guest_report(0, report), format!("{name} / 60 m away"));
+            assert!(guest_report(1, report).contains("unconfirmed"));
+        }
+        for value in [0x0200_0000, 0x0200_2100, 0x0200_013d, 0x0201_0100, -1] {
+            assert!(guest_report(0, value).contains("unconfirmed"));
+        }
+        assert!(guest_report(2, 1).contains("wait"));
+        assert!(guest_report(0, 82).contains("No nearby guest"));
     }
 
     #[test]

@@ -287,16 +287,7 @@ fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
         },
     ].into_iter().take(if enabled { 2 } else { 0 })
 }
-// One-based wire IDs in plugins/vice-visor/guests.hpp. Append only.
-pub(super) const GUESTS: &[&str] = &[
-    "Cal", "Raul", "Boobie Ike", "Brian Heder", "Dre'Quan", "Bae-Luxe",
-    "Roxy", "Mandy", "Chester", "Shanese", "Vicki", "Ricky Miller",
-    "Kent Paul", "Jimmy De Santa", "Phil Cassidy", "Ricardo Diaz",
-    "Fabien Larouche", "Dr. Ray Dangelo", "Dr. Bill", "Dr. Merle",
-    "Farmer Ronny", "Farmer Wendy", "Pilot Pete", "President Russo",
-    "Sam the Bookie", "DJ Pretzel", "DJ Tipdollaz", "Hector (bookie)",
-    "Rob (car salesman)", "Lance the Dancer", "Lucky the Dancer", "Mario the Dancer",
-];
+pub(super) use visor::GUESTS;
 const SCENE: u32 = 200;
 const LEAD: u32 = 300;
 const MANDY_WEAR: u32 = LEAD + 2;
@@ -915,6 +906,12 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                     help: "Check your current health, equipped armor and wanted stars. Select again to refresh. This never heals you or changes your wanted level.",
                     action: Action::Option(visor::PLAYER_STATS, &["Check current stats"]),
                 },
+                Item {
+                    name: "Guest commands",
+                    value: "Check / follow / wait".into(),
+                    help: "Check your invited guest's name and distance. Choose Follow, Wait here or Regroup to walk closer. Stay on foot within 60 m. Other characters stay untouched.",
+                    action: Action::Option(visor::GUEST_ORDERS, &["Check distance", "Follow", "Wait here", "Regroup"]),
+                },
             ])
             .collect();
         }
@@ -1129,7 +1126,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
+        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
@@ -1200,7 +1197,9 @@ pub(super) fn act(s: &mut State, a: u32) {
                     visor::submit(command, value, 0, values[i])
                 }
                 sets::DIRECTOR..=sets::BUILDER => sets::apply(b, op, i),
-                teleport::OP => visor::submit(teleport::OP, at as u64, 0, row.name),
+                teleport::OP => teleport::command(at)
+                    .ok_or("Location is read only.")
+                    .and_then(|value| visor::submit(teleport::OP, value, 0, row.name)),
                 visor::PARTNER => visor::check_partner().map(|id| {
                     s.menu.partner = Some(partner::Switch::checking(id));
                 }),
@@ -1366,6 +1365,7 @@ pub(super) fn act(s: &mut State, a: u32) {
         Action::JasonClothes => life::open_jason_clothes(s),
         Action::MandyClothes => life::open_mandy_clothes(s),
         Action::GodMode => s.menu.note = visor::toggle_god().err().map(String::from),
+        Action::Unavailable if row.name == "Current location" => {}
         Action::Unavailable => s.menu.note = Some(row.value.clone()),
         Action::Option(op, _) if (LEAD..NOW).contains(&op) => match lead_file() {
             Some(file) => {
@@ -1604,7 +1604,7 @@ pub(super) fn show(s: &State) {
                 Action::GodMode => "toggle",
                 Action::AddNos => "equip",
                 Action::Option(ROCKET, _) if item.name == "Arm jets" => "arm",
-                Action::Unavailable if matches!(item.name, "NOS Burst" | "Arm jets" | "Road rockets") => "info",
+                Action::Unavailable if matches!(item.name, "NOS Burst" | "Arm jets" | "Road rockets" | "Current location") => "info",
                 Action::Electric(bike, _) if larp_gpu::emoto::status(bike).is_some() => "active",
                 Action::Electric(_, larp_gpu::emoto::Mode::Parked) => "parked",
                 Action::Electric(..) => "ready",

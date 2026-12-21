@@ -3,6 +3,49 @@
 use super::{Action, Item};
 
 pub(super) const OP: u32 = 55;
+const LOCATION: usize = 4;
+
+// The read-only row has no wire command. Never shift the commands sent
+// to a matching plugin or let the inspector arm an automatic jump.
+pub(super) fn command(row: usize) -> Option<u64> {
+    if row == LOCATION || row > 16 { return None; }
+    Some((row - usize::from(row > LOCATION)) as u64)
+}
+
+fn location(sample: Option<super::visor::LifeSite>) -> Item {
+    // life_site drops disconnected samples and readings older than two seconds.
+    // Heading isn't in the report. Never infer it from movement or a pin.
+    let (value, help) = match sample {
+        Some((xyz, mode @ 1..=3, inside))
+            if xyz.iter().all(|v| v.is_finite() && v.abs() <= 100_000.0) =>
+        {
+            let [x, y, z] = xyz.map(|v| if v.abs() < 0.05 { 0.0 } else { v });
+            let mut value = format!("{x:.1}, {y:.1}, {z:.1}");
+            if value.len() > 25 {
+                // Even three signed six-digit values fit without clipping.
+                let [x, y, z] = xyz.map(|v| v.round() as i32);
+                value = format!("{x}, {y}, {z}");
+            }
+            let help = match (mode, inside) {
+                // The host can display a valid flight sample at a height
+                // that teleport.hpp deliberately excludes from travel.
+                _ if x.abs() >= 100_000.0 || y.abs() >= 100_000.0 || z.abs() >= 2_000.0 =>
+                    "X, Y, Z in meters. This position is outside teleport limits. Return to open ground before marking a spot.",
+                (1, Some(false)) => "X, Y, Z in meters. On foot outdoors. This is a live reading only. Use Mark this spot to save a pin.",
+                (1, Some(true)) => "X, Y, Z in meters. Indoors on foot. Go outside before marking a spot or teleporting.",
+                (1, None) => "X, Y, Z in meters. On foot. Outside status is unconfirmed. A reading alone cannot establish a safe landing.",
+                (2, _) => "X, Y, Z in meters. Driving. Stop and get out on foot before marking a spot or teleporting.",
+                _ => "X, Y, Z in meters. Get on foot outdoors to mark a spot or teleport. This reading never moves you.",
+            };
+            (value, help)
+        }
+        _ => (
+            "Waiting for location".into(),
+            "No fresh reading. Return to story mode with the matching plugin. The display drops readings older than two seconds.",
+        ),
+    };
+    Item { name: "Current location", value, help, action: Action::Unavailable }
+}
 
 fn auto_label(auto: u32) -> &'static str {
     match auto {
@@ -29,12 +72,11 @@ pub(super) fn entry() -> Item {
 
 pub(super) fn items() -> Vec<Item> {
     let (auto, count) = super::visor::travel_status();
-    rows(auto, count)
+    rows(auto, count, super::visor::life_site())
 }
 
-// Row indices are the plugin's command numbers, even when a mode is off
-// or the queue is empty. Never hide a row based on the live status.
-fn rows(auto: u32, count: u32) -> Vec<Item> {
+// Keep every row in place, including when there is no current location.
+fn rows(auto: u32, count: u32, sample: Option<super::visor::LifeSite>) -> Vec<Item> {
     vec![
         Item {
             name: "Map waypoint",
@@ -60,6 +102,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
             help: "Visit the spot you marked here. This leaves the game's map waypoint alone. Stand still in outdoor free roam before confirming.",
             action: Action::Option(OP, &["Go to saved pin?"]),
         },
+        location(sample),
         Item {
             name: "Jump on next marker",
             value: if auto == 1 { "Armed / 2 min limit" } else { "Once / 2 min limit" }.into(),
@@ -147,7 +190,7 @@ fn rows(auto: u32, count: u32) -> Vec<Item> {
 fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
     let expected = [
         "Map waypoint", "Return", "Mark this spot", "Go to my pin",
-        "Jump on next marker", "Every new marker", "Stop auto jump",
+        "Current location", "Jump on next marker", "Every new marker", "Stop auto jump",
         "Queue map stop", "Next stop", "Clear stops", "Mark jump run-up", "Go to run-up",
         "Teleport forward", "Return to start", "Current objective", "Next objective",
     ];
@@ -156,23 +199,67 @@ fn teleport_rows_match_the_story_commands_and_fit_the_panel() {
     assert_eq!(OP, 55);
     for auto in 0..=3 {
         for count in 0..=8 {
-            let page = rows(auto, count);
+            let page = rows(auto, count, None);
             assert_eq!(page.len(), expected.len());
-            for (row, name) in page.iter().zip(expected) {
+            let mut wire = 0;
+            for (i, (row, name)) in page.iter().zip(expected).enumerate() {
                 assert_eq!(row.name, name);
                 assert!(row.name.len() <= 31 && row.value.len() <= 25);
                 assert!(super::wrap(row.help, 74).len() <= 3);
+                if i == LOCATION {
+                    assert_eq!(command(i), None);
+                    assert!(matches!(row.action, Action::Unavailable));
+                    continue;
+                }
+                assert_eq!(command(i), Some(wire));
+                wire += 1;
                 let Action::Option(OP, options) = row.action else { panic!("Missing teleport review") };
                 assert_eq!(options.len(), 1);
                 assert!(options[0].len() <= 21);
             }
-            assert_eq!(page[4].value.starts_with("Armed"), auto == 1);
-            assert_eq!(page[5].value.starts_with("On"), auto == 2);
-            assert_eq!(page[6].value, ["Off", "Next marker", "Every marker", "Next objective"][auto as usize]);
-            assert_eq!(page[15].value.starts_with("Armed"), auto == 3);
-            assert_eq!(page[7].value.starts_with("Full"), count == 8);
-            assert_eq!(page[8].value == "Queue empty", count == 0);
+            assert_eq!(wire, 16);
+            assert_eq!(command(page.len()), None);
+            assert_eq!(page[5].value.starts_with("Armed"), auto == 1);
+            assert_eq!(page[6].value.starts_with("On"), auto == 2);
+            assert_eq!(page[7].value, ["Off", "Next marker", "Every marker", "Next objective"][auto as usize]);
+            assert_eq!(page[16].value.starts_with("Armed"), auto == 3);
+            assert_eq!(page[8].value.starts_with("Full"), count == 8);
             assert_eq!(page[9].value == "Queue empty", count == 0);
+            assert_eq!(page[10].value == "Queue empty", count == 0);
         }
+    }
+}
+
+#[test]
+fn location_is_read_only_and_only_shows_the_current_sample() {
+    for (mode, site, phrase) in [
+        (1, Some(false), "On foot outdoors"),
+        (1, Some(true), "Indoors"),
+        (1, None, "unconfirmed"),
+        (2, None, "Driving"),
+        (3, None, "Get on foot"),
+    ] {
+        let row = location(Some(([-0.01, 832.24, -41.6], mode, site)));
+        assert_eq!(row.value, "0.0, 832.2, -41.6");
+        assert!(row.help.contains(phrase));
+        assert!(super::wrap(row.help, 74).len() <= 3);
+        assert!(matches!(row.action, Action::Unavailable));
+    }
+    let row = location(Some(([-100_000.0; 3], 1, None)));
+    assert_eq!(row.value, "-100000, -100000, -100000");
+    assert_eq!(row.value.len(), 25);
+    assert!(row.help.contains("outside teleport limits"));
+    assert!(location(Some(([100.0, 200.0, 2000.0], 2, None))).help.contains("outside teleport limits"));
+    for bad in [
+        None, Some(([0.0; 3], 0, None)), Some(([0.0; 3], 4, None)),
+        Some(([0.0, f32::NAN, 0.0], 1, None)),
+        Some(([f32::INFINITY, 0.0, 0.0], 1, None)),
+        Some(([0.0, 0.0, -100_001.0], 2, None)),
+    ] {
+        let page = rows(3, 8, bad);
+        assert_eq!(page[LOCATION].value, "Waiting for location");
+        assert!(matches!(page[LOCATION].action, Action::Unavailable));
+        assert_eq!(page[page.len() - 2].name, "Current objective");
+        assert_eq!(page.last().unwrap().name, "Next objective");
     }
 }

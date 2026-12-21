@@ -87,6 +87,7 @@ fn all_positions_and_option_ranges_fit() {
                     visor::WANTED => 8,
                     visor::PLAYER_STATS => 1,
                     visor::PHOTO_CLOCK => 3,
+                    visor::GUEST_ORDERS => 4,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -927,6 +928,12 @@ fn offline_menu_to_plugin_and_back() {
         (1, "Return"), (1, "Return"), (1, "objective"), (90, "Next objective"),
     ].into_iter().enumerate() {
         if i != 0 { press(DOWN); }
+        if i == 4 {
+            press(CONFIRM);
+            assert_eq!(poll().id, 0);
+            assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
+            press(DOWN);
+        }
         keys(&[CONFIRM, BACK]); // Cancel review without submitting.
         assert_eq!(poll().id, 0);
         keys(&[CONFIRM, CONFIRM]);
@@ -1340,7 +1347,17 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((stats.op, stats.value), (66, 0));
     assert_eq!(visor::poll(1, stats.id, 0x0103_ff5a).id, 0);
     assert!(visor::status().contains("90%") && visor::status().contains("no vest"));
-    keys(&[UP; 9]);
+    keys(&[DOWN, CONFIRM, CONFIRM]);
+    let distance = poll();
+    assert_eq!((distance.op, distance.value), (68, 0));
+    assert_eq!(visor::poll(1, distance.id, 0x0200_0104).id, 0);
+    assert!(visor::status().contains("Cal / 4 m"));
+    keys(&[CONFIRM, LEFT, CONFIRM]);
+    let regroup = poll();
+    assert_eq!((regroup.op, regroup.value), (68, 3));
+    assert_eq!(visor::poll(1, regroup.id, 1).id, 0);
+    assert!(visor::status().contains("walk closer"));
+    keys(&[UP; 10]);
     keys(&[DOWN, DOWN]);
     fs::write(&swap, &disabled).unwrap();
     check_life_fitting(&swap);
