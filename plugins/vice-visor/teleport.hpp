@@ -334,11 +334,20 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
 // Never move streaming focus, freeze the player or replace an active load.
 class PathLoad {
     bool attempted = false, owned = false;
+    float map_grade = 0.f;
 public:
     PathLoad() = default;
     PathLoad(const PathLoad&) = delete;
     PathLoad& operator=(const PathLoad&) = delete;
 
+    // A scene request can succeed without ever streaming the block.
+    // Never consult another script's load or assume a missing query passed.
+    const char* pending() const {
+        if (!owned) return "not owned";
+        if (!nativeExists(0xA3F8F868F6F608E4ull)) return "status unavailable";
+        return (STREAMING::IS_LOAD_SCENE_LOADED() & 0xff) ? nullptr : "pending";
+    }
+    float grade_hint() const { return map_grade; }
     void request(Vector3 at, uint64_t command) {
         if (attempted) return;
         attempted = true;
@@ -346,10 +355,16 @@ public:
             !nativeExists(0x40D0E830AEC0755Aull) || // NEW_LOAD_SCENE_START_SPHERE
             !nativeExists(0x63C1863CA574FEE6ull) || // NEW_LOAD_SCENE_STOP
             (STREAMING::IS_LOAD_SCENE_ACTIVE() & 0xff)) return;
-        // Map pins can be 2D or carry a placeholder altitude. Keep the
-        // 64 m streaming sphere near street level. This local copy never
-        // sets the path query, collision samples or arrival height.
-        if (command == Waypoint && !(at.z > 0.f && at.z <= 64.f)) at.z = 16.f;
+        // A map pin can have a placeholder Z. An approximate floor is
+        // useful for streaming and finding road nodes, never for landing.
+        if (command == Waypoint) {
+            if (nativeExists(0xB0D1AE7ACC9AEE5Cull)) {
+                const float h = PATHFIND::GET_APPROX_FLOOR_FOR_POINT(at.x, at.y);
+                if (h > 0.f && h <= 64.f) map_grade = h;
+            }
+            if (map_grade) at.z = map_grade;
+            else if (!(at.z > 0.f && at.z <= 64.f)) at.z = 16.f;
+        }
         owned = (STREAMING::NEW_LOAD_SCENE_START_SPHERE(at, 64.f, 0) & 0xff) != 0;
         if (command == Waypoint)
             logLine(owned ? "Vice Visor / Teleport / waypoint scene requested"
@@ -377,18 +392,38 @@ enum class Surface { Visited, Path, Shoulder, Ahead, UnloadedPath, MissingPath, 
 // not contain a street height. Ask for a nearby road as a reference,
 // never as a destination. ViceHook 0.9.0, PATHFIND; the 1, 3, FALSE
 // query is also used in ACDevkit/Kerosene v0.14.1-alpha src/teleport.cpp.
-inline bool street_reference(Vector3 target, bool waypoint, Vector3& road) {
-    if (!nativeExists(0x34DBCCABDC3002B3ull) || !nativeExists(0x03AC94F6EDA40B54ull)) return false;
-    if (waypoint && !(target.z > 0.f && target.z <= 64.f)) target.z = 5.f;
+inline const char* street_reference(Vector3 target, bool waypoint, const PathLoad& scene,
+                                    Vector3& road, bool& direct) {
+    if (!nativeExists(0x34DBCCABDC3002B3ull)) return "node native missing";
+    if (!nativeExists(0x03AC94F6EDA40B54ull)) return "road test missing";
+    if (waypoint && scene.grade_hint()) target.z = scene.grade_hint();
+    else if (waypoint && !(target.z > 0.f && target.z <= 64.f)) target.z = 5.f;
     alignas(16) Vector3 output[2]{{100000.f, 100000.f, 5000.f}, {}};
     alignas(16) float heading[4]{};
     if (!(PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(
-        target, reinterpret_cast<Any>(output), reinterpret_cast<Any>(heading), 1, 3.f, FALSE) & 0xff))
-        return false;
+        target, reinterpret_cast<Any>(output), reinterpret_cast<Any>(heading), 1, 3.f, FALSE) & 0xff)) {
+        // A confirmed pin on a public street can have loaded collision
+        // but no vehicle nodes. Only survey that exact XY after our own
+        // load completes. Never reinterpret a malformed or remote node.
+        if (!waypoint || scene.pending()) return "node not returned";
+        float grade;
+        if (const auto* why = ground_issue({target.x, target.y, 66.f}, grade)) return why;
+        if (!(grade > 0.f && grade <= 64.f)) return "street height unavailable";
+        road = {target.x, target.y, grade};
+        if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(road) & 0xff)) return "road collision unloaded";
+        const Vector3 surface{road.x, road.y, grade + .1f};
+        if (!(PATHFIND::IS_POINT_ON_ROAD(surface, {}) & 0xff)) return "pin not on road";
+        if (INTERIOR::GET_INTERIOR_AT_COORDS(surface) || INTERIOR::GET_INTERIOR_FROM_COLLISION(surface))
+            return "road indoors";
+        direct = true;
+        return nullptr;
+    }
     road = output[0];
-    if (!valid(road) || road.z == 0.f || distance(road, target) > (waypoint ? 32.f : 20.f) ||
-        (!waypoint && !objective::same_level(road.z, target.z))) return false;
-    return true;
+    if (!valid(road)) return "invalid node";
+    if (road.z == 0.f) return "node missing height";
+    if (distance(road, target) > (waypoint ? 32.f : 20.f)) return "node too distant";
+    if (!waypoint && !objective::same_level(road.z, target.z)) return "node on different level";
+    return nullptr;
 }
 
 inline Vector3 street_probe(Vector3 target, Vector3 road, bool waypoint, unsigned index) {
@@ -539,7 +574,7 @@ inline const char* clearance_issue(Ped p, Vector3 root, float floor_z, bool near
 
 inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t command, float lift, float saved_floor,
                                  Vector3 start, float origin_floor, int attempt, Vector3& spot,
-                                 Surface& surface, const Vector3* street = nullptr) {
+                                 Surface& surface, const Vector3* street = nullptr, bool direct = false) {
     // A walkable roadside shoulder may have no pedestrian navmesh. A pin
     // records the floor where this exact player already stood. Revalidate
     // that surface instead of snapping to an unrelated path across the road.
@@ -568,7 +603,7 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
         }
         // Always measure against the original destination, even when the
         // alternative probe itself is right beside the returned path.
-        const float limit = street && command == Waypoint ? 25.f : 7.f;
+        const float limit = street && !direct && command == Waypoint ? 25.f : 7.f;
         if (!valid(nav) || distance(target, nav) > limit) return "path outside target";
     }
     if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) {
@@ -580,7 +615,7 @@ inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t 
     if (surface == Surface::Visited && std::abs(floor_z - saved_floor) > .15f) return "saved floor changed";
     if (std::abs(floor_z - nav.z) > 1.5f) return "path height";
     if (street) {
-        const bool curb = surface == Surface::Curb || distance(nav, target) > 7.f;
+        const bool curb = direct || surface == Surface::Curb || distance(nav, target) > 7.f;
         if (const char* why = street_issue(*street, nav, floor_z, curb)) return why;
         if (const char* why = verge_issue(floor_z, nav)) return why;
     } else if (landmark(command)) {
@@ -900,6 +935,8 @@ public:
         const bool manual_waypoint = r.value == Waypoint && r.id && !automatic_visit;
         bool waypoint_load = false, street_search = false, street_reported = false;
         Vector3 last_road{};
+        bool last_direct = false;
+        const char* road_failure = nullptr;
         const bool search_paths = landmark(r.value) || r.value == Objective ||
             (r.value == Waypoint && !automatic_visit && nativeExists(0x03AC94F6EDA40B54ull));
         unsigned probe_index = 0;
@@ -933,18 +970,23 @@ public:
             // One path query per tick. Hold a promising probe until its
             // second full check, within the original 32-tick / 3 s budget.
             Vector3 road{};
-            const bool street = street_search && street_reference(target, manual_waypoint, road);
+            bool direct = false;
+            if (street_search) road_failure = street_reference(target, manual_waypoint, scene, road, direct);
+            const bool street = street_search && !road_failure;
             if (street && !street_reported) {
-                logLine(manual_waypoint ? "Vice Visor / Teleport / waypoint street reference found"
+                logLine(direct ? "Vice Visor / Teleport / verified road under waypoint" :
+                        manual_waypoint ? "Vice Visor / Teleport / waypoint street reference found"
                                         : "Vice Visor / Teleport / objective street reference found");
                 street_reported = true;
             }
-            const auto probe = street ? street_probe(target, road, manual_waypoint, probe_index) :
+            const auto probe = street ? street_probe(target, road, manual_waypoint && !direct, probe_index) :
                 search_paths ? path_probe(target, probe_index) : target;
-            STREAMING::REQUEST_COLLISION_AT_COORD(probe);
+            auto stream = probe;
+            if (manual_waypoint && !street && scene.grade_hint()) stream.z = scene.grade_hint();
+            STREAMING::REQUEST_COLLISION_AT_COORD(stream);
             Surface surface{};
             issue = landing_issue(p, target, probe, r.value, lift, saved_floor,
-                                  start, floor_z, i, spot, surface, street ? &road : nullptr);
+                                  start, floor_z, i, spot, surface, street ? &road : nullptr, direct);
             // Poll inside the existing time budget, repeating all player,
             // ground and dynamic checks each tick. A partial sweep never
             // counts as a sample or replaces a different clearance method.
@@ -963,7 +1005,7 @@ public:
             // A path sample cannot replace a shoulder check. A shifting
             // path loses its first sample before the next probe.
             const bool matched = !issue && seen && surface == last_surface &&
-                (!street || !objective::changed(road, last_road)) &&
+                (!street || (direct == last_direct && !objective::changed(road, last_road))) &&
                 distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f;
             if (search_paths && !issue && seen && !matched)
                 issue = landmark(r.value) ? "unstable landmark footpath" : "unstable route footpath";
@@ -1030,6 +1072,7 @@ public:
                 last_surface = surface;
                 last = spot;
                 last_road = road;
+                last_direct = direct;
             } else if (!pending) {
                 seen = false;
                 if ((surface == Surface::UnloadedPath || surface == Surface::MissingPath) &&
@@ -1054,6 +1097,13 @@ public:
             scene.observe();
             if (lost_player(p, character, automatic_visit))
                 return rejected(Changed, "player or session changed");
+        }
+        if (road_failure) {
+            const auto* wait = scene.pending();
+            char line[160]{};
+            std::snprintf(line, sizeof(line), "Vice Visor / Teleport / scene %s / %s / street %s",
+                          wait ? wait : "loaded", scene.grade_hint() ? "grade hint" : "default Z", road_failure);
+            logLine(line);
         }
         if (sweep.handle > 0) sweep.log_status();
         return rejected(wrong_level ? ObjectiveLevel : NoLanding, issue ? issue : "unstable landing");
