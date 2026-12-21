@@ -903,6 +903,150 @@ fn moving_exit_requires_a_fresh_verified_trial_and_positive_readback() {
 }
 
 #[test]
+fn light_seat_check_survives_a_delayed_present_without_claiming_a_mounted_draw() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut s = session(Bike::Light, Mode::Manual);
+    assert!(s.require_mask_receipts(Bike::Light, 7));
+    s.fit.trial = true;
+    let rider = s.update(parked(), true, start).unwrap();
+    s.frame = Some(rider.clone());
+    for age in [112, 140, 200] {
+        assert!(s.header_seat(Bike::Light, 7, at(age)));
+        assert!(!s.mounted_header(Bike::Light, 7, at(age)));
+        assert!(!s.first_ride_draw(at(age)));
+    }
+    assert!(!s.accepts(&rider, at(140)));
+    assert!(!s.header_seat(Bike::Light, 7, at(201)));
+    assert!(!s.header_seat(Bike::Volta, 7, at(112))); // same donor
+    assert!(!s.header_seat(Bike::Light, 8, at(112)));
+    s.frame.as_mut().unwrap().mounted = false;
+    assert!(!s.header_seat(Bike::Light, 7, at(112)));
+    s.frame.as_mut().unwrap().mounted = true;
+    s.frame.as_mut().unwrap().studio = true;
+    assert!(!s.header_seat(Bike::Light, 7, at(112)));
+}
+
+#[test]
+fn ultra_header_survives_the_same_ride_hitch_without_renewing_proof() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let bike = Bike::Ultra;
+    let mut s = session(bike, Mode::Manual);
+    assert!(s.require_mask_receipts(bike, 7));
+    s.fit.trial = true;
+    let mut old = s.update(parked(), true, start).unwrap();
+    old.contact = true;
+    s.frame = Some(old.clone());
+    s.acknowledge(&old, at(59));
+    s.confirmed = true;
+    assert!(s.first_ride_draw(at(60)) && s.mark_masked(at(60)));
+    assert!(s.confirmed_ride(bike, 7, at(60)));
+    // Both presentation paths can see a 122 ms pose with a 63 ms readback.
+    // The next script pose arrived at 140 ms with the same proof 81 ms old.
+    for age in [122, 140] {
+        assert!(s.mounted_header(bike, 7, at(age)));
+        assert!(!s.confirmed_ride(bike, 7, at(age)) && !s.owns_image(at(age)));
+        assert!(!s.mounted_header(Bike::Ember, 7, at(age)));
+        assert!(!s.mounted_header(bike, 8, at(age)));
+    }
+    let (_, proved) = s.masked_hitch(at(140)).unwrap();
+    let mut next = s.update(parked(), true, at(140)).unwrap();
+    next.contact = true;
+    assert!(s.recover_hitch(&old, proved, &next));
+    s.install_ride_pose(next.clone(), false);
+    s.confirmed = true;
+    assert!(!s.mounted_header(bike, 7, at(141)));
+    assert!(s.mark_masked(at(142)));
+    assert!(s.mounted_header(bike, 7, at(179)));
+    assert!(!s.mounted_header(bike, 7, at(180)));
+    assert!(!s.confirmed_ride(bike, 7, at(180)));
+    assert_eq!(s.last_pass, Some(at(59)));
+    s.acknowledge(&next, at(181));
+    assert!(s.confirmed_ride(bike, 7, at(181)));
+    s.invalidate();
+    assert!(!s.mounted_header(bike, 7, at(182)));
+}
+
+#[test]
+fn mounting_pair_finishes_only_an_adjacent_masked_picture_without_proving_the_ride() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut s = session(Bike::Light, Mode::Manual);
+    assert!(s.require_mask_receipts(Bike::Light, 7));
+    s.fit.trial = true;
+    let mut stand = s.update(parked(), false, start).unwrap();
+    stand.contact = true;
+    s.frame = Some(stand.clone());
+    s.acknowledge(&stand, at(25));
+    s.confirmed = true;
+    assert!(s.mark_masked(at(25)));
+    let pass = s.last_pass;
+    let mut first = s.update(parked(), true, at(100)).unwrap();
+    first.contact = true;
+    s.last_pass = pass;
+    s.confirmed = true;
+    s.frame = Some(first);
+    assert!(s.mark_masked(at(100)));
+    for (ms,speed) in [(127, 0.19), (155, 0.53)] {
+        let mut pose = s.update(Sample { speed_mps: speed, ..parked() }, true, at(ms)).unwrap();
+        pose.contact = true;
+        s.frame = Some(pose);
+        assert!(s.mark_masked(at(ms)));
+        if ms == 127 { s.previous_ride = s.frame.clone(); }
+    }
+    let f = s.previous_ride.take().unwrap();
+    let now = at(267);
+    assert!(!s.accepts(&f, now));
+    assert!(s.finish_mount_pair(&f, now));
+    s.acknowledge(&f, now);
+    assert_eq!(s.last_pass, pass);
+    assert!(s.acknowledged.is_none() && !s.mounted_replacement(now));
+    assert!(!s.finish_mount_pair(&f, at(276)));
+    for case in 0..8 {
+        let mut wrong = f.clone();
+        match case {
+            0 => wrong.sequence -= 1,
+            1 => wrong.generation += 1,
+            2 => wrong.camera[0] += 2.,
+            3 => wrong.transforms[2][12] += 1.,
+            4 => wrong.mounted = false,
+            5 => wrong.contact = false,
+            6 => wrong.studio = true,
+            _ => wrong.burnout = true,
+        }
+        assert!(!s.finish_mount_pair(&wrong, now), "case {case}");
+    }
+    s.masked = None;
+    assert!(!s.finish_mount_pair(&f, now));
+}
+
+#[test]
+fn repeated_masked_settling_frame_is_display_only_and_requires_an_identical_camera() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for speed in [0.141, 0.21] {
+        let mut s = session(Bike::Ultra, Mode::Manual);
+        assert!(s.require_mask_receipts(Bike::Ultra, 7));
+        s.fit.trial = true;
+        let mut f = s.update(Sample { speed_mps: speed, ..parked() }, true, start).unwrap();
+        f.contact = true;
+        s.frame = Some(f.clone());
+        s.acknowledge(&f, at(59));
+        s.confirmed = true;
+        assert!(s.mark_masked(at(59)));
+        assert_eq!(s.finish_stopped_hitch(&f, at(122)), speed <= 0.2);
+        assert!(!s.accepts(&f, at(122)) && s.guide(at(122)).is_none());
+        assert!(!s.finish_stopped_hitch(&f, at(180)));
+        let mut pan = f.clone();
+        pan.camera[0] += 0.005;
+        assert!(!s.finish_stopped_hitch(&pan, at(122)));
+        s.missed(&f, at(123), "zero visible samples");
+        assert!(!s.finish_stopped_hitch(&f, at(124)));
+    }
+}
+
+#[test]
 fn confirmed_hitch_needs_a_fresh_rider_pose_and_never_projects_old_motion() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
@@ -1007,8 +1151,9 @@ fn ember_hitch_cannot_outlive_its_mask_or_use_a_legacy_bridge() {
 fn expired_unmasked_or_revoked_bike_cannot_resume_after_a_hitch() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    for case in 0..9 {
+    for (case, receipts) in (0..9).flat_map(|i| [(i, false), (i, true)]) {
         let mut s = session(Bike::Ultra, Mode::Manual);
+        if receipts { assert!(s.require_mask_receipts(Bike::Ultra, 7)); }
         s.fit.trial = true;
         let mut f = s.update(parked(), true, start).unwrap();
         f.contact = true;
@@ -1016,6 +1161,9 @@ fn expired_unmasked_or_revoked_bike_cannot_resume_after_a_hitch() {
         s.acknowledge(&f, at(100));
         s.confirmed = true;
         assert!(s.mark_masked(at(110)));
+        s.announced = true;
+        assert_eq!(s.mounted_header(Bike::Ultra, 7, at(200)), receipts);
+        assert!(!s.mounted_header(Bike::Ultra, 7, at(201)));
         assert!(s.masked_hitch(at(200)).is_some());
         assert!(s.masked_hitch(at(201)).is_none());
         match case {
@@ -1030,6 +1178,7 @@ fn expired_unmasked_or_revoked_bike_cannot_resume_after_a_hitch() {
             _ => s.frame.as_mut().unwrap().studio = true,
         }
         assert!(s.masked_hitch(at(130)).is_none(), "case {case}");
+        assert!(!s.mounted_header(Bike::Ultra, 7, at(130)), "case {case}");
         assert!(!s.finish_stopped_hitch(&f, at(130)));
     }
 }

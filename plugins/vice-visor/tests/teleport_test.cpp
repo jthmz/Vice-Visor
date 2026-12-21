@@ -39,7 +39,7 @@ struct World {
     unsigned starts = 0, stops_load = 0, broad_checks = 0, body_checks = 0;
     float obstacle_height = -1.f;
     bool extra_blocked = false, delayed = false, fail_start = false, unwritten = false;
-    int shape_status = 2, sweeps = 0, shape_reads = 0, handle = 0;
+    int shape_status = 2, sweeps = 0, shape_reads = 0, shape_yields = 0, handle = 0;
     float sweep_low = 0, sweep_high = 0;
     Vector3 load_center{};
     bool unknown_site = false;
@@ -60,21 +60,26 @@ struct World {
     uint32_t hint_id = 0;
     int hint = 0;
     int outcome = 0;
-    char last[128]{};
+    char last[128]{}, sweep_log[128]{};
     void (*after_wait)() = nullptr;
     void (*after_write)() = nullptr;
 } w;
 void logLine(const char* text) {
     ++w.logs;
+    if (std::strstr(text, " / polls ")) std::snprintf(w.sweep_log, sizeof(w.sweep_log), "%s", text);
     std::snprintf(w.last, sizeof(w.last), "%s", text);
 }
 Ped local_player() { return w.player; }
 bool nativeExists(uint64_t id) { return id != w.missing; }
 uint64_t GetTickCount64() { return w.clock; }
 void scriptWait(unsigned ms) {
+    if (w.handle) {
+        CHECK(ms == 0);
+        ++w.shape_yields;
+    }
     w.clock += ms ? ms : 16;
     if (w.after_wait) w.after_wait();
-    if (!ms && w.after_write) w.after_write();
+    if (!ms && !w.handle && w.after_write) w.after_write();
 }
 namespace life {
 enum Site { Inside, Outside, Unknown };
@@ -256,6 +261,8 @@ int START_SHAPE_TEST_CAPSULE(Vector3 high, Vector3 low, float radius, int flags,
 }
 uint32_t GET_SHAPE_TEST_RESULT(int handle, Any hit, Any end, Any normal, Any entity, int option) {
     CHECK(handle && handle == w.handle && !option);
+    // Each read follows exactly one frame, including the first read of a new cast.
+    CHECK(w.shape_yields == w.shape_reads + 1);
     for (Any out : {hit, end, normal, entity}) CHECK(out && out % 16 == 0);
     ++w.shape_reads;
     if (w.delayed && w.shape_reads % 2) return 1;
@@ -589,26 +596,40 @@ int main() {
         parking_lot(save);
         w.delayed = true;
         CHECK(run(save + 1) == Arrived && w.writes == 1 && w.position.x == 80.f);
-        CHECK(w.sweeps == 4 && w.shape_reads == 8 && !w.handle && w.broad_checks == 8);
+        CHECK(w.sweeps == 4 && w.shape_reads == 8 && !w.handle && w.broad_checks == 12);
+        CHECK(w.shape_yields == 8 && !w.sweep_log[0]);
+        CHECK(w.clock == 8 * 16 + 3 * 75 + 16); // Polls, completed casts, then arrival.
         CHECK(std::strstr(w.last, "arrived at pin after collision sweeps"));
     }
     for (uint64_t key : {0x7075537FD7A862E4ull, 0xAEF704E212175383ull}) {
         parking_lot();
         w.missing = key;
         CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes);
+        CHECK(std::strstr(w.sweep_log, "status unavailable / polls 0"));
     }
-    for (int status : {0, 1, 3}) {
+    for (int status : {0, 1, 3, 0x102}) {
         parking_lot();
         w.shape_status = status;
         CHECK(run(Visit) == NoLanding && w.sweeps == 1 && !w.writes && !trip.returned);
-        CHECK(w.shape_reads == (status == 1 ? 32 : 1));
+        CHECK(w.shape_reads == (status == 1 ? 31 : 1));
+        char expected[80]{};
+        std::snprintf(expected, sizeof(expected), "lower pin sweep / status 0x%08X / polls %d",
+                      unsigned(status), w.shape_reads);
+        CHECK(std::strstr(w.sweep_log, expected));
     }
+    parking_lot();
+    w.delayed = true;
+    w.after_wait = +[]{ if (w.sweeps == 2) w.shape_status = 0; };
+    CHECK(run(Visit) == NoLanding && w.shape_reads == 4 && !w.writes);
+    CHECK(std::strstr(w.sweep_log, "upper pin sweep / status 0x00000000 / polls 2"));
     parking_lot();
     w.fail_start = true;
     CHECK(run(Visit) == NoLanding && !w.shape_reads && !w.writes);
+    CHECK(std::strstr(w.sweep_log, "status unavailable / polls 0"));
     parking_lot();
     w.unwritten = true;
     CHECK(run(Visit) == NoLanding && !w.writes);
+    CHECK(std::strstr(w.sweep_log, "status 0x00000002 / polls 1"));
     parking_lot();
     w.position.x += 20.f;
     CHECK(run(Visit) == NoLanding && !w.sweeps && !w.writes);
@@ -644,7 +665,7 @@ int main() {
     CHECK(run(Visit) == Unconfirmed && w.writes == 1 && !trip.returned && run(UndoTrip) == NoReturn);
     parking_lot();
     w.after_wait = +[]{ w.speed = 1.f; };
-    CHECK(run(Visit) == Changed && !w.writes);
+    CHECK(run(Visit) == Changed && !w.writes && w.sweeps == 1 && !w.shape_reads);
     for (float height : {.15f, .8f, 1.9f}) {
         w = {};
         trip = {};

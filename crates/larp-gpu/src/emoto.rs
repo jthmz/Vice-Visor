@@ -807,6 +807,32 @@ impl Session {
             && self.frame.as_ref().is_some_and(|f| f.mounted && self.accepts(f, now))
             && self.status(now).drawing
     }
+    fn confirmed_ride(&self, bike: Bike, generation: u32, now: Instant) -> bool {
+        self.bike == bike && self.generation == generation && self.confirmed
+            && self.mask_ready() && self.announced && self.mounted_replacement(now)
+    }
+    // HUD only. Both presentation paths can sample the same script pose
+    // during a long frame. Never feed this wider window back into accepts(),
+    // model suppression, or the F10 decision to close after a successful ride.
+    fn header_seat(&self, bike: Bike, generation: u32, now: Instant) -> bool {
+        self.bike == bike && self.generation == generation && generation != 0
+            && self.mask_receipts && self.fit.trial && !self.fit.stock
+            && self.asset.mode == Mode::Manual && self.paused_world.is_none()
+            && self.frame.as_ref().is_some_and(|f| f.mounted && !f.studio && self.belongs(f)
+                && f.sequence == self.sequence && self.last_sample == Some(f.taken)
+                && now.checked_duration_since(f.taken).is_some_and(|age| age <= GUIDE_WINDOW))
+    }
+    fn mounted_header(&self, bike: Bike, generation: u32, now: Instant) -> bool {
+        if self.confirmed_ride(bike, generation, now) { return true; }
+        if !self.announced || !self.confirmed || self.fit.occluded || draw::unavailable()
+            || !self.header_seat(bike, generation, now) { return false; }
+        // Keep an existing title across the exact masked hitch, then across
+        // its first fresh receipt while waiting for the next GPU readback.
+        // recover_hitch retains the original pass time, never a new deadline.
+        self.masked_hitch(now).is_some() ||
+            (self.acknowledged.is_none() && self.owns_image(now)
+                && self.last_pass.is_some_and(|t| now.checked_duration_since(t).is_some_and(|age| age <= FRESH)))
+    }
     fn first_ride_draw(&mut self, now: Instant) -> bool {
         if self.announced || !self.mounted_replacement(now) {
             return false;
@@ -1369,8 +1395,40 @@ impl Session {
             && live.transforms == f.transforms)
     }
     fn finish_stopped_hitch(&self, f: &Frame, now: Instant) -> bool {
-        self.repeated_hitch(f, now) && self.acknowledged.and_then(|ack| ack.view)
-            .is_some_and(|view| view.still_matches(f, now, false))
+        if !self.repeated_hitch(f, now) { return false; }
+        let Some(view) = self.acknowledged.and_then(|ack| ack.view) else { return false };
+        if view.still_matches(f, now, false) { return true; }
+        // The Ultra settled at 0.141 m/s while the upscaler repeated the
+        // exact same image. Allow that image only, never a moving reprojection.
+        self.mask_receipts && matches!(self.bike, Bike::Light | Bike::Ultra)
+            && f.contact && !f.burnout && f.speed_mps <= 0.20 && f.travel_m.abs() <= 0.01
+            && SeatView::chassis_up(f)[2] >= 0.90 && view.mounted && view.matches(f, now)
+            && self.frame.as_ref().is_some_and(|live| live.camera == f.camera
+                && live.camera_forward == f.camera_forward && live.camera_right == f.camera_right
+                && live.camera_up == f.camera_up && live.fov_deg == f.fov_deg
+                && live.speed_mps == f.speed_mps && live.travel_m == f.travel_m)
+    }
+    // A long Present can separate the first already-masked rider image
+    // from the next script tick before the first rider readback. Finish
+    // only that queued picture with its own lens and depth. The stand
+    // must have been verified when both poses were captured. This cannot
+    // issue a new guide, grant the seat, or renew the watchdog.
+    fn finish_mount_pair(&self, f: &Frame, now: Instant) -> bool {
+        let (Some(live), Some(stand), Some(pass)) = (&self.frame, self.seat_view, self.last_pass)
+            else { return false };
+        if !self.mask_receipts || !matches!(self.bike, Bike::Light | Bike::Ultra)
+            || self.announced || !self.fit.trial || self.fit.occluded || !self.same_mask()
+            || self.acknowledged.is_some() || self.paused_world.is_some() || stand.mounted
+            || !self.belongs(f) || !self.belongs(live) || self.last_sample != Some(live.taken)
+            || f.sequence.checked_add(1) != Some(live.sequence) || f.sequence <= self.prior_fit
+            || pass > f.taken || stand.observed > f.taken || f.taken >= live.taken || live.taken > now
+            || now.duration_since(f.taken) > GUIDE_WINDOW || now.duration_since(live.taken) > FRESH
+            || live.taken.duration_since(pass) > GUIDE_WINDOW
+            || live.taken.duration_since(f.taken) > Duration::from_millis(67)
+        { return false; }
+        [f, live].into_iter().all(|p| p.mounted && !p.studio && p.contact && SeatView::slow(p)
+            && SeatView::chassis_up(p)[2] >= 0.90 && stand.same_chassis(p))
+            && SeatView::from_frame(f, f.taken).is_some_and(|view| view.matches(live, live.taken))
     }
     fn can_continue_motor(&self, command: u32) -> bool {
         command == 3 && self.announced && self.fit.trial && self.fit.motor_sound != MotorMix::Solo
@@ -1715,18 +1773,21 @@ pub(crate) fn active() -> bool {
 pub(crate) fn checking_view(bike: Bike, generation: u32, now: Instant) -> bool {
     if !bike_view() || story_paused() { return false; }
     let Ok(guard) = LIVE.try_lock() else { return false };
-    guard.as_ref().is_some_and(|s| s.bike == bike && s.generation == generation &&
-        !s.announced && s.mask_receipts && s.fit.trial && !s.fit.stock &&
-        s.asset.mode == Mode::Manual && s.paused_world.is_none() &&
-        s.frame.as_ref().is_some_and(|f| f.mounted && !f.studio && s.accepts(f, now)))
+    guard.as_ref().is_some_and(|s| !s.announced && s.header_seat(bike, generation, now))
 }
 
-/// The nameplate and Spawn handoff share fresh, mounted draw evidence.
+/// The conditional vehicle header can bridge a proven renderer hitch.
+pub(crate) fn mounted_header(bike: Bike, generation: u32, now: Instant) -> bool {
+    if !bike_view() || story_paused() { return false; }
+    let Ok(guard) = LIVE.try_lock() else { return false };
+    guard.as_ref().is_some_and(|s| s.mounted_header(bike, generation, now))
+}
+
+/// Spawn handoff always requires fresh, mounted draw evidence.
 pub fn mounted_ride(bike: Bike, generation: u32, now: Instant) -> bool {
     if !bike_view() { return false; }
     let Ok(guard) = LIVE.try_lock() else { return false };
-    guard.as_ref().is_some_and(|s| s.bike == bike && s.generation == generation
-        && s.confirmed && s.mask_ready() && s.announced && s.mounted_replacement(now))
+    guard.as_ref().is_some_and(|s| s.confirmed_ride(bike, generation, now))
 }
 
 /// F9 may skip a refresh rather than wait for the game thread or a GPU query.
@@ -1994,7 +2055,8 @@ fn current(f: &Frame, displaying: bool) -> bool {
     if s.take_ending_lens(f, displaying, now) { return true; }
     if !displaying { return false; }
     if !s.finishing_seat_guide(f, now) {
-        let keep = s.continuing_still_view(now, Some(f)) || s.finish_stopped_hitch(f, now);
+        let keep = s.continuing_still_view(now, Some(f)) || s.finish_stopped_hitch(f, now)
+            || s.finish_mount_pair(f, now);
         if *RIDE_PROBE && s.confirmed && s.belongs(f) {
             let age = |t| now.saturating_duration_since(t).as_millis() as u64;
             tracing::info!(bike=?s.bike, sequence=f.sequence, mounted=f.mounted, keep,
@@ -2113,11 +2175,14 @@ fn publish_inner(command: u32, bike: Bike, generation: u32, sample: Option<Sampl
         }
         return 1;
     }
-    // The last parked query can finish after Present but before this
-    // tick. Consume it before retiring the old seat or expiring proof.
-    // Avoid any extra polling on the normal moving-rider path.
-    if command == 2 || (command == 3 && sample.is_some_and(|s|
-        s.burnout == 0. && s.pose.speed_mps <= 0.10 && s.pose.travel_m.abs() <= 0.01))
+    // Consume completed queries before a seat change or a slow Present
+    // expires them. The Bees can still be settling at 0.7 m/s after
+    // mounting. Don't add polling at riding speeds or wait on the GPU.
+    if command == 2 || (command == 3 && sample.is_some_and(|s| {
+        let settling = matches!(bike, Bike::Light | Bike::Ultra) && s.pose.speed_mps <= 1.
+            && s.pose.travel_m.abs() <= 0.12;
+        s.burnout == 0. && (settling || (s.pose.speed_mps <= 0.10 && s.pose.travel_m.abs() <= 0.01))
+    }))
     {
         draw::poll_bike();
     }

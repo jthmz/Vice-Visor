@@ -8,6 +8,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const WINDOW: Duration = Duration::from_secs(9);
+// The shelf waits up to 350 ms for a seated draw and closes on the next
+// menu tick. Allow one delayed present, still only while F10 owns the check.
+const CHECK_WINDOW: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Check {
@@ -26,7 +29,7 @@ pub(super) fn set_check(check: Option<(Bike, u32, Instant)>) {
 impl Check {
     fn fresh(self, now: Instant) -> bool {
         self.generation != 0 && now.checked_duration_since(self.since)
-            .is_some_and(|age| age < Duration::from_millis(180))
+            .is_some_and(|age| age < CHECK_WINDOW)
     }
 }
 
@@ -87,7 +90,7 @@ pub(super) struct Notice {
 impl Notice {
     pub(super) fn still_mounted(self) -> bool {
         let now = Instant::now();
-        !self.expired(now) && emoto::mounted_ride(self.plate.bike, self.generation, now)
+        !self.expired(now) && emoto::mounted_header(self.plate.bike, self.generation, now)
     }
 
     fn expired(&self, now: Instant) -> bool {
@@ -169,8 +172,10 @@ mod tests {
         let since = Instant::now();
         let check = Check { bike: Bike::Ultra, generation: 3, since };
         assert!(check.fresh(since));
-        assert!(check.fresh(since + Duration::from_millis(179)));
-        assert!(!check.fresh(since + Duration::from_millis(180)));
+        // Light Bee reached its first mounted readback 367 ms after the seat reply.
+        assert!(check.fresh(since + Duration::from_millis(367)));
+        assert!(check.fresh(since + Duration::from_millis(499)));
+        assert!(!check.fresh(since + Duration::from_millis(500)));
         assert!(!Check { generation: 0, ..check }.fresh(since));
         assert!(!Check { since: since + Duration::from_millis(1), ..check }.fresh(since));
     }
