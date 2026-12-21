@@ -143,7 +143,7 @@ inline bool read_lens(Pose& p, float& fov) {
     return true;
 }
 inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool owned = false,
-                   bool* parked_inspection = nullptr) {
+                   bool* close_view = nullptr) {
     if (!read_lens(p, fov)) return false;
     // The SDK labels IS_FIRST_PERSON_CAMERA_ACTIVE "guide-order-conflict".
     // Use the verified pose to exclude cockpit-distance and rearward views.
@@ -152,10 +152,10 @@ inline bool camera(Vector3 target, Pose& p, float& fov, bool photo = false, bool
     // A detached camera can frame individual parts or pan off the bike
     // during an orbit. The viewport still performs the frustum test.
     if (photo) return std::isfinite(d2) && d2 > .15f * .15f && d2 <= 150.f * 150.f;
-    // Only the confirmed, empty, parked case supplies this output.
-    // Looking along a row of parked bikes can put the anchor behind us.
-    if (owned && parked_inspection && d2 <= 1.6f * 1.6f) {
-        *parked_inspection = true;
+    // A close view needs a continuous acknowledged image. Session also
+    // checks the lens against the rider's position for mounted Bees.
+    if (owned && close_view && d2 <= 1.6f * 1.6f) {
+        *close_view = true;
         return d2 > .15f * .15f;
     }
     // Looking back or panning past the bike is not a visibility reset.

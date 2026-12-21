@@ -298,16 +298,16 @@ pub(super) fn guard_copy(
         Texel::Rgb10a2 => 1,
         Texel::Rgba16f => 2,
     };
-    let (bike, mounted) = match notice {
-        super::nameplate::Header::Mounted(n) => (n.plate.bike, Some(n)),
-        super::nameplate::Header::Checking(check) => (check.bike, None),
-    };
     let buffer = pass.buffer(host, path, layout.Offset + u64::from(f.RowPitch) * u64::from(f.Height))?;
     // Creating the first pipeline, texture or upload can outlast a pose.
     // Revalidate the exact spawn before changing any command-list state.
-    if !notice.valid() { return None; }
-    let mode = mode_for(path, bike, kind, [f.Width, f.Height], mounted.is_none(),
-        || mounted.is_some_and(|n| n.confirmed_ride()))?;
+    use super::nameplate::Header;
+    let (bike, checking, fresh) = match notice {
+        Header::Mounted(n) => (n.plate.bike, false, n.verify()? == crate::emoto::MountedHeader::Fresh),
+        Header::Checking(check) if check.valid() => (check.bike, true, false),
+        Header::Checking(_) => return None,
+    };
+    let mode = mode_for(path, bike, kind, [f.Width, f.Height], checking, || fresh)?;
     let params = [f.Width, f.Height, f.RowPitch / 4, kind, shader_mode(mode), STRONG, FAINT, QUIET | PAIRED];
     let area = D3D12_BOX { left: x, top: y, front: 0, right: x + f.Width, bottom: y + f.Height, back: 1 };
     // SAFETY: the validated anchor fits the back buffer and the footprint
@@ -444,6 +444,9 @@ fn both_fades_match_signed_letter_shapes_across_slopes_and_stripes() {
                 (Bike::Light, [229, 181, 22, 21]), // frame 160
                 (Bike::Ultra, [162, 300, 24, 29]), // frame 34
                 (Bike::Ultra, [133, 305, 16, 22]), // frame 149
+                (Bike::Light, [252, 306, 21, 27]), // Menu 19 frame 98, still checking
+                (Bike::Ultra, [156, 312, 21, 30]), // Menu 19 frame 171, generated blend
+                (Bike::Ultra, [184, 300, 21, 29]), // frame 172
             ] {
                 let flags = mode_for(path, bike, 0, [403, 97], checking, || true).unwrap();
                 assert_eq!(flags & CHECKING != 0, checking);

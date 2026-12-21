@@ -29,6 +29,14 @@ impl Bike {
     pub fn from_id(id: u32) -> Option<Self> {
         Self::ALL.get(id.checked_sub(1)? as usize).copied()
     }
+    /// Maximum F10 handoff after a successful seat reply. A close camera
+    /// can delay the first Bee rider draw by over 700 ms.
+    pub fn seat_check_window(self) -> Duration {
+        match self {
+            Self::Light | Self::Ultra => Duration::from_secs(1),
+            _ => Duration::from_millis(350),
+        }
+    }
     pub fn model(self) -> u64 {
         match self {
             Self::Light | Self::Volta => 0x10D3_23D5_55AC_74DB,
@@ -773,6 +781,9 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0]*b[0] + a[1]*b[1] + a[2]*b[2]
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MountedHeader { Fresh, Hitch }
+
 impl Session {
     fn new(bike: Bike, generation: u32, asset: Arc<Asset>) -> Self {
         let (fit, pending_street) = Status::defaults(bike, &asset);
@@ -815,24 +826,41 @@ impl Session {
     // HUD only. Both presentation paths can sample the same script pose
     // during a long frame. Never feed this wider window back into accepts(),
     // model suppression, or the F10 decision to close after a successful ride.
-    fn header_seat(&self, bike: Bike, generation: u32, now: Instant) -> bool {
+    fn header_trial(&self, bike: Bike, generation: u32) -> bool {
         self.bike == bike && self.generation == generation && generation != 0
             && self.mask_receipts && self.fit.trial && !self.fit.stock
             && self.asset.mode == Mode::Manual && self.paused_world.is_none()
-            && self.frame.as_ref().is_some_and(|f| f.mounted && !f.studio && self.belongs(f)
-                && f.sequence == self.sequence && self.last_sample == Some(f.taken)
+    }
+    fn header_seat(&self, bike: Bike, generation: u32, now: Instant) -> bool {
+        self.header_trial(bike, generation) && self.frame.as_ref().is_some_and(|f|
+            f.mounted && !f.studio && self.belongs(f) && f.sequence == self.sequence
+                && self.last_sample == Some(f.taken)
                 && now.checked_duration_since(f.taken).is_some_and(|age| age <= GUIDE_WINDOW))
     }
-    fn mounted_header(&self, bike: Bike, generation: u32, now: Instant) -> bool {
-        if self.confirmed_ride(bike, generation, now) { return true; }
+    // F10 has an exact, successful driver-seat reply. During a close lens
+    // cut the plugin can suspend the parked view before the first rider
+    // pose. Only the unlettered backdrop can cover the donor in that gap.
+    fn checking_view(&self, bike: Bike, generation: u32, source: u8, now: Instant) -> bool {
+        if self.announced || draw::unavailable() { return false; }
+        match source {
+            BIKE_VIEW => self.header_seat(bike, generation, now),
+            SUSPENDED => matches!(bike, Bike::Light | Bike::Ultra)
+                && self.header_trial(bike, generation) && self.sequence != 0
+                && self.frame.is_none() && self.last_sample.is_none() && !self.confirmed,
+            _ => false,
+        }
+    }
+    fn mounted_header(&self, bike: Bike, generation: u32, now: Instant) -> Option<MountedHeader> {
+        if self.confirmed_ride(bike, generation, now) { return Some(MountedHeader::Fresh); }
         if !self.announced || !self.confirmed || self.fit.occluded || draw::unavailable()
-            || !self.header_seat(bike, generation, now) { return false; }
+            || !self.header_seat(bike, generation, now) { return None; }
         // Keep an existing title across the exact masked hitch, then across
         // its first fresh receipt while waiting for the next GPU readback.
         // recover_hitch retains the original pass time, never a new deadline.
-        self.masked_hitch(now).is_some() ||
+        let hitch = self.masked_hitch(now).is_some() ||
             (self.acknowledged.is_none() && self.owns_image(now)
-                && self.last_pass.is_some_and(|t| now.checked_duration_since(t).is_some_and(|age| age <= FRESH)))
+                && self.last_pass.is_some_and(|t| now.checked_duration_since(t).is_some_and(|age| age <= FRESH)));
+        hitch.then_some(MountedHeader::Hitch)
     }
     fn first_ride_draw(&mut self, now: Instant) -> bool {
         if self.announced || !self.mounted_replacement(now) {
@@ -1769,19 +1797,22 @@ pub(crate) fn active() -> bool {
     SOURCE.load(Ordering::Acquire) != UNBOUND || deck::active()
 }
 
-/// The temporary F10 status is not a mount authorization. Require a
-/// matching, current driver sample and yield to the first real notice.
-pub(crate) fn checking_view(bike: Bike, generation: u32, now: Instant) -> bool {
-    if !bike_view() || story_paused() { return false; }
-    let Ok(guard) = LIVE.try_lock() else { return false };
-    guard.as_ref().is_some_and(|s| !s.announced && s.header_seat(bike, generation, now))
+/// The temporary F10 backdrop cannot authorize a mount or display a name.
+pub(crate) fn checking_view(bike: Bike, generation: u32) -> bool {
+    if story_paused() { return false; }
+    let Ok(guard) = LIVE.lock() else { return false };
+    !deck::active() && guard.as_ref().is_some_and(|s|
+        s.checking_view(bike, generation, SOURCE.load(Ordering::Acquire), Instant::now()))
 }
 
-/// The conditional vehicle header can bridge a proven renderer hitch.
-pub(crate) fn mounted_header(bike: Bike, generation: u32, now: Instant) -> bool {
-    if !bike_view() || story_paused() { return false; }
-    let Ok(guard) = LIVE.try_lock() else { return false };
-    guard.as_ref().is_some_and(|s| s.mounted_header(bike, generation, now))
+/// Read authorization and fade eligibility together. A missed opportunistic
+/// read here would leave donor text in the frame generator's history. As in
+/// current(), hold LIVE only for the CPU check, after all resource setup.
+pub(crate) fn mounted_header(bike: Bike, generation: u32) -> Option<MountedHeader> {
+    if story_paused() { return None; }
+    let guard = LIVE.lock().ok()?;
+    if !bike_view() { return None; }
+    guard.as_ref()?.mounted_header(bike, generation, Instant::now())
 }
 
 /// Spawn handoff always requires fresh, mounted draw evidence.

@@ -366,7 +366,7 @@ pub(super) fn reveal_mount(
         s.menu.spawn.garage.edit = None;
         return false;
     }
-    if now.saturating_duration_since(since) < Duration::from_millis(350) {
+    if now.saturating_duration_since(since) < bike.seat_check_window() {
         let first = mounted(bike, generation, now).then(|| drawn.unwrap_or(now));
         if !first.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_millis(60)) {
             s.menu.spawn.garage.edit = Some(Edit::Seated { bike, generation, since, drawn: first });
@@ -1082,6 +1082,27 @@ mod tests {
     }
 
     #[test]
+    fn a_close_bee_camera_keeps_the_same_successful_check_until_the_draw_settles() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut s = ride_shelf(bike);
+            s.menu.spawn.garage.edit = Some(Edit::QuickSeat(31, bike, 17));
+            assert!(finish_mount(&mut s, 31, Ok(())));
+            let Some(Edit::Seated { since, .. }) = s.menu.spawn.garage.edit else { panic!() };
+            let at = |ms| since + Duration::from_millis(ms);
+            for ms in [350, 500, 724] {
+                assert!(!reveal_mount(&mut s, at(ms), |_, _, _| false));
+                assert_eq!(super::super::checking_view(&s), Some((bike, 17, since)));
+            }
+            let visible = |b: Bike, generation: u32, _: Instant| (b, generation) == (bike, 17);
+            assert!(!reveal_mount(&mut s, at(725), visible));
+            assert!(super::super::checking_view(&s).is_none());
+            assert!(!reveal_mount(&mut s, at(784), visible));
+            assert!(reveal_mount(&mut s, at(785), visible));
+            assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
+        }
+    }
+
+    #[test]
     fn mounted_handoff_loses_stale_proof_and_never_waits_past_the_deadline() {
         let bike = Bike::Light;
         let mut s = ride_shelf(bike);
@@ -1094,9 +1115,9 @@ mod tests {
         assert!(!reveal_mount(&mut s, at(0), |_, _, _| true));
         assert!(!reveal_mount(&mut s, at(40), |_, _, _| false));
         assert!(!reveal_mount(&mut s, at(80), |_, _, _| true));
-        assert!(!reveal_mount(&mut s, at(349), |_, _, _| false));
+        assert!(!reveal_mount(&mut s, at(999), |_, _, _| false));
         assert!(s.menu.open);
-        assert!(reveal_mount(&mut s, at(350), |_, _, _| panic!("past the deadline")));
+        assert!(reveal_mount(&mut s, at(1000), |_, _, _| panic!("past the deadline")));
         assert!(!s.menu.open && s.menu.spawn.garage.edit.is_none());
     }
 

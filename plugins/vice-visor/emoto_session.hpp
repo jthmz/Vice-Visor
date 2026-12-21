@@ -48,6 +48,22 @@ struct ParkingView {
         return true;
     }
 };
+
+// A wall can pull the third-person lens inside the usual 1.6 m cutoff
+// as the rider sits down. Work in the bike's own axes, including lean.
+// Keep the cockpit excluded even if the player looks to one side.
+inline bool exterior_rider_view(const Sample& s) {
+    const Vector3 offset{s.camera[0] - s.bike[0], s.camera[1] - s.bike[1], s.camera[2] - s.bike[2]};
+    const Vector3 sight{s.camera_forward[0], s.camera_forward[1], s.camera_forward[2]};
+    const Vector3 right{s.right[0], s.right[1], s.right[2]};
+    const Vector3 forward{s.forward[0], s.forward[1], s.forward[2]};
+    const float side = dot(offset, right), along = dot(offset, forward);
+    if (std::abs(side) < .40f && std::abs(along) < .80f) return false;
+    // The lens must look inward, within 60 degrees of the direction
+    // toward the rider in the chassis plane. Reject cutaways and pans.
+    const float inward = -(side * dot(sight, right) + along * dot(sight, forward));
+    return inward > 0.f && inward * inward >= .25f * (side * side + along * along);
+}
 } // namespace detail
 
 struct Session {
@@ -294,12 +310,12 @@ struct Session {
         auto& sample = road.v2;
         using Check = Tracker::CameraCheck;
         Check camera{};
+        const bool recent = mask_confirmed_ && seat_.ack_ms && now_ms >= seat_.ack_ms &&
+                            now_ms - seat_.ack_ms <= 120;
         // A studio view is read-only. It can retain the last confirmed
         // replacement, never begin a hide or transfer it between seats.
         if (lighting_ && !suspended_ && !changing && !seat_.active && !seat_.retry &&
             (mounted ? faded_ : hidden_ || parked_fade) && seat_.riding == mounted) {
-            const bool recent = mask_confirmed_ && seat_.ack_ms && now_ms >= seat_.ack_ms &&
-                                now_ms - seat_.ack_ms <= 120;
             // An idle orbit may last longer than the last seat pose. Command
             // 7 checks the current mask and GPU deadline on each lens update.
             // Never renew seat eligibility from a camera-only receipt.
@@ -342,7 +358,12 @@ struct Session {
             seat_.began_ms && seat_.ack_ms >= seat_.began_ms && now_ms > seat_.ack_ms &&
             now_ms - seat_.ack_ms <= 67 && now_ms - seat_.began_ms <= exit_window &&
             nativeExists(0xA8DDB87144F9D4D4ull);
-        if (bee_exit) camera.allow_inspection = true;
+        // The menu mount already faded this exact chassis before the
+        // seat write. Keep sampling the actual lens during its pullback.
+        // A close view cannot start a fade or revive a suspended ride.
+        const bool bee_ride = mounted && bee() && receipts_ && recent && faded_ && !suspended_ &&
+            !seat_.retry && (seat_.active || seat_.riding);
+        if (bee_exit || bee_ride) camera.allow_inspection = true;
         const bool check_occlusion = !parked_handoff && !hidden_ && !faded_;
         const bool owned_image = lighting_ && !suspended_ && (hidden_ || faded_);
         if (!tracker_.sample(car_, model_, generation_, now_ms, sample.pose, check_occlusion, owned_image,
@@ -388,7 +409,19 @@ struct Session {
         const bool retained = handoff || camera.state == Check::Cinema || camera.state == Check::Inspection;
         const bool displaced = !mounted && (sample.pose.speed_mps > .10f || std::abs(sample.pose.travel_m) > .01f);
         const bool inspecting_exit = bee_exit && camera.state == Check::Inspection;
+        const bool close_ride = mounted && camera.state == Check::Inspection;
+        if (close_ride && (airborne || sample.pose.up[2] < .85f || tracker_.motion_dt() <= 0.f ||
+                           !detail::exterior_rider_view(sample.pose))) {
+            trace_ride_gap("close rider camera", now_ms);
+            suspend();
+            return;
+        }
         const auto retained_owner = [&] {
+            // same_spawn also accepts an empty driver seat. A close rider
+            // view needs the exact driver on both sides of the GPU call.
+            if (close_ride && ((PED::IS_PED_ON_FOOT(p) & 0xff) ||
+                PED::GET_VEHICLE_PED_IS_USING(p, FALSE) != car_ ||
+                VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, -1) != p)) return false;
             // Only the on-foot check can lag during an exit. Recheck the
             // empty seat and the exact local spawn on both sides of publish.
             if (inspecting_exit && (!wheel_contact || airborne || road.grounded != 1.f ||
@@ -495,6 +528,9 @@ struct Session {
                 return;
             }
             if (!confirm_pose(true)) return;
+            // The first full rider pose can be a close view. Finish the
+            // seat change only after both the pose and mask were accepted.
+            if (close_ride) seat_ = {now_ms, 0, true, false, false};
             if (inspecting_exit && parking) {
                 seat_ = {};
                 refaded_ = false;
@@ -643,7 +679,7 @@ private:
         static constexpr const char* labels[] = {
             "gameplay", "frozen hold", "stationary hold", "protected camera",
             "chassis moved", "invalid pose", "ownership changed", "renderer declined", "stationary idle orbit",
-            "live exterior cinema", "parked inspection", "airborne cinema exit"
+            "live exterior cinema", "close exterior view", "airborne cinema exit"
         };
         return labels[camera.state];
     }

@@ -1,5 +1,5 @@
 //! A vehicle name needs a confirmed mount. While F10 checks a successful
-//! seat request, only a separate neutral progress message is eligible.
+//! seat request, only the unlettered backdrop is eligible.
 //! The game controls the appearance and duration of its own card. The
 //! deadline limits GPU work, including after a skipped or hidden HUD.
 use super::{Place, mark_shown, take_away};
@@ -8,9 +8,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const WINDOW: Duration = Duration::from_secs(9);
-// The shelf waits up to 350 ms for a seated draw and closes on the next
-// menu tick. Allow one delayed present, still only while F10 owns the check.
-const CHECK_WINDOW: Duration = Duration::from_millis(500);
+// The shelf closes on the next menu tick. Allow one delayed present,
+// still only while F10 owns this exact check.
+const PRESENT_GRACE: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Check {
@@ -29,13 +29,17 @@ pub(super) fn set_check(check: Option<(Bike, u32, Instant)>) {
 impl Check {
     fn fresh(self, now: Instant) -> bool {
         self.generation != 0 && now.checked_duration_since(self.since)
-            .is_some_and(|age| age < CHECK_WINDOW)
+            .is_some_and(|age| age < self.bike.seat_check_window() + PRESENT_GRACE)
+    }
+
+    pub(super) fn valid(self) -> bool {
+        emoto::checking_view(self.bike, self.generation) && checking() == Some(self)
     }
 }
 
 pub(super) fn checking() -> Option<Check> {
     if !super::menu_shown() { return None; }
-    let check = (*CHECK.try_lock().ok()?)?;
+    let check = (*CHECK.lock().ok()?)?;
     check.fresh(Instant::now()).then_some(check)
 }
 
@@ -46,14 +50,6 @@ pub(super) enum Header {
 }
 
 impl Header {
-    pub(super) fn valid(self) -> bool {
-        match self {
-            Self::Mounted(notice) => notice.still_mounted(),
-            Self::Checking(check) => checking() == Some(check)
-                && emoto::checking_view(check.bike, check.generation, Instant::now()),
-        }
-    }
-
     // The first pipeline or upload can take long enough for the script
     // thread to confirm this seat. A failed guard has recorded no commands.
     // Only that transition may try once more, with the real plate and guard.
@@ -79,7 +75,7 @@ pub(super) struct Plate {
     pub(super) bike: Bike,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Notice {
     pub(super) plate: Plate,
     generation: u32,
@@ -88,17 +84,11 @@ pub(super) struct Notice {
 }
 
 impl Notice {
-    // Only a current mounted draw may use the low-contrast fade-in test.
-    // The short presentation bridge keeps the original bright-card guard.
-    pub(super) fn confirmed_ride(self) -> bool {
-        let now = Instant::now();
-        !self.suspended && !self.expired(now)
-            && emoto::mounted_ride(self.plate.bike, self.generation, now)
-    }
-
-    pub(super) fn still_mounted(self) -> bool {
-        let now = Instant::now();
-        !self.expired(now) && emoto::mounted_header(self.plate.bike, self.generation, now)
+    pub(super) fn verify(self) -> Option<emoto::MountedHeader> {
+        let proof = emoto::mounted_header(self.plate.bike, self.generation)?;
+        // A dismount, suspension or new announcement during the upload
+        // invalidates the candidate, even on a remount of the same bike.
+        (current(false) == Some(self)).then_some(proof)
     }
 
     fn expired(&self, now: Instant) -> bool {
@@ -157,18 +147,14 @@ fn poll(slot: &mut Option<Notice>, now: Instant, blocked: bool) -> Option<Notice
 }
 
 pub(super) fn current(blocked: bool) -> Option<Notice> {
-    let now = Instant::now();
-    let notice = {
-        let mut slot = NOTICE.try_lock().ok()?;
-        let next = poll(&mut slot, now, blocked);
-        if slot.is_none() {
-            take_away(Place::Ride);
-        }
-        next?
-    };
-    // The script thread publishes in LIVE -> NOTICE order. Drop NOTICE
-    // before touching LIVE, and never label by shared donor model alone.
-    notice.still_mounted().then_some(notice)
+    // A candidate only. Drop NOTICE before consulting LIVE in verify().
+    // The script thread publishes in LIVE -> NOTICE order.
+    let mut slot = NOTICE.lock().ok()?;
+    let next = poll(&mut slot, Instant::now(), blocked);
+    if slot.is_none() {
+        take_away(Place::Ride);
+    }
+    next
 }
 
 #[cfg(test)]
@@ -183,7 +169,12 @@ mod tests {
         // Light Bee reached its first mounted readback 367 ms after the seat reply.
         assert!(check.fresh(since + Duration::from_millis(367)));
         assert!(check.fresh(since + Duration::from_millis(499)));
-        assert!(!check.fresh(since + Duration::from_millis(500)));
+        assert!(check.fresh(since + Duration::from_millis(725)));
+        assert!(check.fresh(since + Duration::from_millis(1149)));
+        assert!(!check.fresh(since + Duration::from_millis(1150)));
+        let other = Check { bike: Bike::Ember, ..check };
+        assert!(other.fresh(since + Duration::from_millis(499)));
+        assert!(!other.fresh(since + Duration::from_millis(500)));
         assert!(!Check { generation: 0, ..check }.fresh(since));
         assert!(!Check { since: since + Duration::from_millis(1), ..check }.fresh(since));
     }

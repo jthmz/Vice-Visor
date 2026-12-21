@@ -903,6 +903,47 @@ fn moving_exit_requires_a_fresh_verified_trial_and_positive_readback() {
 }
 
 #[test]
+fn only_a_bound_bee_can_have_a_neutral_check_without_a_rider_pose() {
+    let start = Instant::now();
+    let now = start + Duration::from_millis(725);
+    for bike in Bike::ALL {
+        let mut s = session(bike, Mode::Manual);
+        assert!(s.require_mask_receipts(bike, 7));
+        s.fit.trial = true;
+        assert!(!s.checking_view(bike, 7, SUSPENDED, now));
+        let stand = s.update(parked(), false, start).unwrap();
+        s.frame = Some(stand.clone());
+        s.acknowledge(&stand, start);
+        s.confirmed = true;
+        assert!(s.mark_masked(start));
+        assert!(!s.checking_view(bike, 7, BIKE_VIEW, start));
+        assert!(!s.checking_view(bike, 7, SUSPENDED, start));
+        // Command 4 retires the parked view while the close camera settles.
+        s.last_sample = None;
+        s.invalidate();
+        let bee = matches!(bike, Bike::Light | Bike::Ultra);
+        assert_eq!(s.checking_view(bike, 7, SUSPENDED, now), bee);
+        assert!(!s.checking_view(bike, 7, UNBOUND, now));
+        assert!(!s.checking_view(bike, 7, BIKE_VIEW, now));
+        assert!(!s.checking_view(bike, 8, SUSPENDED, now));
+        assert!(!s.checking_view(Bike::Volta, 7, SUSPENDED, now));
+        assert!(s.mounted_header(bike, 7, now).is_none());
+        assert!(!s.confirmed_ride(bike, 7, now) && !s.first_ride_draw(now));
+        s.announced = true;
+        assert!(!s.checking_view(bike, 7, SUSPENDED, now));
+        s.announced = false;
+        s.fit.stock = true;
+        assert!(!s.checking_view(bike, 7, SUSPENDED, now));
+        s.fit.stock = false;
+        s.fit.trial = false;
+        assert!(!s.checking_view(bike, 7, SUSPENDED, now));
+        s.fit.trial = true;
+        s.mask_receipts = false;
+        assert!(!s.checking_view(bike, 7, SUSPENDED, now));
+    }
+}
+
+#[test]
 fn light_seat_check_survives_a_delayed_present_without_claiming_a_mounted_draw() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
@@ -913,7 +954,8 @@ fn light_seat_check_survives_a_delayed_present_without_claiming_a_mounted_draw()
     s.frame = Some(rider.clone());
     for age in [112, 140, 200] {
         assert!(s.header_seat(Bike::Light, 7, at(age)));
-        assert!(!s.mounted_header(Bike::Light, 7, at(age)));
+        assert!(s.checking_view(Bike::Light, 7, BIKE_VIEW, at(age)));
+        assert!(s.mounted_header(Bike::Light, 7, at(age)).is_none());
         assert!(!s.first_ride_draw(at(age)));
     }
     assert!(!s.accepts(&rider, at(140)));
@@ -940,15 +982,18 @@ fn ultra_header_survives_the_same_ride_hitch_without_renewing_proof() {
     s.frame = Some(old.clone());
     s.acknowledge(&old, at(59));
     s.confirmed = true;
-    assert!(s.first_ride_draw(at(60)) && s.mark_masked(at(60)));
+    assert!(s.first_ride_draw(at(60)));
+    assert!(s.mounted_header(bike, 7, at(60)).is_none());
+    assert!(s.mark_masked(at(60)));
+    assert_eq!(s.mounted_header(bike, 7, at(60)), Some(MountedHeader::Fresh));
     assert!(s.confirmed_ride(bike, 7, at(60)));
     // Both presentation paths can see a 122 ms pose with a 63 ms readback.
     // The next script pose arrived at 140 ms with the same proof 81 ms old.
     for age in [122, 140] {
-        assert!(s.mounted_header(bike, 7, at(age)));
+        assert_eq!(s.mounted_header(bike, 7, at(age)), Some(MountedHeader::Hitch));
         assert!(!s.confirmed_ride(bike, 7, at(age)) && !s.owns_image(at(age)));
-        assert!(!s.mounted_header(Bike::Ember, 7, at(age)));
-        assert!(!s.mounted_header(bike, 8, at(age)));
+        assert!(s.mounted_header(Bike::Ember, 7, at(age)).is_none());
+        assert!(s.mounted_header(bike, 8, at(age)).is_none());
     }
     let (_, proved) = s.masked_hitch(at(140)).unwrap();
     let mut next = s.update(parked(), true, at(140)).unwrap();
@@ -956,16 +1001,16 @@ fn ultra_header_survives_the_same_ride_hitch_without_renewing_proof() {
     assert!(s.recover_hitch(&old, proved, &next));
     s.install_ride_pose(next.clone(), false);
     s.confirmed = true;
-    assert!(!s.mounted_header(bike, 7, at(141)));
+    assert!(s.mounted_header(bike, 7, at(141)).is_none());
     assert!(s.mark_masked(at(142)));
-    assert!(s.mounted_header(bike, 7, at(179)));
-    assert!(!s.mounted_header(bike, 7, at(180)));
+    assert_eq!(s.mounted_header(bike, 7, at(179)), Some(MountedHeader::Hitch));
+    assert!(s.mounted_header(bike, 7, at(180)).is_none());
     assert!(!s.confirmed_ride(bike, 7, at(180)));
     assert_eq!(s.last_pass, Some(at(59)));
     s.acknowledge(&next, at(181));
     assert!(s.confirmed_ride(bike, 7, at(181)));
     s.invalidate();
-    assert!(!s.mounted_header(bike, 7, at(182)));
+    assert!(s.mounted_header(bike, 7, at(182)).is_none());
 }
 
 #[test]
@@ -1162,8 +1207,8 @@ fn expired_unmasked_or_revoked_bike_cannot_resume_after_a_hitch() {
         s.confirmed = true;
         assert!(s.mark_masked(at(110)));
         s.announced = true;
-        assert_eq!(s.mounted_header(Bike::Ultra, 7, at(200)), receipts);
-        assert!(!s.mounted_header(Bike::Ultra, 7, at(201)));
+        assert_eq!(s.mounted_header(Bike::Ultra, 7, at(200)), receipts.then_some(MountedHeader::Hitch));
+        assert!(s.mounted_header(Bike::Ultra, 7, at(201)).is_none());
         assert!(s.masked_hitch(at(200)).is_some());
         assert!(s.masked_hitch(at(201)).is_none());
         match case {
@@ -1178,7 +1223,7 @@ fn expired_unmasked_or_revoked_bike_cannot_resume_after_a_hitch() {
             _ => s.frame.as_mut().unwrap().studio = true,
         }
         assert!(s.masked_hitch(at(130)).is_none(), "case {case}");
-        assert!(!s.mounted_header(Bike::Ultra, 7, at(130)), "case {case}");
+        assert!(s.mounted_header(Bike::Ultra, 7, at(130)).is_none(), "case {case}");
         assert!(!s.finish_stopped_hitch(&f, at(130)));
     }
 }
