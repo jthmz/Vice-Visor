@@ -39,6 +39,8 @@ struct World {
     bool loading = false, other_jump = false, dying = false, entering = false, ragdoll = false;
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
     bool ground_contact = false, scene_active = false, decline_load = false;
+    bool owns_scene = false;
+    unsigned prior_starts = 0;
     unsigned starts = 0, stops_load = 0, broad_checks = 0, body_checks = 0;
     float obstacle_height = -1.f;
     bool extra_blocked = false, delayed = false, fail_start = false, unwritten = false;
@@ -55,7 +57,10 @@ struct World {
     float road_height = 2.f, west_height = 2.f, path_height = 2.f;
     bool road = false, edge = false;
     bool has_node = false, no_lane = false, roof = false, incomplete_node = false;
-    unsigned node_queries = 0;
+    unsigned node_queries = 0, scene_checks = 0;
+    bool scene_loaded = false, marked_road = false;
+    float approx_floor = 0, node_probe_z = 0;
+    char road_log[160]{};
     Vector3 node{};
     float speed = 0;
     float heading = 0;
@@ -73,6 +78,7 @@ struct World {
 } w;
 void logLine(const char* text) {
     ++w.logs;
+    if (std::strstr(text, " / scene ")) std::snprintf(w.road_log, sizeof(w.road_log), "%s", text);
     if (std::strstr(text, " / retry ")) ++w.retry_logs;
     if (std::strstr(text, " / polls ")) std::snprintf(w.sweep_log, sizeof(w.sweep_log), "%s", text);
     std::snprintf(w.last, sizeof(w.last), "%s", text);
@@ -179,18 +185,26 @@ int IS_LOAD_SCENE_ACTIVE() {
     CHECK(w.missing != 0x3888A0D530BA20AFull);
     return w.scene_active ? 0x101 : 0x100;
 }
+int IS_LOAD_SCENE_LOADED() {
+    // The mock world spans multiple commands. Only this command's
+    // single successful request may be polled, never a reused scene.
+    CHECK(w.scene_active && w.owns_scene && w.starts == w.prior_starts + 1);
+    CHECK(!w.decline_load && w.missing != 0xA3F8F868F6F608E4ull);
+    ++w.scene_checks;
+    return w.scene_loaded ? 0x101 : 0x100;
+}
 int NEW_LOAD_SCENE_START_SPHERE(Vector3 at, float radius, int flags) {
     CHECK(!w.scene_active && w.missing != 0x40D0E830AEC0755Aull && w.missing != 0x63C1863CA574FEE6ull);
     CHECK(radius == 64.f && !flags && w.writes == w.prior_writes);
     w.load_center = at;
     ++w.starts;
-    w.scene_active = !w.decline_load;
+    w.owns_scene = w.scene_active = !w.decline_load;
     return w.scene_active ? 0x101 : 0x100;
 }
 void NEW_LOAD_SCENE_STOP() {
-    CHECK(w.scene_active && w.missing != 0x63C1863CA574FEE6ull);
+    CHECK(w.scene_active && w.owns_scene && w.missing != 0x63C1863CA574FEE6ull);
     ++w.stops_load;
-    w.scene_active = false;
+    w.owns_scene = w.scene_active = false;
 }
 int IS_PLAYER_SWITCH_IN_PROGRESS() { return w.switching ? 0x101 : 0x100; }
 }
@@ -199,10 +213,15 @@ int GET_INTERIOR_AT_COORDS(Vector3) { return w.blocked; }
 int GET_INTERIOR_FROM_COLLISION(Vector3) { return 0; }
 }
 namespace PATHFIND {
+float GET_APPROX_FLOOR_FOR_POINT(float x, float y) {
+    CHECK(w.missing != 0xB0D1AE7ACC9AEE5Cull && x == w.waypoint.x && y == w.waypoint.y);
+    return w.approx_floor;
+}
 int GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(Vector3 at, Any output, Any heading, int type, float scale, int flags) {
     CHECK(w.missing != 0x34DBCCABDC3002B3ull && output % 16 == 0 && heading % 16 == 0);
     CHECK(type == 1 && scale == 3.f && !flags && std::isfinite(at.z));
     ++w.node_queries;
+    w.node_probe_z = at.z;
     if (!w.has_node) return 0x100;
     auto& result = *reinterpret_cast<Vector3*>(output);
     result.x = w.node.x;
@@ -216,7 +235,8 @@ int GET_GPS_BLIP_ROUTE_FOUND() {
     return w.route ? 0x101 : 0x100;
 }
 int IS_POINT_ON_ROAD(Vector3 at, Ped) {
-    if (w.has_node && !w.no_lane && std::hypot(at.x - w.node.x, at.y - w.node.y) <= 3.5f) return 0x101;
+    if ((w.has_node || w.marked_road) && !w.no_lane &&
+        std::hypot(at.x - w.node.x, at.y - w.node.y) <= 3.5f) return 0x101;
     // Only the east edge overlaps the lane. The center must look clear.
     return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
 }
@@ -310,6 +330,7 @@ int main() {
     Session trip;
     auto run = [&](uint64_t command) {
         w.prior_writes = w.writes;
+        w.prior_starts = w.starts;
         return trip.apply({1, 55, command, 0, 0}, w.player);
     };
     static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
@@ -430,7 +451,7 @@ int main() {
     w = {};
     w.no_path = true;
     w.after_wait = +[]{
-        if (w.requests == 1) w.scene_active = false; // game retired our request
+        if (w.requests == 1) w.owns_scene = w.scene_active = false; // game retired our request
         if (w.requests == 2) w.scene_active = true;  // unrelated scene
     };
     CHECK(run(FirstLandmark) == NoLanding && w.starts == 1 && !w.stops_load && w.scene_active);
@@ -561,7 +582,8 @@ int main() {
         *flag = true;
         CHECK(run(Waypoint) == NoLanding && !w.writes && w.requests <= 32);
         CHECK(w.starts == unsigned(w.no_path) && w.stops_load == w.starts);
-        CHECK(w.logs == 1 + w.starts && std::strstr(w.last, "result 48 / "));
+        CHECK(w.logs == 1 + 2 * w.starts && std::strstr(w.last, "result 48 / "));
+        if (w.no_path) CHECK(std::strstr(w.road_log, "scene pending / default Z / street node not returned"));
     }
     // A confirmed distant map waypoint can stream its block once. The
     // path returns before collision. Neither counts as a landing sample.
@@ -630,6 +652,58 @@ int main() {
     CHECK(w.streamed.z == 8.75f && std::abs(w.position.z - 8.95f) < .001f);
     CHECK(distance(w.position, w.waypoint) > 7.f && distance(w.position, w.waypoint) <= 25.f);
     CHECK(std::strstr(w.last, "checked curb") && !w.route_reads && !w.sweeps);
+    // A street pin can have loaded ground without any vehicle nodes.
+    // Neither a scene status nor the approximate height can prove grade.
+    const auto direct_case = [&] {
+        street_case();
+        w.has_node = false;
+        w.node = {3200, 450, 8};
+        w.marked_road = w.scene_loaded = true;
+        w.approx_floor = 7.5f;
+    };
+    direct_case();
+    CHECK(run(Waypoint) == Arrived && w.scene_checks >= 2 && w.writes == 1 && w.stops_load == 1);
+    CHECK(w.load_center.z == 7.5f && w.node_probe_z == 7.5f);
+    CHECK(std::abs(w.position.z - 8.95f) < .001f && distance(w.position, w.waypoint) <= 7.f);
+    CHECK(std::strstr(w.last, "checked curb") && w.requests <= 32 && w.clock < 3000);
+    direct_case();
+    w.scene_loaded = false;
+    CHECK(run(Waypoint) == NoLanding && !w.writes && w.starts == 1 && w.stops_load == 1);
+    const auto previous_checks = w.scene_checks;
+    w.scene_loaded = true;
+    CHECK(run(Waypoint) == Arrived && w.writes == 1 && w.scene_checks >= previous_checks + 2);
+    CHECK(w.starts == 2 && w.stops_load == 2 && !w.owns_scene && !w.scene_active);
+    direct_case();
+    w.no_lane = true;
+    CHECK(run(Waypoint) == NoLanding && !w.writes && std::strstr(w.road_log, "loaded / grade hint / street pin not on road"));
+    for (auto flag : {&w.unloaded, &w.blocked, &w.road, &w.slope, &w.no_floor, &w.roof,
+                      &w.occupied, &w.extra_blocked, &w.flooded}) {
+        direct_case();
+        *flag = true;
+        if (flag == &w.flooded) w.road_height = 2.f;
+        CHECK(run(Waypoint) == NoLanding && !w.writes && !trip.returned && !w.sweeps);
+    }
+    direct_case();
+    w.scene_active = true; // another owner's load, never used as proof
+    CHECK(run(Waypoint) == NoLanding && !w.scene_checks && !w.writes && !w.stops_load);
+    direct_case();
+    w.missing = 0xA3F8F868F6F608E4ull;
+    CHECK(run(Waypoint) == NoLanding && !w.writes && std::strstr(w.road_log, "status unavailable"));
+    direct_case();
+    w.approx_floor = std::numeric_limits<float>::quiet_NaN();
+    w.scene_loaded = false;
+    CHECK(run(Waypoint) == NoLanding && !w.writes && w.load_center.z == 16.f);
+    direct_case();
+    w.has_node = w.incomplete_node = true; // invalid positive reply must not fall through
+    CHECK(run(Waypoint) == NoLanding && !w.writes && std::strstr(w.road_log, "invalid node"));
+    direct_case();
+    w.ground_contact = true;
+    w.after_wait = +[]{ if (w.broad_checks) w.scene_loaded = false; };
+    CHECK(run(Waypoint) == NoLanding && !w.writes && w.broad_checks);
+    direct_case();
+    w.route = true;
+    w.route_end = w.node;
+    CHECK(run(Objective) == NoLanding && !w.writes && !w.waypoint_reads);
     // Path searches themselves can recover at measured street height.
     street_case();
     w.after_wait = +[]{ if (w.node_queries) w.no_path = false; };
