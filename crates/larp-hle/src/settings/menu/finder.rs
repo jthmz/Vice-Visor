@@ -145,6 +145,8 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Teleport" => &["TP", "fast travel"],
         "Current objective" => &["objective", "mission", "teleport to objective", "TP objective", "GPS route"],
         "Switch character" => &["swap", "switch player", "swap character", "partner", "switch to Jason", "switch to Lucia"],
+        "Play as guest" => &["play as npc", "guest trial", "become guest"],
+        "Return to lead" => &["return to player", "end guest trial", "restore character"],
         "Story guest" => &["story cast", "companion", "guest", "Cal", "Raul", "Boobie Ike", "Brian Heder", "DreQuan", "Bae Luxe", "Roxy", "Chester", "Shanese", "Vicki", "Ricky Miller"],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],

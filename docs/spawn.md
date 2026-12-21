@@ -253,6 +253,18 @@ In the test build, stand still on foot in an open spot in free roam. End any bik
 - **Dismiss guest** · Select the row and confirm to send your temporary guest away. Getting into a vehicle, switching characters or moving more than 60 meters apart can also end the visit.
 - **Switch character** · Stand clear of interactions. Press **Enter / A / Cross** to review, press again to confirm, then release the controls. Vice Visor asks the game's Partner menu to switch between Jason and Lucia, or Jason and Mandy when Mandy Love is active. The game decides whether your partner is available.
 
+### Try a guest in a separate test profile
+
+The **Play as guest** and **Return to lead** rows appear only in a separate offline preview launched with `VICE_VISOR_CAST_PREVIEW=1`. Keep a disposable copy of your saves. The preview changes who you control. Story scripts and phone contacts can assume you are playing a protagonist. Avoid the phone, missions, weapons, vehicles and saving during a trial.
+
+Invite one guest and wait for them to appear. Stand nearby with your weapon put away, select **Play as guest** and confirm. Close F10 and walk a few steps. The plugin requests a return after 15 seconds or if you get too far from the original character. To finish earlier, open F10 and confirm **Return to lead**. The lead stays behind during the trial. Check that you can move as the original character. If the return fails, retry **Return to lead** or close the disposable session without saving.
+
+### Change clothes without starting a new character
+
+As Jason in Mandy mode, open **F10 → Life → Change clothes → Jason's outfit**. Use **Left / Right** to browse 36 combinations. Press **F / Y / Triangle** to test the three pieces on a copy, or **Enter / A / Cross** to wear them. A successful check means the game accepted the pieces. Look for gaps and overlaps before saving. **Restore starting outfit** works until you switch characters or reload.
+
+In the full wardrobe profile, **F / Y / Triangle** on **Change clothes** opens saved outfits on matching editors. If the shortcut is missing, open Clothes and move two sections to Outfits.
+
 ## Play as Mandy in place of Lucia
 
 **One-click setup** is available in [Vice Visor Mods](mods-manager.md). Close VODKA, choose **Mods Manager → Characters → Install Mandy Love** and start the game when you see **Installed** and **Enabled**. The manager backs up saves first. The PowerShell steps below cover manual installs.

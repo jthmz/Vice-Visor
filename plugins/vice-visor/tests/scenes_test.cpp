@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 #include <initializer_list>
 #include <limits>
 #include <type_traits>
@@ -45,6 +46,14 @@ struct Game {
     Ped me = joe;
     Ped partner{}, persistent{}, following{};
     uint32_t lead = 0x072B3FF4u;
+    uint64_t lead_model = 0xFBF1DAE41545B75Dull;
+    Ped story = joe;
+    unsigned opt_in = 0, changes = 0;
+    bool refuse_switch = false, pretend_success = false, lose_guest = false;
+    bool phone = false, aiming = false, armed = false, melee = false, lead_missing = false;
+    bool saving = false, queued = false, guest_off_foot = false;
+    bool lead_visible = true, lead_script_visible = false;
+    float lead_speed = 0;
     bool camera = true, faded_in = true, playing = true, control = true;
     bool teleporting = false, ragdoll = false, entering = false, switching = false;
     bool loading = false, movie = false, swapping = false, ped_ready = true;
@@ -101,6 +110,11 @@ void scriptWait(unsigned t) {
     for (auto& slot : game.slots) if (slot.pending && t >= 100) slot = {};
 }
 bool nativeExists(uint64_t id) { return game.unavailable != id; }
+unsigned GetEnvironmentVariableW(const wchar_t* key, wchar_t* out, unsigned n) {
+    CHECK(std::wcscmp(key, L"VICE_VISOR_CAST_PREVIEW") == 0 && n == 2);
+    out[0] = game.opt_in == 2 ? L'0' : L'1';
+    return game.opt_in == 2 ? 1 : game.opt_in;
+}
 void logLine(const char*) {}
 Ped local_player() { return game.me; }
 namespace PLAYER {
@@ -108,11 +122,30 @@ Ped PLAYER_PED_ID() { return game.me; }
 Ped VI_GET_SECONDARY_PLAYER_PED() { return game.partner; }
 int IS_PLAYER_TELEPORT_ACTIVE() { return flag(game.teleporting); }
 int IS_PLAYER_PLAYING(int id) { CHECK(id == 0); return flag(game.playing); }
+int IS_PLAYER_FREE_AIMING(int id) { CHECK(id == 0); return flag(game.aiming); }
 int _0xBF3072E0CFFAE89E(int id) { CHECK(id == 0); return flag(game.control); }
 int VI_GET_PLAYER_CHARACTER_HASH(int id) { CHECK(id == 0); return static_cast<int>(game.lead); }
 }
 namespace PERSCHAR {
+Entity VI_GET_PERSISTENT_CHARACTER(uint32_t key) {
+    CHECK(key == game.lead);
+    return {42, 1};
+}
+Ped _GET_PERSCHAR_PED_INDEX(Entity actor) { CHECK(actor.id == 42); return game.story; }
 Entity _GET_PERSCHAR_INDEX_FROM_PED_INDEX(Ped p) { return p == game.persistent ? p : Ped{}; }
+}
+namespace WEAPON { int IS_PED_ARMED(Ped, int flags) { CHECK(flags == 7); return flag(game.armed); } }
+namespace _UNNAMED {
+int _0x0AB768C90340657C(int id, Ped target, int a, int b, int c) {
+    CHECK(!id && !a && !b && !c);
+    CHECK((game.me == joe && target == game.following) || (game.me == game.following && target == joe));
+    CHECK(target != game.me && !game.lead_missing);
+    ++game.changes;
+    if (game.refuse_switch) return flag(game.pretend_success);
+    if (game.lose_guest && target == joe) game.get(game.following).held = false;
+    game.me = target;
+    return flag(true);
+}
 }
 namespace AUDIO { int _0x5729033625EDA6F2() { return flag(game.movie); } }
 namespace DLC { int GET_IS_LOADING_SCREEN_ACTIVE() { return flag(game.loading); } }
@@ -136,9 +169,9 @@ void TASK_FOLLOW_TO_OFFSET_OF_ENTITY(Ped ped, Ped leader, Vector3 offset, float 
 }
 
 namespace ENTITY {
-int DOES_ENTITY_EXIST(Entity ref) { return flag(game.get(ref).ref == ref); }
+int DOES_ENTITY_EXIST(Entity ref) { return flag(ref == joe ? !game.lead_missing : game.get(ref).ref == ref); }
 int IS_ENTITY_A_VEHICLE(Entity ref) { return flag(game.get(ref).car); }
-int IS_ENTITY_A_PED(Entity ref) { return flag(!game.get(ref).car); }
+int IS_ENTITY_A_PED(Entity ref) { return flag(ref == joe || !game.get(ref).car); }
 int IS_ENTITY_A_MISSION_ENTITY(Entity ref) { return flag(game.get(ref).mission || game.get(ref).held); }
 int DOES_ENTITY_BELONG_TO_THIS_SCRIPT(Entity ref) {
     return flag(game.get(ref).held && !game.get(ref).mission);
@@ -153,14 +186,15 @@ void SET_ENTITY_AS_MISSION_ENTITY(Entity ref, BOOL owned, BOOL grab) {
     game.get(*reinterpret_cast<Entity*>(ref)).held = false;
 }
 float GET_ENTITY_HEADING(Entity p) { CHECK(p == game.me); return game.heading; }
-float GET_ENTITY_SPEED(Entity ref) { return game.get(ref).speed; }
-Vector3 GET_ENTITY_COORDS(Entity ref, int) { return ref == game.me ? game.origin : game.get(ref).at; }
+float GET_ENTITY_SPEED(Entity ref) { return ref == joe ? game.lead_speed : game.get(ref).speed; }
+Vector3 GET_ENTITY_COORDS(Entity ref, int) { return ref.id == 1 ? game.origin : game.get(ref).at; }
 Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity p, Vector3 v) {
     CHECK(p == game.me && !v.z && !v.w);
     return {game.origin.x + v.x, game.origin.y + v.y, game.origin.z, 0.f};
 }
 void SET_ENTITY_VISIBLE(Entity ref, int) { game.get(ref).visible = true; }
-int IS_ENTITY_VISIBLE(Entity ref) { return flag(game.get(ref).visible); }
+int IS_ENTITY_VISIBLE(Entity ref) { return flag(ref == joe ? game.lead_visible : game.get(ref).visible); }
+int IS_ENTITY_VISIBLE_TO_SCRIPT(Entity ref) { return flag(ref == joe && game.lead_script_visible); }
 }
 namespace MISC {
 int _0xDDDB538E4C474272() { return flag(game.swapping); }
@@ -181,16 +215,18 @@ int IS_POSITION_OCCUPIED(Vector3 at, float radius, int, int cars, int peds, int,
 }
 }
 namespace PED {
-int IS_PED_ON_FOOT(Ped p) { CHECK(p == game.me); return flag(game.foot); }
+int IS_PED_ON_FOOT(Ped p) { return flag(p.id == 1 ? game.foot : !game.guest_off_foot); }
 int IS_PED_DEAD_OR_DYING(Ped p, int) {
-    if (p == game.me) return flag(game.dying);
+    if (p.id == 1) return flag(game.dying);
     CHECK(game.get(p).held && p == game.get(p).ref);
     return flag(game.guest_dead);
 }
-int IS_PED_RAGDOLL(Ped p) { CHECK(p == game.me); return flag(game.ragdoll); }
-int IS_PED_GETTING_INTO_A_VEHICLE(Ped p) { CHECK(p == game.me); return flag(game.entering); }
+int IS_PED_RAGDOLL(Ped) { return flag(game.ragdoll); }
+int IS_PED_GETTING_INTO_A_VEHICLE(Ped) { return flag(game.entering); }
+int IS_PED_RUNNING_MOBILE_PHONE_TASK(Ped, int) { return flag(game.phone); }
+int IS_PED_IN_MELEE_COMBAT(Ped) { return flag(game.melee); }
 int IS_PED_A_PLAYER(Ped ref) { return flag(game.get(ref).protected_ped); }
-int IS_PED_READY_TO_RENDER(Ped ref) { return flag(game.get(ref).ready); }
+int IS_PED_READY_TO_RENDER(Ped ref) { return flag(ref == joe || game.get(ref).ready); }
 void DELETE_PED(Any ref) { game.erase(ref, false); }
 void SET_PED_INTO_VEHICLE(Ped, Vehicle, int) { CHECK(false); }
 Vehicle GET_VEHICLE_PED_IS_USING(Ped, int) { return {}; }
@@ -248,6 +284,12 @@ struct Controls {
 }
 namespace vh {
 template<class T>
+T invoke(uint64_t native) {
+    if (native == 0xF5B05E48C919637Eull) return game.saving;
+    CHECK(native == 0x0F62045B14D3B3B1ull);
+    return game.queued;
+}
+template<class T>
 T invoke(uint64_t native, Entity id, uint64_t part) {
     auto& car = game.get(id);
     CHECK(car.car && car.owned && !car.alarm && !car.stolen);
@@ -265,7 +307,7 @@ T invoke(uint64_t native, Key id, Args...) {
     if constexpr (std::is_same_v<Key, Entity>) {
         static_assert(std::is_same_v<T, uint64_t>);
         CHECK(native == 0x6DEF2C9A2589560Cull);
-        return game.get(id).key;
+        return id == joe ? game.lead_model : game.get(id).key;
     } else {
         static_assert(sizeof(Key) == 8);
         if constexpr (std::is_void_v<T>) {
@@ -352,7 +394,143 @@ struct GuestRun {
     int send(uint64_t id, bool bike = false) {
         return session.apply({1, 59, id, 0, 0}, game.me, bike);
     }
+    int audition(uint64_t action = 1, bool bike = false, bool conflict = false) {
+        return session.apply({1, 61, action, 0, 0}, game.me, bike, conflict);
+    }
 };
+
+void audition_guards() {
+    GuestRun x;
+    for (auto mode : {0u, 2u, 3u}) {
+        game.opt_in = mode; // missing, zero, or API reported a longer value
+        CHECK(x.audition() == 83 && x.audition(0) == 83);
+    }
+    game.opt_in = 1;
+    CHECK(x.audition() == 82 && x.audition(0) == 86 && x.audition(2) == 5);
+    CHECK(x.session.apply({0, 61, 1, 0, 0}, joe, false) == 5);
+    CHECK(x.session.apply({1, 61, 1, 1, 0}, joe, false) == 5);
+    CHECK(x.session.apply({1, 61, 1, 0, 1}, joe, false) == 5);
+    CHECK(x.send(1) == 1);
+    CHECK(x.audition(1, true) == 39 && x.audition(1, false, true) == 7);
+    game.unavailable = 0x0AB768C90340657Cull;
+    CHECK(x.audition() == 2);
+    game.unavailable = 0;
+    game.story = replacement;
+    CHECK(x.audition() == 7);
+    game.story = joe;
+    game.foot = false;
+    CHECK(x.audition() == 4);
+    game.foot = true;
+    game.lead_speed = .35f;
+    CHECK(x.audition() == 7);
+    game.lead_speed = std::numeric_limits<float>::quiet_NaN();
+    CHECK(x.audition() == 7);
+    game.lead_speed = 0;
+    game.lead_visible = false;
+    CHECK(x.audition() == 7);
+    game.lead_visible = true;
+    auto& e = game.get(game.following);
+    for (auto* value : {&game.phone, &game.aiming, &game.armed, &game.melee, &game.control,
+                        &game.saving, &game.queued, &game.guest_off_foot, &game.guest_dead,
+                        &game.camera, &game.loading, &e.ready, &e.visible}) {
+        *value = !*value;
+        CHECK(x.audition() == 7);
+        *value = !*value;
+    }
+    e.at.x += 9.f;
+    CHECK(x.audition() == 7);
+    e.at.x -= 9.f;
+    game.persistent = e.ref;
+    CHECK(x.audition() == 82);
+    game.persistent = {};
+    e.held = false;
+    CHECK(x.audition() == 82);
+    e.held = true;
+    e.ref.generation++;
+    CHECK(x.audition() == 82);
+    CHECK(!game.changes && !game.deletes && !x.session.previewing());
+}
+
+void audition_return() {
+    GuestRun x;
+    game.opt_in = 1;
+    CHECK(x.send(5) == 1);
+    const auto guest = game.following;
+    game.refuse_switch = game.pretend_success = true;
+    CHECK(x.audition() == 85 && game.me == joe && !x.session.previewing());
+    game.refuse_switch = false;
+    game.lead_visible = false;
+    game.lead_script_visible = true;
+    CHECK(x.audition() == 1 && game.me == guest && x.session.previewing());
+    x.session.observe(game.me); // never prune the controlled guest
+    CHECK(x.send(0) == 84 && x.send(2) == 84 && x.audition() == 84);
+    CHECK(x.session.apply({1, 60, 0, 0, 0}, game.me, false) == 84);
+    CHECK(x.session.apply({1, 55, 1, 0, 0}, game.me, false) == 84);
+    CHECK(x.session.apply({1, 61, 0, 0, 1}, game.me, false) == 5);
+    CHECK(!game.deletes && game.follows == 1 && game.changes == 2);
+    game.opt_in = 0;
+    CHECK(x.audition(0, true, true) == 1 && !x.session.previewing());
+    CHECK(game.me == joe && game.follows == 2 && game.following == guest && !game.deletes);
+    game.opt_in = 1;
+    CHECK(x.audition() == 1);
+    game.camera = false;
+    game.lose_guest = true;
+    CHECK(x.audition(0) == 88 && game.me == joe && !x.session.previewing());
+    CHECK(x.send(0) == 82 && !game.deletes && game.follows == 2);
+}
+
+void audition_deadline() {
+    for (unsigned i = 0; i < 10; ++i) {
+        GuestRun x;
+        game.opt_in = 1;
+        game.lead = 0xD058819Fu;
+        CHECK(x.send(4) == 1 && x.audition() == 1);
+        game.now += 14900;
+        CHECK(x.session.watch_preview() == 0 && x.session.previewing() && game.changes == 1);
+        switch (i) {
+            case 0: game.now += 101; break;
+            case 1: game.phone = true; break;
+            case 2: game.guest_off_foot = true; break;
+            case 3: game.get(game.following).at.y += 16.f; break;
+            case 4: game.movie = true; break;
+            case 5: game.aiming = true; break;
+            case 6: game.queued = true; break;
+            case 7: game.camera = false; break;
+            case 8: game.me = joe; break; // game handed the lead back
+            case 9: game.guest_dead = true; break;
+        }
+        const int status = x.session.watch_preview();
+        CHECK((status == 1 || status == 88) && game.me == joe && !x.session.previewing());
+        CHECK(game.changes == (i == 8 ? 1u : 2u) && !game.deletes && x.audition(0) == 86);
+    }
+}
+
+void audition_recovery() {
+    GuestRun x;
+    game.opt_in = 1;
+    CHECK(x.send(3) == 1 && x.audition() == 1);
+    game.now += 16000;
+    game.refuse_switch = true;
+    for (int i = 0; i < 6; ++i) {
+        CHECK(x.session.watch_preview() == (i < 3 ? 87 : 0));
+        game.now += 1000;
+        CHECK(x.session.previewing() && game.me == game.following && x.send(0) == 84);
+    }
+    CHECK(game.changes == 4 && !game.deletes);
+    game.refuse_switch = false;
+    game.me = replacement; // unrequested third actor
+    CHECK(x.audition(0) == 87 && x.session.previewing());
+    game.me = game.following;
+    game.lead_missing = true;
+    CHECK(x.audition(0) == 87 && x.session.previewing());
+    game.lead_missing = false;
+    game.lead_model ^= 1ull << 40;
+    CHECK(x.audition(0) == 87 && x.session.previewing());
+    game.lead_model ^= 1ull << 40;
+    CHECK(game.changes == 4 && !game.deletes);
+    CHECK(x.audition(0) == 1 && game.me == joe && !x.session.previewing());
+    CHECK(game.changes == 5 && game.follows == 2 && x.send(0) == 1 && game.deletes == 1);
+}
 
 void companion() {
     GuestRun x;
@@ -826,6 +1004,10 @@ void isolation() {
 
 int main() {
     lead_readiness();
+    audition_guards();
+    audition_return();
+    audition_deadline();
+    audition_recovery();
     companion();
     guest_failures();
     guest_lifecycle();
@@ -837,5 +1019,5 @@ int main() {
     aftershock_rounds();
     interruptions();
     isolation();
-    std::puts("Vice Visor offline scenes passed 108 custom combinations, 7 presets, 12 guests and lead checks.");
+    std::puts("Vice Visor offline scenes passed 108 custom combinations, 7 presets, 12 guests, lead and audition checks.");
 }

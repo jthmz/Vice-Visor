@@ -100,7 +100,7 @@ fn all_positions_and_option_ranges_fit() {
                     night::MOOD => 5,
                     night::THEORY => 4,
                     teleport::OP => 1,
-                    visor::PARTNER | DISMISS_GUEST => 1,
+                    visor::PARTNER | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD => 1,
                     visor::STORY_GUEST => 12,
                     sets::DIRECTOR | sets::WILDCARD => 6,
                     sets::BUILDER => 4,
@@ -122,6 +122,15 @@ fn all_positions_and_option_ranges_fit() {
             }
         }
     }
+}
+
+#[test]
+fn guest_trial_is_opt_in_and_return_is_immediately_below_start() {
+    assert_eq!(cast_trial_rows(false).count(), 0);
+    let mut rows = cast_trial_rows(true);
+    assert!(matches!(rows.next().unwrap().action, Action::Option(visor::CAST_PREVIEW, _)));
+    assert!(matches!(rows.next().unwrap().action, Action::Option(RETURN_LEAD, _)));
+    assert!(rows.next().is_none());
 }
 
 #[test]

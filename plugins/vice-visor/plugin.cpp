@@ -235,11 +235,35 @@ void story() {
             continue;
         }
         const Ped p = local_player();
-        travel_session.observe(p);
-        clothes.observe(p);
-        guests_session.observe(p);
+        const bool audition = guests_session.previewing();
+        if (!audition) {
+            travel_session.observe(p);
+            clothes.observe(p);
+            guests_session.observe(p);
+        }
         const Request r = poll(p.valid() ? 1u : 3u, done, result);
         done = 0;
+        if (audition || (r.id && r.op == guests::audition)) {
+            // While the guest has control, never tick a player's other
+            // effects, trigger automatic travel, spawn, or prune the actor.
+            if (r.id) {
+                done = r.id;
+                result = guests_session.apply(r, p, bikes.active(),
+                    travel_session.mode || scenes.storm.owner.valid() || vitals.active());
+                char message[100]{};
+                std::snprintf(message, sizeof(message), "Vice Visor / request %u / action %u / result %d / cast %s",
+                    r.id, r.op, result, guests_session.previewing() ? "return armed" : "off");
+                logLine(message);
+            }
+            if (audition && (!r.id || r.op != guests::audition || r.value || r.flags || r.reserved)) {
+                const int status = guests_session.watch_preview();
+                if (status) logLine(status == 1 ? "Vice Visor / cast / returned to lead" :
+                    status == 88 ? "Vice Visor / cast / back on lead, follow unconfirmed" :
+                                   "Vice Visor / cast / return unconfirmed");
+            }
+            scriptWait(0);
+            continue;
+        }
         const auto broken_ride = bikes.broken_ride(p);
         controls.tick(p, bikes.ultra_trial(p), bikes.light_trial(p), bikes.ember_session(p), broken_ride);
         deck.tick(fan_deck, controls.fan_ride(), GetTickCount64());

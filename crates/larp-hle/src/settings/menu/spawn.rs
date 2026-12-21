@@ -269,7 +269,24 @@ const HOURS: &[&str] = &[
 // every scene or a single trip's own. LEAD + n is a line of the Mandy Love
 // mod's settings file. NOW sends this PC's hour as the game clock.
 const PLACE: u32 = 100;
-const DISMISS_GUEST: u32 = 61; // UI only, op 59 with value 0 on the wire.
+const DISMISS_GUEST: u32 = 62; // UI only, op 59 with value 0 on the wire.
+const RETURN_LEAD: u32 = 63; // UI only, op 61 with value 0.
+fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
+    [
+        Item {
+            name: "Play as guest",
+            value: "15 sec / test only".into(),
+            help: "Invite a guest first. Try walking as them for 15 seconds. Leave the phone, vehicles and saves alone. Return to lead ends the trial early.",
+            action: Action::Option(visor::CAST_PREVIEW, &["Start 15 sec trial?"]),
+        },
+        Item {
+            name: "Return to lead",
+            value: "End guest trial".into(),
+            help: "Return control to the story lead you left behind. Make sure you can move as the original character before continuing.",
+            action: Action::Option(RETURN_LEAD, &["Return now?"]),
+        },
+    ].into_iter().take(if enabled { 2 } else { 0 })
+}
 const GUESTS: &[&str] = &[
     "Cal", "Raul", "Boobie Ike", "Brian Heder", "Dre'Quan", "Bae-Luxe",
     "Roxy", "Mandy", "Chester", "Shanese", "Vicki", "Ricky Miller",
@@ -855,6 +872,7 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                 },
             ]
             .into_iter()
+            .chain(cast_trial_rows(std::env::var("VICE_VISOR_CAST_PREVIEW").as_deref() == Ok("1")))
             .chain(lead_rows(b.lead_undo.as_ref()))
             .collect();
         }
@@ -1069,7 +1087,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | DISMISS_GUEST) || (world::APPLY..=world::LAST).contains(&op) {
+        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
@@ -1145,6 +1163,8 @@ pub(super) fn act(s: &mut State, a: u32) {
                 }),
                 visor::STORY_GUEST => visor::submit(op, i as u64 + 1, 0, values[i]),
                 DISMISS_GUEST => visor::submit(visor::STORY_GUEST, 0, 0, row.name),
+                RETURN_LEAD => visor::submit(visor::CAST_PREVIEW, 0, 0, row.name),
+                visor::CAST_PREVIEW => visor::submit(op, 1, 0, row.name),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 night::MOOD => night::stage(i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),
@@ -1160,6 +1180,12 @@ pub(super) fn act(s: &mut State, a: u32) {
             }
             if op == visor::STORY_GUEST && sent.is_ok() {
                 b.last_guest = i;
+            }
+            if op == visor::CAST_PREVIEW && sent.is_ok() {
+                // Leave Return selected so even a short trial can be ended
+                // immediately. Keep the response visible until the user exits.
+                s.menu.cursor[PLAYER] = at + 1;
+                scroll(s);
             }
             s.menu.note = sent.err().map(String::from);
         } else if a & (UP | LEFT | DOWN | RIGHT) != 0 {
@@ -1544,7 +1570,7 @@ pub(super) fn show(s: &State) {
                 Action::Inspect => "scan",
                 Action::ChainTest(_) => "test",
                 Action::Option(storm::START, _) => "review",
-                Action::Option(teleport::OP | visor::STORY_CASH | visor::PARTNER | DISMISS_GUEST | UNDO_LEAD, _) => "review",
+                Action::Option(teleport::OP | visor::STORY_CASH | visor::PARTNER | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD | UNDO_LEAD, _) => "review",
                 Action::Option(..) => "choose",
                 Action::Unavailable => "off",
                 _ => "open",

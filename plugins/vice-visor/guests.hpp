@@ -1,7 +1,7 @@
 #pragma once
 
-// Story thread only. A guest is an independent spawn. Never resolve a
-// character by name in the world, take control of a ped or change a save.
+// Story thread only. A guest is an independent spawn. Only the explicitly
+// enabled audition can hand off control. Guests never edit story outfits.
 namespace guests {
 constexpr uint32_t invite = 59, switch_check = 60;
 
@@ -88,10 +88,13 @@ inline bool ours(const scene::Owned& actor) {
            (ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT(actor.ref) & 0xff);
 }
 
+#include "cast_preview.hpp"
+
 class Session {
     Ped owner_{};
     scene::Owned guest_{}, staged_{};
     uint64_t next_check_ = 0;
+    Preview preview_{};
 
     static void prune(scene::Owned& actor) {
         if (actor.ref.valid() && !ours(actor)) actor = {};
@@ -152,7 +155,11 @@ class Session {
     }
 
 public:
+    bool previewing() const { return preview_.active(); }
+    int watch_preview() { return preview_.watch(guest_); }
+
     void observe(Ped p) {
+        if (previewing()) return;
         if (!guest_.ref.valid() && !staged_.ref.valid()) return;
         const auto now = GetTickCount64();
         if (now < next_check_ && (!owner_.valid() || p == owner_)) return;
@@ -168,8 +175,22 @@ public:
             dismiss(false);
     }
 
-    int apply(const Request& r, Ped p, bool bike_active) {
+    int apply(const Request& r, Ped p, bool bike_active, bool conflict = false) {
+        if (previewing() && r.op != audition) return 84;
         if (!r.id || r.flags || r.reserved) return 5;
+        if (r.op == audition) {
+            if (r.value > 1) return 5;
+            if (!r.value && previewing()) return preview_.back(guest_);
+            if (previewing()) return 84;
+            wchar_t opt_in[2]{};
+            if (GetEnvironmentVariableW(L"VICE_VISOR_CAST_PREVIEW", opt_in, 2) != 1 ||
+                opt_in[0] != L'1') return 83;
+            if (!r.value) return 86;
+            if (bike_active) return 39;
+            if (conflict || staged_.ref.valid()) return 7;
+            if (p != owner_ || !guest_.ref.valid()) return 82;
+            return preview_.start(p, guest_);
+        }
         if (r.op == switch_check) return r.value ? 5 : bike_active ? 39 : check_lead(p);
         if (r.op != invite || r.value > sizeof models / sizeof *models) return 5;
         if (!r.value) return dismiss(true);
@@ -208,8 +229,7 @@ public:
         owner_ = p;
         // One walking task, matching the SDK's full signature. The native
         // is void. Success confirms the actor and task submission only.
-        TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(guest_.ref, p, {1.2f, -1.6f, 0.f, 0.f},
-            2.f, -1, .75f, TRUE, FALSE, FALSE, FALSE, FALSE);
+        follow(guest_.ref, p);
         return 1;
     }
 };

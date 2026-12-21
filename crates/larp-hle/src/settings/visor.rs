@@ -43,6 +43,13 @@ pub(super) const CHECK_MIX: u32 = 1;
 pub(super) const STORY_CASH: u32 = 58;
 pub(super) const STORY_GUEST: u32 = 59;
 pub(super) const PARTNER: u32 = 60;
+pub(super) const CAST_PREVIEW: u32 = 61;
+
+impl Request {
+    fn restore_only(self) -> bool {
+        self.op == 54 || (self.op == CAST_PREVIEW && self.value == 0 && self.flags == 0 && self.reserved == 0)
+    }
+}
 // Op 1 only. This one-shot intent never goes into Garage's saved build.
 // Seat bit 16 selects Ride + 72V. Without it the same shortcut parks stock.
 pub(super) const FAN_RIDE: u32 = 32;
@@ -179,7 +186,8 @@ impl Link {
                 // Loading a guest model and verifying visibility can take
                 // several seconds. Never allow a second invite in that window.
                 LIMIT
-            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST) {
+            } else if matches!(p.request.op, 13 | 56 | STORY_CASH | PARTNER | STORY_GUEST)
+                || (p.request.op == CAST_PREVIEW && p.request.value != 0) {
                 if p.sent { FRESH } else { Duration::from_millis(350) }
             } else if p.sent { LIMIT } else { FRESH };
             if age > limit {
@@ -260,9 +268,9 @@ impl Link {
                 Err("Wait for the current action to finish.")
             };
         }
-        // Restore only touches our bound entity. A live story plugin may
-        // release it while the player is changing, never while disconnected.
-        let restoring = r.op == 54 && self.state == 3
+        // The plugin may release a bound bike or return its own audition
+        // to the original lead during a transition. No new swap is allowed.
+        let restoring = r.restore_only() && self.state == 3
             && self.last.is_some_and(|t| now.saturating_duration_since(t) <= FRESH);
         if !restoring && let Some(reason) = self.unavailable(now) {
             return Err(reason);
@@ -368,6 +376,21 @@ impl Link {
                 let road = p.request.op == 13 && matches!(p.request.value, ROCKET_STREET | ROCKET_GRIP);
                 let rocket = road || (p.request.op == 13 && matches!(p.request.value, ROCKET_ON | ROCKET_OFF));
                 self.message = match result {
+                    84 => "Guest trial active. Choose Player > Return to lead.".into(),
+                    code if p.request.op == CAST_PREVIEW => match code {
+                        1 if p.request.value == 0 => "Control returned to the original story lead.",
+                        1 => "Guest trial started. Return to lead ends it early.",
+                        2 | 5 | 83 => "Guest trials need a separate test copy with preview enabled.",
+                        4 => "Stay on foot to try a guest.",
+                        7 => "Wait for free roam and stand still before trying a guest.",
+                        39 => "End the active bike trial first.",
+                        82 => "Invite a Story guest first. Stand close to them.",
+                        85 => "Guest control unconfirmed. Check who you control.",
+                        86 => "No active guest trial.",
+                        87 => "Return unconfirmed. Try Return to lead. Do not save.",
+                        88 => "Back on your lead. Invite a new guest to walk together.",
+                        _ => "Check who you control before continuing.",
+                    }.into(),
                     code if p.request.op == PARTNER => match code {
                         1 if state == 1 => "Release the controls. The game decides if your partner is available.",
                         4 => "Get off your ride first. Switch on foot in free roam.",
@@ -612,7 +635,7 @@ impl Link {
         if let Some(p) = self.work.as_mut()
             && !p.sent
         {
-            if state != 1 && !(state == 3 && p.request.op == 54) {
+            if state != 1 && !(state == 3 && p.request.restore_only()) {
                 self.work = None;
                 self.message = "Player unavailable. Request cancelled.".into();
             } else {
@@ -1196,6 +1219,26 @@ mod tests {
         spawn(&mut link, 4, 7);
         assert_eq!(link.recent_models[0], (4, 7));
         assert_eq!(link.recent_models.map(|m| m.1), [7, 11, 10, 9, 8, 6, 5, 4, 3, 2]);
+    }
+
+    #[test]
+    fn only_cast_return_works_through_a_transition_and_start_expires() {
+        let now = Instant::now();
+        let mut link = Link::default();
+        let back = Request { op: CAST_PREVIEW, ..Request::default() };
+        let start = Request { value: 1, ..back };
+        link.exchange(3, 0, 0, now);
+        assert!(link.submit(start, None, "Trial", now).is_err());
+        assert!(link.submit(Request { flags: 1, ..back }, None, "Return", now).is_err());
+        link.submit(back, None, "Return", now).unwrap();
+        let late = now + Duration::from_millis(450);
+        let sent = link.exchange(3, 0, 0, late);
+        assert_eq!((sent.op, sent.value), (61, 0));
+        link.exchange(1, sent.id, 1, late);
+        assert!(link.message.contains("original story lead"));
+        link.submit(start, None, "Trial", late).unwrap();
+        assert_eq!(link.exchange(1, 0, 0, late + Duration::from_millis(400)).id, 0);
+        assert!(link.work.is_none());
     }
 
     #[test]
