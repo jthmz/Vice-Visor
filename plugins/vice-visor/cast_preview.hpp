@@ -127,9 +127,9 @@ public:
             return 7;
         }
         if (!supported_here()) return 2;
-        if (const int status = check_preview_lead(p); status != 1) return status;
+        uint32_t identity = 0;
+        if (const int status = check_preview_lead(p, identity, !source.identity); status != 1) return status;
         const float speed = ENTITY::GET_ENTITY_SPEED(p);
-        const auto identity = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
         if (!(speed >= 0.f && speed < .35f)) {
             char line[100]{};
             std::snprintf(line, sizeof(line), "Vice Visor / cast / preview / blocked lead speed=%g m/s", double(speed));

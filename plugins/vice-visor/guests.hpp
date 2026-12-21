@@ -145,22 +145,41 @@ inline int check_switch(Ped p) {
     return gameplay_supported("switch") ? ready(p, "switch") : 7;
 }
 
-// Only an audition transfers control directly. It must first establish
-// which protagonist to restore, even if the normal gesture is available.
-inline int check_preview_lead(Ped p) {
+// Only an audition transfers control directly. ready() already checks the
+// live local player, playing state and scene. Require the indexed player
+// to be the same unfrozen player ped, with a known lead and no active swap.
+inline int check_preview_lead(Ped p, uint32_t& lead, bool first) {
     constexpr const char* scope = "preview";
-    if (!gameplay_supported(scope) || !required(0x6BB683FC651CCE47ull, scope) ||
-        !required(0xBF3072E0CFFAE89Eull, scope) || !required(0xDDDB538E4C474272ull, scope)) return 7;
+    constexpr uint64_t checks[] = {
+        0x6471F11FF69D8A77ull, 0x2DFE46C8D8A0DAA1ull, // PLAYER_PED_ID, GET_PLAYER_PED
+        0x73934974EDACB3CBull, 0xA848BFF0F7C2B682ull, // IS_PED_A_PLAYER, _IS_ENTITY_FROZEN
+        0x6BB683FC651CCE47ull, 0xDDDB538E4C474272ull, // character hash, active swap
+    };
+    if (!gameplay_supported(scope)) return 7;
+    for (auto key : checks) if (!required(key, scope)) return 7;
     if (int status = ready(p, scope); status != 1) return status;
-    const int control = PLAYER::_0xBF3072E0CFFAE89E(0);
+    const bool indexed = PLAYER::GET_PLAYER_PED(0) == p;
+    const int player = PED::IS_PED_A_PLAYER(p);
+    const int frozen = ENTITY::_IS_ENTITY_FROZEN(p);
     const int swap = MISC::_0xDDDB538E4C474272();
-    const auto lead = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
-    if ((control & 0xff) && !(swap & 0xff) && (lead == 0x072B3FF4u || lead == 0xD058819Fu)) return 1;
-    char line[190]{};
-    std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / blocked %s / control BF3072E0CFFAE89E(0)=%08X swap DDDB538E4C474272()=%08X hash(0)=%08X",
-        scope, !(control & 0xff) ? "control" : (swap & 0xff) ? "swap" : "identity",
-        unsigned(control), unsigned(swap), unsigned(lead));
-    logLine(line);
+    lead = static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
+    const char* blocked = !indexed ? "blocked indexed player" : !(player & 0xff) ? "blocked player ped"
+        : (frozen & 0xff) ? "blocked frozen" : (swap & 0xff) ? "blocked swap"
+        : (lead != 0x072B3FF4u && lead != 0xD058819Fu) ? "blocked identity" : nullptr;
+    if (blocked || first) {
+        // On 1.0.2.1 the presumed IS_PLAYER_CONTROL_ON stays zero in free
+        // play (also documented in Modmee 0.31.21 wear_ui.inc:3250).
+        // Diagnostic only, once per request and on a failed recheck.
+        char diagnostic[16] = "unavailable";
+        if (nativeExists(0xBF3072E0CFFAE89Eull))
+            std::snprintf(diagnostic, sizeof(diagnostic), "%08X", unsigned(PLAYER::_0xBF3072E0CFFAE89E(0)));
+        char line[224]{};
+        std::snprintf(line, sizeof(line), "Vice Visor / cast / %s / %s / indexed=%u player=%08X frozen=%08X swap DDDB538E4C474272()=%08X hash(0)=%08X diagnostic BF3072E0CFFAE89E(0)=%s",
+            scope, blocked ? blocked : "lead signals", unsigned(indexed), unsigned(player),
+            unsigned(frozen), unsigned(swap), unsigned(lead), diagnostic);
+        logLine(line);
+    }
+    if (!blocked) return 1;
     diagnose_actor(p, scope, lead);
     return 7;
 }

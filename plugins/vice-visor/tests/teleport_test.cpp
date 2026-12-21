@@ -38,6 +38,9 @@ struct World {
     bool unknown_site = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
+    Vector3 search_center{}, streamed{}, previous_query{};
+    unsigned landmark_id = 0, path_queries = 0, usable_queries = 0;
+    int (*path_rule)(Vector3& nav) = nullptr;
     float road_height = 2.f, west_height = 2.f, path_height = 2.f;
     bool road = false, edge = false;
     float speed = 0;
@@ -151,7 +154,7 @@ R invoke(uint64_t key, int slot, int* index, Vector3* output) {
 }
 }
 namespace STREAMING {
-void REQUEST_COLLISION_AT_COORD(Vector3) { ++w.requests; }
+void REQUEST_COLLISION_AT_COORD(Vector3 at) { w.streamed = at; ++w.requests; }
 int IS_PLAYER_SWITCH_IN_PROGRESS() { return w.switching ? 0x101 : 0x100; }
 }
 namespace INTERIOR {
@@ -168,6 +171,17 @@ int IS_POINT_ON_ROAD(Vector3 at, Ped) {
     return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
 }
 int GET_SAFE_COORD_FOR_PED(Vector3 target, int, Any output, int) {
+    if (w.path_rule) {
+        CHECK(++w.path_queries == w.requests);
+        CHECK(target.x == w.streamed.x && target.y == w.streamed.y && target.z == w.streamed.z);
+        CHECK(target.z == w.search_center.z);
+        CHECK(std::hypot(target.x - w.search_center.x, target.y - w.search_center.y) <= 7.f);
+        auto& nav = *reinterpret_cast<Vector3*>(output);
+        nav = target;
+        const auto result = w.path_rule(nav);
+        w.previous_query = target;
+        return result;
+    }
     target.z = w.path_height;
     if (w.unstable && w.requests % 2) target.x += 1.f;
     if (w.far) target.x += 20.f;
@@ -263,6 +277,68 @@ int main() {
     w.path_height = w.road_height = 10.f;
     CHECK(run(FirstLandmark) == NoLanding && !w.writes && std::strstr(w.last, "different landmark level"));
     CHECK(run(UndoTrip) == NoReturn);
+    // Reproduce the three observed center failures. Only the outer ring
+    // has a usable path. The second sample must query that same spot.
+    for (const auto command : {30u, 26u, 25u}) {
+        w = {};
+        trip = {};
+        w.position.x = 100.f;
+        const auto start = w.position;
+        w.landmark_id = command;
+        w.search_center = landmark_centers[command - FirstLandmark];
+        w.path_rule = +[](Vector3& nav) {
+            w.west_height = nav.z;
+            if (distance(nav, w.search_center) < 5.5f) {
+                if (w.landmark_id == 30) return 0; // Big Day Motel, no path
+                if (w.landmark_id == 26) { // Heights, wrong deck
+                    nav.z += 2.f;
+                    w.west_height = nav.z;
+                } else { // Rivo west, snapped past the original search radius
+                    nav.x = w.search_center.x + 7.25f;
+                    nav.y = w.search_center.y;
+                }
+                return 1;
+            }
+            if (++w.usable_queries == 2) CHECK(distance(w.previous_query, nav) == 0.f);
+            return 1;
+        };
+        CHECK(run(command) == Arrived && w.writes == 1 && w.usable_queries == 2);
+        CHECK(std::strstr(w.last, "queries / path") && std::strstr(w.last, "floor delta"));
+        CHECK(w.path_queries > 2 && w.path_queries <= 32 && w.clock < 3000);
+        CHECK(distance(w.position, w.search_center) >= 5.5f && distance(w.position, w.search_center) <= 7.f);
+        CHECK(std::abs(w.position.z - w.search_center.z - .95f) < .01f);
+        CHECK(!w.waypoint_reads && !w.route_reads && run(Return) == Arrived);
+        CHECK(distance(w.position, start) < .01f);
+    }
+    // Even a path just beside an offset probe must be rejected when its
+    // final XY is too far from the original survey.
+    trip = {};
+    w = {};
+    w.search_center = landmark_centers[0];
+    w.path_rule = +[](Vector3& nav) {
+        nav.x = w.search_center.x + 7.01f;
+        nav.y = w.search_center.y;
+        return 1;
+    };
+    CHECK(run(FirstLandmark) == NoLanding && !w.writes && !trip.returned);
+    CHECK(w.path_queries == 32 && w.clock <= 3000 && std::strstr(w.last, "path outside target"));
+    // An occupied second sample invalidates the entire pair. Start the
+    // next candidate from scratch and keep monitoring the player.
+    w = {};
+    w.search_center = landmark_centers[0];
+    w.path_rule = +[](Vector3& nav) {
+        w.occupied = w.requests == 2;
+        if (w.requests == 3) CHECK(distance(w.previous_query, nav) > 1.f);
+        else if (w.requests > 1) CHECK(distance(w.previous_query, nav) == 0.f);
+        return 1;
+    };
+    w.after_wait = +[]{ if (w.requests == 3) w.speed = 1.f; };
+    CHECK(run(FirstLandmark) == Changed && !w.writes && w.path_queries == 3);
+    w.after_wait = nullptr;
+    w.speed = 0;
+    w.requests = w.path_queries = 0;
+    CHECK(run(FirstLandmark) == Arrived && w.writes == 1 && w.path_queries == 4);
+    trip = {};
     w = {};
     CHECK(run(Queue) == Queued && run(Mark) == Saved);
     const auto reads = w.waypoint_reads;

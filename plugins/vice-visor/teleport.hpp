@@ -60,6 +60,22 @@ inline bool landmark(uint64_t command) {
     return command >= FirstLandmark && command <= LastLandmark;
 }
 
+// A door can snap to an interior floor or a distant path. Search first
+// around the entrance, then farther along the surrounding pavement. Revisit
+// the center as collision streams in. These are path queries, never landings.
+inline Vector3 landmark_probe(Vector3 center, unsigned index) {
+    constexpr float offsets[][2] = {
+        {0,0}, {3,0}, {-3,0}, {0,3}, {0,-3},
+        {2,2}, {-2,-2}, {2,-2}, {-2,2},
+        {0,0}, {6,0}, {-6,0}, {0,6}, {0,-6},
+        {4.25f,4.25f}, {-4.25f,-4.25f}, {4.25f,-4.25f}, {-4.25f,4.25f},
+        {5.5f,2.5f}, {-5.5f,-2.5f}, {5.5f,-2.5f}, {-5.5f,2.5f},
+        {2.5f,5.5f}, {-2.5f,-5.5f}, {2.5f,-5.5f}, {-2.5f,5.5f}
+    };
+    const auto& delta = offsets[index % (sizeof(offsets) / sizeof(offsets[0]))];
+    return {center.x + delta[0], center.y + delta[1], center.z};
+}
+
 // Game 1.0.2.1, ragetools/vi-natives a8b3491, natives/PATH/
 // _StopRouteInGpsSlot.md and _GetPointOfRouteInGpsSlot.md. The game's
 // GET_GPS_BLIP_ROUTE_FOUND reads slot 1. Slot 0 belongs to the personal
@@ -301,7 +317,7 @@ inline const char* shoulder_issue(Vector3 start, Vector3 target, float origin_fl
     return footprint_issue(origin_floor, nav);
 }
 enum class Surface { Visited, Path, Shoulder, Ahead };
-inline const char* landing_issue(Ped p, Vector3 target, uint64_t command, float lift, float saved_floor,
+inline const char* landing_issue(Ped p, Vector3 target, Vector3 probe, uint64_t command, float lift, float saved_floor,
                                  Vector3 start, float origin_floor, int attempt, Vector3& spot,
                                  Surface& surface) {
     // A walkable roadside shoulder may have no pedestrian navmesh. A pin
@@ -316,11 +332,13 @@ inline const char* landing_issue(Ped p, Vector3 target, uint64_t command, float 
     } else if (command == Waypoint || command == Next || command == Objective || landmark(command)) {
         surface = Surface::Path;
         nav = Vector3{100000.f, 100000.f, 5000.f};
-        if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(target, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
+        if (!(PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, reinterpret_cast<Any>(&nav), 0) & 0xff)) {
             if (landmark(command)) return "no landmark footpath";
             if (const char* why = shoulder_issue(start, target, origin_floor, attempt, nav)) return why;
             surface = Surface::Shoulder;
         }
+        // Always measure against the original landmark, even when the
+        // alternative probe itself is right beside the returned path.
         if (!valid(nav) || distance(target, nav) > 7.f) return "path outside target";
     }
     if (!(ENTITY::HAS_COLLISION_LOADED_AROUND_POSITION(nav) & 0xff)) return "collision unloaded";
@@ -600,6 +618,7 @@ public:
         // Require two consistent samples across a yield. Abort on any change.
         Vector3 last{};
         Surface last_surface{};
+        unsigned probe_index = 0;
         bool seen = false;
         bool wrong_level = false;
         const char* issue = nullptr;
@@ -625,21 +644,26 @@ public:
             }
             if (r.value == ForwardStep && (!ahead(p, now, check) || distance(check, target) > .35f))
                 return rejected(Changed, "facing changed");
-            STREAMING::REQUEST_COLLISION_AT_COORD(target);
+            // One path query per tick. Hold a promising probe until its
+            // second full check, within the original 32-tick / 3 s budget.
+            const auto probe = landmark(r.value) ? landmark_probe(target, probe_index) : target;
+            STREAMING::REQUEST_COLLISION_AT_COORD(probe);
             Surface surface{};
-            issue = landing_issue(p, target, r.value, lift, saved_floor,
+            issue = landing_issue(p, target, probe, r.value, lift, saved_floor,
                                   start, floor_z, i, spot, surface);
             // Both path and shoulder landings include the player's lift.
             // Compare the independently sampled floor before accepting either.
             wrong_level = !issue && r.value == Objective && !objective::same_level(spot.z - lift, target.z);
             if (wrong_level) issue = "landing on different objective level";
+            // A path sample cannot replace a shoulder check. A shifting
+            // landmark path loses its first sample before the next probe.
+            const bool matched = !issue && seen && surface == last_surface &&
+                distance(last, spot) < .25f && std::abs(last.z - spot.z) < .15f;
+            if (landmark(r.value) && !issue && seen && !matched) issue = "unstable landmark footpath";
             if (!issue) {
                 if (on_level && distance(start, spot) < 2.f &&
                     (r.value != Objective || objective::same_level(start.z, spot.z))) return AlreadyHere;
-                // The pedestrian path can stream in and out. A path sample
-                // cannot replace the second footprint check on a shoulder.
-                if (seen && surface == last_surface && distance(last, spot) < .25f &&
-                    std::abs(last.z - spot.z) < .15f) {
+                if (matched) {
                     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, spot, FALSE, FALSE, FALSE, 0.f);
                     scriptWait(0);
                     if (lost_player(p, character, automatic_visit)) return Unconfirmed;
@@ -670,7 +694,13 @@ public:
                         ENTITY::SET_ENTITY_HEADING(p, run_up.heading);
                     }
                     record_departure(start, floor_z);
-                    if (r.value == Objective)
+                    if (landmark(r.value)) {
+                        char line[128]{};
+                        std::snprintf(line, sizeof(line),
+                            "Vice Visor / Teleport / landmark %u / %d queries / path %.2f m / floor delta %.2f m",
+                            static_cast<unsigned>(r.value), i + 1, distance(target, spot), spot.z - lift - target.z);
+                        logLine(line);
+                    } else if (r.value == Objective)
                         logLine("Vice Visor / Teleport / arrived near objective GPS endpoint");
                     else if (r.value == Waypoint || r.value == Next)
                         logLine(surface == Surface::Shoulder ? "Vice Visor / Teleport / arrived via roadside"
@@ -682,6 +712,7 @@ public:
                 last = spot;
             } else {
                 seen = false;
+                if (landmark(r.value)) ++probe_index;
             }
             scriptWait(75);
             if (lost_player(p, character, automatic_visit))
