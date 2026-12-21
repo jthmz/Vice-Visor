@@ -73,6 +73,7 @@ fn guest_report(action: u64, result: i32) -> String {
         (1, 1) => "Asked your guest to follow you.",
         (2, 1) => "Asked your guest to wait here. Stay nearby.",
         (3, 1) => "Asked your guest to walk closer.",
+        (4..=11, 1) => "Gesture requested. Choose Follow to resume walking.",
         (_, 2 | 5) => "Guest commands unavailable. Check the plugin version.",
         (_, 4) => "Get off your ride before giving guest commands.",
         (_, 25) => "Guest cleanup pending. Try Dismiss guest again.",
@@ -662,6 +663,8 @@ impl Link {
                     49 if p.request.op == 55 && p.request.value == 14 => "Your position or objective route changed. Jump cancelled.".into(),
                     64 if p.request.op == 55 && p.request.value == 14 => "No objective GPS route. Use Map waypoint for your own pin.".into(),
                     90 if p.request.op == 55 && p.request.value == 15 => "Next objective armed for 2 min. Stop auto jump cancels it.".into(),
+                    61 if p.request.op == 55 && p.request.value == 15 => "Map tracking unavailable. Use Current objective manually.".into(),
+                    95 if p.request.op == 55 && matches!(p.request.value, 14 | 15) => "Cannot confirm the objective's level. Jump cancelled.".into(),
                     64 if p.request.op == 55 && p.request.value == 15 => "Current GPS route is unsettled. Wait and try again.".into(),
                     62 if p.request.op == 55 && p.request.value == 15 => "Stop auto jump first, then arm Next objective.".into(),
                     48 if p.request.op == 55 => "No clear landing found. Try a closer open street.".into(),
@@ -976,6 +979,7 @@ pub fn travel_event(mode: u32, stops: u32, outcome: i32) -> u64 {
                         51 => "Arrival unconfirmed. Check your position.",
                         52 => "Already near the next objective. Return is unchanged.",
                         63 => "Next objective expired. Arm it again when ready.",
+                        95 => "Cannot confirm the objective's level. Jump cancelled.",
                         _ => "Objective jump stopped. Check the route before trying again.",
                     }.into()
                 } else { match outcome {

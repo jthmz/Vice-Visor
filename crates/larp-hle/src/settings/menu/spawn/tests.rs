@@ -88,6 +88,7 @@ fn all_positions_and_option_ranges_fit() {
                     visor::PLAYER_STATS => 1,
                     visor::PHOTO_CLOCK => 3,
                     visor::GUEST_ORDERS => 4,
+                    GUEST_POSE => 8,
                     38 => SET_NAMES.len(),
                     30 | 100 | 101 => 3,
                     14 | 102 => 2,
@@ -1083,7 +1084,7 @@ fn offline_menu_to_plugin_and_back() {
     let check = poll();
     assert_eq!((check.op, check.value), (67, 2));
     visor::poll(1, check.id, 91);
-    assert!(visor::status().contains("running"));
+    assert_eq!(visor::status(), "Photo hold off.");
     keys(&[CONFIRM, LEFT, CONFIRM]);
     let hold = poll();
     assert_eq!((hold.op, hold.value), (67, 1));
@@ -1357,7 +1358,14 @@ fn offline_menu_to_plugin_and_back() {
     assert_eq!((regroup.op, regroup.value), (68, 3));
     assert_eq!(visor::poll(1, regroup.id, 1).id, 0);
     assert!(visor::status().contains("walk closer"));
-    keys(&[UP; 10]);
+    keys(&[DOWN, CONFIRM, LEFT, BACK]);
+    assert_eq!(poll().id, 0);
+    keys(&[CONFIRM, LEFT, CONFIRM]);
+    let gesture = poll();
+    assert_eq!((gesture.op, gesture.value), (68, 11));
+    assert_eq!(visor::poll(1, gesture.id, 1).id, 0);
+    assert!(visor::status().contains("Gesture requested"));
+    keys(&[UP; 11]);
     keys(&[DOWN, DOWN]);
     fs::write(&swap, &disabled).unwrap();
     check_life_fitting(&swap);

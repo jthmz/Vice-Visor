@@ -12,7 +12,7 @@ enum Result : int {
     NoReturn = 46, NoPin = 47, NoLanding = 48, Changed = 49, Saved = 50,
     Unconfirmed = 51, AlreadyHere = 52, OnceReady, EveryReady, Stopped, Queued, Cleared,
     Full, Empty, Duplicate, NoMapEvents, StopFirst, Expired, NoObjective = 64,
-    ObjectiveReady = 90
+    ObjectiveReady = 90, ObjectiveLevel = 95
 };
 
 // The runner reports map activity only. No waypoint, save, ped handle or
@@ -39,30 +39,42 @@ constexpr uint64_t pending = 0x985F76BAEAD4B959ull; // _IS_PENDING_ROUTE_IN_GPS_
 constexpr uint64_t count = 0x5A9D873E78161EBAull; // _GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT
 constexpr uint64_t point = 0xD60E129B40A3CD50ull; // _GET_POINT_OF_ROUTE_IN_GPS_SLOT
 
-inline const char* read(Vector3& at, bool* absent = nullptr) {
-    if (absent) *absent = false;
+struct Reading {
+    const char* issue = nullptr;
+    Result failure = NoObjective;
+    bool absent = false;
+};
+inline Reading read(Vector3& at, bool arming = false) {
     if (!(PATHFIND::GET_GPS_BLIP_ROUTE_FOUND() & 0xff)) {
         // A route being calculated at arm time might already belong to the
         // current objective. Do not treat that slot as an empty baseline.
-        if (absent) {
-            if (vh::invoke<int>(pending, slot) & 0xff) return "objective route pending";
-            *absent = true;
-        }
-        return "no objective GPS route";
+        if (arming && (vh::invoke<int>(pending, slot) & 0xff)) return {"objective route pending"};
+        return {"no objective GPS route", NoObjective, true};
     }
-    if (vh::invoke<int>(pending, slot) & 0xff) return "objective route pending";
-    if (!(vh::invoke<int>(render, slot) & 0xff)) return "objective route hidden";
+    if (vh::invoke<int>(pending, slot) & 0xff) return {"objective route pending"};
+    if (!(vh::invoke<int>(render, slot) & 0xff)) return {"objective route hidden"};
     const int points = vh::invoke<int>(count, slot);
-    if (points < 2) return "objective route incomplete";
+    if (points < 2) return {"objective route incomplete"};
     // The index is passed by reference. The native bounds-checks it and
     // writes one 16-byte vector. Use only the final road point as a search
     // center. The player's actual landing still needs a checked pedestrian path.
     alignas(16) int index[4]{points - 1};
     alignas(16) Vector3 end{100000.f, 100000.f, 5000.f};
-    if (!(vh::invoke<int>(point, slot, index, &end) & 0xff) ||
-        !valid(end) || (end.x == 0 && end.y == 0)) return "invalid objective route endpoint";
+    if (!(vh::invoke<int>(point, slot, index, &end) & 0xff) || (end.x == 0 && end.y == 0))
+        return {"invalid objective route endpoint"};
+    // A flat XY route can supply zero for every Z. A real sea-level point
+    // is indistinguishable, so decline both. The sentinel also catches an
+    // incomplete vector write. Never use the route height for placement.
+    if (!std::isfinite(end.z) || end.z == 0.f || std::abs(end.z) >= 2000.f)
+        return {"objective route height unavailable", ObjectiveLevel};
+    if (!valid(end)) return {"invalid objective route endpoint"};
     at = end;
-    return nullptr;
+    return {};
+}
+inline bool same_level(float floor_z, float route_z) {
+    // Allow the nearby path to slope away from the road, but reject a
+    // different deck even if both paths share the same horizontal point.
+    return std::abs(floor_z - route_z) <= 3.f;
 }
 inline bool changed(Vector3 a, Vector3 b) {
     return distance(a, b) > .1f || std::abs(a.z - b.z) > .1f;
@@ -75,26 +87,29 @@ struct Watch {
     bool had_route = false, tracking = false;
     uint64_t sample_at = 0, since = 0;
 
-    bool settled(uint64_t now, Ped p) {
-        if (now < sample_at) return false;
+    enum class State { Waiting, Settled, NoLevel };
+    State sample(uint64_t now, Ped p) {
+        if (now < sample_at) return State::Waiting;
         if (now - sample_at > 500) tracking = false; // stalled or paused
         sample_at = now + 250;
         Vector3 end{};
-        if (read(end) || (had_route && distance(original, end) < 15.f)) {
+        const auto reading = read(end);
+        if (reading.issue && reading.failure == ObjectiveLevel) return State::NoLevel;
+        if (reading.issue || (had_route && distance(original, end) < 15.f)) {
             tracking = false;
-            return false;
+            return State::Waiting;
         }
         const float speed = ENTITY::GET_ENTITY_SPEED(p);
         if (!(speed >= 0.f && speed < .35f)) {
             tracking = false;
-            return false;
+            return State::Waiting;
         }
         if (!tracking || changed(end, candidate)) {
             candidate = end;
             tracking = true;
             since = now;
         }
-        return now - since >= 1000;
+        return now - since >= 1000 ? State::Settled : State::Waiting;
     }
 };
 } // namespace objective
@@ -343,7 +358,9 @@ struct Session {
         const auto stamp = notify();
         if (mode == watch_objective) {
             if (stamp != visit || guests::ready(p) != 1) { cancel(Changed); return; }
-            if (!route.settled(now, p)) return;
+            const auto status = route.sample(now, p);
+            if (status == objective::Watch::State::Waiting) return;
+            if (status == objective::Watch::State::NoLevel) { cancel(ObjectiveLevel); return; }
             // Exactly one attempt. Failed landings never follow a later route.
             const int outcome = perform({0,55,Objective,0,0}, p, stamp);
             cancel(outcome);
@@ -378,10 +395,9 @@ struct Session {
         if (lift < -.05f || lift > 1.5f) return rejected(NotReady, "player height above floor");
         if (r.value == NextObjective) {
             route = {};
-            bool absent = false;
-            const char* why = objective::read(route.original, &absent);
-            if (why && !absent) return rejected(NoObjective, why);
-            route.had_route = !absent;
+            const auto reading = objective::read(route.original, true);
+            if (reading.issue && !reading.absent) return rejected(reading.failure, reading.issue);
+            route.had_route = !reading.absent;
             mode = watch_objective;
             visit = notify();
             if (!visit || (visit & 1)) { cancel(); return NoMapEvents; }
@@ -420,7 +436,8 @@ struct Session {
             if (!waypoint(target)) return NoWaypoint;
             if (automatic_visit && distance(target, baseline) > .1f) return Changed;
         } else if (r.value == Objective) {
-            if (const char* why = objective::read(target)) return rejected(NoObjective, why);
+            const auto reading = objective::read(target);
+            if (reading.issue) return rejected(reading.failure, reading.issue);
             if (automatic_visit && objective::changed(target, route.candidate))
                 return rejected(Changed, "objective candidate changed");
             char line[96]{};
@@ -444,13 +461,15 @@ struct Session {
             target = pin;
             saved_floor = pin_floor;
         }
-        if (distance(start, target) < 2.f) return AlreadyHere;
+        if (distance(start, target) < 2.f &&
+            (r.value != Objective || objective::same_level(floor_z, target.z))) return AlreadyHere;
         const auto began = GetTickCount64();
         // Request streaming without relocating or freezing the character.
         // Require two consistent samples across a yield. Abort on any change.
         Vector3 last{};
         Surface last_surface{};
         bool seen = false;
+        bool wrong_level = false;
         const char* issue = nullptr;
         for (int i = 0; i < 32 && GetTickCount64() - began < 3000; ++i) {
             if (automatic_visit && notify() != automatic_visit) return rejected(Changed, "map or focus changed");
@@ -465,7 +484,8 @@ struct Session {
             if (r.value == Waypoint && (!waypoint(check) || distance(check, target) > .1f))
                 return rejected(Changed, "waypoint changed");
             if (r.value == Objective && i > 0) {
-                if (const char* why = objective::read(check)) return rejected(Changed, why);
+                const auto reading = objective::read(check);
+                if (reading.issue) return rejected(Changed, reading.issue);
                 if (objective::changed(check, target))
                     return rejected(Changed, "objective route changed");
             }
@@ -475,8 +495,13 @@ struct Session {
             Surface surface{};
             issue = landing_issue(p, target, r.value, lift, saved_floor,
                                   start, floor_z, i, spot, surface);
+            // Both path and shoulder landings include the player's lift.
+            // Compare the independently sampled floor before accepting either.
+            wrong_level = !issue && r.value == Objective && !objective::same_level(spot.z - lift, target.z);
+            if (wrong_level) issue = "landing on different objective level";
             if (!issue) {
-                if (distance(start, spot) < 2.f) return AlreadyHere;
+                if (distance(start, spot) < 2.f &&
+                    (r.value != Objective || objective::same_level(start.z, spot.z))) return AlreadyHere;
                 // The pedestrian path can stream in and out. A path sample
                 // cannot replace the second footprint check on a shoulder.
                 if (seen && surface == last_surface && distance(last, spot) < .25f &&
@@ -519,7 +544,7 @@ struct Session {
             }
             scriptWait(75);
         }
-        return rejected(NoLanding, issue ? issue : "unstable landing");
+        return rejected(wrong_level ? ObjectiveLevel : NoLanding, issue ? issue : "unstable landing");
     }
 };
 } // namespace travel

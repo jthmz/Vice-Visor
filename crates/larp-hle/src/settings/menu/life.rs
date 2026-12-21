@@ -946,19 +946,50 @@ pub(super) fn open_mandy_clothes(s: &mut State) {
     open_clothes(s, true);
 }
 
+pub(super) fn store_matches(
+    mandy: bool,
+) -> impl Iterator<Item = (u16, &'static str, &'static str, &'static str)> {
+    let picker = store::Picker::new(mandy);
+    (1..=picker.total() as u16).filter_map(move |key| {
+        picker.lookup(key).map(|item| (key, item.layer, item.product, item.color))
+    })
+}
+
+// Recheck the active profile after Find. As in the manual browser, game gear
+// is required only when checking or wearing a piece. Locating one is local.
+pub(super) fn focus_store(s: &mut State, mandy: bool, key: u16) -> bool {
+    if s.menu.life.busy() || s.menu.spawn.busy() || s.menu.edit.is_some()
+        || !s.menu.life.mandy_mode()
+    {
+        return false;
+    }
+    let l = &mut s.menu.life;
+    if !l.shop[usize::from(mandy)].select(mandy, key) {
+        return false;
+    }
+    l.mandy = true;
+    prepare_clothes(s, mandy);
+    jump(s, PageLife::Store, shop::PRODUCT);
+    true
+}
+
 fn open_clothes(s: &mut State, mandy: bool) {
     refresh_mandy(s);
     if !s.menu.life.mandy || s.menu.life.busy() {
         s.menu.note = Some("Open Life > Change clothes in free play.".into());
         return;
     }
+    prepare_clothes(s, mandy);
+    jump(s, PageLife::Clothes, 0);
+}
+
+fn prepare_clothes(s: &mut State, mandy: bool) {
     s.menu.page = LIFE;
     s.menu.life.mandy_store = mandy;
     let selection = &mut s.menu.life.clothes[usize::from(mandy)];
     if selection.random.is_none() {
         selection.random = clothes::shuffle(None, mandy);
     }
-    jump(s, PageLife::Clothes, 0);
 }
 
 pub(super) fn first_open(s: &mut State) {
@@ -1121,6 +1152,9 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     if let Some(pending) = l.pending {
         if a & BACK != 0 {
             l.cancel();
+        } else if matches!(pending, SaveMix(_)) && a != CONFIRM {
+            // Require a fresh, unambiguous press after the review appears.
+            return;
         } else if a & CONFIRM != 0 {
             let changed = matches!(
                 pending,
@@ -1161,8 +1195,10 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     }
     if page == PageLife::SavedOutfits && a & BACK != 0 {
         let source = l.outfits.source;
-        return jump(s, PageLife::Clothes, source);
+        let parent = if l.outfits.expanded() { PageLife::Store } else { PageLife::Clothes };
+        return jump(s, parent, source);
     }
+    if page == PageLife::SavedOutfits && a & STUDIO_KEY != 0 { return; }
     if page != PageLife::Today && a & BACK != 0 {
         return today(s, Pick::Go(page));
     }
@@ -1286,9 +1322,17 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
         }
         Pick::Do(Create) => creator::begin(s),
         Pick::Do(SaveMix(i)) => {
-            if !save_mix && let Some(picks) = l.outfits.preview(mandy, i) {
-                l.clothes[usize::from(mandy)].choices[1..=3].copy_from_slice(&picks);
-                jump(s, PageLife::Clothes, clothes::MIX_ROW - usize::from(mandy));
+            if !save_mix && let Some(preview) = l.outfits.preview(mandy, i) {
+                match preview {
+                    outfits::Preview::Quick(picks) => {
+                        l.clothes[usize::from(mandy)].choices[1..=3].copy_from_slice(&picks);
+                        jump(s, PageLife::Clothes, clothes::MIX_ROW - usize::from(mandy));
+                    }
+                    outfits::Preview::Store(keys) => {
+                        l.shop[usize::from(mandy)].preview(keys);
+                        jump(s, PageLife::Store, shop::OUTFIT);
+                    }
+                }
                 s.menu.note = Some(format!("Slot {} in preview. Check or wear when ready. Extras unchanged.", i + 1));
             } else {
                 l.pending = Some(SaveMix(i));
@@ -1465,7 +1509,11 @@ pub(super) fn show(s: &State) {
         format!("Store   /   {who}   /   {} extra choices", l.shop[usize::from(l.mandy_store)].total())
     } else if l.page == PageLife::SavedOutfits {
         let who = if l.mandy_store { "Mandy" } else { "Jason" };
-        format!("Saved outfits   /   {who}   /   Top, bottoms and shoes only")
+        if l.outfits.expanded() {
+            format!("Saved store outfits   /   {who}   /   No accessories")
+        } else {
+            format!("Saved outfits   /   {who}   /   Top, bottoms and shoes only")
+        }
     } else if l.page == PageLife::Clothes && l.mandy_store {
         "Mandy store clothes   /   Needs Own + game gear".into()
     } else if l.page == PageLife::Clothes {
@@ -1509,6 +1557,12 @@ pub(super) fn show(s: &State) {
     };
     let status = if matches!(l.page, PageLife::Clothes | PageLife::Store) && s.menu.note.is_none() {
         visor::status()
+    } else if l.page == PageLife::SavedOutfits && l.pending.is_none() && l.outfits.expanded() {
+        if l.outfits.preview(l.mandy_store, at).is_some() {
+            s.menu.prompts.help("{select} loads a preview. {pin} reviews replacing this slot.").into_owned()
+        } else {
+            s.menu.prompts.help("{select} or {pin} reviews saving the three pieces above.").into_owned()
+        }
     } else if l.page == PageLife::SavedOutfits && l.pending.is_none() {
         "Local to this profile. Preview leaves worn clothes unchanged.".into()
     } else if l.page == PageLife::SavedOutfits {

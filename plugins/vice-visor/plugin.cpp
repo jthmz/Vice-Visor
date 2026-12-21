@@ -137,7 +137,7 @@ int dispatch(const Request& r, Ped p, visor::Controls& controls, visor::Vitals& 
     if (r.op == 57) return clothes.apply(r, p);
     if (r.op == jason::mandy_op) return mandy_clothes.apply(r, p);
     if (r.op == guests::invite || r.op == guests::switch_check || r.op == guests::orders)
-        return guests_session.apply(r, p, bikes.active());
+        return guests_session.apply(r, p, bikes.active(), false, weather_bridge);
     if (spotlight::handles(r.op)) return spotlight::apply(r, p);
     if (r.op == story_cash::op) {
         // Keep all other menu actions usable if the cash export is absent.

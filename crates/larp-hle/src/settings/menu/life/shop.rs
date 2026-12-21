@@ -3,7 +3,7 @@
 use super::{store::Picker, *};
 
 const CATEGORY: usize = 0;
-const PRODUCT: usize = 1;
+pub(super) const PRODUCT: usize = 1;
 const COLOR: usize = 2;
 const PIECE: usize = 3;
 const ADD: usize = 4;
@@ -11,7 +11,7 @@ const DRAW: usize = 5;
 const ANY: usize = 6;
 const TOP: usize = 7;
 const SHOES: usize = 9;
-const OUTFIT: usize = 10;
+pub(super) const OUTFIT: usize = 10;
 const RANDOM: usize = 11;
 const RESTORE: usize = 12;
 const COUNT: usize = RESTORE + 1;
@@ -23,7 +23,7 @@ pub(super) struct Rack {
     outfit: Option<[u16; 3]>,
 }
 
-fn brief(name: &str) -> String {
+pub(super) fn brief(name: &str) -> String {
     // Product and dye names are ASCII. The inspector carries both in full.
     if name.len() <= 25 {
         name.to_owned()
@@ -33,6 +33,16 @@ fn brief(name: &str) -> String {
 }
 
 impl Rack {
+    pub(super) fn select(&mut self, mandy: bool, key: u16) -> bool {
+        let mut picker = Picker::new(mandy);
+        if !picker.select(key) {
+            return false;
+        }
+        self.open(mandy);
+        self.picker = picker;
+        true
+    }
+
     pub(super) fn open(&mut self, mandy: bool) {
         if self.picker.mandy() != mandy {
             self.picker.set_mandy(mandy);
@@ -47,13 +57,8 @@ impl Rack {
         self.picker.total()
     }
 
-    fn target(&self) -> Option<usize> {
-        match self.picker.layer() {
-            0 | 1 => Some(0),
-            2 => Some(1),
-            3 => Some(2),
-            _ => None,
-        }
+    pub(super) fn preview(&mut self, keys: [u16; 3]) {
+        self.outfit = Some(keys);
     }
 
     fn mix(&self) -> Option<u64> {
@@ -123,7 +128,7 @@ impl Rack {
                 "{item}. {{pin}} checks on a copy. {{select}} tries this piece on {who}. Stand on foot. Story saves can keep changes."
             ),
         );
-        if let Some(slot) = self.target() {
+        if let Some(slot) = self.picker.outfit_slot() {
             row(
                 "Add to outfit",
                 clothes[slot].into(),
@@ -168,7 +173,7 @@ impl Rack {
             "Three pieces".into(),
             "wear / check",
             format!(
-                "{}. {{pin}} checks a copy. {{select}} wears all three. Restore before saving or switching leads.",
+                "{}. {{studio}} opens saved store outfits. {{pin}} checks a copy. {{select}} wears all three. Restore before saving.",
                 names.join(", ")
             ),
         );
@@ -203,13 +208,28 @@ pub(super) fn act(s: &mut State, a: u32) {
     let index = usize::from(mandy);
     let at = s.menu.cursor[LIFE];
     if a & (UP | DOWN | NEXT_PAGE | PREV_PAGE) != 0 {
-        let len = if s.menu.life.shop[index].outfit.is_some() { COUNT } else { 1 };
+        let len = if s.menu.life.shop[index].outfit.is_some() {
+            COUNT
+        } else {
+            1
+        };
         navigate(s, a & (UP | DOWN | NEXT_PAGE | PREV_PAGE), len);
         return;
     }
     let rack = &mut s.menu.life.shop[index];
     if rack.picker.mandy() != mandy || rack.outfit.is_none() || rack.picker.current().is_none() {
         s.menu.note = Some(MISSING.into());
+        return;
+    }
+    if at == OUTFIT && a & STUDIO_KEY != 0 {
+        let Some(keys) = rack.outfit else { return };
+        match outfits::Outfits::open_store(&s.path, mandy, keys) {
+            Ok(slots) => {
+                s.menu.life.outfits = slots;
+                jump(s, PageLife::SavedOutfits, 0);
+            }
+            Err(reason) => s.menu.note = Some(reason.into()),
+        }
         return;
     }
     if a & (LEFT | RIGHT | STUDIO_KEY) != 0 {
@@ -239,7 +259,7 @@ pub(super) fn act(s: &mut State, a: u32) {
     let (id, label, flags) = match at {
         CATEGORY | PRODUCT | COLOR => return focus(s, at + 1),
         ADD => {
-            if let Some(slot) = rack.target() {
+            if let Some(slot) = rack.picker.outfit_slot() {
                 if let Some(outfit) = &mut rack.outfit {
                     outfit[slot] = rack.picker.key();
                 }
@@ -304,8 +324,10 @@ pub(super) fn act(s: &mut State, a: u32) {
 
 pub(super) fn keys(at: usize, pad: bool) -> &'static str {
     match (at, pad) {
-        (PIECE | OUTFIT, true) => "Up/Down Move   Y Check   A Wear   B Back",
-        (PIECE | OUTFIT, false) => "Up/Down move   F Check   Enter wear   Esc back",
+        (PIECE, true) => "Up/Down Move   Y Check   A Wear   B Back",
+        (PIECE, false) => "Up/Down move   F Check   Enter wear   Esc back",
+        (OUTFIT, true) => "RT Saved outfits   Y Check   A Wear   B Back",
+        (OUTFIT, false) => "V saved outfits   F Check   Enter wear   Esc back",
         (PRODUCT, true) => "Left/Right Browse   RT Skip 10   A Color   B Back",
         (PRODUCT, false) => "Left/Right browse   V skip 10   Enter color   Esc back",
         (TOP..=SHOES, true) => "Left/Right Shuffle piece   A Edit   B Back",

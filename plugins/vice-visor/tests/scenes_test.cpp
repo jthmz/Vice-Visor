@@ -51,6 +51,7 @@ struct Game {
     Ped story = joe;
     unsigned opt_in = 0, changes = 0;
     unsigned stands = 0, regroups = 0;
+    uint32_t scope = 1, queries = 0, poses = 0, pose_hash = 0;
     bool refuse_switch = false, pretend_success = false, lose_guest = false;
     bool phone = false, aiming = false, armed = false, melee = false, lead_missing = false;
     bool saving = false, queued = false, guest_off_foot = false;
@@ -162,6 +163,17 @@ int IS_GAMEPLAY_CAM_RENDERING() { return flag(game.camera); }
 int IS_SCREEN_FADED_IN() { return flag(game.faded_in); }
 }
 namespace TASK {
+void TASK_START_SCENARIO_IN_PLACE_HASH(Ped ped, uint32_t hash, int duration, int enter,
+                                       uint32_t variant, float heading, int exit) {
+    const auto& actor = game.get(ped);
+    CHECK(game.scope == 1 || game.scope == 3);
+    CHECK(ped == game.following && ped != game.me && ped != game.partner && ped != game.persistent);
+    CHECK(actor.ref == ped && actor.visible && actor.ready && actor.held && !actor.mission);
+    CHECK(!actor.protected_ped && !actor.car && !game.guest_off_foot && !game.guest_dead);
+    CHECK(duration == 8000 && enter == TRUE && !variant && heading == actor.heading && !exit);
+    ++game.poses;
+    game.pose_hash = hash;
+}
 void TASK_STAND_STILL(Ped ped, int duration) {
     const auto& actor = game.get(ped);
     CHECK(duration == -1 && ped == game.following && ped != game.me);
@@ -204,7 +216,11 @@ void SET_ENTITY_AS_MISSION_ENTITY(Entity ref, BOOL owned, BOOL grab) {
 [[maybe_unused]] void SET_ENTITY_AS_NO_LONGER_NEEDED(Any ref) {
     game.get(*reinterpret_cast<Entity*>(ref)).held = false;
 }
-float GET_ENTITY_HEADING(Entity p) { CHECK(p == game.me); return game.heading; }
+float GET_ENTITY_HEADING(Entity p) {
+    if (p == game.me) return game.heading;
+    CHECK(p == game.following);
+    return game.get(p).heading;
+}
 float GET_ENTITY_SPEED(Entity ref) { return ref == joe ? game.lead_speed : game.get(ref).speed; }
 Vector3 GET_ENTITY_COORDS(Entity ref, int) { return ref.id == 1 ? game.origin : game.get(ref).at; }
 Vector3 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(Entity p, Vector3 v) {
@@ -421,6 +437,12 @@ void lead_readiness() {
     CHECK(!game.changes && !game.spawns && !game.deletes && !game.follows && !game.requests && !game.waits);
 }
 
+uint32_t guest_scope(uint32_t choice) {
+    CHECK(choice == 255);
+    ++game.queries;
+    return game.scope;
+}
+
 struct GuestRun {
     guests::Session session;
     GuestRun() { game = {}; }
@@ -428,7 +450,7 @@ struct GuestRun {
         return session.apply({1, 59, id, 0, 0}, game.me, bike);
     }
     int order(uint64_t action, bool bike = false) {
-        return session.apply({1, 68, action, 0, 0}, game.me, bike);
+        return session.apply({1, 68, action, 0, 0}, game.me, bike, false, guest_scope);
     }
     int audition(uint64_t action = 1, bool bike = false, bool conflict = false) {
         return session.apply({1, 61, action, 0, 0}, game.me, bike, conflict);
@@ -561,6 +583,7 @@ void audition_return() {
     CHECK(x.audition() == 1 && game.me == guest && x.session.previewing());
     CHECK(logged("result=1 handoff=16ms remaining=14984ms"));
     CHECK(x.order(1) == 84 && x.order(3) == 84 && !game.regroups);
+    CHECK(x.order(4) == 84 && !game.queries && !game.poses);
     x.session.observe(game.me); // never prune the controlled guest
     CHECK(x.send(0) == 84 && x.send(2) == 84 && x.audition() == 84);
     CHECK(x.session.apply({1, 60, 0, 0, 0}, game.me, false) == 84);
@@ -680,7 +703,7 @@ void companion() {
 void guest_orders() {
     GuestRun x;
     CHECK(x.order(0) == 82 && x.order(1) == 82 && x.order(2) == 82 && x.order(3) == 82);
-    CHECK(x.order(4) == 5 && x.order(1ull << 32) == 5 && x.order(1, true) == 39);
+    CHECK(x.order(12) == 5 && x.order(1ull << 32) == 5 && x.order(1, true) == 39);
     CHECK(x.session.apply({0, 68, 2, 0, 0}, joe, false) == 5);
     CHECK(x.session.apply({1, 68, 2, 1, 0}, joe, false) == 5);
     CHECK(x.session.apply({1, 68, 2, 0, 1}, joe, false) == 5);
@@ -716,7 +739,46 @@ void guest_orders() {
     CHECK(x.order(0) == 0x0200203c);
     e.at.x += .1f;
     CHECK(x.order(0) == 82 && x.order(1) == 82);
-    CHECK(game.stands == 1 && game.follows == 3 && game.regroups == 1 && !game.deletes);
+    CHECK(game.stands == 1 && game.follows == 3 && game.regroups == 1 && !game.deletes && !game.queries);
+}
+
+void guest_gestures() {
+    GuestRun x;
+    CHECK(x.order(4) == 82 && x.send(13) == 1);
+    auto& actor = game.get(game.following);
+    CHECK(x.session.apply({1, 68, 4, 0, 0}, game.me, false) == 2); // no scene bridge
+    game.unavailable = 0xEDD6EAB0ADB4ABC9ull;
+    CHECK(x.order(4) == 2 && !game.queries);
+    game.unavailable = 0;
+    CHECK(x.order(11, true) == 39);
+    game.movie = true;
+    CHECK(x.order(4) == 7 && !game.queries);
+    game.movie = false;
+    game.scope = 0;
+    CHECK(x.order(4) == 2);
+    game.scope = 2;
+    CHECK(x.order(5) == 7);
+    game.scope = 99;
+    CHECK(x.order(6) == 7);
+    game.scope = 1;
+    actor.heading = std::numeric_limits<float>::quiet_NaN();
+    CHECK(x.order(7) == 7 && !game.poses);
+    actor.heading = 1.25f;
+    constexpr uint32_t expected[] = {
+        0x240964F6, 0x739EC644, 0x65591ABB, 0xD9FB3C93,
+        0xA9227024, 0x562CB17D, 0x6BDDE801, 0x7785B0CE
+    };
+    const auto before = game.queries;
+    const auto waits = game.waits;
+    for (unsigned i = 0; i < 8; ++i) {
+        game.scope = i % 2 ? 3 : 1;
+        CHECK(x.order(i + 4) == 1 && game.pose_hash == expected[i]);
+        game.now += 10000;
+        x.session.observe(game.me);
+        CHECK(game.poses == i + 1 && game.queries == before + i + 1);
+    }
+    CHECK(x.order(1) == 1 && game.follows == 2 && game.waits == waits);
+    CHECK(game.spawns == 1 && !game.changes && !game.deletes && x.send(0) == 1);
 }
 
 void guest_failures() {
@@ -776,11 +838,11 @@ void guest_lifecycle() {
             case 10: game.partner = e.ref; break;
             case 11: game.persistent = e.ref; break;
         }
-        for (unsigned action = 0; action < 4; ++action) {
+        for (unsigned action = 0; action < 12; ++action) {
             const int status = x.order(action);
             CHECK(status == 82 || status == 4 || status == 7);
         }
-        CHECK(!game.stands && !game.regroups && game.follows == 1 && !game.deletes);
+        CHECK(!game.stands && !game.regroups && !game.poses && game.follows == 1 && !game.deletes);
         x.session.observe(game.me);
         CHECK(game.deletes == (i < 5 ? 1u : 0u));
         CHECK(x.send(0) == 82 && game.follows == 1);
@@ -1166,6 +1228,7 @@ int main() {
     audition_recovery();
     companion();
     guest_orders();
+    guest_gestures();
     guest_failures();
     guest_lifecycle();
     garage();

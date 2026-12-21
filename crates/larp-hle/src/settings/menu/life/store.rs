@@ -230,6 +230,42 @@ impl Picker {
         self.color = variant - catalog.products[self.index].variants.start;
     }
 
+    pub(super) fn outfit_slot(&self) -> Option<usize> {
+        match self.layer() {
+            0 | 1 => Some(0),
+            2 => Some(1),
+            3 => Some(2),
+            _ => None,
+        }
+    }
+
+    pub(super) fn pieces(&self, keys: [u16; 3]) -> Option<[Item; 3]> {
+        let mut cursor = *self;
+        let mut part = |i: usize| {
+            if !cursor.select(keys[i]) || cursor.outfit_slot() != Some(i) {
+                return None;
+            }
+            cursor.current()
+        };
+        Some([part(0)?, part(1)?, part(2)?])
+    }
+
+    // Only resolve file hashes on opening the local slots. Redraws and
+    // controller input continue to use the immutable catalog's live keys.
+    pub(super) fn outfit_by_id(&self, ids: [u32; 3]) -> Option<[u16; 3]> {
+        let (catalog, _) = self.selection()?;
+        let key = |id| {
+            catalog
+                .variants
+                .iter()
+                .position(|&(_, candidate)| candidate == id)
+                .map(|index| (index + 1) as u16)
+        };
+        let keys = [key(ids[0])?, key(ids[1])?, key(ids[2])?];
+        self.pieces(keys)?;
+        Some(keys)
+    }
+
     pub(super) fn random_outfit(&self, previous: Option<[u16; 3]>) -> Option<[u16; 3]> {
         let (catalog, _) = self.selection()?;
         // Shirts and jackets share the top slot. Accessories are separate.

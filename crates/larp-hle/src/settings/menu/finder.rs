@@ -58,6 +58,7 @@ const PICKS: &[&str] = &[
 #[derive(Clone, Copy)]
 pub(super) enum TargetRow {
     Browser(PathToRow),
+    Garment { mandy: bool, key: u16 },
     Today,
     Garage,
     Dream,
@@ -191,6 +192,7 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Story guest" => &["story cast", "companion", "guest", "story models", "npc models"],
         "Dismiss guest" => &["remove guest", "dismiss companion", "stop following"],
         "Guest commands" => &["wait here", "regroup", "follow", "guest distance", "companion orders"],
+        "Guest gestures" => &["animations", "poses", "dance", "cheer", "arms crossed", "stretch", "hip hop", "latin", "rock dance", "techno"],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
         "Night cases" => &["paranormal", "mystery", "clues", "cemetery"],
@@ -335,6 +337,7 @@ impl Entry {
 
     fn focus(&self, s: &mut State) -> bool {
         match self.destination {
+            TargetRow::Garment { mandy, key } => return life::focus_store(s, mandy, key),
             TargetRow::Browser(target) => return target.focus(s, self.label),
             TargetRow::Today => {
                 let Some(at) = life::directory(&s.menu.life)
@@ -370,6 +373,24 @@ pub(super) struct Finder {
 }
 
 impl Finder {
+    // Build the larger index only after a search in a Mandy profile. Opening
+    // F10, switching tabs and entering Recent do not parse the store.
+    fn index_garments(&mut self) {
+        if self.entries.last().is_some_and(|e| matches!(e.destination, TargetRow::Garment { .. }))
+            || !self.entries.iter().any(|e| e.label == "Mandy store clothes") {
+            return;
+        }
+        for mandy in [true, false] {
+            let lead = if mandy { "mandy" } else { "jason" };
+            self.entries.extend(life::store_matches(mandy).map(|(key, layer, label, color)| Entry {
+                label, parent: color, section: People,
+                name: normalized(label), aliases: Vec::new(),
+                context: format!("{lead} {} {}", normalized(layer), normalized(color)),
+                destination: TargetRow::Garment { mandy, key },
+            }));
+        }
+    }
+
     pub(super) fn open(s: &State, raw: &[u8]) -> Self {
         let mut entries = Vec::new();
         spawn::directory::collect(&s.menu.spawn, &mut entries);
@@ -452,7 +473,15 @@ impl Finder {
             self.filter_recent(&crate::settings::visor::recent_models(), &words);
             return;
         }
+        let clothing = matches!(section, People | All)
+            && words.iter().any(|w| w.len() >= 3 && !matches!(w.as_str(), "mandy" | "jason"));
+        if clothing {
+            self.index_garments();
+        }
         for (i, entry) in self.entries.iter().enumerate() {
+            if !clothing && matches!(entry.destination, TargetRow::Garment { .. }) {
+                continue;
+            }
             if (section == All || section == entry.section)
                 && words.iter().all(|word| entry.contains(word))
             {
@@ -598,6 +627,15 @@ impl Finder {
             if let Some(&k) = self.matches.get(i) {
                 let item = &self.entries[k];
                 let selected = i == self.at;
+                let (detail, action) = match item.destination {
+                    TargetRow::Garment { mandy, .. } => {
+                        let color = if item.parent.len() > 25 {
+                            format!("{}...", &item.parent[..22])
+                        } else { item.parent.to_owned() };
+                        (color, if mandy { "Mandy" } else { "Jason" })
+                    }
+                    _ => (item.parent.to_owned(), "locate"),
+                };
                 rows.push(row(
                     if selected {
                         Band::Selected
@@ -610,8 +648,8 @@ impl Finder {
                             item.label,
                             if selected { Tone::Heading } else { Tone::Text },
                         ),
-                        span(VALUE_AT, item.parent, Tone::Value),
-                        span(WHEN_AT, "locate", Tone::Now),
+                        span(VALUE_AT, detail, Tone::Value),
+                        span(WHEN_AT, action, Tone::Now),
                     ],
                 ));
             } else if i == 0 {
@@ -637,6 +675,14 @@ impl Finder {
             (
                 "Spawn a vehicle, civilian, prop or animal from the catalog. Confirmed models appear here, newest first.".into(),
                 "Use Right to return to All.",
+            )
+        } else if let Some(item) = self.selected()
+            && let TargetRow::Garment { mandy, .. } = item.destination
+        {
+            let who = if mandy { "Mandy" } else { "Jason" };
+            (
+                format!("{who} / {} / {}", item.label, item.parent),
+                "Locate opens this exact color. Check or wear it separately.",
             )
         } else if let Some(item) = self.selected() {
             (

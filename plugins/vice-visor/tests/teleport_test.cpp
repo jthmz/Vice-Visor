@@ -24,6 +24,7 @@ struct World {
     Vector3 forward{1, 0, 0};
     Vector3 route_end{175, 80, 2};
     bool route = false, pending = false, rendered = true, readable = true;
+    bool xy_only = false;
     bool cutscene = false, switching = false, playing = true;
     int points = 19;
     unsigned route_reads = 0, waypoint_reads = 0;
@@ -35,7 +36,7 @@ struct World {
     bool air = false, wet = false, indoor = false, occupied = false, blocked = false;
     bool flooded = false, slope = false, unloaded = false, no_path = false, no_floor = false;
     bool ignore = false, unstable = false, far = false;
-    float road_height = 2.f;
+    float road_height = 2.f, path_height = 2.f;
     bool road = false, edge = false;
     float speed = 0;
     float heading = 0;
@@ -133,7 +134,9 @@ R invoke(uint64_t key, int slot, int* index, Vector3* output) {
     CHECK(key == 0xD60E129B40A3CD50ull && key != w.missing);
     CHECK(*index == w.points - 1 && reinterpret_cast<uintptr_t>(output) % 16 == 0);
     ++w.route_reads;
-    *output = w.route_end;
+    output->x = w.route_end.x;
+    output->y = w.route_end.y;
+    if (!w.xy_only) output->z = w.route_end.z;
     return w.readable ? 0x101 : 0x100;
 }
 }
@@ -152,7 +155,7 @@ int IS_POINT_ON_ROAD(Vector3 at, Ped) {
     return w.road || (w.edge && std::abs(at.x - 80.72f) < .01f);
 }
 int GET_SAFE_COORD_FOR_PED(Vector3 target, int, Any output, int) {
-    target.z = 2.f;
+    target.z = w.path_height;
     if (w.unstable && w.requests % 2) target.x += 1.f;
     if (w.far) target.x += 20.f;
     *reinterpret_cast<Vector3*>(output) = target;
@@ -185,7 +188,7 @@ int main() {
     static_assert(Clear == 9 && MarkRunUp == 10 && VisitRunUp == 11);
     static_assert(ForwardStep == 12 && ReturnToStart == 13);
     static_assert(Objective == 14 && Expired == 63 && NoObjective == 64);
-    static_assert(NextObjective == 15 && ObjectiveReady == 90);
+    static_assert(NextObjective == 15 && ObjectiveReady == 90 && ObjectiveLevel == 95);
     CHECK(run(16) == Invalid && trip.apply({1,55,0,1,0}, w.player) == Invalid);
     CHECK(trip.apply({1,55,NextObjective,1,0}, w.player) == Invalid);
     CHECK(trip.apply({1,55,NextObjective,0,1}, w.player) == Invalid);
@@ -533,13 +536,24 @@ int main() {
         CHECK(run(Objective) == NoObjective && !w.requests);
     }
     w.points = 2;
-    for (auto end : {Vector3{}, Vector3{0,0,10}, Vector3{150, 50, std::numeric_limits<float>::infinity()},
+    for (auto end : {Vector3{}, Vector3{0,0,10},
                      Vector3{std::numeric_limits<float>::quiet_NaN(), 35, 2}}) {
         w.route_end = end;
         CHECK(run(Objective) == NoObjective && !w.requests && !w.writes);
     }
+    for (float z : {0.f, -2000.f, 2000.f, std::numeric_limits<float>::infinity(),
+                    std::numeric_limits<float>::quiet_NaN()}) {
+        w.route_end = {150, 50, z};
+        CHECK(run(Objective) == ObjectiveLevel && !w.requests && !w.writes);
+        CHECK(run(NextObjective) == ObjectiveLevel && !trip.mode && !w.requests);
+    }
+    w.route_end = {150, 50, 2};
+    w.xy_only = true;
+    CHECK(run(Objective) == ObjectiveLevel && !w.requests && !w.writes);
+    CHECK(std::strstr(w.last, "height unavailable"));
     for (void (*change)() : {+[]{ w.route = false; }, +[]{ w.pending = true; },
                               +[]{ w.rendered = false; }, +[]{ w.route_end.z++; },
+                              +[]{ w.route_end.z = 0; },
                               +[]{ w.route_end.x++; }, +[]{ w.readable = false; },
                               +[]{ w.cutscene = true; }, +[]{ w.switching = true; }}) {
         w = {};
@@ -548,6 +562,42 @@ int main() {
         CHECK(run(Objective) == Changed && w.requests == 1 && !w.writes && !trip.returned);
         CHECK(!w.waypoint_reads);
     }
+    // XY proximity alone must not report arrival on the road beneath a
+    // bridge. Test a remote path, a close unmeshed verge and the player's
+    // own horizontal coordinates, all on a different floor.
+    for (auto end : {Vector3{175, 80, 30}, Vector3{80, 25, 30}, Vector3{20, 25, 30},
+                     Vector3{175, 80, 5.5f}}) {
+        w = {};
+        w.route = true;
+        w.route_end = end;
+        w.no_path = end.x == 80;
+        CHECK(run(Objective) == ObjectiveLevel && w.requests && !w.writes && !trip.returned);
+        CHECK(std::strstr(w.last, "different objective level"));
+    }
+    w = {};
+    w.route = true;
+    w.route_end = {20, 25, 2};
+    CHECK(run(Objective) == AlreadyHere && !w.requests && !w.writes);
+    // Two independent matching samples are required even if streaming
+    // first returned the road below. Only the accepted floor is used.
+    w.route_end = {175, 80, 30};
+    w.after_wait = +[]{ w.path_height = w.road_height = 30.f; };
+    CHECK(run(Objective) == Arrived && w.requests == 3 && w.writes == 1);
+    CHECK(std::abs(w.position.z - 30.95f) < .01f);
+    trip = {};
+    w = {};
+    w.route = true;
+    w.road_height = 15.f;
+    w.position = {50.5f, 25, 15.95f};
+    w.route_end = {49.5f, 25, 2}; // Same XY vicinity, confirmed lower path.
+    CHECK(run(Objective) == Arrived && w.requests == 2 && w.writes == 1);
+    CHECK(std::abs(w.position.z - 2.95f) < .01f);
+    trip = {};
+    w = {};
+    w.route = true;
+    w.route_end.z = 4.9f; // Near enough to the 2 m floor, never used as player Z.
+    CHECK(run(Objective) == Arrived && std::abs(w.position.z - 2.95f) < .01f);
+    trip = {};
     w = {};
     w.route = true;
     w.foot = false;
@@ -579,6 +629,21 @@ int main() {
     auto samples = [&](int count) {
         for (int i = 0; i < count; ++i) { w.clock += 250; tick(); }
     };
+    // A missing elevation or mismatched deck consumes the one-shot watch.
+    // Neither retires the player's earlier Return point or triggers a retry.
+    for (float height : {0.f, 30.f}) {
+        trip = {};
+        w = {};
+        CHECK(run(Waypoint) == Arrived && trip.previous.x == 20);
+        CHECK(run(NextObjective) == ObjectiveReady);
+        w.route = true;
+        w.route_end.z = height;
+        samples(5);
+        CHECK(w.outcome == ObjectiveLevel && !trip.mode && w.writes == 1 && trip.previous.x == 20);
+        w.route_end.z = 2;
+        samples(6);
+        CHECK(w.writes == 1 && run(Return) == Arrived && w.position.x == 20);
+    }
     trip = {};
     w = {};
     w.pending = true;
@@ -701,6 +766,7 @@ int main() {
         samples(6);
         CHECK(attempts && attempts == w.requests && !w.waypoint_reads && w.writes == unsigned(uncertain));
     }
+    std::puts("PASS objective elevation, missing height, bridge decks and streaming correction");
     std::puts("PASS one-shot next objective, stable GPS, stop, expiry, cutscenes and Return");
     std::puts("PASS routed objective, waypoint isolation, endpoint changes and safe landing");
     std::puts("PASS teleport review, grounding, interruptions, return and session pin");

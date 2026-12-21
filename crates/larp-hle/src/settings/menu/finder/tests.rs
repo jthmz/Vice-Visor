@@ -211,6 +211,28 @@ fn wardrobe_results_follow_the_live_profile_and_preserve_the_first_five_picks() 
 }
 
 #[test]
+fn find_exact_store_colors_only_in_an_available_wardrobe() {
+    let mut f = Finder::from_entries(Vec::new(), &[]);
+    assert_eq!(search(&mut f, "mandy chug light pink"), None);
+    f.entries.push(Entry::new(
+        "Mandy store clothes", "Player", People, TargetRow::Page(PLAYER, 0), "",
+    ));
+    assert_eq!(search(&mut f, "pi"), None);
+    assert_eq!(f.entries.len(), 1);
+    for (who, target) in [("mandy", true), ("jason", false)] {
+        assert_eq!(search(&mut f, &format!("{who} big chug light pink")), Some("247 Big Chug T-Shirt"));
+        assert_eq!(f.selected().unwrap().parent, "Light Pink");
+        assert!(matches!(f.selected().unwrap().destination,
+            TargetRow::Garment { mandy, key: 1 } if mandy == target));
+        assert_eq!(f.entries.len(), 3552);
+    }
+    search(&mut f, "");
+    assert_eq!(f.matches.len(), 1);
+    f.filter = FILTERS.iter().position(|&(s, _)| s == Life).unwrap();
+    assert_eq!(search(&mut f, "jason chug light pink"), None);
+}
+
+#[test]
 fn locating_an_alias_still_requires_a_separate_action() {
     let mut s = state_for_search();
     key(&mut s, 0, &[0xbf]);

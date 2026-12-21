@@ -4,6 +4,21 @@
 // enabled audition can hand off control. Guests never edit story outfits.
 namespace guests {
 constexpr uint32_t invite = 59, switch_check = 60, orders = 68;
+using SceneQuery = uint32_t (*)(uint32_t); // StoryWeather::Bridge, query 255 only
+
+// Order 4 onward. VISE 0.5.2 plugins/vise-menu/src/scenario_catalog.hpp
+// credits shyncf-source/gta6-runtime-hashes data/scenarios.tsv. Standing
+// scenarios only, without props, partners or a required piece of scenery.
+constexpr uint32_t gestures[] = {
+    0x240964F6u, // stand_armscrossed
+    0x739EC644u, // stand_cheer
+    0x65591ABBu, // stand_stretch
+    0xD9FB3C93u, // stand_stretch_arms
+    0xA9227024u, // stand_dance_hiphop_high
+    0x562CB17Du, // stand_dance_latin_med
+    0x6BDDE801u, // stand_dance_rock_med
+    0x7785B0CEu, // stand_dance_techno_med
+};
 
 // Wire IDs are one-based, append only. Zero dismisses. Keep the order in
 // menu/spawn.rs GUESTS. VISE 0.5.2 ped_catalog_data.hpp, Story Characters,
@@ -188,7 +203,7 @@ class Session {
     }
     // Orders always refer to the existing guest. No target handle or model
     // is accepted from the caller. Never reacquire an actor by proximity.
-    int order(Ped p, uint64_t action) const {
+    int order(Ped p, uint64_t action, SceneQuery scope) const {
         if (!supported()) return 2;
         if (const int status = ready(p); status != 1) return status;
         if (staged_.ref.valid() || (guest_.ref.valid() && !owner_.valid())) return 25;
@@ -220,9 +235,22 @@ class Session {
         } else if (action == 2) {
             if (!nativeExists(0x126CE6A66E641EC1ull)) return 2;
             TASK::TASK_STAND_STILL(actor, -1);
-        } else {
+        } else if (action == 3) {
             TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(actor, p, {0.f, -1.1f, 0.f, 0.f},
                 2.f, -1, .75f, TRUE, FALSE, FALSE, FALSE, FALSE);
+        } else {
+            // The runner distinguishes story scenes from free roam even
+            // when Rain Fix is off (3). Never take a weather lease here.
+            if (!scope || !nativeExists(0xEDD6EAB0ADB4ABC9ull)) return 2;
+            const auto state = scope(255);
+            if (!state) return 2;
+            if (state != 1 && state != 3) return 7;
+            const float heading = ENTITY::GET_ENTITY_HEADING(actor);
+            if (!std::isfinite(heading)) return 7;
+            // VISE scripts/lib/npc_director.luau set_scenario uses
+            // milliseconds. One request, no forced task clearing or loop.
+            TASK::TASK_START_SCENARIO_IN_PLACE_HASH(actor, gestures[action - 4],
+                8000, TRUE, 0, heading, FALSE);
         }
         return 1;
     }
@@ -298,10 +326,13 @@ public:
             dismiss(false);
     }
 
-    int apply(const Request& r, Ped p, bool bike_active, bool conflict = false) {
+    int apply(const Request& r, Ped p, bool bike_active, bool conflict = false, SceneQuery scope = nullptr) {
         if (previewing() && r.op != audition) return 84;
         if (!r.id || r.flags || r.reserved) return 5;
-        if (r.op == orders) return r.value > 3 ? 5 : bike_active ? 39 : order(p, r.value);
+        if (r.op == orders) {
+            if (r.value >= 4 + sizeof gestures / sizeof *gestures) return 5;
+            return bike_active ? 39 : order(p, r.value, scope);
+        }
         if (r.op == audition) {
             if (r.value > 1) return 5;
             if (!r.value && previewing()) return preview_.back(guest_);

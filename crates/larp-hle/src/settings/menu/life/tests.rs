@@ -990,6 +990,8 @@ fn life_fitting_room_undo_keep_and_failed_save() {
 // Run through the real input edges in the isolated fitting child. The mock
 // mailbox must stay empty after every browse, roll, edit or search input.
 fn check_extended_store(path: &Path, config: &Path, original: &str) {
+    let slots = path.with_file_name("ram-assist").join("vice-store-outfits.txt");
+    let quick_file = slots.with_file_name("vice-outfits.txt");
     let mut s = state_for(path);
     s.menu.open = true;
     s.menu.page = LIFE;
@@ -1082,6 +1084,69 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         let edited = request(&mut s, PIN, 1, 1);
         assert_eq!(edited >> 16, rolled >> 16);
         assert_ne!(edited as u16, rolled as u16);
+
+        // Saving, cancelling a replacement and recalling are entirely local.
+        // A trigger plus Wear must open the slots without submitting a wear.
+        assert!(keys(&s, true).contains("RT Saved outfits"));
+        assert!(keys(&s, false).contains("V saved outfits"));
+        let previous = fs::read_to_string(&slots).ok();
+        browse(&mut s, &[STUDIO_KEY | PIN | CONFIRM]);
+        let empty = options(&s.menu.life, None);
+        assert!(s.menu.life.page == PageLife::SavedOutfits && s.menu.life.outfits.expanded());
+        assert_eq!(empty.len(), 6);
+        assert!(empty.iter().all(|row| row.1 == "Empty"));
+        let parts = picker.pieces([(edited >> 32) as u16, (edited >> 16) as u16, edited as u16]).unwrap();
+        for part in parts {
+            assert!(empty[0].3.contains(&format!("{} / {}", part.product, part.color)));
+        }
+        browse(&mut s, &[PIN | CONFIRM, PIN | CONFIRM]);
+        assert!(s.menu.life.busy());
+        assert!(!focus_store(&mut s, !mandy, 1));
+        assert_eq!(fs::read_to_string(&slots).ok(), previous);
+        browse(&mut s, &[PAD_BACK, CONFIRM, CONFIRM]);
+        let saved = fs::read_to_string(&slots).unwrap();
+        let hashes = parts.map(|piece| format!("{:08X}", piece.id)).join(" ");
+        assert_eq!(saved.lines().nth(if mandy { 7 } else { 1 }), Some(hashes.as_str()));
+        if let Some(jason) = previous {
+            assert_eq!(saved.lines().nth(1), jason.lines().nth(1));
+        }
+        assert!(!quick_file.exists());
+        browse(&mut s, &[PAD_BACK]);
+        assert!(s.menu.life.page == PageLife::Store && s.menu.cursor[LIFE] == 10);
+        browse(&mut s, &[DOWN, CONFIRM, STUDIO_KEY, PIN | CONFIRM]);
+        assert_eq!(options(&s.menu.life, None)[0].1, "Replace Slot 1?");
+        browse(&mut s, &[PAD_BACK, CONFIRM]);
+        assert!(s.menu.life.page == PageLife::Store && s.menu.cursor[LIFE] == 10);
+        assert_eq!(request(&mut s, PIN, 1, 1), edited);
+        assert_eq!(fs::read_to_string(&slots).unwrap(), saved);
+
+        // Reopen via Find on a fresh menu, preserving exact color and the
+        // quick wardrobe's Back path. Loading a saved mix never sends it.
+        let mut fresh = state_for(path);
+        fresh.menu.open = true;
+        assert!(!focus_store(&mut fresh, mandy, 0));
+        let (key, _, product, color) = store_matches(mandy).last().unwrap();
+        assert!(focus_store(&mut fresh, mandy, key));
+        assert_eq!(fresh.menu.cursor[LIFE], 1);
+        assert!(options(&fresh.menu.life, None)[1].3.contains(&format!("{product} / {color}.")));
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        browse(&mut fresh, &[UP, UP, UP, UP, STUDIO_KEY, CONFIRM]);
+        assert_eq!(request(&mut fresh, PIN, 1, 1), edited);
+        browse(&mut fresh, &[DOWN, CONFIRM]);
+        let replacement = request(&mut fresh, PIN, 1, 1);
+        browse(&mut fresh, &[STUDIO_KEY, PIN, CONFIRM]);
+        let changed = fs::read_to_string(&slots).unwrap();
+        assert_ne!(saved, changed);
+        browse(&mut fresh, &[CONFIRM]);
+        assert_eq!(request(&mut fresh, PIN, 1, 1), replacement);
+        browse(&mut fresh, &[STUDIO_KEY, DOWN, PIN]);
+        fs::write(&slots, &saved).unwrap();
+        browse(&mut fresh, &[CONFIRM]);
+        assert!(fresh.menu.note.as_deref().unwrap().contains("changed"));
+        assert_eq!(fs::read_to_string(&slots).unwrap(), saved);
+        assert_eq!(options(&fresh.menu.life, None)[1].1, "Empty");
+        assert_eq!(s.menu.life.clothes, quick);
+
         browse(&mut s, &[DOWN, DOWN, PIN]);
         assert_eq!(request(&mut s, CONFIRM, 0, 1), 0);
         browse(&mut s, &[UP, UP, UP, CONFIRM]);
@@ -1114,9 +1179,11 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
             browse(&mut s, &[CONFIRM]);
             assert!(s.menu.life.page == PageLife::Today && !s.menu.life.mandy);
             assert!(s.menu.note.as_deref().unwrap().contains("Mandy Love is off"));
+            assert!(!focus_store(&mut s, mandy, 1));
             fs::write(config, original).unwrap();
         }
     }
+    fs::remove_file(slots).unwrap();
     assert_eq!(s.menu.life.book, before);
     assert!(!Life::path(path).exists());
 }

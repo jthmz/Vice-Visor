@@ -270,6 +270,11 @@ const HOURS: &[&str] = &[
 // mod's settings file. NOW sends this PC's hour as the game clock.
 const PLACE: u32 = 100;
 const DISMISS_GUEST: u32 = 64; // UI only, op 59 with value 0 on the wire.
+const GUEST_POSE: u32 = 69; // UI only. Op 68, values 4 to 11.
+const GESTURES: &[&str] = &[
+    "Arms crossed", "Cheer", "Stretch", "Arm stretch",
+    "Hip-hop dance", "Latin dance", "Rock dance", "Techno dance",
+];
 const RETURN_LEAD: u32 = 63; // UI only, op 61 with value 0.
 fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
     [
@@ -912,6 +917,12 @@ fn items_in(b: &Browser, page: usize, shelf: Shelf, world: Option<(usize, WorldV
                     help: "Check your invited guest's name and distance. Choose Follow, Wait here or Regroup to walk closer. Stay on foot within 60 m. Other characters stay untouched.",
                     action: Action::Option(visor::GUEST_ORDERS, &["Check distance", "Follow", "Wait here", "Regroup"]),
                 },
+                Item {
+                    name: "Guest gestures",
+                    value: "8 poses and dances".into(),
+                    help: "Invite a Story guest first. Choose a pose or dance for up to 8 seconds in free roam. Use Guest commands to ask them to follow again.",
+                    action: Action::Option(GUEST_POSE, GESTURES),
+                },
             ])
             .collect();
         }
@@ -1126,7 +1137,7 @@ pub(super) fn act(s: &mut State, a: u32) {
             b.cancel();
             return;
         };
-        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
+        if matches!(op, MANDY_WEAR | UNDO_LEAD | visor::PARTNER | visor::STORY_GUEST | visor::GUEST_ORDERS | GUEST_POSE | DISMISS_GUEST | visor::CAST_PREVIEW | RETURN_LEAD) || (world::APPLY..=world::LAST).contains(&op) {
             // Don't repeat into an outfit change or a scene overwrite.
             // Confirm the visible action with an independent press.
             s.menu.repeat = None;
@@ -1204,6 +1215,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                     s.menu.partner = Some(partner::Switch::checking(id));
                 }),
                 visor::STORY_GUEST => visor::submit(op, i as u64 + 1, 0, values[i]),
+                GUEST_POSE => visor::submit(visor::GUEST_ORDERS, i as u64 + 4, 0, values[i]),
                 DISMISS_GUEST => visor::submit(visor::STORY_GUEST, 0, 0, row.name),
                 RETURN_LEAD => visor::submit(visor::CAST_PREVIEW, 0, 0, row.name),
                 visor::CAST_PREVIEW => visor::submit(op, 1, 0, row.name),
