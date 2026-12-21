@@ -207,16 +207,26 @@ fn guest_trial_is_opt_in_and_return_is_immediately_below_start() {
 fn named_guest_controller_review_and_return() {
     // Never change the preview opt-in on a process running other tests.
     const CHILD: &str = "LARP_TEST_CAST_REVIEW";
-    if std::env::var_os(CHILD).is_none() {
+    let parent = std::env::var(CHILD).ok().map(|id| id.parse::<u32>().unwrap());
+    let id = parent.unwrap_or_else(std::process::id);
+    let root = std::env::temp_dir().join(format!("visor-cast-review-{id}"));
+    if parent.is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
-            .env(CHILD, "1")
+            .env(CHILD, id.to_string())
+            .env("LARP_MODS_DIR", &root)
+            .env_remove("LARP_NO_MODS")
             .env("VICE_VISOR_CAST_PREVIEW", "1")
             .output().unwrap();
         assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed;"),
             "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         return;
     }
+    fs::create_dir(&root).unwrap();
+    let plugin = root.join("mandy-love.asi");
+    let config = root.join(lead::FILE);
+    fs::write(&plugin, []).unwrap();
+    fs::write(&config, "mod = off\nlucia = mandy\n").unwrap();
     let mut s = super::super::tests::menu_with_options();
     s.menu.page = PLAYER;
     let row = items(&s.menu.spawn, PLAYER).iter().position(|r| r.name == "Play as guest").unwrap();
@@ -252,7 +262,44 @@ fn named_guest_controller_review_and_return() {
     assert_eq!((back.op, back.value), (61, 0));
     assert_eq!(visor::poll(1, back.id, 1).id, 0);
     assert!(visor::ensure_lead_editable().is_ok());
-    assert_eq!(visor::cast_return_lead(), None);
+    assert_eq!(visor::cast_return_label(), "End guest trial");
+    assert_eq!(visor::poll(1, 0, 0).id, 0);
+    visor::publish_scene(1, 0, 0);
+    visor::publish_life(1., 2., 3., 1);
+    let rows = items(&s.menu.spawn, PLAYER);
+    assert_eq!(rows[row + 1].value, "No active trial");
+    assert!(matches!(rows[row + 1].action, Action::Option(RETURN_LEAD, _)));
+
+    // The active profile only renames Lucia's slot. Keep the confirmed
+    // return name through the automatic return, even across a redraw.
+    let enabled = "mod = on\nlucia = mandy\nwardrobe = off\n";
+    for (settings, reply, lead) in [
+        (enabled, 0x03000202, "Mandy"),
+        (enabled, 0x03000102, "Jason"),
+        ("mod = on\nlucia = lucia\n", 0x03000202, "Lucia"),
+        ("mod = on\nlucia = mandy\nwardrobe = invalid\n", 0x03000202, "Lucia"),
+    ] {
+        fs::write(&config, settings).unwrap();
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        s.menu.cursor[PLAYER] = row;
+        for button in [CONFIRM, DOWN, CONFIRM] {
+            pad(&mut s, button);
+        }
+        let start = visor::poll(1, 0, 0);
+        assert_eq!((start.op, start.value, start.flags, start.reserved), (61, 0x102, 0, 0));
+        assert_eq!(visor::poll(1, start.id, reply).id, 0);
+        assert_eq!(visor::status(), format!("Playing as Raul. Return to lead for {lead}. Do not save."));
+        assert_eq!(items(&s.menu.spawn, PLAYER)[row + 1].value, format!("Back to {lead}"));
+        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        visor::publish_scene(1, 0, 0);
+        visor::publish_life(1., 2., 3., 1);
+        assert_eq!(visor::status(), format!("Guest trial ended. Check that you can move as {lead}."));
+        assert_eq!(items(&s.menu.spawn, PLAYER)[row + 1].value, "No active trial");
+        assert_eq!(fs::read_to_string(&config).unwrap(), settings);
+    }
+    fs::remove_file(config).unwrap();
+    fs::remove_file(plugin).unwrap();
+    fs::remove_dir(root).unwrap();
 }
 
 #[test]

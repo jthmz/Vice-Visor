@@ -321,9 +321,7 @@ fn cast_trial_rows(enabled: bool) -> impl Iterator<Item = Item> {
         },
         Item {
             name: "Return to lead",
-            value: if enabled && let Some(lead) = visor::cast_return_lead() {
-                format!("Back to {lead}")
-            } else { "End guest trial".into() },
+            value: if enabled { visor::cast_return_label() } else { String::new() },
             help: "Return control to the story lead you left behind. Make sure you can move as the original character before continuing.",
             action: Action::Option(RETURN_LEAD, &["Return now?"]),
         },
@@ -1413,7 +1411,7 @@ pub(super) fn act(s: &mut State, a: u32) {
                 GUEST_POSE => visor::submit(visor::GUEST_ORDERS, i as u64 + 4, 0, values[i]),
                 DISMISS_GUEST => visor::submit(visor::STORY_GUEST, 0, 0, row.name),
                 RETURN_LEAD => visor::submit(visor::CAST_PREVIEW, 0, 0, row.name),
-                visor::CAST_PREVIEW => visor::submit(op, trial_value(i), 0, values[i]),
+                visor::CAST_PREVIEW => visor::submit_guest_trial(trial_value(i), values[i], mandy_active()),
                 storm::START | storm::SINGLE | storm::FIRST..=storm::LAST => b.storm.confirm(op, i),
                 night::MOOD => night::stage(i),
                 NOW => visor::submit(20, local_hour(), 0, "This PC's hour"),

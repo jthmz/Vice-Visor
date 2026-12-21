@@ -117,13 +117,14 @@ impl Request {
         GUESTS.get(index).copied()
     }
 
-    // Decode only a confirmed, matching named transfer. Never infer the
-    // original protagonist from a menu selection or from the guest's look.
-    fn confirmed_pair(self, result: i32) -> Option<(&'static str, &'static str)> {
+    // Only a matching transfer identifies the original story slot. Mandy
+    // replaces Lucia's display name, never the guest or Jason's slot.
+    fn confirmed_pair(self, result: i32, mandy_active: bool) -> Option<(&'static str, &'static str)> {
         let guest = self.named_guest()?;
         if self.value - NAMED_TRIAL != (result & 0xff) as u64 { return None; }
         let lead = match result >> 8 {
             0x030001 => "Jason",
+            0x030002 if mandy_active => "Mandy",
             0x030002 => "Lucia",
             _ => return None,
         };
@@ -188,6 +189,8 @@ pub(super) type LifeSite = ([f32; 3], u32, Option<bool>);
 
 struct Pending {
     request: Request,
+    // Display only. Snapshot on the menu thread, outside the script poll.
+    mandy_active: bool,
     // Private menu metadata. Wildlife and civilians both use plugin op 2.
     catalog_kind: Option<u32>,
     label: &'static str,
@@ -270,6 +273,22 @@ impl Link {
     fn lead_locked(&self) -> bool {
         self.guest_trial != GuestTrial::Off
             || self.work.as_ref().is_some_and(|p| p.request.starts_guest_trial())
+    }
+
+    fn cast_return_label(&self, now: Instant) -> String {
+        if let Some(lead) = self.return_lead {
+            return format!("Back to {lead}");
+        }
+        // During a handoff the plugin skips both reports. An empty local
+        // trial alone cannot establish that the game is back on a lead.
+        if self.guest_trial == GuestTrial::Off
+            && self.work.as_ref().is_none_or(|p| p.request.op != CAST_PREVIEW)
+            && self.scene(now).is_some() && self.life_site(now).is_some()
+        {
+            "No active trial".into()
+        } else {
+            "End guest trial".into()
+        }
     }
 
     fn publish_scene(&mut self, bays: u32, live: u32, pending: u32, now: Instant) {
@@ -461,6 +480,7 @@ impl Link {
         }
         self.work = Some(Pending {
             request: Request { id: self.next, ..r },
+            mandy_active: false,
             catalog_kind,
             label,
             since: now,
@@ -571,7 +591,7 @@ impl Link {
                         _ => "Wait for free roam before holding the clock.",
                     }.into(),
                     code if p.request.op == CAST_PREVIEW => if let Some((guest, lead)) =
-                        p.request.confirmed_pair(code).filter(|_| state == 1)
+                        p.request.confirmed_pair(code, p.mandy_active).filter(|_| state == 1)
                     {
                         self.return_lead = Some(lead);
                         format!("Playing as {guest}. Return to lead for {lead}. Do not save.")
@@ -1397,6 +1417,20 @@ pub(super) fn submit(
     )
 }
 
+pub(super) fn submit_guest_trial(
+    value: u64,
+    label: &'static str,
+    mandy_active: bool,
+) -> Result<(), &'static str> {
+    let request = Request { op: CAST_PREVIEW, value, ..Request::default() };
+    let mut link = LINK.lock().unwrap_or_else(|e| e.into_inner());
+    link.submit(request, None, label, Instant::now())?;
+    if let Some(work) = link.work.as_mut() {
+        work.mandy_active = mandy_active;
+    }
+    Ok(())
+}
+
 /// Two plain actions under one label. The second goes out only after the game
 /// confirms the first, so the plugin still sees one request at a time.
 pub(super) fn submit_pair(
@@ -1431,8 +1465,8 @@ pub(super) fn submit_three(
     Ok(())
 }
 
-pub(super) fn cast_return_lead() -> Option<&'static str> {
-    LINK.lock().unwrap_or_else(|e| e.into_inner()).return_lead
+pub(super) fn cast_return_label() -> String {
+    LINK.lock().unwrap_or_else(|e| e.into_inner()).cast_return_label(Instant::now())
 }
 
 pub(super) fn status() -> String {
@@ -1586,8 +1620,12 @@ mod tests {
             assert_eq!(Request { value, ..start }.named_guest(), None);
         }
         for code in [1, 0x03000103, 0x03000002, 0x03000302, 0x02000102, -1] {
-            assert_eq!(start.confirmed_pair(code), None);
+            assert_eq!(start.confirmed_pair(code, false), None);
+            assert_eq!(start.confirmed_pair(code, true), None);
         }
+        assert_eq!(start.confirmed_pair(0x03000202, false), Some(("Raul", "Lucia")));
+        assert_eq!(start.confirmed_pair(0x03000202, true), Some(("Raul", "Mandy")));
+        assert_eq!(start.confirmed_pair(0x03000102, true), Some(("Raul", "Jason")));
         let mut link = Link::default();
         link.exchange(1, 0, 0, now);
         link.submit(start, None, "Raul", now).unwrap();
@@ -1621,9 +1659,15 @@ mod tests {
             link.publish_life(at, 1, 1, now);
         };
         let start = Request { op: CAST_PREVIEW, value: 1, ..Request::default() };
+        assert_eq!(link.cast_return_label(now), "End guest trial");
         link.exchange(1, 0, 0, now);
-        normal(&mut link, now);
+        link.publish_scene(1, 0, 0, now);
+        assert_eq!(link.cast_return_label(now), "End guest trial");
+        link.publish_life(at, 1, 1, now);
+        assert_eq!(link.cast_return_label(now), "No active trial");
+        assert_eq!(link.cast_return_label(now + FRESH + Duration::from_secs(1)), "End guest trial");
         link.submit(start, None, "Trial", now).unwrap();
+        assert_eq!(link.cast_return_label(now), "End guest trial");
         assert!(link.lead_locked());
         let ticket = link.exchange(1, 0, 0, now).id;
         assert!(link.life_site(now).is_none() && link.scene(now).is_none());
@@ -1632,6 +1676,7 @@ mod tests {
         link.exchange(1, ticket, 1, now);
         normal(&mut link, now); // Nor can the acknowledgement itself unlock.
         assert!(link.lead_locked());
+        assert_eq!(link.cast_return_label(now), "End guest trial");
 
         let later = now + Duration::from_secs(20);
         link.exchange(1, 0, 0, later);
@@ -1666,6 +1711,7 @@ mod tests {
         link.exchange(1, 0, 0, fresh);
         normal(&mut link, fresh);
         assert!(!link.lead_locked() && link.life_site(fresh).is_some());
+        assert_eq!(link.cast_return_label(fresh), "No active trial");
     }
 
     #[test]
