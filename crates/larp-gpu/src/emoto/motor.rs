@@ -73,6 +73,13 @@ fn bee_note(command: u64) -> bool {
     command & (STREET | SOLO | VOLTA | EMBER | ARCTIC) == STREET
 }
 
+// Solo auditions exactly the Bee voice heard in Street. Only the Street
+// command above can request filtering of the game's audio.
+fn bee_voice(command: u64) -> bool {
+    let mode = command & (STREET | SOLO | VOLTA | EMBER | ARCTIC);
+    mode == STREET || mode == SOLO
+}
+
 pub(super) fn street_bee(ride: u32) -> bool {
     bee_note(LATEST.load(Ordering::Acquire)) && street_ride() == Some(ride)
 }
@@ -201,7 +208,7 @@ struct Note {
     input: Input,
     strong: bool,
     remaining: u32,
-    bee_street: bool,
+    bee_voice: bool,
 }
 
 fn current(epoch: Instant) -> Option<Note> {
@@ -213,7 +220,7 @@ fn current(epoch: Instant) -> Option<Note> {
             retire(value);
         }
     }
-    note.map(|(input, strong, remaining)| Note { input, strong, remaining, bee_street: bee_note(value) })
+    note.map(|(input, strong, remaining)| Note { input, strong, remaining, bee_voice: bee_voice(value) })
 }
 
 fn run(epoch: Instant) {
@@ -326,7 +333,7 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
                 voice.cvt = voice.cvt_ratio.is_some() || crate::overlay::perf::bike_cvt_enabled();
                 if let Some(note) = input {
                     voice.strong = note.strong;
-                    voice.pickup.enabled = note.bee_street;
+                    voice.bee.enabled = note.bee_voice;
                 }
                 let strong = voice.strong;
                 if silent {
@@ -361,40 +368,44 @@ fn play(epoch: Instant) -> windows::core::Result<()> {
     }
 }
 
-// On a slow Bee pull the winding and gear tones themselves reach the
-// bass register. Keep the bright inverter and contact noise intact. This
-// filter only receives our synthesized drivetrain, never the game's PCM.
+// A slow pull on the Bees swept the original 6.36x and 12x gear tones
+// through the engine register even in Solo. Give both mixes a dedicated
+// inverter with one quiet reduction tone and no shaft modulation.
 #[derive(Default)]
-struct BeePickup {
+struct BeeVoice {
     enabled: bool,
     mix: f32,
-    low: [f32; 2],
+    carrier: f32,
+    gear: f32,
+    torque: f32,
 }
 
-impl BeePickup {
-    fn filter(&mut self, body: f32, rotor_hz: f32) -> f32 {
-        // Blend back to the unmodified voice as the rotor climbs. A menu
-        // change takes at least 10 ms to crossfade at full strength.
-        let target = if self.enabled { ((45. - rotor_hz) / 25.).clamp(0., 1.) } else { 0. };
+impl BeeVoice {
+    fn sample(&mut self, rotor_hz: f32, deep: f32, load: f32, gain: f32) -> [f32; 2] {
+        // Crossfade over 10 ms on menu changes without resetting phase.
+        let target = if self.enabled { 1. } else { 0. };
         let step = 100. / RATE as f32;
         self.mix += (target - self.mix).clamp(-step, step);
-        if self.mix == 0. {
-            self.low = [0.; 2];
-            return body;
-        }
-        // Two high-pass stages at approximately 170 Hz at 48 kHz.
-        let mut high = body;
-        for low in &mut self.low {
-            *low += 0.022 * (high - *low);
-            high -= *low;
-        }
-        body + self.mix * (high - body)
+
+        // The smoothed fixed drive sets pitch. Keep even the Ultra's
+        // lowest reduction tone above 730 Hz as the wheel starts turning.
+        let hz = 1380. - 220. * deep + 1650. * rotor_hz / (rotor_hz + 52.);
+        let advance = TAU * hz / RATE as f32;
+        self.carrier = (self.carrier + advance) % TAU;
+        self.gear = (self.gear + 0.63 * advance) % TAU;
+        // Load affects level only. Ease in over ~83 ms so telemetry
+        // updates cannot gate the carrier on and off under acceleration.
+        self.torque += 0.00025 * (load - self.torque);
+        let amp = gain * (rotor_hz / 16.).min(1.) * (0.015 + 0.020 * self.torque);
+        let mid = self.carrier.sin() + 0.07 * (2. * self.carrier).sin() + 0.15 * self.gear.sin();
+        let side = 0.028 * self.gear.cos();
+        [amp * (mid + side), amp * (mid - side)]
     }
 }
 
 #[derive(Default)]
 struct Voice {
-    pickup: BeePickup,
+    bee: BeeVoice,
     shaft: f32, electric: f32, belt: f32,
     cvt: bool, cvt_ratio: Option<f32>, wheel_hz: f32,
     strong: bool, mix: f32, pull: f32,
@@ -494,6 +505,7 @@ impl Voice {
             let mix = if self.strong { 1. } else { 0. };
             if self.gain == 0. {
                 self.mix = mix;
+                self.bee.mix = if self.bee.enabled { 1. } else { 0. };
                 self.hz = if burnout { 0. } else { target };
                 self.wheel_hz = if burnout { 0. } else { wheel };
                 self.fixed_hz = if burnout { 0. } else { fixed };
@@ -531,6 +543,18 @@ impl Voice {
                 return [0.; 2];
             }
         }
+        if self.bee.enabled || self.bee.mix > 0. {
+            let load = self.load.max(self.pull).max(bridge * self.crest_load);
+            let ev = self.bee.sample(self.fixed_hz, self.deep, load, self.gain);
+            let mix = self.bee.mix;
+            if mix == 1. { return ev; }
+            let other = self.original(bridge);
+            return [(1. - mix) * other[0] + mix * ev[0], (1. - mix) * other[1] + mix * ev[1]];
+        }
+        self.original(bridge)
+    }
+
+    fn original(&mut self, bridge: f32) -> [f32; 2] {
         let step = TAU * self.hz / RATE as f32;
         self.shaft = (self.shaft + step) % TAU;
         self.electric = (self.electric + (4. - self.deep) * step) % TAU;
@@ -586,8 +610,8 @@ impl Voice {
         let mut dry = (0.43 + 0.41 * self.load.abs()) * winding + treble * (whine + belt);
         let mut side = 0.018 * treble * ((self.belt - self.shaft).sin() + grit);
         if self.mix > 0.0001 {
-            // Strong, Street and Solo share one continuous reduction. CVT
-            // assistance can load the motor, never shift a second voice.
+            // Strong and the other bikes' Street and Solo voices share
+            // one continuous reduction. CVT assistance only adds load.
             let spin = self.armature.sin();
             let chain = (self.chain + 0.15 * spin + 0.18 * grit).sin();
             let winding = 4. * self.armature + 0.14 * spin + 0.09 * chain;
@@ -663,8 +687,7 @@ impl Voice {
                 + grit * (0.27 + 0.16 * chain))
                 * pressure * (0.13 + 0.40 * thrust + 0.20 * coast + 0.16 * rise)
                 * (0.32 + 0.68 * body) * chatter;
-            let fixed = self.pickup.filter(field + links + gear + overrun, self.fixed_hz)
-                + shelf * whine + rasp;
+            let fixed = field + links + gear + overrun + shelf * whine + rasp;
             let width = 0.012 * shelf * ((self.chain - self.armature).sin() + 0.4 * grit);
             dry = (1. - self.mix) * dry + self.mix * fixed;
             side = (1. - self.mix) * side + self.mix * width;
@@ -744,26 +767,72 @@ mod tests {
     }
 
     #[test]
-    fn bee_street_roll_off_keeps_whine_and_releases_on_cruise_or_mix_change() {
-        for hz in [60., 1800.] {
-            let mut pickup = BeePickup { enabled: true, ..Default::default() };
-            let mut before = 0.;
-            let mut after = 0.;
-            for i in 0..RATE / 5 {
-                let tone = (TAU * hz * i as f32 / RATE as f32).sin();
-                let filtered = pickup.filter(tone, 17.);
-                if i >= RATE / 10 {
-                    before += tone * tone;
-                    after += filtered * filtered;
+    fn bee_pull_is_a_rising_inverter_with_a_quiet_reduction() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut voice = Voice { strong: true, ..Default::default() };
+            voice.bee.enabled = true;
+            let mut energy = 0.;
+            let mut carrier = 0.;
+            let mut gear = 0.;
+            let mut first = 0.;
+            let mut last = 0.;
+            // One second of acceleration in 60 Hz telemetry steps. During
+            // the second half the old Ultra gear swept through 300–500 Hz.
+            for i in 0..60 {
+                let input = Some((bike, 2. + i as f32 * 0.1, false));
+                for _ in 0..RATE / 60 {
+                    let phase = voice.bee.carrier;
+                    let [l, r] = voice.tick(input);
+                    assert_eq!(voice.bee.mix, 1.);
+                    assert!(l.abs() < 0.05 && r.abs() < 0.05);
+                    last = (voice.bee.carrier - phase).rem_euclid(TAU) * RATE as f32 / TAU;
+                    if i == 0 { first = last; }
+                    if i >= 30 {
+                        let mid = 0.5 * (l + r);
+                        energy += mid * mid;
+                        carrier += mid * voice.bee.carrier.sin();
+                        gear += mid * voice.bee.gear.sin();
+                    }
                 }
             }
-            if hz == 60. { assert!(after < before * 0.02); }
-            else { assert!(after > before * 0.9); }
-            pickup.enabled = hz == 60.;
-            let rotor = if pickup.enabled { 50. } else { 17. };
-            for _ in 0..RATE / 80 { pickup.filter(0.1, rotor); }
-            assert_eq!(pickup.filter(-0.3, rotor), -0.3);
-            assert_eq!(pickup.low, [0.; 2]);
+            let frames = (RATE / 2) as f32;
+            assert!(first > 1100. && last > first + 350.);
+            assert!(carrier > 0.010 * frames);
+            assert!(2. * carrier * carrier > 0.93 * frames * energy);
+            assert!((0.10..0.20).contains(&(gear / carrier)));
+        }
+    }
+
+    #[test]
+    fn bee_cruise_has_no_beating_and_releases_on_mix_change_or_stop() {
+        for bike in [Bike::Light, Bike::Ultra] {
+            let mut voice = Voice { strong: true, ..Default::default() };
+            voice.bee.enabled = true;
+            let input = Some((bike, 8., false));
+            for _ in 0..RATE / 20 { voice.tick(input); }
+            let mut low = f32::INFINITY;
+            let mut high = 0_f32;
+            for _ in 0..50 {
+                let mut power = 0.;
+                for _ in 0..RATE / 100 {
+                    let [l, r] = voice.tick(input);
+                    power += l * l + r * r;
+                }
+                low = low.min(power);
+                high = high.max(power);
+            }
+            assert!(high < 1.10 * low);
+            voice.bee.enabled = false;
+            voice.tick(input);
+            assert!((0.9..1.).contains(&voice.bee.mix));
+            for _ in 0..RATE / 80 { voice.tick(input); }
+            assert_eq!(voice.bee.mix, 0.);
+            voice.bee.enabled = true;
+            for _ in 0..RATE / 80 { voice.tick(input); }
+            assert_eq!(voice.bee.mix, 1.);
+            for _ in 0..=RELEASE { voice.tick(None); }
+            assert_eq!(voice.tick(None), [0.; 2]);
+            assert_eq!(voice.bee.mix, 0.);
         }
     }
 
@@ -773,9 +842,12 @@ mod tests {
             for mix in [MotorMix::Soft, MotorMix::Strong, MotorMix::Street, MotorMix::Solo] {
                 let note = note_bits((bike, 2., false), mix).unwrap();
                 assert_eq!(bee_note(note), mix == MotorMix::Street && matches!(bike, Bike::Light | Bike::Ultra));
+                assert_eq!(bee_voice(note), matches!(mix, MotorMix::Street | MotorMix::Solo)
+                    && matches!(bike, Bike::Light | Bike::Ultra));
             }
         }
         assert!(!bee_note(0) && !bee_note(STREET | SOLO) && !bee_note(STREET | ULTRA | EMBER));
+        assert!(!bee_voice(0) && !bee_voice(STREET | SOLO) && !bee_voice(SOLO | ULTRA | EMBER));
     }
 
     #[test]
