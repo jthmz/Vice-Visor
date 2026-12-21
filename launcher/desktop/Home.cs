@@ -934,7 +934,7 @@ namespace ViceVisorMods
     internal sealed class Home : Form
     {
         internal const int W=1040, H=672;
-        internal const string PlayerSite="https://vice-visor.lovable.app/";
+        internal const string PlayerSite="https://gtavicevisor.com/";
         internal const string Community="https://jthmz.github.io/Vice-Visor/pulse/?from=launcher";
         private const string Support="https://www.paypal.com/donate/?hosted_button_id=P9R2QD2ZAKKN6";
         private const string Guide="https://github.com/jthmz/Vice-Visor#low-fps-or-stutter-start-here";

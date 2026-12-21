@@ -231,7 +231,7 @@ street_test: true
         </figcaption>
       </figure>
     </div>
-    <p class="tags"><a href="https://vice-visor.lovable.app/#emoto-shorts">Watch both on Vice Visor</a> <a href="https://maxapacitybikes.com/#vice-visor">MAXAPACITY</a> <a href="{{ '/bee-showroom/' | relative_url }}">Rotate the Surrons</a> <a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Ride your first bike</a></p>
+    <p class="tags"><a href="https://gtavicevisor.com/#emoto-shorts">Watch both on Vice Visor</a> <a href="https://maxapacitybikes.com/#vice-visor">MAXAPACITY</a> <a href="{{ '/bee-showroom/' | relative_url }}">Rotate the Surrons</a> <a href="https://github.com/jthmz/Vice-Visor/blob/main/docs/e-moto.md">Ride your first bike</a></p>
   </section>
 
   <section id="ember" aria-labelledby="ember-title">

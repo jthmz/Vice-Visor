@@ -835,7 +835,7 @@ internal static class HomeTests
                         a.AccessibleDescription.Contains("Studio quick guide")==sample.Studio,"in-game Life guide");
                     if(a.Text=="Dual GPU") Check(a.Enabled!=sample.Playing,"dual GPU settings require an idle game");
                     if(a.Text=="Vice Visor website") Check(a.Enabled && a.TabStop && a!=form.AcceptButton &&
-                        a.AccessibleDescription.Contains("https://vice-visor.lovable.app/") &&
+                        a.AccessibleDescription.Contains("https://gtavicevisor.com/") &&
                         a.AccessibleDescription.Contains("F10"),"player site is optional, accessible and separate from Play");
                     Check(form.ClientRectangle.Contains(a.Bounds),"control outside form");
                     foreach(Control b in form.Controls)

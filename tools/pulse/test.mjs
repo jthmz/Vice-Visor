@@ -62,7 +62,7 @@ test("public summary, strict writes, no credentials, distinct rate buckets", asy
   assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
   assert.equal(preflight.headers.has("access-control-allow-credentials"), false);
   assert.equal((await options({ "access-control-request-headers": "x-location" })).status, 403);
-  for (const host of ["", "null", origin + ".example", "https://vice-visor.lovable.app"]) {
+  for (const host of ["", "null", origin + ".example", "https://gtavicevisor.com"]) {
     const denied = await s.post(payload, "/check-in", { origin: host });
     assert.equal(denied.status, 403);
     assert.equal(denied.headers.has("access-control-allow-origin"), false);
