@@ -1166,6 +1166,15 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
     act_at(s, a, visor::life_site())
 }
+
+// Simultaneous Check + Wear still checks a copy. If Check was already
+// held, only Wear is fresh. Never turn that second press into a live edit.
+fn wear_while_check_held(a: u32, held: u32) -> bool {
+    a & CONFIRM != 0 && a & PIN == 0 && held & PIN != 0
+}
+
+const RELEASE_CHECK: &str = "Release both buttons, then press Wear again.";
+
 fn act_at(s: &mut State, a: u32, loc: Location) {
     use Action::*;
     let l = &mut s.menu.life;
@@ -1263,9 +1272,8 @@ fn act_at(s: &mut State, a: u32, loc: Location) {
     let quick_piece = page == PageLife::Clothes && (1..clothes::MIX_ROW).contains(&slot)
         && lines.get(at).is_some_and(|line| matches!(line.4, Pick::Dress(id, _) if id != 0));
     let check_piece = quick_piece && a & PIN != 0;
-    // A second button pressed while Check is still held must not equip
-    // the reviewed piece or submit a second check.
-    if quick_piece && a & CONFIRM != 0 && !check_piece && s.menu.held & PIN != 0 {
+    if (quick_piece || whole) && wear_while_check_held(a, s.menu.held) {
+        s.menu.note = Some(RELEASE_CHECK.into());
         return;
     }
     let save_mix = page == PageLife::SavedOutfits && a & PIN != 0;
@@ -1421,7 +1429,7 @@ pub(super) fn keys(s: &State, pad: bool) -> &'static str {
         }
     }
     if l.page == PageLife::Store {
-        return shop::keys(s.menu.cursor[LIFE], pad);
+        return shop::keys(s, pad);
     }
     if l.page == PageLife::SavedOutfits {
         let filled = l.outfits.preview(l.mandy_store, s.menu.cursor[LIFE]).is_some();

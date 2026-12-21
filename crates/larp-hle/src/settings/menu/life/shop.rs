@@ -421,6 +421,12 @@ pub(super) fn act(s: &mut State, a: u32) {
     if check && !matches!(at, PIECE | OUTFIT) || !check && a & CONFIRM == 0 {
         return;
     }
+    // Y on Styled outfits moves directly onto Wear outfit. It may still
+    // be down when A arrives on the next frame.
+    if matches!(at, PIECE | OUTFIT) && wear_while_check_held(a, s.menu.held) {
+        s.menu.note = Some(RELEASE_CHECK.into());
+        return;
+    }
     let (id, label, flags) = match at {
         CATEGORY | PRODUCT | COLOR => return focus(s, at + 1),
         ADD => {
@@ -508,7 +514,16 @@ pub(super) fn act(s: &mut State, a: u32) {
     }
 }
 
-pub(super) fn keys(at: usize, pad: bool) -> &'static str {
+pub(super) fn keys(s: &State, pad: bool) -> &'static str {
+    let at = s.menu.cursor[LIFE];
+    let life = &s.menu.life;
+    if at == RANDOM && life.shop[usize::from(life.mandy_store)].colors.is_some() {
+        return if pad {
+            "Y Reroll   A Keep preview   B Cancel"
+        } else {
+            "F reroll   Enter keep preview   Esc cancel"
+        };
+    }
     match (at, pad) {
         (PIECE, true) => "Up/Down Move   Y Check   A Wear   B Back",
         (PIECE, false) => "Up/Down move   F Check   Enter wear   Esc back",
@@ -518,8 +533,8 @@ pub(super) fn keys(at: usize, pad: bool) -> &'static str {
         (PRODUCT, false) => "Left/Right browse   V skip 10   Enter color   Esc back",
         (TOP..=SHOES, true) => "Left/Right Shuffle piece   Y Lock/Unlock   A Edit   B Back",
         (TOP..=SHOES, false) => "Left/Right shuffle piece   F lock/unlock   Enter edit   Esc back",
-        (RANDOM, true) => "Y Shuffle colors   A Select   B Back",
-        (RANDOM, false) => "F shuffle colors   Enter select   Esc back",
+        (RANDOM, true) => "Left/Right Group   Y Shuffle colors   A Preview   B Back",
+        (RANDOM, false) => "Left/Right group   F shuffle colors   Enter preview   Esc back",
         (STYLED, true) => "Left/Right Browse   Y Keep locked   A Preview all   B Back",
         (STYLED, false) => "Left/Right browse   F keep locked   Enter preview all   Esc back",
         (_, true) => "Up/Down Move   Left/Right Browse   A Select   B Back",
@@ -742,9 +757,11 @@ mod tests {
             s.menu.cursor[LIFE] = SHOES;
             super::act(&mut s, PIN);
             s.menu.cursor[LIFE] = RANDOM;
-            assert!(keys(RANDOM, true).contains("Y Shuffle colors"));
-            assert!(keys(RANDOM, false).contains("F shuffle colors"));
+            assert!(keys(&s, true).contains("Left/Right Group   Y Shuffle colors"));
+            assert!(keys(&s, false).contains("Left/Right group   F shuffle colors"));
             super::act(&mut s, PIN);
+            assert_eq!(keys(&s, true), "Y Reroll   A Keep preview   B Cancel");
+            assert_eq!(keys(&s, false), "F reroll   Enter keep preview   Esc cancel");
             let rack = &s.menu.life.shop[index];
             let proposal = rack.colors.unwrap();
             assert_eq!(rack.mix(), old_mix);
@@ -765,6 +782,7 @@ mod tests {
             super::act(&mut s, BACK | CONFIRM);
             assert!(s.menu.life.page == PageLife::Store);
             assert_eq!(s.menu.cursor[LIFE], RANDOM);
+            assert!(keys(&s, true).contains("Left/Right Group"));
             assert_eq!(s.menu.life.shop[index].colors, None);
             assert_eq!(s.menu.life.shop[index].mix(), old_mix);
             // Navigating away also discards the proposal before Check or Wear.
@@ -841,8 +859,8 @@ mod tests {
                         super::act(&mut s, PIN | CONFIRM);
                     }
                     assert_eq!(s.menu.cursor[LIFE], TOP + i);
-                    assert!(keys(TOP + i, true).contains("Y Lock"));
-                    assert!(keys(TOP + i, false).contains("F lock"));
+                    assert!(keys(&s, true).contains("Y Lock"));
+                    assert!(keys(&s, false).contains("F lock"));
                 }
                 let rack = &s.menu.life.shop[index];
                 assert_eq!(rack.outfit, Some(before));

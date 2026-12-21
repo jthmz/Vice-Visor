@@ -1157,6 +1157,28 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
             assert_eq!(visor::poll(1, 0, 0).id, 0);
             req.value
         };
+        // Settle any copy check before pressing A. An outstanding request
+        // must not be what prevents a live wear while Y remains down.
+        let hold_y = |s: &mut State, check| {
+            assert!(poll_devices(s, 0, PIN, mandy, true, &[], [0; BACK_PADS]));
+            let req = visor::poll(1, 0, 0);
+            if let Some(flags) = check {
+                assert_ne!(req.id, 0);
+                assert_eq!((req.op, req.flags, req.reserved), (op, flags, 0));
+                assert_eq!(visor::poll(1, req.id, 1).id, 0);
+            } else {
+                assert_eq!(req.id, 0);
+                assert_eq!(s.menu.cursor[LIFE], shop::OUTFIT);
+            }
+            for held in [PIN | CONFIRM, CONFIRM, 0] {
+                assert!(poll_devices(s, 0, held, mandy, held != 0, &[], [0; BACK_PADS]));
+                if held == (PIN | CONFIRM) {
+                    assert_eq!(s.menu.note.as_deref(), Some(RELEASE_CHECK));
+                }
+                assert_eq!(visor::poll(1, 0, 0).id, 0);
+            }
+            req.value
+        };
         // Jason enters from Today. From his store shortcut, one Down opens
         // Mandy's independent quick wardrobe, then three Up reaches her shop.
         if mandy { browse(&mut s, &[DOWN]); }
@@ -1170,14 +1192,12 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert!(keys(&s, true).contains("Y Check") && keys(&s, false).contains("F Check"));
         assert_eq!(request(&mut s, PIN | CONFIRM, 2, 74), u64::from(id));
         assert!(visor::status().contains("refused"));
-        // A fresh Wear press while Check remains held must not equip the piece.
-        assert!(poll_devices(&mut s, 0, PIN, mandy, true, &[], [0; BACK_PADS]));
-        let req = visor::poll(1, 0, 0);
-        assert_eq!((req.op, req.value, req.flags, req.reserved), (op, u64::from(id), 2, 0));
-        assert_eq!(visor::poll(1, req.id, 1).id, 0);
+        assert_eq!(hold_y(&mut s, Some(2)), u64::from(id));
         assert!(visor::status().contains("unchanged"));
-        pad(&mut s, PIN | CONFIRM);
-        assert_eq!(visor::poll(1, 0, 0).id, 0);
+        browse(&mut s, &[DOWN; 4]);
+        assert_eq!(s.menu.cursor[LIFE], clothes::MIX_ROW - usize::from(mandy));
+        hold_y(&mut s, Some(1));
+        browse(&mut s, &[UP; 4]);
         assert_eq!(s.menu.life.clothes, quick);
         if !mandy { browse(&mut s, &[UP]); }
         browse(&mut s, &[UP, UP, UP, CONFIRM]);
@@ -1189,9 +1209,14 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert_eq!(rows[12].0, "Styled outfits");
         assert_eq!(rows[13].0, "Restore starting outfit");
         assert!(!focus_styled(&mut s, mandy, styled_names().count()));
-        browse(&mut s, &[UP, UP, LEFT, RIGHT, CONFIRM]);
+        browse(&mut s, &[UP, UP, LEFT, RIGHT]);
+        // Styled outfits previews the set and focuses Wear outfit while
+        // Y is down. Only a separate press after release may wear it.
+        hold_y(&mut s, None);
         assert_eq!(s.menu.cursor[LIFE], shop::OUTFIT);
-        let palm = request(&mut s, PIN, 1, 1);
+        let palm = hold_y(&mut s, Some(1));
+        browse(&mut s, &[DOWN, DOWN, CONFIRM]);
+        assert_eq!(s.menu.cursor[LIFE], shop::OUTFIT);
         let picker = store::Picker::new(mandy);
         let ids = picker.pieces([(palm >> 32) as u16, (palm >> 16) as u16, palm as u16]).unwrap();
         assert_eq!(ids.map(|part| part.id), if mandy {
@@ -1220,7 +1245,7 @@ fn check_extended_store(path: &Path, config: &Path, original: &str) {
         assert_eq!(s.menu.cursor[LIFE], 3);
         assert_eq!(request(&mut s, PIN | CONFIRM, 2, 74), piece);
         assert!(visor::status().contains("refused"));
-        assert_eq!(request(&mut s, PIN, 2, 1), piece);
+        assert_eq!(hold_y(&mut s, Some(2)), piece);
         assert!(visor::status().contains("unchanged"));
         assert_eq!(request(&mut s, CONFIRM, 0, 1), piece);
 
