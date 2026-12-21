@@ -154,6 +154,15 @@ fn control_rows() -> Vec<ControlRow> {
     rows
 }
 
+#[cfg(test)]
+pub(crate) fn first_binding_from_performance() -> (usize, usize) {
+    let tabs = (CONTROLS_PAGE + PAGE_COUNT - PICTURE_PAGE) % PAGE_COUNT;
+    let down = control_rows().iter()
+        .position(|row| matches!(row, ControlRow::Bind(0)))
+        .expect("Controls must expose the first keyboard binding");
+    (tabs, down)
+}
+
 fn nearest_idx(steps: &[f32], cur: f32) -> usize {
     steps
         .iter()

@@ -39,6 +39,8 @@ use larp_game::hooks::SettingsManager;
 use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
 pub(crate) use menu::{BACK_PADS, BackPads, Gesture, PAD_BACK, SCRIPT_BACK, input_with_pad_ids, suspend};
+#[cfg(test)]
+pub(crate) use menu::first_binding_from_performance;
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PIN, PREV_PAGE, QUICK_KEY, RIGHT, ROUTE_KEY, TOGGLE, UP, input,
     input_with_keys, SPAWN_KEY, PERFORMANCE_KEY, RAM_KEY, GARAGE_KEY, RECALL_KEY, STUDIO_KEY,
