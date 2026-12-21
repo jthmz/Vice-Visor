@@ -1411,6 +1411,27 @@ fn offline_menu_to_plugin_and_back() {
         let s = lock.as_ref().unwrap();
         assert_eq!(items(&s.menu.spawn, PLAYER)[s.menu.cursor[PLAYER]].value, "Pinned / Cheer");
     }
+    // Locating an exact gesture opens one review. Even a held Locate button
+    // cannot play it. Back leaves the next normal open on the existing pin.
+    assert!(input_with_keys(0, true, &[0xbf])); // slash
+    input_with_keys(0, false, &[]);
+    for &vk in b"HANDS UP TECHNO" {
+        assert!(input_with_keys(0, true, &[vk]));
+        input_with_keys(0, false, &[]);
+    }
+    assert!(input_devices(0, CONFIRM, true, true, &[]));
+    assert!(input_devices(0, CONFIRM, true, true, &[]));
+    input_devices(0, 0, true, false, &[]);
+    {
+        let lock = state();
+        let menu = &lock.as_ref().unwrap().menu;
+        assert!(menu.finder.is_none());
+        assert_eq!(menu.spawn.player_review, Some(GUEST_POSE));
+        assert_eq!(GESTURES[menu.spawn.choice.unwrap()], "Hands-up techno");
+        assert_eq!(GESTURES[menu.spawn.gesture_pin.unwrap()], "Cheer");
+    }
+    assert_eq!(poll().id, 0);
+    press(BACK);
     press(CONFIRM);
     assert_eq!(state().as_ref().unwrap().menu.spawn.choice, Some(1));
     assert_eq!(poll().id, 0);

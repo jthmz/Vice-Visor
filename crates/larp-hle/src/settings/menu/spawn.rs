@@ -276,7 +276,7 @@ const HOURS: &[&str] = &[
 const PLACE: u32 = 100;
 const DISMISS_GUEST: u32 = 64; // UI only, op 59 with value 0 on the wire.
 const GUEST_POSE: u32 = 69; // UI only. Op 68, values 4 to 15.
-const GESTURES: &[&str] = &[
+pub(super) const GESTURES: &[&str] = &[
     "Arms crossed", "Cheer", "Stretch", "Arm stretch",
     "Hip-hop dance", "Latin dance", "Rock dance", "Techno dance",
     "Mellow hip-hop", "Hands-up techno", "Squats", "Catching breath",
@@ -1125,6 +1125,17 @@ pub(super) fn preview_guest(b: &mut Browser, index: usize) {
     if !b.busy() && index < GUESTS.len() {
         b.last_guest = index;
     }
+}
+
+// Find has already focused the live Guest gestures row. Start its regular
+// review for this visit only. A later open still starts at the session pin.
+pub(super) fn review_gesture(s: &mut State, index: usize) {
+    if s.menu.page != PLAYER || s.menu.spawn.busy() || index >= GESTURES.len() {
+        return;
+    }
+    s.menu.repeat = None;
+    s.menu.spawn.choice = Some(index);
+    s.menu.spawn.player_review = Some(GUEST_POSE);
 }
 
 fn stale_review(b: &Browser, page: usize, row: Option<&Item>) -> bool {

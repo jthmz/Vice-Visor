@@ -246,6 +246,28 @@ fn find_exact_store_colors_only_in_an_available_wardrobe() {
 }
 
 #[test]
+fn only_full_picker_names_preview_guest_gestures() {
+    let mut f = Finder::open(&state_for_search(), &[]);
+    // Other categories can share a name. Select the gesture result by label.
+    let locate = |f: &mut Finder, query: &str| {
+        search(f, query);
+        f.at = f.matches.iter().position(|&i| f.entries[i].label == "Guest gestures")
+            .unwrap_or_else(|| panic!("Missing Guest gestures for {query}"));
+        f.exact_gesture()
+    };
+    for (id, &name) in spawn::GESTURES.iter().enumerate() {
+        assert_eq!(locate(&mut f, name), Some(id), "{name}");
+    }
+    for query in ["Hands up techno", "HANDSUP TECHNO", "hands-up techno"] {
+        assert_eq!(search(&mut f, query), Some("Guest gestures"));
+        assert_eq!(spawn::GESTURES[f.exact_gesture().unwrap()], "Hands-up techno");
+    }
+    for query in ["dance", "techno", "exhausted", "pin gesture", "Guest gestures"] {
+        assert_eq!(locate(&mut f, query), None, "{query}");
+    }
+}
+
+#[test]
 fn a_guest_name_preselects_the_actor_without_inviting_them() {
     let mut s = state_for_search();
     key(&mut s, 0, &[0xbf]);

@@ -202,9 +202,8 @@ fn aliases(label: &str) -> &'static [&'static str] {
         "Dismiss guest" => &["remove guest", "dismiss companion", "stop following"],
         "Guest commands" => &["wait here", "regroup", "follow", "guest distance", "companion orders"],
         "Guest gestures" => &[
-            "animations", "poses", "dance", "cheer", "arms crossed", "stretch", "hip hop",
-            "latin", "rock dance", "techno", "mellow hip hop", "hands up techno", "squats",
-            "catching breath", "exhausted", "pin gesture", "favorite gesture",
+            "animations", "poses", "dance", "hip hop", "latin", "techno", "exhausted",
+            "pin gesture", "favorite gesture",
         ],
         "Teleport forward" => &["jump forward", "move forward", "short jump", "8 m"],
         "Return to start" => &["first departure", "back to start"],
@@ -247,6 +246,8 @@ impl Entry {
             aliases.extend(
                 spawn::GUESTS.iter().copied().filter(|name| *name != "Mandy").map(normalized),
             );
+        } else if label == "Guest gestures" {
+            aliases.extend(spawn::GESTURES.iter().copied().map(normalized));
         }
         Self {
             label,
@@ -308,6 +309,7 @@ impl Entry {
             "Current objective" => "Use the game's active GPS route. For a place you marked yourself, choose Map waypoint.",
             "Switch character" => "Switch between the two story partners using the game's own controls. Mandy takes Lucia's place when active.",
             "Story guest" => "Invite a story character to follow you on foot. You keep control of your current character.",
+            "Guest gestures" => "Type a full gesture name like Hands-up techno to review that choice.",
             "Teleport" | "Map waypoint" => {
                 "Stand still on foot outdoors. Place a waypoint on an open street or save a pin for a return trip."
             }
@@ -538,6 +540,15 @@ impl Finder {
         self.matches.get(self.at).map(|&i| &self.entries[i])
     }
 
+    fn exact_gesture(&self) -> Option<usize> {
+        let row = self.selected()?;
+        if row.label != "Guest gestures" || !matches!(row.destination, TargetRow::Browser(_)) {
+            return None;
+        }
+        let query = normalized(&self.query);
+        spawn::GESTURES.iter().position(|name| normalized(name) == query)
+    }
+
     fn type_query(&mut self, raw: &[u8]) -> bool {
         let mut changed = false;
         if !self.resume
@@ -719,6 +730,11 @@ impl Finder {
                 format!("{who} / {} / {}", item.label, item.parent),
                 "Locate opens this exact color. Check or wear it separately.",
             )
+        } else if let Some(index) = self.exact_gesture() {
+            (
+                format!("Guest gestures / {}", spawn::GESTURES[index]),
+                "Locate opens a review. Play or pin the gesture separately.",
+            )
         } else if let Some(item) = self.selected() {
             (
                 item.hint().to_owned(),
@@ -839,6 +855,8 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
                 spawn::preview_guest(&mut s.menu.spawn, id);
                 s.menu.note = Some(format!("{} selected. Open Story guest to review.", spawn::GUESTS[id]));
             }
+        } else if let Some(index) = f.exact_gesture() {
+            spawn::review_gesture(s, index);
         }
         s.menu.sweep = Some(Instant::now());
         s.menu.frame = 0;

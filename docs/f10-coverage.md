@@ -6,7 +6,8 @@ This guide covers the **Windows development branch** for offline story mode. Che
 
 - **Mandy or Jason** · In the Mandy profile, highlight **Life → Change clothes**. Choose **Y / Triangle / F** for Mandy or **A / Cross / Enter** for Jason. **RT / R2 / V** opens the gear setting for review. Canceling leaves the setting as it was.
 - **Keep the shoes, change everything else** · Open **More store items**, add your shoes to the outfit and press **Y / Triangle / F** on **Shoes**. Select **Random outfit** and check the result under **Wear outfit**. This preview changes only the list. Wear and inspect the look before saving.
-- **Find a color** · Open **Find in F10** with **/**, or use **X / Square** on Spawn and **Y / Triangle** to type. Search for `Mandy chug pink` or `Jason chronograph gunmetal`. Locate the item first, then decide whether to wear it.
+- **Find a color** · Open **Find in F10** with **/**, or use **X / Square** on Spawn and **Y / Triangle** to type. Try `Mandy 777 crop neon orange` for a quick pick, `Jason chronograph gunmetal` for a store item or `Jason midnight mile` for a complete preset. Locate the item first, then decide whether to wear it.
+- **Find a gesture** · Search for `hands up techno` and choose **Guest gestures**. Locate opens that gesture for review. Confirm again to play it or go back to keep your pinned choice. A broad search such as `dance` takes you to the row.
 - **Travel** · In **World → Teleport**, press **Up** twice from Map waypoint for the current GPS objective. One press selects a two-minute watch for the next destination. An icon without a GPS route may require a manual pin. Use **Stop auto jump** to cancel.
 
 ## Coverage by menu section
@@ -20,7 +21,7 @@ The [Leonida PC port overview](https://libertycity.net/files/gta-6/250666-leonid
 | Stats | Player → Player stats and [Add story cash](spawn.md#add-story-cash) | Read health, armor and stars. The story cash action can affect both balances. The Life wallet remains separate. No general stat editor. |
 | Wanted Level | [Player → Wanted level](spawn.md#player-and-photo-controls) | Opens on a status check. Clear or request a level from one to six. Story rules can override it. |
 | Vehicle | [Spawn](catalog.md), [Garage and Vehicle](garage.md) | Base vehicles and configured builds have different counts. A part accepted by the game can still clip or be invisible. |
-| Teleport | [World → Teleport](spawn.md#current-objective) | Home, Meetup and Stunt pins, marker watches, queued stops, return points and GPS travel are on foot. Pins last for the current character and session. |
+| Teleport | [World → Teleport](spawn.md#current-objective) | Walk back through up to ten departures with **Undo last trip**. A blocked destination stays in history. Home, Meetup and Stunt pins and queued stops stay separate. Travel is on foot, with pins limited to this character and session. |
 | Weapon | [Player → Weapon sets, Refill ammo and Refill all ammo](spawn.md#ammo-and-weapon-sets) | Twelve sets. Partial inventory results are possible. No arbitrary loadout editor. |
 | World | [World → My scenes](world-scenes.md), weather and Photo clock | Six saved scenes. Photo clock holds time for up to ten minutes. Verify how missions override weather. |
 | Object Spooner | [Spawn → Props](spawn.md#which-vehicles-npcs-and-props-can-i-spawn) and Life → Home decor | Placement presets only. A full scene editor with transforms, grouping and reload remains open. |
