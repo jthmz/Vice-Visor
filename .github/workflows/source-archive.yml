@@ -2,7 +2,7 @@ name: Desktop source archive
 
 on:
   push:
-    branches: [main]
+    branches: [main, ride/street-proof]
   pull_request:
   workflow_dispatch:
 

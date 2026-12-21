@@ -20,6 +20,16 @@ node_modules/
 *.xvd
 *.xs
 
+# Keep editable 3D assets out of Git. Public previews use stills or video.
+*.[gG][lL][bB]
+*.[gG][lL][tT][fF]
+*.[bB][lL][eE][nN][dD]*
+*.[fF][bB][xX]
+*.[oO][bB][jJ]
+*.[sS][tT][lL]
+*.[uU][sS][dD]*
+*.[dD][aA][eE]
+
 # Local runtime downloads and game-derived data.
 *.vvbike
 *.vvbike.sha256

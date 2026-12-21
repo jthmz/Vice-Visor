@@ -3,3 +3,13 @@
 docs/art/**/*.mp4 export-ignore
 docs/art/**/*.webm export-ignore
 docs/art/**/*.mov export-ignore
+
+# A forced addition must never put studio sources in a setup ZIP.
+*.[gG][lL][bB] export-ignore
+*.[gG][lL][tT][fF] export-ignore
+*.[bB][lL][eE][nN][dD]* export-ignore
+*.[fF][bB][xX] export-ignore
+*.[oO][bB][jJ] export-ignore
+*.[sS][tT][lL] export-ignore
+*.[uU][sS][dD]* export-ignore
+*.[dD][aA][eE] export-ignore
