@@ -91,7 +91,7 @@ fn game_poll_captures_controller_only_until_release() {
         code_point: 0,
         dead_key: false,
     };
-    let (p, k) = menu_input(pressed(MENU), vec![f10], &mut c, true, false, Default::default());
+    let (p, k, _) = menu_input(pressed(MENU), vec![f10], &mut c, true, false, Default::default());
     assert!(k.is_empty() && p.is_none() && f10_open());
     assert_eq!(poll(&mut c, rest), rest);
     assert_eq!(poll(&mut c, pressed(MENU)), rest);

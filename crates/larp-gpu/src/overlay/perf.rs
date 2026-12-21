@@ -985,6 +985,7 @@ mod sampler {
             WarpState::BlockedByFg => Some(("FG unsupported", Tone::Fixed)),
             WarpState::FieldRefused => Some(("field refused", Tone::Fixed)),
             WarpState::Stretched => Some(("off: stretched", Tone::Dim)),
+            WarpState::NoUiPlane => Some(("off: no UI plane", Tone::Dim)),
             WarpState::CalibratingMouse => Some(("calibrating mouse", Tone::Dim)),
             WarpState::Ready | WarpState::Active => None,
         };
@@ -1168,7 +1169,7 @@ mod sampler {
                 OverlayStats { state: WarpState::Ready, gpu_us: 120, age_ms: 21.6, warp_deg: 1.4, ..base },
                 OverlayStats { with_fg: false, state: WarpState::BlockedByFg, ..base },
             ];
-            cases.extend((0..8).map(|v| OverlayStats { state: WarpState::from_u8(v), ..base }));
+            cases.extend((0..=8).map(|v| OverlayStats { state: WarpState::from_u8(v), ..base }));
             for stats in cases {
                 let rows = framewarp_rows(stats);
                 assert!(!rows.is_empty());
@@ -1183,6 +1184,10 @@ mod sampler {
                 assert_eq!(calibrating, stats.state == WarpState::CalibratingMouse, "{:?}", stats.state);
                 // Warp metrics only while actively warping; Ready always shows Ready.
                 assert_eq!(rows.len() > 1, stats.state == WarpState::Active, "{:?}", stats.state);
+                if stats.state == WarpState::NoUiPlane {
+                    assert_eq!(rows[0].1, "off: no UI plane");
+                    assert_eq!(rows[0].2, Tone::Dim);
+                }
                 if stats.state == WarpState::Ready {
                     assert_eq!(rows[0].1, "Reflex 2 ready");
                 }

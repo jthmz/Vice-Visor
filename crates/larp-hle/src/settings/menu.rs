@@ -114,7 +114,7 @@ const AIM_SENS_STEPS: &[f32] = &[
 
 const STICK_SENS_STEPS: &[f32] = &[0.045, 0.075, 0.100, 0.135, 0.175, 0.220, 0.280, 0.350];
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ControlRow {
     AimSensitivity,
     StickSensitivity,
@@ -126,6 +126,8 @@ enum ControlRow {
     WheelWeaponSwitch,
     AutoPadLayout,
     PromptStyle,
+    AircraftBumperYaw,
+    AircraftTenkeyless,
     Bind(usize),
     ResetDefaults,
 }
@@ -142,6 +144,8 @@ fn control_rows() -> Vec<ControlRow> {
         ControlRow::WheelWeaponSwitch,
         ControlRow::AutoPadLayout,
         ControlRow::PromptStyle,
+        ControlRow::AircraftBumperYaw,
+        ControlRow::AircraftTenkeyless,
     ];
     for i in 0..mnk::CONTROLS.len() {
         rows.push(ControlRow::Bind(i));
@@ -247,7 +251,7 @@ fn picture_page(key: &str) -> usize {
         | "gamma" | "first_person" | "first_person_fov" | "depth_of_field" | "vignette"
         | "aim_vignette" | "dark_edges" | "heat_haze" | "motion_blur" | "motion_blur_limit"
         | "motion_blur_scale" | "scaling_mode" | "taa" | "sync_interval" | "rain_fix"
-        | "panel_scale" | "perf_alerts" => HDR_FX_PAGE,
+        | "color_filter" | "panel_scale" | "panel_key" | "perf_alerts" => HDR_FX_PAGE,
         _ => PICTURE_PAGE,
     }
 }
@@ -257,10 +261,13 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
     if page == QUICK {
         return s.menu.pins.items.clone();
     }
+    let neural = page == PICTURE_PAGE && s.opts.iter()
+        .find(|o| o.def.target == Target::NeuralRendering)
+        .is_some_and(|o| o.written().is_some_and(|v| v > 0.0));
     (0..s.opts.len())
         .filter(|&i| {
             let def = s.opts[i].def;
-            if def.at_launch() || def.ini_only() {
+            if def.at_launch() || def.ini_only() || (!neural && def.key.starts_with("neural_rendering_")) {
                 return false;
             }
             match def.page {
@@ -330,7 +337,7 @@ pub(crate) fn input_with_pad_ids(
     let stats = s.menu.open && pad & !s.menu.held & PAD_STATS != 0;
     let taken = poll_devices(s, keys, pad, ps, anything, raw_vks, ids);
     let gesture = partner::tick(s, taken, anything, Instant::now());
-    // The street prompt never captures the controller or owns F9.
+    // The street prompt never captures the controller or the performance shortcut.
     s.menu.street.refresh(&s.menu.life, s.menu.open, s.menu.prompts, s.menu.replay_focus.is_some());
     let closing = s.menu.swallow.as_ref().map_or(0, |hold| hold.sources);
     if stats && s.menu.open {
@@ -472,6 +479,8 @@ fn poll_devices(
             s.menu.repeat = None;
             if vk == 0x1B /* Esc */ {
                 s.menu.note = Some("Rebind cancelled.".to_owned());
+            } else if vk != 0x2e && crate::modules::gameinput::is_perf_key(vk) {
+                s.menu.note = Some(format!("{} is used by the performance overlay.", mnk::vk_name(vk)));
             } else if vk == 0x2E /* Delete */ {
                 s.menu.note = Some(match mnk::set_binding(meta.key, None) {
                     Ok(path) => format!(
@@ -610,6 +619,7 @@ fn close_with(s: &mut State, sources: u32) {
     spawn::shop::leave(s);
     s.menu.spawn.cancel();
     life::close_editor(s);
+    cancel_preview(s);
     fov::cancel(s);
     drive::return_to_drive(s);
     s.menu.slider = None;
@@ -633,6 +643,8 @@ fn control_choice_count(row: ControlRow) -> usize {
         ControlRow::InvertY
         | ControlRow::KeyboardDriving
         | ControlRow::NativeActions
+        | ControlRow::AircraftBumperYaw
+        | ControlRow::AircraftTenkeyless
         | ControlRow::AutoPadLayout
         | ControlRow::WheelWeaponSwitch => 2,
         ControlRow::SprintMode => mnk::SprintMode::ALL.len(),
@@ -658,6 +670,8 @@ fn control_current_idx(row: ControlRow) -> usize {
             AutoCenterMode::On => 2,
         },
         ControlRow::NativeActions => usize::from(mnk::native_actions_enabled()),
+        ControlRow::AircraftBumperYaw => usize::from(mnk::aircraft_bumper_yaw_enabled()),
+        ControlRow::AircraftTenkeyless => usize::from(mnk::aircraft_tenkeyless_enabled()),
         ControlRow::WheelWeaponSwitch => usize::from(mnk::wheel_weapon_switch_enabled()),
         ControlRow::AutoPadLayout => usize::from(mnk::auto_pad_layout_enabled()),
         ControlRow::PromptStyle => mnk::PromptMode::ALL
@@ -679,6 +693,8 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
         ControlRow::InvertY
         | ControlRow::KeyboardDriving
         | ControlRow::NativeActions
+        | ControlRow::AircraftBumperYaw
+        | ControlRow::AircraftTenkeyless
         | ControlRow::AutoPadLayout
         | ControlRow::WheelWeaponSwitch => {
             if idx != 0 { "on" } else { "off" }.to_owned()
@@ -753,6 +769,10 @@ fn apply_control_choice(s: &mut State, row: ControlRow, idx: usize) {
                 format!("NativeActions -> {} ({})", if on { "on" } else { "off" }, file_label(&p))
             })
         }
+        ControlRow::AircraftBumperYaw => mnk::set_aircraft_bumper_yaw_enabled(idx != 0)
+            .map(|p| format!("Aircraft bumper yaw {} ({})", control_choice_text(row, idx), file_label(&p))),
+        ControlRow::AircraftTenkeyless => mnk::set_aircraft_tenkeyless_enabled(idx != 0)
+            .map(|p| format!("Aircraft tenkeyless {} ({})", control_choice_text(row, idx), file_label(&p))),
         ControlRow::WheelWeaponSwitch => {
             let on = idx != 0;
             mnk::set_wheel_weapon_switch_enabled(on).map(|p| {
@@ -1089,6 +1109,18 @@ fn act_on(s: &mut State, act: u32) {
     }
 }
 
+fn previews(target: Target) -> bool {
+    matches!(target, Target::PanelScale | Target::PanelKey | Target::ColorFilter)
+}
+
+fn cancel_preview(s: &State) {
+    if s.menu.edit.is_none() || !matches!(s.menu.page, HDR_FX_PAGE | QUICK) { return; }
+    if let Some(&o) = on_page(s, s.menu.page).get(s.menu.cursor[s.menu.page]) {
+        let opt = &s.opts[o];
+        if previews(opt.def.target) { super::ours(opt.def.target, opt.written()); }
+    }
+}
+
 fn act_on_standard(s: &mut State, act: u32) {
     let page = s.menu.page;
     if page == CONTROLS_PAGE {
@@ -1109,16 +1141,20 @@ fn act_on_standard(s: &mut State, act: u32) {
             return;
         }
         let n = def.choices.len() + 1;
-        if act & (UP | LEFT) != 0 {
-            s.menu.edit = Some(step_choice(def, e, n - 1, n));
-        } else if act & (DOWN | RIGHT) != 0 {
-            s.menu.edit = Some(step_choice(def, e, 1, n));
+        if act & DIRECTIONS != 0 {
+            let step = if act & (UP | LEFT) != 0 { n - 1 } else { 1 };
+            let next = step_choice(def, e, step, n);
+            s.menu.edit = Some(next);
+            if previews(def.target) {
+                super::ours(def.target, pick(next).map(|i| def.choices[i].value));
+            }
         } else if act & CONFIRM != 0 {
             s.menu.edit = None;
             if !hidden(def, e) {
                 change(s, o, pick(e));
             }
         } else if act & BACK != 0 {
+            cancel_preview(s);
             s.menu.edit = None;
         }
         return;
@@ -1174,9 +1210,8 @@ fn change(s: &mut State, o: usize, to: Pick) {
     let (was, def) = (opt.text(opt.wanted), opt.def);
     let text = to.map_or("default", |i| def.choices[i].text);
     if let Err(e) = save_choice(&s.path, &mut s.file, def, text) {
-        // The FOV slider previews before confirmation. All other choices
-        // remain unapplied until the save succeeds, so retry stays possible.
-        if def.target == Target::FirstPersonFov {
+        // Restore the last saved value when a live preview cannot be saved.
+        if def.target == Target::FirstPersonFov || previews(def.target) {
             super::ours(def.target, opt.written());
         }
         s.menu.note = Some("Could not save settings.ini. Check file access and try again.".into());
@@ -1189,6 +1224,9 @@ fn change(s: &mut State, o: usize, to: Pick) {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
             super::ours(def.target, to.map(|i| def.choices[i].value));
+            if def.target == Target::Upscaler && s.live && super::queue_taa_for_switch(&mut s.opts) {
+                QUEUED.store(true, std::sync::atomic::Ordering::Release);
+            }
             if w == When::Now { "at once, by the layer" } else { "at the title's frame reset, which the layer asks for" }
                 .to_owned()
         }
@@ -1203,7 +1241,7 @@ fn change(s: &mut State, o: usize, to: Pick) {
         "settings       menu: {} {} -> {}, {when}; {saved}",
         def.key,
         was,
-        opt.text(to)
+        s.opts[o].text(to)
     );
 }
 
@@ -1328,6 +1366,18 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             if mnk::native_actions_enabled() { "on" } else { "off" }.to_owned(),
             "now",
             "Direct PC native controls: wheel weapon switch, H headlights, G quick-throw, X shoulder, Ctrl dive, RMB car aim.",
+        ),
+        ControlRow::AircraftBumperYaw => (
+            "Aircraft bumper yaw",
+            control_choice_text(r, control_current_idx(r)),
+            "now",
+            "With Native PC actions on, LB/RB or L1/R1 control yaw. Hold X or Square for weapons. A or Cross fires and confirms.",
+        ),
+        ControlRow::AircraftTenkeyless => (
+            "Aircraft tenkeyless",
+            control_choice_text(r, control_current_idx(r)),
+            "now",
+            "With Aircraft bumper yaw on, use the keyboard look keys for pitch and roll. The defaults are I/K and J/L.",
         ),
         ControlRow::WheelWeaponSwitch => (
             "Wheel weapon switch",
@@ -1530,8 +1580,12 @@ fn show(s: &mut State) {
         let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
         if pinned { spans.push(span(0, "*", Tone::Now)); }
         match (&opt.env, s.menu.edit.filter(|_| selected)) {
-            (Some((text, _)), _) => {
-                spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
+            (Some((text, value)), _) => {
+                let label = match opt.def.target {
+                    Target::PanelKey | Target::ColorFilter | Target::FramePacing => opt.number(*value),
+                    _ => text.clone(),
+                };
+                spans.push(span(VALUE_AT, label, Tone::Fixed));
                 spans.push(span(WHEN_AT, "environment", Tone::Fixed));
             }
             (None, Some(e)) => {
@@ -1670,7 +1724,8 @@ mod tests {
         };
         let visible = |page| {
             larp_game::settings::SETTINGS.iter()
-                .filter(|def| def.page == page && !def.at_launch() && !def.ini_only())
+                .filter(|def| def.page == page && !def.at_launch() && !def.ini_only()
+                    && !def.key.starts_with("neural_rendering_"))
                 .map(|def| def.key)
                 .collect::<Vec<_>>()
         };
@@ -1685,7 +1740,7 @@ mod tests {
         assert_eq!(keys(UNTESTED_PAGE), visible(Page::Untested));
         assert!(keys(CONTROLS_PAGE).is_empty());
 
-        assert!(picture.starts_with(&["display_mode", "frame_rate", "upscaler", "upscaler_mode"]));
+        assert!(picture.starts_with(&["display_mode", "frame_rate", "frame_pacing", "upscaler", "upscaler_mode"]));
         assert!(!picture.iter().any(|key| key.starts_with("hdr")));
         for key in ["ray_reconstruction", "frame_generation", "reflex"] {
             assert!(picture[..VISIBLE].contains(&key), "{key}");
@@ -1697,7 +1752,7 @@ mod tests {
             "gamma", "first_person", "first_person_fov", "depth_of_field", "vignette",
             "aim_vignette", "dark_edges", "heat_haze", "motion_blur", "motion_blur_limit",
             "motion_blur_scale", "scaling_mode", "taa", "sync_interval", "rain_fix",
-            "panel_scale", "perf_alerts",
+            "color_filter", "panel_scale", "panel_key", "perf_alerts",
         ] {
             assert!(fx.contains(&key), "{key}");
         }
@@ -1792,6 +1847,21 @@ mod tests {
         assert_eq!(control_choice_text(ControlRow::AutoPadLayout, 0), "off");
         assert_eq!(control_choice_text(ControlRow::AutoPadLayout, 1), "on");
         assert!(!mnk::CONTROLS.iter().any(|m| m.key == "AutoPadLayout"));
+    }
+
+    #[test]
+    fn aircraft_switches_and_bindings_are_available_once_each() {
+        let rows = control_rows();
+        for row in [ControlRow::AircraftBumperYaw, ControlRow::AircraftTenkeyless] {
+            assert_eq!(rows.iter().filter(|&&r| r == row).count(), 1);
+            assert_eq!(control_choice_count(row), 2);
+            assert_eq!(control_choice_text(row, 0), "off");
+            assert_eq!(control_choice_text(row, 1), "on");
+        }
+        for key in ["AircraftRollLeft", "AircraftRollRight", "AircraftFire"] {
+            assert_eq!(rows.iter().filter(|&&row| matches!(row, ControlRow::Bind(i)
+                if mnk::CONTROLS[i].key == key)).count(), 1, "{key}");
+        }
     }
 
     #[test]
@@ -2034,6 +2104,18 @@ mod tests {
         assert_eq!(std::env::var_os("LARP_MNK_BINDINGS").as_deref(), Some(path.as_os_str()));
         assert!(path.is_file() && path.with_extension("ini.new").is_dir());
         assert_eq!(mnk::bindings_path(), Some(path));
+
+        let mut s = open_menu();
+        s.menu.page = CONTROLS_PAGE;
+        s.menu.cursor[CONTROLS_PAGE] = control_rows().iter()
+            .position(|r| matches!(r, ControlRow::Bind(0))).unwrap();
+        crate::modules::gameinput::set_perf_key(0x7b);
+        assert!(poll(&mut s, CONFIRM, true, &[0x0d]));
+        assert!(poll(&mut s, 0, false, &[]));
+        assert!(poll(&mut s, 0, true, &[0x7b]));
+        assert!(s.menu.rebind.is_none());
+        assert!(s.menu.note.as_deref().unwrap().contains("performance overlay"));
+        crate::modules::gameinput::set_perf_key(0x78);
 
         for (capturing, click) in [(false, false), (true, false), (true, true)] {
             let mut s = open_menu();
@@ -2321,43 +2403,209 @@ mod tests {
     }
 
     #[test]
+    fn rc3_live_settings_preserve_locks_and_undo_unconfirmed_previews() {
+        use crate::modules::gameinput::is_perf_key;
+        use larp_gpu::{color_filter, frame};
+        // Live keys and GPU settings are shared across the process.
+        const CHILD: &str = "LARP_TEST_RC3_LIVE";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .env("LARP_PANEL_KEY", "F10")
+                .env("LARP_FRAME_PACING", "0")
+                .env("LARP_RAIN_FIX", " On ")
+                .env_remove("LARP_COLOR_FILTER")
+                .output().unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && stdout.contains("1 passed;"), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        let mut s = open_menu();
+        s.path = std::env::temp_dir().join(format!("larp-live-settings-{}.ini", std::process::id()));
+        let contents = "[picture]\nframe_pacing = on\npanel_key = f12\ncolor_filter = 0%\n; keep\n";
+        std::fs::write(&s.path, contents).unwrap();
+        s.file = file::File::parse(contents);
+        s.opts = crate::settings::options(&s.path, &s.file);
+        let find = |target| s.opts.iter().position(|o| o.def.target == target).unwrap();
+        let pacing = find(Target::FramePacing);
+        let key = find(Target::PanelKey);
+        let color = find(Target::ColorFilter);
+        assert_eq!(s.opts[find(Target::RainFix)].text(None), "launcher (on)");
+        assert_eq!(s.opts[color].number(37.0), "37%");
+        assert!(s.opts[key].env.is_none()); // F10 stays reserved for settings.
+        for i in [key, pacing, color] {
+            let opt = &s.opts[i];
+            crate::settings::ours(opt.def.target, opt.written());
+        }
+        assert!(is_perf_key(0x7b) && !is_perf_key(0x79));
+        assert!(!frame::frame_pacing());
+        let select = |s: &mut State, page, i| {
+            s.menu.page = page;
+            s.menu.cursor[page] = on_page(s, page).iter().position(|&o| o == i).unwrap();
+        };
+        select(&mut s, PICTURE_PAGE, pacing);
+        act_on_standard(&mut s, CONFIRM);
+        assert!(s.menu.edit.is_none() && s.menu.note.as_deref().unwrap().contains("LARP_FRAME_PACING"));
+        assert_eq!(std::fs::read_to_string(&s.path).unwrap(), contents);
+        s.opts[pacing].env = None;
+        for (pick, on) in [(Some(0), false), (Some(1), true), (Some(0), false), (None, true)] {
+            change(&mut s, pacing, pick);
+            assert_eq!(frame::frame_pacing(), on);
+        }
+
+        select(&mut s, HDR_FX_PAGE, key);
+        act_on_standard(&mut s, CONFIRM);
+        act_on_standard(&mut s, RIGHT);
+        assert!(is_perf_key(0x2d));
+        assert!(std::fs::read_to_string(&s.path).unwrap().contains("panel_key = f12"));
+        act_on_standard(&mut s, BACK);
+        assert!(is_perf_key(0x7b));
+        act_on_standard(&mut s, CONFIRM);
+        act_on_standard(&mut s, LEFT);
+        act_on_standard(&mut s, CONFIRM);
+        assert!(is_perf_key(0x7a));
+        assert!(std::fs::read_to_string(&s.path).unwrap().contains("panel_key = f11"));
+        change(&mut s, key, None);
+        assert!(is_perf_key(0x78));
+
+        select(&mut s, HDR_FX_PAGE, color);
+        for percent in [25, 50, 75, 100] {
+            act_on_standard(&mut s, CONFIRM);
+            act_on_standard(&mut s, RIGHT);
+            assert_eq!(color_filter::reduction_percent(), percent);
+            act_on_standard(&mut s, CONFIRM);
+            let saved = std::fs::read_to_string(&s.path).unwrap();
+            assert!(saved.contains(&format!("color_filter = {percent}%")));
+            assert!(saved.contains("; keep") && saved.contains("panel_key = default"));
+        }
+        act_on_standard(&mut s, CONFIRM);
+        act_on_standard(&mut s, RIGHT);
+        assert_eq!(color_filter::reduction_percent(), 0);
+        close(&mut s);
+        assert_eq!(color_filter::reduction_percent(), 100);
+        change(&mut s, color, None);
+        assert_eq!(color_filter::reduction_percent(), 0);
+        assert!(!QUEUED.load(std::sync::atomic::Ordering::Acquire));
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    #[test]
     fn neural_rendering_round_trips_launcher_and_f10_choices() {
         use crate::settings::options;
         use larp_gpu::dlss::nr;
 
         let mut s = open_menu();
         s.path = std::env::temp_dir().join(format!("larp-nr-menu-{}.ini", std::process::id()));
-        let launcher = "[picture]\nneural_rendering = off\nneural_rendering_scale = 75%\n; keep\n";
+        let launcher = "[picture]
+neural_rendering = off
+neural_rendering_scale = 75%
+neural_rendering_passes = 2x
+neural_rendering_style = standard
+neural_rendering_strength = 60%
+neural_rendering_detail = 50%
+neural_rendering_local_tone = 75%
+neural_rendering_skin_detail = 25%
+neural_rendering_auto_mask = off
+neural_rendering_preset = B
+; keep";
         std::fs::write(&s.path, launcher).unwrap();
         s.file = file::File::parse(launcher);
         s.opts = options(&s.path, &s.file);
         let find = |target| s.opts.iter().position(|o| o.def.target == target).unwrap();
         let on = find(Target::NeuralRendering);
         let scale = find(Target::NeuralRenderingScale);
-        for index in [on, scale] {
+        let passes = find(Target::NeuralRenderingPasses);
+        let style = find(Target::NeuralRenderingStyle);
+        let strength = find(Target::NeuralRenderingStrength);
+        let detail = find(Target::NeuralRenderingDetail);
+        let local_tone = find(Target::NeuralRenderingLocalTone);
+        let skin_detail = find(Target::NeuralRenderingSkinDetail);
+        let auto_mask = find(Target::NeuralRenderingAutoMask);
+        let preset = find(Target::NeuralRenderingPreset);
+        let all = [
+            on,
+            scale,
+            passes,
+            style,
+            strength,
+            detail,
+            local_tone,
+            skin_detail,
+            auto_mask,
+            preset,
+        ];
+        for index in all {
             let opt = &s.opts[index];
-            assert!(on_page(&s, PICTURE_PAGE).contains(&index));
+            assert_eq!(on_page(&s, PICTURE_PAGE).contains(&index), index == on);
             assert!(wrap(opt.def.about, (COLUMNS - 2) as usize).len() <= ABOUT_ROWS);
             assert!(opt.def.label.chars().count() < usize::from(VALUE_AT - LABEL_AT));
+            assert!(opt.def.env.is_none());
             assert_eq!(opt.when(false), When::Now);
             crate::settings::ours(opt.def.target, opt.written());
         }
         assert!(!nr::asked());
         assert_eq!(nr::scale(), 0.75);
+        assert_eq!(nr::passes(), 2);
+        assert_eq!(nr::style(), nr::STYLE_STANDARD);
+        assert_eq!(nr::strength(), 0.6);
+        assert_eq!(nr::detail(), 0.5);
+        assert_eq!(nr::local_tone(), 0.75);
+        assert_eq!(nr::skin_detail(), 0.25);
+        assert!(!nr::auto_mask());
+        assert_eq!(nr::preset(), nr::PRESET_B);
         change(&mut s, on, Some(1));
+        let rows = on_page(&s, PICTURE_PAGE);
+        for index in all { assert!(rows.contains(&index)); }
+        assert_eq!(s.opts[style].text(Some(0)), "Natural");
+        assert_eq!(s.opts[style].text(Some(1)), "Standard");
+        assert_eq!(s.opts[style].text(Some(2)), "Cinematic");
         change(&mut s, scale, Some(2));
+        change(&mut s, passes, Some(2));
+        change(&mut s, style, Some(2));
+        change(&mut s, strength, Some(3));
+        change(&mut s, detail, Some(3));
+        change(&mut s, local_tone, Some(2));
+        change(&mut s, skin_detail, Some(4));
+        change(&mut s, auto_mask, Some(1));
+        change(&mut s, preset, Some(1));
         assert!(nr::asked());
         assert_eq!(nr::scale(), 0.5);
+        assert_eq!(nr::passes(), 3);
+        assert_eq!(nr::style(), nr::STYLE_CINEMATIC);
+        assert_eq!(nr::strength(), 0.4);
+        assert_eq!(nr::detail(), 0.25);
+        assert_eq!(nr::local_tone(), 0.5);
+        assert_eq!(nr::skin_detail(), 0.75);
+        assert!(nr::auto_mask());
+        assert_eq!(nr::preset(), nr::PRESET_A);
         assert!(nr::status().chars().count() <= usize::from(COLUMNS - 2));
         let saved = std::fs::read_to_string(&s.path).unwrap();
         assert!(saved.contains("; keep"));
         let reread = options(&s.path, &file::File::parse(&saved));
         assert_eq!(reread[on].written(), Some(1.0));
         assert_eq!(reread[scale].written(), Some(0.5));
-        change(&mut s, on, None);
-        change(&mut s, scale, None);
+        assert_eq!(reread[passes].written(), Some(3.0));
+        assert_eq!(reread[style].written(), Some(2.0));
+        assert_eq!(reread[strength].written(), Some(0.4));
+        assert_eq!(reread[detail].written(), Some(0.25));
+        assert_eq!(reread[local_tone].written(), Some(0.5));
+        assert_eq!(reread[skin_detail].written(), Some(0.75));
+        assert_eq!(reread[auto_mask].written(), Some(1.0));
+        assert_eq!(reread[preset].written(), Some(1.0));
+        for index in all {
+            change(&mut s, index, None);
+        }
         assert!(!nr::asked());
         assert_eq!(nr::scale(), 1.0);
+        assert_eq!(nr::passes(), 1);
+        assert_eq!(nr::style(), nr::STYLE_NATURAL);
+        assert_eq!(nr::strength(), 1.0);
+        assert_eq!(nr::detail(), 1.0);
+        assert_eq!(nr::local_tone(), 0.0);
+        assert_eq!(nr::skin_detail(), -1.0);
+        assert!(nr::auto_mask());
+        assert_eq!(nr::preset(), nr::PRESET_AUTO);
         std::fs::remove_file(s.path).unwrap();
     }
 

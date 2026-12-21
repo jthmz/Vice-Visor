@@ -56,6 +56,17 @@ pub(crate) mod vram;
 /// by the pass recorder; F5, F6, F7, F9 and F10 are VODKA's too.
 pub const DISMISS_KEY: &str = "F11";
 
+/// True while the user remapped the performance overlay key onto [`DISMISS_KEY`].
+static DISMISS_OVERRIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Updates whether [`DISMISS_KEY`] currently belongs to the performance overlay
+/// so advisor banners and menu status avoid advertising a shadowed shortcut.
+pub fn set_dismiss_overridden(overridden: bool) {
+    if DISMISS_OVERRIDDEN.swap(overridden, Ordering::Relaxed) != overridden {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// How often the worker samples and decides.
 pub const TICK: Duration = Duration::from_millis(500);
 /// A memory problem lasts this long before its alert shows.
@@ -863,7 +874,12 @@ pub fn alert_lines(cause: Cause) -> [String; 3] {
             "Tip: Clears automatically; run Shader Preparation in the launcher to avoid this",
         ),
     };
-    [what, fix.to_owned(), format!("{DISMISS_KEY} to dismiss  |  F10 -> HDR & FX -> Perf Alerts to disable")]
+    let controls = if DISMISS_OVERRIDDEN.load(Ordering::Relaxed) {
+        "F10 -> HDR & FX -> Perf Alerts to disable".to_owned()
+    } else {
+        format!("{DISMISS_KEY} to dismiss  |  F10 -> HDR & FX -> Perf Alerts to disable")
+    };
+    [what, fix.to_owned(), controls]
 }
 
 /// The alert's panel, for the overlay's top ([`super::show_alert`]).
@@ -923,8 +939,14 @@ pub fn limiter() -> (String, Tone) {
 pub fn status() -> String {
     let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     match mode() {
-        Mode::Auto if state.alerts.dismissed => format!("Alerts dismissed with {DISMISS_KEY} for this session."),
-        Mode::Always if state.alerts.bar_hidden => format!("Limiter bar hidden with {DISMISS_KEY}; press it again to show."),
+        Mode::Auto if state.alerts.dismissed => "Performance alerts dismissed until you restart the game.".into(),
+        Mode::Always if state.alerts.bar_hidden => {
+            if DISMISS_OVERRIDDEN.load(Ordering::Relaxed) {
+                format!("Limiter bar hidden. Change Performance overlay key from {DISMISS_KEY} to show it again.")
+            } else {
+                format!("Limiter bar hidden. Press {DISMISS_KEY} to show it again.")
+            }
+        }
         _ => String::new(),
     }
 }
@@ -1465,6 +1487,7 @@ mod tests {
 
     #[test]
     fn a_recovering_alert_keeps_saying_what_raised_it() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let t0 = Instant::now();
         let mut alerts = Alerts::default();
         // RAM and pagefile run low; the shared GPU memory is fine.
@@ -1497,6 +1520,7 @@ mod tests {
 
     #[test]
     fn a_new_memory_cause_must_sustain_while_the_previous_one_recovers() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let mut alerts = Alerts::default();
         let t0 = Instant::now();
         let low = AdvisorSample { commit_left: Some(GB), ..healthy() };
@@ -1519,6 +1543,7 @@ mod tests {
 
     #[test]
     fn pressure_and_recovery_keep_the_last_valid_vram_reading() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let mut alerts = Alerts::default();
         let t0 = Instant::now();
         let full = AdvisorSample { vram: usage(16 * GB, 15 * GB), ..healthy() };
@@ -1631,6 +1656,7 @@ mod tests {
 
     #[test]
     fn always_shows_the_bar_and_the_key_toggles_it() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let s = healthy();
         let d = diagnose(&s);
         let mut alerts = Alerts::default();
@@ -1654,6 +1680,13 @@ mod tests {
         let banner = alerts.banner(Mode::Always, &diagnose(&full)).unwrap();
         assert_eq!(banner.rows.len(), 3);
         assert!(banner.rows[0].spans[0].text.starts_with("VRAM NEARLY FULL (9.0 / 15.0 GB)"));
+        assert!(banner.rows[2].spans[0].text.contains(DISMISS_KEY));
+        set_dismiss_overridden(true);
+        let shadowed = alerts.banner(Mode::Always, &diagnose(&full));
+        set_dismiss_overridden(false);
+        let controls = &shadowed.unwrap().rows[2].spans[0].text;
+        assert!(controls.contains("F10"));
+        assert!(!controls.contains(DISMISS_KEY));
     }
 
     #[test]
@@ -1717,6 +1750,7 @@ mod tests {
 
     #[test]
     fn alert_copy_matches_the_design_and_fits() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let vram = Cause::Vram { usage: usage(146 * GB / 10, 148 * GB / 10), fix: VramFix::TextureDetail };
         assert_eq!(
             alert_lines(vram),
