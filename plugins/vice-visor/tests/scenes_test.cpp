@@ -64,7 +64,7 @@ struct Game {
     unsigned control_reads = 0;
     bool teleporting = false, ragdoll = false, entering = false, switching = false;
     bool loading = false, movie = false, swapping = false, ped_ready = true;
-    bool switch_on_wait = false, guest_dead = false;
+    bool switch_on_wait = false, swap_on_wait = false, guest_dead = false;
     bool save_on_wait = false, change_model_on_wait = false;
     bool defer_ped_delete = false, switch_on_cleanup = false;
     float frame = .016f;
@@ -115,6 +115,7 @@ void scriptWait(unsigned t) {
     ++game.waits;
     if (game.save_on_wait) game.queued = true;
     if (game.freeze_on_wait) game.frozen = true;
+    if (game.swap_on_wait) game.swapping = true;
     if (game.change_model_on_wait) game.lead_model = 0x95460BFDB3907738ull;
     if (game.switch_on_wait || (game.switch_on_cleanup && t == 100)) game.me = replacement;
     game.now += t ? t : 16;
@@ -159,6 +160,7 @@ namespace WEAPON { int IS_PED_ARMED(Ped, int flags) { CHECK(flags == 7); return 
 namespace _UNNAMED {
 int _0x0AB768C90340657C(int id, Ped target, int a, int b, int c) {
     CHECK(!id && !a && !b && !c);
+    CHECK(!game.switching && !game.swapping);
     CHECK((game.me == joe && target == game.following) || (game.me == game.following && target == joe));
     CHECK(target != game.me && !game.lead_missing);
     ++game.changes;
@@ -680,6 +682,73 @@ void audition_deadline() {
         CHECK(cast_log.empty());
         CHECK((status == 1 || status == 88) && game.me == joe && !x.session.previewing());
         CHECK(game.changes == (i == 8 ? 1u : 2u) && !game.deletes && x.audition(0) == 86);
+    }
+}
+
+void audition_deferred_return() {
+    GuestRun x;
+    game.opt_in = 1;
+    CHECK(x.send(3) == 1 && x.audition() == 1);
+    game.now += 16000;
+    game.lead_missing = true;
+    for (int i = 0; i < 5; ++i) {
+        CHECK(!x.session.watch_preview() && x.session.previewing() && game.changes == 1);
+        game.now += 750;
+    }
+    game.lead_missing = false;
+    game.refuse_switch = true;
+    CHECK(x.session.watch_preview() == 87 && game.changes == 2);
+    game.refuse_switch = false;
+    CHECK(!x.session.watch_preview() && game.changes == 2); // Retry delay still applies.
+    game.now += 750;
+    CHECK(x.session.watch_preview() == 1 && game.me == joe && !x.session.previewing());
+    CHECK(game.changes == 3 && !game.deletes);
+}
+
+void audition_return_confirmation() {
+    for (int i = 0; i < 4; ++i) {
+        GuestRun x;
+        game.opt_in = 1;
+        CHECK(x.send(3) == 1 && x.audition() == 1);
+        switch (i) {
+            case 0: game.indexed = game.following; break; // Index still reads the guest.
+            case 1: game.indexed = replacement; break; // Same first cell, wrong generation.
+            case 2: game.player_ped = false; break;
+            case 3: game.swap_on_wait = true; break; // A game swap began during the handoff.
+        }
+        CHECK(x.audition(0) == 87 && game.me == joe && x.session.previewing());
+        CHECK(x.send(0) == 84 && x.audition(0) == 87 && !x.session.watch_preview());
+        CHECK(game.changes == 2 && game.follows == 1 && !game.deletes);
+        game.indexed = joe;
+        game.player_ped = true;
+        game.swap_on_wait = game.swapping = false;
+        CHECK(x.session.watch_preview() == 1 && !x.session.previewing());
+        CHECK(game.changes == 2 && game.follows == 2 && !game.deletes);
+    }
+}
+
+void audition_game_switch() {
+    for (bool swap : {false, true}) for (int outcome = 0; outcome < 3; ++outcome) {
+        GuestRun x;
+        game.opt_in = 1;
+        CHECK(x.send(3) == 1 && x.audition() == 1);
+        bool& active = swap ? game.swapping : game.switching;
+        active = true;
+        for (int i = 0; i < 4; ++i) {
+            CHECK(!x.session.watch_preview() && x.session.previewing() && game.changes == 1);
+            game.now += 750;
+        }
+        if (outcome != 0) CHECK(x.audition(0) == 87 && game.changes == 1);
+        active = false;
+        if (outcome == 1) {
+            game.me = replacement;
+            CHECK(!x.session.watch_preview() && x.audition(0) == 87 && game.changes == 1);
+        }
+        // Only request a return if the game left us on the guest. The
+        // original 15 seconds have not elapsed and must not restart.
+        if (outcome != 0) game.me = joe;
+        CHECK(x.session.watch_preview() == 1 && game.me == joe && !x.session.previewing());
+        CHECK(game.changes == (outcome == 0 ? 2u : 1u) && !game.deletes);
     }
 }
 
@@ -1359,6 +1428,9 @@ int main() {
     audition_delayed_handoff();
     audition_return();
     audition_deadline();
+    audition_deferred_return();
+    audition_return_confirmation();
+    audition_game_switch();
     audition_recovery();
     named_auditions();
     named_audition_failures();

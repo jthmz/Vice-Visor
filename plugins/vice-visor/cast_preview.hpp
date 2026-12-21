@@ -76,6 +76,10 @@ class Preview {
         const auto story = PERSCHAR::VI_GET_PERSISTENT_CHARACTER(identity);
         return story.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(story) == p;
     }
+    static bool game_switching() {
+        return (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() & 0xff) ||
+               (MISC::_0xDDDB538E4C474272() & 0xff);
+    }
     bool original() const {
         return lead_.valid() && (ENTITY::DOES_ENTITY_EXIST(lead_) & 0xff) &&
                (ENTITY::IS_ENTITY_A_PED(lead_) & 0xff) &&
@@ -102,7 +106,10 @@ class Preview {
         // precede a late transfer. Neither a manual return nor a normal
         // tick may unlock edits during this short observation window.
         if (pending_until_ && GetTickCount64() < pending_until_) return 87;
-        if (PLAYER::PLAYER_PED_ID() != lead_ || !original() ||
+        // The local handle can settle before the indexed player does.
+        // Keep edits locked until both identify the original player ped.
+        if (game_switching() || local_player() != lead_ || PLAYER::GET_PLAYER_PED(0) != lead_ ||
+            !original() || !(PED::IS_PED_A_PLAYER(lead_) & 0xff) ||
             static_cast<uint32_t>(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0)) != identity_ ||
             !story_ped(identity_, lead_)) return 87;
         const auto p = lead_;
@@ -205,23 +212,30 @@ public:
         return report(87);
     }
 
-    int back(scene::Owned& actor) {
+    int back(scene::Owned& actor, bool automatic = false) {
         if (!active()) return 86;
         deadline_ = 0;
         const auto actual = PLAYER::PLAYER_PED_ID();
         if (actual == lead_) return confirm(actor);
         // Never take control from a third character chosen by the game.
         // Return remains available across pauses, bikes and phone use.
-        if (actual != actor.ref || !original() || !nativeExists(0x0AB768C90340657Cull)) return 87;
+        if (actual != actor.ref || game_switching() || !original() || !nativeExists(0x0AB768C90340657Cull))
+            return automatic ? 0 : 87;
         pending_until_ = 0; // The guest actually took control. Return now.
+        // A temporarily missing original must not spend a handoff attempt.
+        if (automatic) ++attempts_;
         if (handoff(actor.ref, lead_) != lead_) return 87;
         return confirm(actor);
     }
 
     int watch(scene::Owned& actor) {
         if (!active()) return 0;
+        // End the trial, but never issue a competing switch. Re-read the
+        // controlled actor after the game's own transition settles.
+        if (game_switching()) { deadline_ = 0; return 0; }
         const auto actual = PLAYER::PLAYER_PED_ID();
         if (actual == lead_) {
+            deadline_ = 0;
             const int status = confirm(actor);
             return status == 87 ? 0 : status;
         }
@@ -230,8 +244,7 @@ public:
         if (now < deadline_ && free_roam(scope_) && original() && ready(actual) == 1 && quiet() &&
             clear(actual) && clear(lead_) && nearby(actual, lead_, 15.f)) return 0;
         if (now < retry_ || attempts_ >= 3) return 0;
-        ++attempts_;
         retry_ = now + 750;
-        return back(actor);
+        return back(actor, true);
     }
 };
