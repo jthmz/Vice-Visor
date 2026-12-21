@@ -151,6 +151,8 @@ The travel shortcuts were inspired by Leonida Menu. Vice Visor implements them i
 
 In the test build, **F10 → World → Teleport → Current objective** uses the end of the game's active objective GPS route. A map icon or an instruction on screen may have no route. For a pin you placed yourself, choose **Map waypoint**.
 
+When parked in the driver’s seat, **Driving** shows the straight-line distance if the game exposes a complete route. This is a preview only. Some tasks, including the Schafter delivery in Meet Raul, replace the destination with a prompt to return to the car when you step out. Follow those routes in the required vehicle. Vice Visor checks the current route again before every jump.
+
 Stand still outdoors on foot. Press **Enter / A / Cross** once to review and again to confirm. Vice Visor looks for a clear, dry landing within seven meters of the route's end. It also checks the height against the route to avoid landing under a bridge. A missing or changing route, uncertain level or unloaded ground can prevent a jump.
 
 Each request follows one route. Your waypoint and queued stops stay intact. The game decides when an objective is complete and which route comes next. Jumping past an encounter or leaving a required vehicle behind can interrupt a mission. Keep automatic jumps off during missions.

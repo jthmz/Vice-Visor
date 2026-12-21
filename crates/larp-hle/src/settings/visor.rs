@@ -237,6 +237,8 @@ pub(super) enum ObjectiveGps {
     Incomplete,
     NoLevel,
     Found(u32),
+    // Informational only. Never reuse this distance to construct a jump.
+    Vehicle(u32),
 }
 
 #[derive(Default)]
@@ -290,6 +292,7 @@ impl Link {
             (6, 0) => Incomplete,
             (7, 0) => NoLevel,
             (8, 0..=300_000) => Found(meters as u32),
+            (9, 0..=300_000) => Vehicle(meters as u32),
             _ => return 0,
         };
         self.gps_preview = Some((now, status));
@@ -1650,12 +1653,13 @@ mod tests {
             (1, 0, ObjectiveGps::Unavailable), (2, 0, ObjectiveGps::OnFoot),
             (3, 0, ObjectiveGps::Absent), (4, 0, ObjectiveGps::Pending),
             (5, 0, ObjectiveGps::Hidden), (6, 0, ObjectiveGps::Incomplete),
-            (7, 0, ObjectiveGps::NoLevel), (8, 125, ObjectiveGps::Found(125)),
+            (7, 0, ObjectiveGps::NoLevel), (9, 0, ObjectiveGps::Vehicle(0)),
+            (9, 300_000, ObjectiveGps::Vehicle(300_000)), (8, 125, ObjectiveGps::Found(125)),
         ] {
             assert_eq!(link.gps_event(state, meters, now), 0);
             assert_eq!(link.objective_gps(now), Some(expected));
         }
-        for (state, meters) in [(0, 1), (3, 1), (8, -1), (8, 300_001), (9, 0)] {
+        for (state, meters) in [(0, 1), (3, 1), (8, -1), (8, 300_001), (9, -1), (9, 300_001), (10, 0)] {
             assert_eq!(link.gps_event(state, meters, now), 0);
             assert_eq!(link.objective_gps(now), Some(ObjectiveGps::Found(125)));
         }
