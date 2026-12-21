@@ -65,6 +65,7 @@ const PICKS: &[&str] = &[
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TargetRow {
     Browser(PathToRow),
+    Landmark(&'static str),
     Styled { mandy: bool, index: usize },
     Garment { mandy: bool, key: u16 },
     QuickPick { mandy: bool, slot: usize, choice: usize },
@@ -77,6 +78,7 @@ pub(super) enum TargetRow {
 pub(super) struct Entry {
     label: &'static str,
     parent: &'static str,
+    area: Option<&'static str>,
     section: Section,
     name: String,
     aliases: Vec<String>,
@@ -201,7 +203,8 @@ fn aliases(label: &str) -> &'static [&'static str] {
         ],
         "Teleport" => &["TP", "fast travel"],
         "Grand Majestic Aparthotel" => &["hotels", "Tequesta", "hotel door"],
-        "Eden Grove / The Atoll" | "Sunlite Motel" => &["hotels", "Ocean Beach", "hotel door"],
+        "Eden Grove / The Atoll" => &["hotels", "Ocean Beach", "hotel door", "Eden Grove", "The Atoll"],
+        "Sunlite Motel" => &["hotels", "Ocean Beach", "hotel door"],
         "Big Day Motel" => &["hotels", "Ambrosia", "hotel door"],
         "Easy Inn Motel" => &["hotels", "Port Gellhorn", "hotel door"],
         "Plaza Island Motel" => &["hotels", "Watson Bay", "hotel door"],
@@ -289,6 +292,7 @@ impl Entry {
         Self {
             label,
             parent,
+            area: None,
             section,
             name: normalized(label),
             aliases,
@@ -298,6 +302,13 @@ impl Entry {
     }
 
     fn contains(&self, word: &str) -> bool {
+        // ID prefixes start with L and a digit. A plain number or the
+        // letter L must not match the entire location catalog.
+        if let TargetRow::Landmark(id) = self.destination
+            && word.len() >= 2 && id.get(..word.len()).is_some_and(|p| p.eq_ignore_ascii_case(word))
+        {
+            return true;
+        }
         // A single S or P must not bring up the entire Spawn catalog.
         if word == "spawn" && (self.section == Models || self.parent == "E-Moto") {
             return true;
@@ -310,6 +321,15 @@ impl Entry {
     // An explicit model code or nickname should beat a partial match, e.g.
     // UB before a model containing "club". Keep the browse order within ties.
     fn rank(&self, query: &str) -> u8 {
+        if let TargetRow::Landmark(id) = self.destination {
+            // An exact ID opens its place. For names, keep the matching
+            // surveyed jump or menu shortcut ahead of a read-only listing.
+            if id.eq_ignore_ascii_case(query) { return 0; }
+            if self.name == query { return 1; }
+            if self.name.starts_with(query) { return 3; }
+            if self.name.contains(query) { return 4; }
+            return 5;
+        }
         if self.name == query {
             0
         } else if self.aliases.iter().any(|alias| alias == query) {
@@ -320,6 +340,17 @@ impl Entry {
             3
         } else {
             4
+        }
+    }
+
+    fn display_label(&self, saved: Option<&Bookmark>, marked: bool) -> String {
+        let title = saved.and_then(Bookmark::specific_label).unwrap_or(self.label);
+        let prefix = if marked { "* " } else { "" };
+        let width = usize::from(VALUE_AT - LABEL_AT) - prefix.len() - 1;
+        if matches!(self.destination, TargetRow::Landmark(_)) && title.chars().count() > width {
+            format!("{prefix}{:.*}...", width - 3, title)
+        } else {
+            format!("{prefix}{title}")
         }
     }
 
@@ -401,6 +432,7 @@ impl Entry {
 
     fn focus(&self, s: &mut State) -> bool {
         match self.destination {
+            TargetRow::Landmark(id) => return spawn::locate_landmark(s, id),
             TargetRow::Styled { mandy, index } => return life::focus_styled(s, mandy, index),
             TargetRow::Garment { mandy, key } => return life::focus_store(s, mandy, key),
             TargetRow::QuickPick { mandy, slot, choice } => return life::focus_quick(s, mandy, slot, choice),
@@ -444,32 +476,49 @@ pub(super) struct Finder {
 
 impl Finder {
     fn mandy_profile(&self) -> bool {
-        self.entries.iter().any(|e| e.label == "Mandy store clothes")
+        self.entries.iter().any(|e| e.section == People && e.label == "Mandy store clothes")
+    }
+
+    // Append only on demand. Filtering and drawing then use stable indices
+    // into this session's entries, including after a wardrobe search.
+    fn index_landmarks(&mut self) {
+        if self.entries.iter().any(|e| matches!(e.destination, TargetRow::Landmark(_)))
+            || !self.entries.iter().any(|e| e.section == World && matches!(e.destination, TargetRow::Browser(_)))
+        {
+            return;
+        }
+        self.entries.extend(spawn::landmark_index().map(|(id, label, category, district, area)| Entry {
+            // Skip Entry::new so a place does not inherit menu action aliases.
+            label, parent: category, area: Some(area), section: World, name: normalized(label),
+            aliases: Vec::new(),
+            context: format!("{} {} {}", normalized(category), normalized(district), normalized(area)),
+            destination: TargetRow::Landmark(id),
+        }));
     }
 
     // Build the larger index only after a search in a Mandy profile. Opening
     // F10, switching tabs and entering Recent do not parse the store.
     fn index_garments(&mut self) {
-        if self.entries.last().is_some_and(|e| matches!(e.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. }))
+        if self.entries.iter().any(|e| matches!(e.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. }))
             || !self.mandy_profile() {
             return;
         }
         for mandy in [true, false] {
             let lead = if mandy { "mandy" } else { "jason" };
             self.entries.extend(life::styled_names().enumerate().map(|(index, label)| Entry {
-                label, parent: "Styled outfits", section: People, name: normalized(label),
+                label, parent: "Styled outfits", area: None, section: People, name: normalized(label),
                 aliases: vec![normalized(&format!("{lead} {label}"))],
                 context: format!("{lead} styled outfits looks matching sets"),
                 destination: TargetRow::Styled { mandy, index },
             }));
             self.entries.extend(life::quick_matches(mandy).map(|p| Entry {
-                label: p.label, parent: p.color, section: People, name: normalized(p.label),
+                label: p.label, parent: p.color, area: None, section: People, name: normalized(p.label),
                 aliases: if p.alias.is_empty() { Vec::new() } else { vec![normalized(p.alias)] },
                 context: format!("{lead} quick {} {}", normalized(p.group), normalized(p.color)),
                 destination: TargetRow::QuickPick { mandy, slot: p.slot, choice: p.choice },
             }));
             self.entries.extend(life::store_matches(mandy).map(|(key, layer, label, color)| Entry {
-                label, parent: color, section: People,
+                label, parent: color, area: None, section: People,
                 name: normalized(label), aliases: Vec::new(),
                 context: format!("{lead} {} {}", normalized(layer), normalized(color)),
                 destination: TargetRow::Garment { mandy, key },
@@ -577,7 +626,16 @@ impl Finder {
         if clothing {
             self.index_garments();
         }
+        let places = section == World || (section == All && words.iter().any(|w| {
+            w.len() >= 3 || matches!(w.as_bytes(), [b'l', b'0'..=b'9'])
+        }));
+        if places {
+            self.index_landmarks();
+        }
         for (i, entry) in self.entries.iter().enumerate() {
+            if !places && matches!(entry.destination, TargetRow::Landmark(_)) {
+                continue;
+            }
             if !clothing && matches!(entry.destination, TargetRow::Garment { .. } | TargetRow::QuickPick { .. } | TargetRow::Styled { .. }) {
                 continue;
             }
@@ -761,6 +819,7 @@ impl Finder {
                 let item = &self.entries[k];
                 let selected = i == self.at;
                 let (detail, action) = match item.destination {
+                    TargetRow::Landmark(id) => (format!("{id} / {}", item.parent), "read only"),
                     TargetRow::Garment { mandy, .. } | TargetRow::QuickPick { mandy, .. } | TargetRow::Styled { mandy, .. } => {
                         let color = if item.parent.len() > 25 {
                             format!("{}...", &item.parent[..22])
@@ -770,7 +829,6 @@ impl Finder {
                     _ => (item.parent.to_owned(), "locate"),
                 };
                 let saved = self.pin_rows.get(i).map(|&j| &self.bookmarks[j]);
-                let title = saved.and_then(Bookmark::specific_label).unwrap_or(item.label);
                 let marked = pins || (selected && self.is_pinned());
                 rows.push(row(
                     if selected {
@@ -781,7 +839,7 @@ impl Finder {
                     vec![
                         span(
                             LABEL_AT,
-                            if marked { format!("* {title}") } else { title.to_owned() },
+                            item.display_label(saved, marked),
                             if selected { Tone::Heading } else { Tone::Text },
                         ),
                         span(VALUE_AT, detail, Tone::Value),
@@ -807,6 +865,10 @@ impl Finder {
         let (hint, effect) = if pins && self.selected().is_none() {
             ("Pin a result with Insert or RT / R2. Keep up to 32 shortcuts to outfits, guests, vehicles and menu actions.".into(),
              "Use Right twice for All. Clear the search to show every available pin.")
+        } else if let Some(item) = self.selected() && let Some(area) = item.area
+        {
+            (format!("{} / {area}", item.label),
+             "Locate opens Nearby places > City directory. You stay where you are.")
         } else if let Some(item) = self.selected()
             && let TargetRow::Styled { mandy, .. } = item.destination
         {
@@ -869,9 +931,10 @@ impl Finder {
             )
         };
         rows.push(rule());
+        let hint = wrap(&hint, usize::from(COLUMNS - 2));
         for (txt, tone) in [
-            (hint.as_str(), Tone::Text),
-            ("", Tone::Text),
+            (hint[0].as_str(), Tone::Text),
+            (hint.get(1).map_or("", String::as_str), Tone::Text),
             (effect, Tone::Now),
             ("", Tone::Now),
             (
@@ -978,7 +1041,7 @@ pub(super) fn input(s: &mut State, pressed: u32, held: u32, raw: &[u8]) -> bool 
             s.menu.note = Some("This row changed. Open Find again.".into());
         } else if let Some(slot) = f.selected_photo() {
             spawn::review_mandy_photo(s, slot);
-        } else if entry.label == "Story guest" {
+        } else if entry.label == "Story guest" && matches!(entry.destination, TargetRow::Browser(_)) {
             // An exact name should preview that actor, yet Locate must not
             // invite anyone or skip the ordinary confirmation.
             if let Some(id) = f.exact_guest() {

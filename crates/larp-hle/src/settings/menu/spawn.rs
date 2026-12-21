@@ -9,6 +9,7 @@ pub(super) mod shop;
 mod shop_labels;
 mod storm;
 mod teleport;
+pub(super) use teleport::landmark_index;
 #[cfg(test)]
 mod tests;
 mod trips;
@@ -1217,6 +1218,24 @@ fn stale_review(b: &Browser, page: usize, row: Option<&Item>) -> bool {
         Some(Action::Option(op, values)) if Some(*op) == b.player_review && i < values.len())
 }
 
+// Finder targets an ID, never an ordinal in the distance-sorted list.
+// Return to the non-actionable location row on exit, even after a stale search.
+pub(super) fn locate_landmark(s: &mut State, id: &str) -> bool {
+    let site = visor::life_site();
+    let mut places = teleport::Places::open(&s.menu.routes, site);
+    if !places.select_city(id, site) { return false; }
+    let Some(root) = items_in(&s.menu.spawn, WORLD, Shelf::Main, None)
+        .iter().position(|item| matches!(item.action, Action::Teleport)) else { return false; };
+    s.menu.spawn.cancel();
+    s.menu.page = WORLD;
+    s.menu.spawn.world_root = Some((root, WorldView::Teleport));
+    s.menu.cursor[WORLD] = teleport::LOCATION;
+    s.menu.top[WORLD] = 0;
+    s.menu.repeat = None;
+    s.menu.spawn.places = Some(places);
+    true
+}
+
 pub(super) fn act(s: &mut State, a: u32) {
     let page = s.menu.page;
     if page == WORLD && let Some(places) = &mut s.menu.spawn.places {
@@ -1654,8 +1673,12 @@ pub(super) fn act(s: &mut State, a: u32) {
 
 pub(super) fn pad_keys(s: &State) -> &'static str {
     let b = &s.menu.spawn;
-    if s.menu.page == WORLD && b.places.is_some() {
-        return "Up/Down Browse   Left/Right Source   A Nearest   B Back";
+    if s.menu.page == WORLD && let Some(places) = &b.places {
+        return if places.in_city() {
+            "Up/Down Browse   Left/Right Group   Y Nearby   A Nearest   B Back"
+        } else {
+            "Up/Down Browse   Left/Right Source   Y Directory   A Nearest   B Back"
+        };
     }
     if s.menu.page == SPAWN && b.shelf == Shelf::Electric {
         return if garage::riding_from_spawn(s) { "B Cancel" }
@@ -1704,8 +1727,12 @@ pub(super) fn pad_keys(s: &State) -> &'static str {
 }
 
 pub(super) fn keys(b: &Browser, page: usize) -> &'static str {
-    if page == WORLD && b.places.is_some() {
-        return "Up/Down browse   Left/Right source   Enter nearest   Esc back";
+    if page == WORLD && let Some(places) = &b.places {
+        return if places.in_city() {
+            "Up/Down browse   Left/Right group   F nearby   Enter nearest   Esc back"
+        } else {
+            "Up/Down browse   Left/Right list   F directory   Enter nearest   Esc back"
+        };
     }
     if let Some(sheet) = &b.inspection {
         return sheet.keys(b, false);

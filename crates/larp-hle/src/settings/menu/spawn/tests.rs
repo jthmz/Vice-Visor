@@ -1149,7 +1149,20 @@ fn offline_menu_to_plugin_and_back() {
             press(CONFIRM);
             assert_eq!(poll().id, 0);
             assert!(state().as_ref().unwrap().menu.spawn.choice.is_none());
-            keys(&[STUDIO_KEY, RIGHT, DOWN, CONFIRM, BACK]);
+            keys(&[STUDIO_KEY, RIGHT, DOWN, CONFIRM, PIN]);
+            assert!(state().as_ref().unwrap().menu.spawn.places.as_ref().unwrap().in_city());
+            keys(&[RIGHT, UP, CONFIRM, PIN]);
+            assert!(!state().as_ref().unwrap().menu.spawn.places.as_ref().unwrap().in_city());
+            press(BACK);
+            {
+                let mut guard = state();
+                let s = guard.as_mut().unwrap();
+                assert!(!locate_landmark(s, "invalid"));
+                assert!(s.menu.spawn.places.is_none());
+                assert!(locate_landmark(s, "L1199"));
+                assert!(s.menu.spawn.places.as_ref().unwrap().in_city());
+            }
+            keys(&[CONFIRM, BACK]);
             assert_eq!(poll().id, 0);
             assert_eq!(state().as_ref().unwrap().menu.cursor[WORLD], 4);
             press(DOWN);

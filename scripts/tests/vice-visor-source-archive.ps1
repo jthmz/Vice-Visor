@@ -42,6 +42,7 @@ $required = @(
     'third-party/libdeflate-1.27/libdeflate.h', 'plugins/vice-visor/plugin.cpp',
     'scripts/build-vice-visor-plugin.ps1', 'launcher/desktop/SourceBuild.cs', 'launcher/ReleaseKey.xml',
     'LICENSE', 'UPSTREAM.md', 'third-party/kerosene/LICENSE', 'third-party/worldsmith/NOTICE.md',
+    'third-party/kerosene/NOTICE.md', 'third-party/kerosene/landmarks.txt', 'scripts/generate_landmarks.py',
     'third-party/vise/LICENSE', 'third-party/vise/NOTICE.md',
     'third-party/vicehook/LICENSE', 'third-party/vicehook/LICENSE-nativedb', 'third-party/vicehook/NOTICE.md',
     'third-party/libdeflate-1.27/COPYING', 'third-party/opus-1.5.2/COPYING',

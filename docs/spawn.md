@@ -165,22 +165,35 @@ Route height must agree with the measured floor to within three meters. A route 
 
 ### Nearby places
 
-**World → Teleport** has 11 named destinations following **Undo last trip**. The four street landmarks and seven surveyed hotel entrances can also be found by name in Find. Try `hotels`, `Ocean Beach` or `Port Gellhorn`. Stand still outdoors on foot, stop auto jump and confirm the destination. A clear path near the entrance is required. Building access depends on the story. The Nearby places list itself is read-only and has a Hotels filter.
-
-The hotel entrance coordinates come from [Kerosene’s 0.14.1-alpha map survey](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/data/locations_surveyed.txt) by ACDevkit and contributors, under the [MIT license](../third-party/kerosene/LICENSE).
-
-In the test build, highlight **F10 → World → Teleport → Current location** and press **V / RT / R2**. The read-only list includes the waterfront approach, both ends of Rivo Bridge and the Vice City Heights entrance. It also includes the valid checkpoints already loaded in **Benchmark**.
+In the Windows test build, highlight **F10 → World → Teleport → Current location** and press **V / RT / R2** for **Nearby places**. Press **F / Y / Triangle** to open **City directory**. Both lists are read-only. Browsing leaves your character, map marker, route and Benchmark timer alone.
 
 | Action | Keyboard | Xbox | PlayStation controller on PC |
 | --- | --- | --- | --- |
 | Browse places | Up / Down | D-pad up / down | D-pad up / down |
-| Filter by source | Left / Right | D-pad left / right | D-pad left / right |
+| Switch between Nearby places and City directory | F | Y | Triangle |
+| Change source in Nearby or category in the directory | Left / Right | D-pad left / right | D-pad left / right |
 | Sort by distance and select the nearest | Enter | A | Cross |
 | Return to Current location | Esc | B | Circle |
 
-With a live story position, the list opens nearest first. Distances and compass directions update as you move. The highlighted name stays put until you browse, change the source or refresh the sort. If you see **No live position**, wait for a fresh reading and refresh. Distances are straight lines across the map. Check the street level and access yourself.
+With a live story position, distances and compass directions update as you move. The highlighted place stays selected until you browse, change the filter or refresh the sort. If Nearby shows **No live position** or the directory shows districts in place of distances, wait for a fresh reading and press **Enter / A / Cross** to find the nearest place in the current filter.
 
-Choose **Vice Life** for just the four landmarks. To add your own places, use [Benchmark → Reload checkpoints](vice-visor.md#give-the-stops-names), then reopen the list. **Local**, **Kerosene** and **WorldSmith** appear when those sources have usable points. The numbers match the Benchmark list. Browsing and refreshing leave the timer, route order, map marker and character position alone.
+In **Nearby places**, choose **Vice Life** for the waterfront approach, both ends of Rivo Bridge and the Vice City Heights entrance. **Hotels** shows seven surveyed entrances. To add your own places, use [Benchmark → Reload checkpoints](vice-visor.md#give-the-stops-names), then reopen the list. **Local**, **Kerosene** and **WorldSmith** appear when those sources have usable points. The numbers match the Benchmark list.
+
+#### City directory
+
+Browse 1,410 places across 12 categories. To find the closest hotel, switch to **Hotels & Motels** and press **Enter / A / Cross**. Distances are straight lines across the map. The [community map positions](../third-party/kerosene/NOTICE.md) are approximate and give no floor or entrance information.
+
+To find a specific place, open [Find in F10](#find-a-mod-in-f10) and select **Travel**. Search by ID, name, district, area or short category such as `Lodging`.
+
+1. Type `L1199` or `Big Day`. The motel also has a separate jump row, so highlight the **Big Day Motel** result marked **L1199** and **read only**.
+2. To keep this exact listing in **Pinned** for the session, press **Insert / RT / R2** in Find. This saves a shortcut without placing a waypoint.
+3. Press **Enter / A / Cross** to locate the motel in the directory. Check for **Ambrosia** in the details. Press **F / Y / Triangle** to return to Nearby or **Esc / B / Circle** to go straight back to Current location.
+
+#### Named jumps
+
+For a jump, use the 11 separate rows after **Undo last trip** in **World → Teleport**. The four street landmarks and seven surveyed hotel entrances also appear in Find. Try `hotels`, `Ocean Beach` or `Port Gellhorn`. Stand still outdoors on foot, stop auto jump and confirm the destination. A clear path near the entrance is required. Building access depends on the story.
+
+The hotel entrance coordinates come from [Kerosene’s 0.14.1-alpha map survey](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/data/locations_surveyed.txt) by ACDevkit and contributors, under the [MIT license](../third-party/kerosene/LICENSE).
 
 ### Map waypoint and return trips
 

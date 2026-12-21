@@ -29,7 +29,8 @@ impl Finder {
         if let Some(pin) = self.current_pin() {
             return pin.guest;
         }
-        if self.selected()?.label != "Story guest" {
+        let entry = self.selected()?;
+        if entry.label != "Story guest" || !matches!(entry.destination, TargetRow::Browser(_)) {
             return None;
         }
         let name = normalized(&self.query);
@@ -74,6 +75,9 @@ impl Finder {
     }
 
     pub(super) fn filter_pins(&mut self, words: &[String]) {
+        if self.bookmarks.iter().any(|b| matches!(b.destination, TargetRow::Landmark(_))) {
+            self.index_landmarks();
+        }
         if self.bookmarks.iter().any(|b| matches!(b.destination,
             TargetRow::Garment { .. } | TargetRow::QuickPick { .. } | TargetRow::Styled { .. }))
         {

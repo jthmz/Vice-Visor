@@ -1,8 +1,10 @@
 //! Nearby places is read-only. The main Teleport page separately offers
 //! reviewed jumps to the fixed street and hotel references, never imports.
+mod directory;
+pub(in crate::settings::menu) use directory::landmark_index;
 use super::{Action, Item, OP};
 use crate::settings::menu::{
-    CONFIRM, DOWN, LEFT, RIGHT, State, UP, VISIBLE, extra_panel_at, life, routes::Routes,
+    CONFIRM, DOWN, LEFT, PIN, RIGHT, State, UP, VISIBLE, extra_panel_at, life, routes::Routes,
 };
 use crate::settings::visor::LifeSite;
 
@@ -102,6 +104,7 @@ impl Place {
 }
 
 pub(in crate::settings::menu::spawn) struct Places {
+    city: Option<directory::Directory>,
     places: Vec<Place>,
     sources: Vec<&'static str>,
     source: usize,
@@ -144,7 +147,7 @@ impl Places {
                 tip: "Imported checkpoint. Verify the level and approach yourself. Set your own marker on an open street.",
             });
         }
-        let mut page = Self { places, sources, source: 0, order: Vec::new(), at: 0, top: 0 };
+        let mut page = Self { places, sources, source: 0, order: Vec::new(), at: 0, top: 0, city: None };
         page.nearest(site);
         page
     }
@@ -165,7 +168,24 @@ impl Places {
         self.top = 0;
     }
 
+    pub(in crate::settings::menu::spawn) fn select_city(&mut self, id: &str, site: Option<LifeSite>) -> bool {
+        let Some(directory) = directory::Directory::open(Some(id), site) else { return false; };
+        self.city = Some(directory);
+        true
+    }
+
+    pub(in crate::settings::menu::spawn) fn in_city(&self) -> bool {
+        self.city.is_some()
+    }
+
     pub(in crate::settings::menu::spawn) fn browse(&mut self, a: u32, site: Option<LifeSite>) {
+        if a == PIN {
+            self.city = if self.city.is_some() { None } else { directory::Directory::open(None, site) };
+            return;
+        }
+        if let Some(city) = &mut self.city {
+            return city.browse(a, site);
+        }
         let len = self.order.len();
         match a {
             UP => self.at = (self.at + len - 1) % len,
@@ -182,6 +202,9 @@ impl Places {
     }
 
     pub(in crate::settings::menu::spawn) fn show(&self, s: &State, site: Option<LifeSite>) {
+        if let Some(city) = &self.city {
+            return city.show(s, site);
+        }
         let here = position(site);
         let title = format!("Nearby places   /   {}   /   Read only", self.sources[self.source]);
         let rows = self.order.iter().skip(self.top).map(|&i| {

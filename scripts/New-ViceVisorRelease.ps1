@@ -12,8 +12,9 @@ while the public key exists.
 Build both binaries from the clean commit being released. The output directory
 must be new. The script copies both binaries unchanged, signs their metadata
 and prints the intended tag. Tagging and publishing are separate operations.
-Include third-party/vise/NOTICE.md and the VISE and Kerosene MIT licenses in
-the companion THIRD-PARTY-NOTICES.txt for Jason's clothing catalog.
+Include third-party/vise/NOTICE.md, third-party/kerosene/NOTICE.md and both
+MIT licenses in the companion THIRD-PARTY-NOTICES.txt. Preserve the GTADB
+map credit, CC BY 4.0 link and description of directory changes.
 .PARAMETER ExpectedBuildId
 Check the staged runner and plugin for the same explicit build ID and verify
 its commit prefix against HEAD before signing. See docs/desktop-updates.md.

@@ -75,6 +75,107 @@ fn search(f: &mut Finder, query: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn travel_lists_places_on_demand_and_preserves_surveyed_jump_actions() {
+    let mut f = Finder::open(&state_for_search(), &[]);
+    let initial = f.matches.clone();
+    let places = |f: &Finder| f.matches.iter().filter(|&&i|
+        matches!(f.entries[i].destination, TargetRow::Landmark(_))).count();
+    assert_eq!(places(&f), 0);
+    search(&mut f, "tp");
+    assert_eq!(places(&f), 0);
+    for section in [All, World] {
+        f.filter = FILTERS.iter().position(|&(s, _)| s == section).unwrap();
+        for (name, id) in [
+            ("Big Day Motel", "L1199"), ("Grand Majestic Aparthotel", "L240"),
+            ("Easy Inn Motel", "L309"), ("Eden Grove", "L21"),
+            ("Sunlite Motel", "L46"), ("Plaza Island Motel", "L3587"), ("X Hotel", "L565"),
+        ] {
+            search(&mut f, name);
+            assert!(matches!(f.selected().unwrap().destination, TargetRow::Browser(_)), "{name}");
+            assert!(f.matches.iter().any(|&i| f.entries[i].destination == TargetRow::Landmark(id)));
+            assert_eq!(search(&mut f, id), Some(name));
+            assert!(f.selected().unwrap().destination == TargetRow::Landmark(id));
+        }
+        assert_eq!(search(&mut f, "l1"), Some("Vice Regal Hotel"));
+        assert_eq!(search(&mut f, "ambrosia lodging big day"), Some("Big Day Motel"));
+        assert!(f.selected().unwrap().destination == TargetRow::Landmark("L1199"));
+        assert_eq!(search(&mut f, "omega pkwy buckskin gas"), Some("Xero Gas Station"));
+        assert!(f.selected().unwrap().destination == TargetRow::Landmark("L5113"));
+    }
+    search(&mut f, "");
+    assert_eq!(places(&f), 1410);
+    for entry in f.entries.iter().filter(|e| matches!(e.destination, TargetRow::Landmark(_))) {
+        assert!(entry.section == World);
+        for pinned in [false, true] {
+            let title = entry.display_label(None, pinned);
+            assert!(title.len() < usize::from(VALUE_AT - LABEL_AT));
+            assert_eq!(title.starts_with("* "), pinned);
+        }
+        let full = format!("{} / {}", entry.label, entry.area.unwrap());
+        let lines = wrap(&full, usize::from(COLUMNS - 2));
+        assert!(lines.len() <= 2 && lines.iter().all(|l| l.len() <= usize::from(COLUMNS - 2)), "{full}");
+    }
+    for section in [People, Models, Setup, Rides, Life, Recent, Pinned, All] {
+        f.filter = FILTERS.iter().position(|&(s, _)| s == section).unwrap();
+        search(&mut f, "");
+        assert_eq!(places(&f), 0);
+    }
+    assert_eq!(f.matches, initial);
+}
+
+#[test]
+fn directory_pins_keep_duplicate_names_and_jump_actions_distinct() {
+    let mut s = state_for_search();
+    let mut f = Finder::open(&s, &[]);
+    search(&mut f, "nearby places");
+    assert!(f.selected().unwrap().focus(&mut s));
+    let location = s.menu.cursor[WORLD];
+    for query in ["Big Day Motel", "L1199", "L406", "L553", "Repair"] {
+        assert!(search(&mut f, query).is_some());
+        assert!(!f.is_pinned(), "{query}");
+        f.toggle_pin(&mut s);
+    }
+    assert_eq!(s.menu.find_pins.len(), 5);
+    let mut f = Finder::open(&s, &[]);
+    f.filter = FILTERS.iter().position(|&(s, _)| s == Pinned).unwrap();
+    assert_eq!(search(&mut f, ""), Some("Repair"));
+    assert_eq!(f.matches.len(), 5);
+    assert_eq!(search(&mut f, "Xero Gas Station"), Some("Xero Gas Station"));
+    assert_eq!(f.matches.len(), 2);
+    assert!(f.selected().unwrap().destination == TargetRow::Landmark("L553"));
+    search(&mut f, "crosstown");
+    assert_eq!(f.matches.len(), 1);
+    f.toggle_pin(&mut s);
+    assert!(f.selected().is_none());
+    search(&mut f, "Xero Gas Station");
+    assert!(f.selected().unwrap().destination == TargetRow::Landmark("L406"));
+    search(&mut f, "Big Day Motel");
+    assert_eq!(f.matches.len(), 2);
+    assert!(f.selected().unwrap().destination == TargetRow::Landmark("L1199"));
+    s.menu.finder = Some(f);
+    pad(&mut s, CONFIRM);
+    assert!(s.menu.finder.is_none() && s.menu.spawn.busy());
+    assert_eq!((s.menu.page, s.menu.cursor[WORLD]), (WORLD, location));
+    pad(&mut s, BACK);
+    assert!(!s.menu.spawn.busy() && s.menu.open);
+    assert_eq!(s.menu.cursor[WORLD], location);
+    assert_eq!(s.menu.find_pins.len(), 4);
+}
+
+#[test]
+fn alternating_directory_and_wardrobe_queries_do_not_duplicate_either_index() {
+    let mut f = Finder::open(&state_for_search(), &[]);
+    f.entries.push(Entry::new("Mandy store clothes", "Player", People, TargetRow::Page(PLAYER, 0), ""));
+    assert_eq!(search(&mut f, "Mandy Palm Cove"), Some("Palm Cove"));
+    let count = f.entries.len();
+    for _ in 0..2 {
+        assert_eq!(search(&mut f, "L1199"), Some("Big Day Motel"));
+        assert_eq!(search(&mut f, "Mandy Palm Cove"), Some("Palm Cove"));
+        assert_eq!(f.entries.len(), count);
+    }
+}
+
+#[test]
 fn recent_reuses_available_catalog_rows_and_preserves_order_during_search() {
     let mut s = state_for_search();
     let mut f = Finder::open(&s, &[]);
